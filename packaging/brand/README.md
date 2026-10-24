@@ -179,7 +179,7 @@ Everything the site needs is in `web/`, ready to copy:
 | `lockup-header.svg` | `site/img/` | The paper lockup in the site's ink, for the header and footer |
 | `sections/<section>.svg`, `sections/<section>-32.svg` | `site/img/sections/` | Each section's mark on paper, drawn and as the 32 px cut |
 | `midtone-inline.svg`, `midtone-inline-paper.svg` | pasted into the HTML | One mark for dark grounds and one for paper, coloured by the `.mix-*` class around them |
-| `og-default.svg`, `og-default.png` | `site/og-default.png` | 1200 × 630 link preview on the site's paper, in the house mix, for pages without their own image |
+| `og-default.svg`, `og-default.png` | `site/og.png` | 1200 × 630 link preview on the site's dark canvas, in the house mix, with the headline, for pages without their own image |
 
 Head tags:
 

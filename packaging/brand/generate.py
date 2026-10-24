@@ -31,7 +31,6 @@ BOLD, MED, REG = Face(600), Face(500), Face(400)
 TRACK = -0.02  # the wordmark's tracking, as a fraction of the size
 ASC, DESC, XH = BOLD.bounds("l")[3], -BOLD.bounds("g")[1], BOLD.bounds("x")[3]
 LOCK_K = 1.22  # lockup: the mark's height over the l's
-SITE_INK_2 = "#5f5c55"  # luxforge.app's secondary text
 GRAPHITE = ("#2a2a2e", "#121214")  # the app icon tile, top to bottom
 SECTION_LABELS = {
     "develop": "First screen, Plate I", "performance": "Performance", "agents": "API and agents",
@@ -337,15 +336,15 @@ def manifest():
 # ---------------------------------------------------------------- cards
 def og_default():
     W, H = 1200, 630
-    body = f'<rect width="{W}" height="{H}" fill="{SITE_PAPER}"/>'
+    body = f'<rect width="{W}" height="{H}" fill="{CANVAS}"/>'
     w = 360
-    body += draw_paper(Frame.at(W - 110 - w, (H - R0 * w) / 2, w))
-    wb, _ = wordmark(96, 300, 128, SITE_INK)
+    body += draw_colour(Frame.at(W - 110 - w, (H - R0 * w) / 2, w))
+    wb, _ = wordmark(96, 290, 128, BRIGHT)
     body += wb
-    for i, line in enumerate(("A fast, free photo editor", "you can take apart.")):
-        t, _ = label(REG, line, 100, 380 + i * 46, 38, SITE_INK)
+    for i, line in enumerate(("A fast, open-source,", "cross-platform photo editor.")):
+        t, _ = label(REG, line, 100, 372 + i * 46, 38, BRIGHT)
         body += t
-    t, _ = label(MED, "OPEN SOURCE  ·  macOS AND LINUX  ·  LUXFORGE.APP", 100, 534, 15, SITE_INK_2, 0.12)
+    t, _ = label(MED, "FREE  ·  macOS AND LINUX  ·  LUXFORGE.APP", 100, 534, 15, MUTED, 0.12)
     body += t
     return svg(W, H, body)
 
