@@ -6,8 +6,8 @@
 //!   confirmation under the button: each event's catalog folder, as the plan proposes it, its name
 //!   selected for typing, or an existing one, and what happens to picks on a card. Escape closes it
 //!   and nothing is sent. Develop (Return) sends one `pick.develop {into, mutation, use_copies?,
-//!   confirm_removable?}`, the request an agent sends for the same choice, of the picks in view. Its
-//!   job progresses on the activity board; its end is heard through the owner's own answer that the
+//!   confirm_removable?, copy_to_originals?}`, the request an agent sends for the same choice, of
+//!   the picks in view. Its job progresses on the activity board; its end is heard through the owner's own answer that the
 //!   job ended ([`OwnerHandle::wait_source`], which answers for the library lane's jobs too), never
 //!   a timer, and its record read with `job.read`. Then Develop opens on the first photograph it
 //!   developed, and the deepest catalog folder holding every folder its choices named
@@ -491,6 +491,11 @@ impl Editor {
             DevelopMessage::Copies(used) => {
                 if let Some(confirm) = &mut self.develop.state.confirm {
                     confirm.use_copies = used;
+                }
+            }
+            DevelopMessage::Leave(leave) => {
+                if let Some(confirm) = &mut self.develop.state.confirm {
+                    confirm.leave_on_card = leave;
                 }
             }
             DevelopMessage::Confirm => return self.develop_confirm(),
@@ -1613,6 +1618,7 @@ impl Editor {
                     "days": choice.days,
                 })).collect::<Vec<_>>(),
                 "use_copies": confirmation.use_copies,
+                "leave_on_card": confirmation.leave_on_card,
                 "menu": confirmation.menu,
                 "params": develop_params(confirmation, &luxforge_core::MutationRequest {
                     request_id: "shown".into(),
@@ -1632,6 +1638,8 @@ impl Editor {
                     })).collect::<Vec<_>>(),
                     "notes": confirm.notes,
                     "copies": confirm.copies,
+                    "leave": confirm.leave,
+                    "footer": confirm.footer,
                     "refusal": confirm.refusal,
                 })),
             })

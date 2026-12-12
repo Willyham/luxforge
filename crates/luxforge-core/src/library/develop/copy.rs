@@ -57,6 +57,16 @@ pub(crate) fn folder(originals: &Path, day: Option<LocalDay>) -> PathBuf {
     }
 }
 
+/// The originals folder a folder [`folder`] answered is in: what a confirmation names as the
+/// destination of the copies `pick.plan` lists.
+pub(crate) fn originals_of(folder: &Path) -> Option<&Path> {
+    if folder.file_name()? == UNDATED {
+        folder.parent()
+    } else {
+        folder.parent()?.parent()
+    }
+}
+
 /// Where a copy's bytes come from.
 pub(crate) struct CopySource<'a> {
     /// The file's name, which the copy takes.
@@ -432,6 +442,10 @@ mod tests {
             Path::new("/originals/2026/2026-09-12")
         );
         assert_eq!(folder(originals, None), Path::new("/originals/Undated"));
+        // Either folder names the originals folder it is in.
+        for day in [Some(day), None] {
+            assert_eq!(originals_of(&folder(originals, day)), Some(originals));
+        }
     }
 
     /// A copy is written with the source's bytes and modification time under its own name; the

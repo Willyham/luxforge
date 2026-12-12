@@ -137,6 +137,9 @@ impl Editor {
             }
             SettingsMessage::SetGeneral(row, value) => return self.set_general(row, value),
             SettingsMessage::CatalogFolder(folder) => return self.catalog_folder_chosen(folder),
+            SettingsMessage::OriginalsFolder(folder) => {
+                return self.originals_folder_chosen(folder);
+            }
             SettingsMessage::Set { flag, value } => {
                 self.settings.number_text.remove(&flag);
                 self.settings.waiting.push_back((flag, value));
@@ -345,6 +348,7 @@ impl Editor {
                     GeneralControl::Catalog { path, notes, .. } => json!({
                         "catalog": path, "stored": row.control.value(), "notes": notes
                     }),
+                    GeneralControl::Originals { folder } => json!({"folder": folder}),
                 };
                 json!({"id": row.preference.field(), "control": control, "saving": row.saving})
             })

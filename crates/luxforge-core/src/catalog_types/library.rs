@@ -608,6 +608,13 @@ pub struct RemovablePicks {
     pub copy_to: Vec<PathBuf>,
 }
 
+impl RemovablePicks {
+    /// The originals folder `copy_to`'s folders are in, or `None` on a host with none.
+    pub fn originals(&self) -> Option<&std::path::Path> {
+        crate::library::develop::copy::originals_of(self.copy_to.first()?)
+    }
+}
+
 /// What picks that are not on a fixed disk are on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]

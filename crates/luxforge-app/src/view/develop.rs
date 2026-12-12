@@ -93,7 +93,7 @@ pub(crate) fn confirmation(model: &ConfirmModel) -> Element<'_, Message> {
     for (index, event) in model.events.iter().enumerate() {
         body = body.push(event_row(index, event));
     }
-    if !model.notes.is_empty() || model.copies.is_some() {
+    if !model.notes.is_empty() || model.copies.is_some() || model.leave.is_some() {
         let mut notes = Column::new().spacing(6.0).push(rule());
         for note in &model.notes {
             notes = notes.push(
@@ -114,13 +114,24 @@ pub(crate) fn confirmation(model: &ConfirmModel) -> Element<'_, Message> {
                 |used| develop(DevelopMessage::Copies(used)),
             ));
         }
+        if let Some(leave) = model.leave {
+            notes = notes.push(compact_toggle(
+                &ToggleModel {
+                    label: "Leave them on the card".into(),
+                    on: leave,
+                    enabled: true,
+                },
+                None,
+                |leave| develop(DevelopMessage::Leave(leave)),
+            ));
+        }
         body = body.push(notes);
     }
     let note = match &model.refusal {
         Some(reason) => text(reason.clone())
             .size(theme::SIZE_CAPTION)
             .color(theme::CLIPPING_HIGHLIGHT),
-        None => text("The files stay where they are.")
+        None => text(model.footer)
             .size(theme::SIZE_CAPTION)
             .style(theme::ink(Token::TextTertiary)),
     };
@@ -322,7 +333,8 @@ mod tests {
     use crate::state::develop::{ConfirmModel, DevelopModel, EventRow};
 
     /// Every state of the confirmation and Develop N builds: one event or several, a place or an
-    /// existing folder with its menu open, the copies offered, a refusal, and busy.
+    /// existing folder with its menu open, the copies and leaving them on the card offered, a
+    /// refusal, and busy.
     #[test]
     fn filmstrip_and_confirmation_views_build() {
         let event = |place: bool, menu: bool| EventRow {
@@ -344,6 +356,8 @@ mod tests {
             events: vec![event(true, false), event(false, true)],
             notes: vec!["12 picks are on NIKON Z 8.".into()],
             copies: Some(true),
+            leave: Some(false),
+            footer: "Nothing on the card or camera is changed.",
             refusal: Some("Name the place".into()),
         };
         let _ = confirmation(&model);

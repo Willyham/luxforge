@@ -57,7 +57,8 @@ Develop N's confirmation gains one sentence per camera or card in the picks, in 
 
 - For a camera: "18 photographs will be copied from X100VI to Pictures › Luxforge (1.4 GB)."
 - For a card: the same, with **Leave them on the card** beneath, which is today's behaviour (the catalog points at the card).
-- Picks whose bytes are already in an indexed folder still offer **Use the copies in indexed folders**, on by default, and those are not copied again.
+- Picks whose bytes are already in an indexed folder still offer **Use the copies in indexed folders**, on by default, and those are not copied again: the sentence then says how many have copies and that the others will be copied, with the others' bytes.
+- The folder is named from the person's home folder ("Pictures › Luxforge"), and by its whole path elsewhere. While something is copied the confirmation's footer says nothing on the card or camera is changed.
 
 Develop then, for each such pick, copies the file, verifies the copy and develops the copy. The photograph's original is the copy; the camera or card is not referenced afterwards. A batch's progress counts copying ("Copying 3 of 18").
 
@@ -71,7 +72,7 @@ Develop then, for each such pick, copies the file, verifies the copy and develop
 
 ### Settings
 
-General gains **Copy photographs from cameras and cards to**, a folder chooser showing the current folder. It is the `originals_folder` preference: stored only when chosen, `~/Pictures/Luxforge` otherwise, taking effect at the next Develop. Changing it moves nothing. The default is the host's (`HostConfig::originals_default`): a run under `--data-root` or an evidence directory uses `originals` inside that root, so no automated run writes into the person's pictures.
+General gains **Copy photographs from cameras and cards to**, a folder chooser showing the current folder, with **Use Default** beside **Choose Folder…**. It is the `originals_folder` preference: stored only when chosen, `~/Pictures/Luxforge` otherwise, taking effect at the next Develop. Changing it moves nothing. The default is the host's (`HostConfig::originals_default`): a run under `--data-root` or an evidence directory uses `originals` inside that root, so no automated run writes into the person's pictures.
 
 ## Model
 

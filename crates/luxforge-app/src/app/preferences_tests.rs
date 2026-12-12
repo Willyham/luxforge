@@ -655,3 +655,73 @@ fn published_preference_failure_reads_the_visible_value_without_a_saved_message(
     assert!(!editor.status.text.contains("Saved"));
     finish(editor, root);
 }
+
+/// Copy photographs from cameras and cards to: the row shows the folder `preferences.read`
+/// answers, a folder chosen in its dialog writes `originals_folder` through `preferences.set`, as
+/// another client reads it, and Use Default removes it again.
+#[test]
+fn develop_copy_originals_folder_row_reads_and_writes_the_core_preference() {
+    let (mut editor, root) = launch();
+    let _ = editor.update(Message::Settings(SettingsMessage::Open(
+        SettingsTab::General,
+    )));
+    answer_read(&mut editor);
+    let row = |editor: &Editor| {
+        editor
+            .workspace
+            .settings
+            .general
+            .iter()
+            .find(|row| row.preference == GeneralPreference::OriginalsFolder)
+            .cloned()
+            .unwrap()
+    };
+    let before = read(&editor)["originals_folder"].clone();
+    assert_eq!(
+        row(&editor).control.value(),
+        before,
+        "what the host answers"
+    );
+    assert_eq!(
+        row(&editor).preference.title(),
+        "Copy photographs from cameras and cards to"
+    );
+
+    // The dialog's answer is the row's own gesture: the folder itself is stored.
+    let folder = root.join("Originals");
+    let text = json!(folder.to_string_lossy());
+    let _ = editor.update(Message::Settings(SettingsMessage::OriginalsFolder(Some(
+        folder.clone(),
+    ))));
+    assert_eq!(
+        editor.preferences.writing().unwrap().params(),
+        json!({"originals_folder": text})
+    );
+    assert_eq!(row(&editor).control.value(), text, "shown at once");
+    answer_preference(&mut editor);
+    assert_eq!(read(&editor)["originals_folder"], text);
+    assert_eq!(
+        row(&editor).control,
+        GeneralControl::Originals {
+            folder: Some(folder.clone())
+        }
+    );
+    assert!(row(&editor).control.shows(GeneralValue::Folder(folder)));
+
+    // A cancelled dialog changes nothing; Use Default sends null, and the host's own is read.
+    let _ = editor.update(Message::Settings(SettingsMessage::OriginalsFolder(None)));
+    assert!(editor.preferences.writing().is_none());
+    general(
+        &mut editor,
+        GeneralPreference::OriginalsFolder,
+        GeneralValue::UseDefault,
+    );
+    assert_eq!(
+        editor.preferences.writing().unwrap().params(),
+        json!({"originals_folder": null})
+    );
+    answer_preference(&mut editor);
+    assert_eq!(read(&editor)["originals_folder"], before);
+    assert_eq!(row(&editor).control.value(), before);
+    finish(editor, root);
+}
