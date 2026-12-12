@@ -2,7 +2,7 @@
 //! catalog owner over the scripted device port: its listing against the same files on disk, a
 //! device that leaves mid-listing and comes back, a device locator kept away from the file
 //! system, and the `sources.devices` flag.
-use super::{call, envelope, finished, ok, put, refresh, refused};
+use super::{call, envelope, finished, ok, put, refresh};
 use crate::{
     HostConfig, ModuleRegistry,
     api::{ClientId, OwnerHandle},

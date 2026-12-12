@@ -52,7 +52,9 @@ impl DeviceFixture {
             .collect();
         names.sort();
         if names.is_empty() {
-            return Err("--evidence-devices names a folder with a subfolder for each camera".into());
+            return Err(
+                "--evidence-devices names a folder with a subfolder for each camera".into(),
+            );
         }
         if names.len() > MAX_DEVICES {
             return Err(format!(
@@ -88,7 +90,10 @@ impl DeviceFixture {
             .scripted
             .get(name)
             .ok_or_else(|| format!("the run has no scripted camera named {name:?}"))?;
-        let mut connected = self.connected.lock().unwrap_or_else(|held| held.into_inner());
+        let mut connected = self
+            .connected
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
         if connected.contains_key(name) {
             return Err(format!("{name} is already connected"));
         }
@@ -100,7 +105,10 @@ impl DeviceFixture {
 
     /// Take the camera named `name` away, answering the volume the core knew it by.
     pub(crate) fn disconnect(&self, name: &str) -> Result<VolumeId, String> {
-        let mut connected = self.connected.lock().unwrap_or_else(|held| held.into_inner());
+        let mut connected = self
+            .connected
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
         let id = connected
             .remove(name)
             .ok_or_else(|| format!("{name} is not connected"))?;

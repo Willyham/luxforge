@@ -66,9 +66,8 @@ use luxforge_core::{
     ClientId, ClientSession, OwnerHandle,
     catalog_types::{
         Cards, CatalogCounts, CatalogInfo, DeviceList, DiskFolders, Facets, IndexFolderAnswer,
-        IndexFolders,
-        ItemRef, LibraryAnswer, LibraryChange, LibraryJournal, MergeKind, RowItem, Targets,
-        ViewQuery, ViewRows, ViewSource, ViewSummary, Volumes,
+        IndexFolders, ItemRef, LibraryAnswer, LibraryChange, LibraryJournal, MergeKind, RowItem,
+        Targets, ViewQuery, ViewRows, ViewSource, ViewSummary, Volumes,
     },
 };
 use luxforge_ui::{
@@ -1186,10 +1185,8 @@ impl Editor {
                     self.select.state.folder = Some(path.clone());
                 }
                 // A listed card or device now says how many files it holds.
-                let disks = if matches!(
-                    source,
-                    ViewSource::Card { .. } | ViewSource::Device { .. }
-                ) {
+                let disks = if matches!(source, ViewSource::Card { .. } | ViewSource::Device { .. })
+                {
                     self.read_disks()
                 } else {
                     Task::none()

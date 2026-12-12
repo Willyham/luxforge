@@ -3,8 +3,7 @@ use crate::state::select::{QueryChange, ReadSource, SelectMenu, SelectPanel, Sho
 use luxforge_core::{
     ClientSession,
     catalog_types::{
-        CatalogCounts, DiskFolders, Facets, LibraryChange, ViewRows,
-        ViewSource, ViewSummary,
+        CatalogCounts, DiskFolders, Facets, LibraryChange, ViewRows, ViewSource, ViewSummary,
     },
 };
 use luxforge_ui::{GridContext, GridPress};

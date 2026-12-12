@@ -1443,8 +1443,14 @@ fn connected_camera_steps_round_trip_and_a_nameless_device_is_refused() {
         steps[1],
         Step::Select(SelectStep::Device(DeviceStep::Disconnect("X100VI".into())))
     );
-    assert_eq!(steps[2], Step::Select(SelectStep::Notice(NoticeChoice::Browse)));
-    assert_eq!(steps[3], Step::Select(SelectStep::Notice(NoticeChoice::NotNow)));
+    assert_eq!(
+        steps[2],
+        Step::Select(SelectStep::Notice(NoticeChoice::Browse))
+    );
+    assert_eq!(
+        steps[3],
+        Step::Select(SelectStep::Notice(NoticeChoice::NotNow))
+    );
     refused(
         json!([{"select": {"device": {"connect": " "}}}]),
         "select device name",

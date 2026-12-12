@@ -5,11 +5,10 @@
 //! and `verify`'s rendered tier all read the table, so a new scenario is one row.
 use crate::{
     ai_setup_smoke as ai_setup, basic_smoke as basic, capabilities_smoke as capabilities,
-    connected_camera_smoke as connected_camera,
-    controls_smoke as controls, corrections_raw_smoke as raw_corrections,
-    corrections_smoke as corrections, crop_smoke as crop, curve_smoke as curve,
-    detail_smoke as detail, develop_picks_smoke as develop_picks, export_smoke as export,
-    external_module_smoke as external_module, filmstrip_smoke as filmstrip,
+    connected_camera_smoke as connected_camera, controls_smoke as controls,
+    corrections_raw_smoke as raw_corrections, corrections_smoke as corrections, crop_smoke as crop,
+    curve_smoke as curve, detail_smoke as detail, develop_picks_smoke as develop_picks,
+    export_smoke as export, external_module_smoke as external_module, filmstrip_smoke as filmstrip,
     gallery_smoke as gallery, generative_smoke as generative, gpu_preview_smoke as gpu_preview,
     gpu_preview_zoom_smoke as gpu_preview_zoom, grading_smoke as grading, grain_smoke as grain,
     hdr_merge_smoke as hdr_merge, hdr_merge_view_smoke as hdr_merge_view,

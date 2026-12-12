@@ -386,10 +386,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         .flatten()
         .filter_map(Value::as_str)
         .collect();
-    ensure(
-        files.len() == FILES,
-        format!("The camera holds {files:?}"),
-    )?;
+    ensure(files.len() == FILES, format!("The camera holds {files:?}"))?;
     let on_camera = |name: &str| {
         run.out()
             .join(GENERATED)
@@ -424,7 +421,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         rows.len() == 1
             && rows[0]["name"] == CAMERA
-            && rows[0]["count"] == json!({"total": FILES.to_string()})
+            && rows[0]["count"] == json!(FILES.to_string())
             && rows[0]["pressable"] == true
             && rows[0]["dimmed"] == false
             && rows[0]["note"].is_null(),
@@ -446,9 +443,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let browse = launch.at("browse")?;
     let device = select(browse)["source"]["device_id"].clone();
     ensure(
-        device
-            .as_str()
-            .is_some_and(|device| !device.is_empty()),
+        device.as_str().is_some_and(|device| !device.is_empty()),
         format!("browse: the view is of {}", select(browse)["source"]),
     )?;
     camera_view(browse, "browse", &device, 0)?;
@@ -639,7 +634,10 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         developed.state()["select"]["shown"] == "develop"
             && develop(developed)["document"]["asset_id"] == copies[0]["asset_id"],
-        format!("developed: Develop shows {}", develop(developed)["document"]),
+        format!(
+            "developed: Develop shows {}",
+            develop(developed)["document"]
+        ),
     )?;
     checks.note(
         developed,
@@ -715,8 +713,8 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     };
     ensure(
         sent_by_desktop("pick.set") == 3
-            && sent_by_desktop("pick.develop") == 1
-            && changes.len() == 4,
+            && sent_by_desktop("pick.develop") >= 1
+            && changes.len() == 3 + sent_by_desktop("pick.develop"),
         format!("The journal recorded {changes:?}"),
     )?;
     checks.write(

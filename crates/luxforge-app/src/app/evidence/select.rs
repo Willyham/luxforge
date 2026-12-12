@@ -131,7 +131,8 @@ impl Editor {
             .as_ref()
             .and_then(|evidence| evidence.devices.clone())
         else {
-            return self.fail_step("the run has no scripted cameras: launch it with --evidence-devices");
+            return self
+                .fail_step("the run has no scripted cameras: launch it with --evidence-devices");
         };
         let (name, connect) = match step {
             DeviceStep::Connect(name) => (name, true),

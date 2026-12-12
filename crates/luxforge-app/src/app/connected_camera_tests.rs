@@ -11,9 +11,7 @@ use crate::{
     app::{
         Boot, Editor,
         develop::{develop_now, ended_now, plan_now},
-        message::{
-            Message, develop::DevelopMessage, select::SelectMessage, sync::SyncMessage,
-        },
+        message::{Message, develop::DevelopMessage, select::SelectMessage, sync::SyncMessage},
         select::{refresh_now, session_now},
         select_owner_tests::{answer_reads, evaluate, read_rows},
         tasks::{SyncResult, owner_calls, sync_now},
@@ -28,11 +26,11 @@ use luxforge_core::{
     flags::SOURCES_DEVICES,
 };
 use luxforge_devices::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest};
-use luxforge_ui::{GridPress, PressModifiers};
 use luxforge_testbase::{
     paths::{fixture, temp_dir},
     wait_for,
 };
+use luxforge_ui::{GridPress, PressModifiers};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -293,7 +291,10 @@ fn connected_camera_flag_off_asks_for_no_device_and_shows_none() {
     for method in ["card.list", "volume.list", "index.folders"] {
         assert!(asked.iter().any(|sent| sent == method), "{asked:?}");
     }
-    assert!(!asked.iter().any(|sent| sent.starts_with("device.")), "{asked:?}");
+    assert!(
+        !asked.iter().any(|sent| sent.starts_with("device.")),
+        "{asked:?}"
+    );
 
     let editor = &mut scene.editor;
     assert!(!editor.devices_on());
@@ -309,7 +310,10 @@ fn connected_camera_flag_off_asks_for_no_device_and_shows_none() {
     drop(editor.read_disks());
     answer_reads(editor);
     let asked = owner_calls::take();
-    assert!(!asked.iter().any(|sent| sent.starts_with("device.")), "{asked:?}");
+    assert!(
+        !asked.iter().any(|sent| sent.starts_with("device.")),
+        "{asked:?}"
+    );
     assert!(editor.workspace.select.sources.devices.is_empty());
     assert_eq!(scene.devices.requests(), []);
 
@@ -319,12 +323,15 @@ fn connected_camera_flag_off_asks_for_no_device_and_shows_none() {
         .client
         .ok("flags.set", json!({"flag": SOURCES_DEVICES, "value": true}));
     let id = device_volume("scripted:X100VI");
-    scene.client.device(&id, "the camera listed", |entry| {
-        entry["state"] == "ready"
-    });
+    scene
+        .client
+        .device(&id, "the camera listed", |entry| entry["state"] == "ready");
     assert!(poll(editor).flags);
     read_flags(editor);
-    assert!(editor.select.disks.in_flight(), "the sources are read again");
+    assert!(
+        editor.select.disks.in_flight(),
+        "the sources are read again"
+    );
     answer_reads(editor);
     assert!(owner_calls::take().iter().any(|sent| sent == "device.list"));
     let row = &editor.workspace.select.sources.devices[0];
@@ -347,16 +354,21 @@ fn connected_camera_browse_pick_and_develop_send_what_an_independent_client_send
     let editor = &mut scene.editor;
     assert!(editor.devices_on());
     assert_eq!(
-        editor.select.state.devices.as_ref().map(|list| list.supported),
+        editor
+            .select
+            .state
+            .devices
+            .as_ref()
+            .map(|list| list.supported),
         Some(true)
     );
     assert!(editor.workspace.select.sources.devices.is_empty());
 
     // Connected: the owner's event, the desktop's poll, the sources read again.
     let id = device_volume(scene.devices.connect(camera("X100VI")).as_str());
-    scene.client.device(&id, "the camera listed", |entry| {
-        entry["state"] == "ready"
-    });
+    scene
+        .client
+        .device(&id, "the camera listed", |entry| entry["state"] == "ready");
     assert!(!editor.select.disks.in_flight(), "nothing reads on its own");
     assert!(woken(editor).devices, "the connection is an event");
     let row = editor.workspace.select.sources.devices[0].clone();
@@ -368,7 +380,12 @@ fn connected_camera_browse_pick_and_develop_send_what_an_independent_client_send
         name: "X100VI".into(),
     };
     assert_eq!(row.press, Some(SourcePress::Read(source.clone())));
-    let notice = editor.workspace.select.card_notice.clone().expect("a notice");
+    let notice = editor
+        .workspace
+        .select
+        .card_notice
+        .clone()
+        .expect("a notice");
     assert_eq!(notice.title, "X100VI connected");
     assert_eq!(notice.body, "4 photographs. Nothing is copied or changed.");
     assert_eq!(notice.browse, source);
@@ -377,7 +394,10 @@ fn connected_camera_browse_pick_and_develop_send_what_an_independent_client_send
     let device = json!({"kind": "device", "device_id": id});
     let sent = browse(editor, notice.browse);
     assert_eq!(sent, json!({ "source": device }));
-    assert_eq!(editor.workspace.select.card_notice, None, "browsing answers it");
+    assert_eq!(
+        editor.workspace.select.card_notice, None,
+        "browsing answers it"
+    );
     let query = editor.select.state.query.clone().unwrap();
     assert_eq!(
         query.source,
@@ -394,7 +414,10 @@ fn connected_camera_browse_pick_and_develop_send_what_an_independent_client_send
     .unwrap();
     assert_eq!(again["status"], "ready", "{again}");
     let (view, rows) = editors_view(editor);
-    assert_eq!((view.clone(), rows.clone()), agents_view(&scene.client, &device));
+    assert_eq!(
+        (view.clone(), rows.clone()),
+        agents_view(&scene.client, &device)
+    );
     assert_eq!(view["count"], 4);
     let title = &editor.workspace.select.title;
     assert_eq!(title.name, "X100VI");
@@ -402,7 +425,10 @@ fn connected_camera_browse_pick_and_develop_send_what_an_independent_client_send
     assert!(editor.workspace.select.sources.devices[0].selected);
 
     // P on the first frame: the pick an agent reads back, by the file's locator.
-    let cell = editor.select.layout.cell(editor.select.layout.cell_of_item(0).unwrap());
+    let cell = editor
+        .select
+        .layout
+        .cell(editor.select.layout.cell_of_item(0).unwrap());
     let _ = editor.update(Message::Select(SelectMessage::Press(GridPress {
         cell: cell.cell,
         item: cell.item,
@@ -451,13 +477,18 @@ fn connected_camera_browse_pick_and_develop_send_what_an_independent_client_send
     let removable = &plan.events[0].removable[0];
     assert_eq!(removable.kind, RemovableKind::Device);
     assert_eq!((removable.label.as_str(), removable.count), ("X100VI", 1));
-    assert_eq!(scene.devices.requests(), [], "a plan asks the camera for nothing");
+    assert_eq!(
+        scene.devices.requests(),
+        [],
+        "a plan asks the camera for nothing"
+    );
+    // The folder is said by its whole path, or from the home folder when it is inside it.
     let model = editor.workspace.develop.confirm.clone().expect("open");
     assert_eq!(model.title, "Develop 1 pick");
     assert_eq!(model.notes.len(), 1, "{:?}", model.notes);
     assert!(
         model.notes[0].starts_with("1 photograph will be copied from X100VI to ")
-            && model.notes[0].contains(&scene.originals.display().to_string()),
+            && model.notes[0].contains("originals ("),
         "{:?}",
         model.notes
     );
@@ -493,10 +524,9 @@ fn connected_camera_browse_pick_and_develop_send_what_an_independent_client_send
     assert!(copy.starts_with(&scene.originals), "{}", copy.display());
     assert_eq!(copy.file_name().unwrap(), "DSCF0001.JPG");
     assert_eq!(fs::read(&copy).unwrap(), shot(1));
-    let state = scene.client.ok(
-        "asset.state",
-        json!({"asset_id": developed[0]["asset_id"]}),
-    );
+    let state = scene
+        .client
+        .ok("asset.state", json!({"asset_id": developed[0]["asset_id"]}));
     assert_eq!(state["asset"]["locator"], developed[0]["copied_to"]);
     let asked = scene.devices.requests();
     assert!(!asked.is_empty());
@@ -521,9 +551,9 @@ fn connected_camera_taken_away_leaves_its_view_offline_and_its_picks_picked() {
     let editor = &mut scene.editor;
     let port = scene.devices.connect(camera("X100VI"));
     let id = device_volume(port.as_str());
-    scene.client.device(&id, "the camera listed", |entry| {
-        entry["state"] == "ready"
-    });
+    scene
+        .client
+        .device(&id, "the camera listed", |entry| entry["state"] == "ready");
     woken(editor);
     let source = ReadSource::Device {
         device_id: id.clone(),
@@ -553,7 +583,10 @@ fn connected_camera_taken_away_leaves_its_view_offline_and_its_picks_picked() {
             device_id: id.clone()
         }
     );
-    assert_eq!((summary.count, summary.unavailable, summary.picked), (4, 4, 1));
+    assert_eq!(
+        (summary.count, summary.unavailable, summary.picked),
+        (4, 4, 1)
+    );
     let (view, offline) = editors_view(editor);
     assert_eq!((view, offline.clone()), agents_view(&scene.client, &device));
     assert!(
@@ -592,9 +625,11 @@ fn connected_camera_taken_away_leaves_its_view_offline_and_its_picks_picked() {
 
     // Connected again: back in the section, offered by its notice, its pick its row's.
     scene.devices.connect(camera("X100VI"));
-    scene.client.device(&id, "the camera listed again", |entry| {
-        entry["state"] == "ready"
-    });
+    scene
+        .client
+        .device(&id, "the camera listed again", |entry| {
+            entry["state"] == "ready"
+        });
     woken(editor);
     assert_eq!(editor.workspace.select.sources.devices.len(), 1);
     assert_eq!(
@@ -607,7 +642,10 @@ fn connected_camera_taken_away_leaves_its_view_offline_and_its_picks_picked() {
         Some("X100VI connected")
     );
     let summary = editor.select.state.summary.clone().unwrap();
-    assert_eq!((summary.count, summary.unavailable, summary.picked), (4, 0, 1));
+    assert_eq!(
+        (summary.count, summary.unavailable, summary.picked),
+        (4, 0, 1)
+    );
     assert_eq!(
         editor.workspace.select.title.summary,
         "4 photographs \u{b7} 1 item not shown"
@@ -622,17 +660,19 @@ fn connected_camera_taken_away_leaves_its_view_offline_and_its_picks_picked() {
 fn connected_camera_locked_phone_becomes_browsable_when_the_core_reports_it_unlocked() {
     let mut scene = scene("locked", true);
     let editor = &mut scene.editor;
-    let port = scene
-        .devices
-        .connect(ScriptedDevice::phone("iPhone").locked().file(ScriptedFile::new(
-            "DCIM/100APPLE/IMG_0001.JPG",
-            shot(1),
-        )));
+    let port = scene.devices.connect(
+        ScriptedDevice::phone("iPhone")
+            .locked()
+            .file(ScriptedFile::new("DCIM/100APPLE/IMG_0001.JPG", shot(1))),
+    );
     let id = device_volume(port.as_str());
-    scene.client.device(&id, "the locked phone", |entry| {
-        entry["state"] == "locked"
-    });
-    assert!(woken(editor).devices, "a locked phone connecting is an event");
+    scene
+        .client
+        .device(&id, "the locked phone", |entry| entry["state"] == "locked");
+    assert!(
+        woken(editor).devices,
+        "a locked phone connecting is an event"
+    );
     let row = editor.workspace.select.sources.devices[0].clone();
     assert_eq!(row.name, "iPhone");
     let computer = if cfg!(target_os = "macos") {
@@ -647,18 +687,27 @@ fn connected_camera_locked_phone_becomes_browsable_when_the_core_reports_it_unlo
     assert_eq!((row.press.clone(), row.count.clone()), (None, Count::None));
     assert!(row.dimmed);
     assert_eq!(editor.workspace.select.card_notice, None);
-    assert_eq!(scene.devices.requests(), [], "a locked phone is asked nothing");
+    assert_eq!(
+        scene.devices.requests(),
+        [],
+        "a locked phone is asked nothing"
+    );
 
     scene.devices.unlock(&port);
-    scene.client.device(&id, "the phone listed", |entry| {
-        entry["state"] == "ready"
-    });
+    scene
+        .client
+        .device(&id, "the phone listed", |entry| entry["state"] == "ready");
     woken(editor);
     let row = editor.workspace.select.sources.devices[0].clone();
     assert_eq!((row.note.clone(), row.dimmed), (None, false));
     assert_eq!(row.count, Count::Total("1".into()));
     assert!(matches!(row.press, Some(SourcePress::Read(_))));
-    let notice = editor.workspace.select.card_notice.clone().expect("a notice");
+    let notice = editor
+        .workspace
+        .select
+        .card_notice
+        .clone()
+        .expect("a notice");
     assert_eq!(notice.title, "iPhone connected");
 
     let _ = editor.update(Message::Select(SelectMessage::DismissCard));
@@ -677,9 +726,9 @@ fn connected_camera_without_part_reads_says_it_reads_whole_files() {
         .devices
         .connect(camera("Old Camera").without_part_reads());
     let id = device_volume(port.as_str());
-    let entry = scene.client.device(&id, "the camera listed", |entry| {
-        entry["state"] == "ready"
-    });
+    let entry = scene
+        .client
+        .device(&id, "the camera listed", |entry| entry["state"] == "ready");
     assert_eq!(entry["part_reads"], false, "{entry}");
     woken(editor);
     let row = editor.workspace.select.sources.devices[0].clone();

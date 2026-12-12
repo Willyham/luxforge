@@ -36,11 +36,11 @@ pub(crate) mod capabilities;
 #[cfg(test)]
 mod capabilities_tests;
 pub(crate) mod compare_after;
+#[cfg(test)]
+mod connected_camera_tests;
 pub(crate) mod controls;
 #[cfg(test)]
 mod controls_tests;
-#[cfg(test)]
-mod connected_camera_tests;
 pub(crate) mod cpu_proxy;
 #[cfg(test)]
 mod cpu_proxy_tests;
@@ -218,6 +218,7 @@ pub(crate) mod residency;
 #[cfg(test)]
 mod residency_tests;
 // Consumed by the usage statistics supervisor, which a later task adds.
+pub(crate) mod device_fixture;
 mod external_modules;
 #[cfg(test)]
 mod external_modules_tests;
@@ -267,7 +268,6 @@ pub(crate) mod unsupported_catalog;
 #[cfg(test)]
 mod unsupported_catalog_tests;
 pub(crate) mod update;
-pub(crate) mod device_fixture;
 pub(crate) mod update_fixture;
 pub(crate) mod update_port;
 #[cfg(test)]

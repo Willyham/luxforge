@@ -486,10 +486,7 @@ fn on_disk(model: &SourcesModel) -> Element<'_, Message> {
     column.into()
 }
 
-fn section<'a>(
-    label: &str,
-    rows: impl Iterator<Item = &'a SourceRow>,
-) -> Element<'a, Message> {
+fn section<'a>(label: &str, rows: impl Iterator<Item = &'a SourceRow>) -> Element<'a, Message> {
     let heading = source_heading(
         &SourceHeadingModel {
             label: label.into(),
