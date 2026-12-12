@@ -19,7 +19,7 @@ use crate::{
     catalog_types::{
         AssetRowId, BodyIndex, CameraBody, CatalogFolderId, CollectionId, CollectionKind, Exposure,
         FileAvailability, FileId, FolderIndex, FrameFacts, FrameTables, GeoPosition, PlaceNames,
-        SortKey, Thresholds, ViewFilter, ViewItem, ViewQuery, ViewSource,
+        SortKey, Thresholds, ViewFilter, ViewItem, ViewQuery, ViewSource, VolumeId,
     },
 };
 use rusqlite::{OptionalExtension, Row, ToSql, types::ValueRef};
@@ -360,6 +360,16 @@ fn read_source(
                 .collect();
             read_files(reader, &scopes)
         }
+        ViewSource::Device { device_id } => {
+            let root = device_root(reader.service, device_id)?;
+            read_files(
+                reader,
+                &[FileScope::Folder {
+                    path: &root,
+                    subfolders: true,
+                }],
+            )
+        }
         ViewSource::AllPhotographs => read_photos(reader, PhotoScope::All, needs),
         ViewSource::RecentlyDeveloped { days } => read_photos(
             reader,
@@ -445,6 +455,7 @@ pub(super) fn source_files(
         }
         ViewSource::Folder { path, subfolders } => (vec![folder_text(path)?], *subfolders),
         ViewSource::Card { volume_id } => (card_roots(service, volume_id.as_str())?, true),
+        ViewSource::Device { device_id } => (vec![device_root(service, device_id)?], true),
         _ => {
             return Err(Error::validation(
                 "the source is over developed photographs, not files",
@@ -497,6 +508,16 @@ fn card_roots(service: &EditorService, volume: &str) -> Result<Vec<String>, Erro
         )));
     }
     Ok(roots)
+}
+
+/// The root the index lists for the connected device `device`, connected now or not; refused when
+/// it has never been listed.
+fn device_root(service: &EditorService, device: &VolumeId) -> Result<String, Error> {
+    let index = service.index()?;
+    crate::index::database::device_root(index.connection(), device)?.ok_or_else(|| {
+        Error::validation(format!("no connected device {device} has been listed"))
+    })?;
+    crate::index::database::device_root_text(device)
 }
 
 /// A collection's kind and, for a smart collection, its stored query.

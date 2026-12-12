@@ -136,7 +136,7 @@ pub(crate) struct TestFile {
 
 impl TestFile {
     pub fn path(&self) -> &str {
-        self.record.path.to_str().unwrap()
+        self.record.path.disk().unwrap().to_str().unwrap()
     }
 }
 
@@ -180,7 +180,7 @@ fn file(folder: &str, name: &str, header: HeaderState, volume: &VolumeId) -> Fil
         SourceTag::Raw
     };
     FileRecord {
-        path: Path::new(folder).join(name),
+        path: Path::new(folder).join(name).into(),
         folder: folder.into(),
         name: name.into(),
         volume_id: volume.clone(),
@@ -1008,14 +1008,14 @@ pub(crate) fn fixture(name: &str) -> Fixture {
         .into_iter()
         .zip(ids)
         .map(|((record, picked), id)| {
-            let path = record.path.to_str().unwrap().to_owned();
+            let path = record.path.text().into_owned();
             let developed_as = photos
                 .iter()
                 .find(|photo| {
                     photo.seed.removed_ms.is_none() && photo.seed.locator.to_str() == Some(&path)
                 })
                 .map(|photo| photo.seed.id.clone());
-            let offline = record.folder.starts_with(ARCHIVE);
+            let offline = record.folder.disk().unwrap().starts_with(ARCHIVE);
             TestFile {
                 id,
                 record,
@@ -1123,7 +1123,7 @@ impl Fixture {
                     .and_then(|position| crate::organize::Gazetteer.nearest(position));
                 Item {
                     item: ViewItem::File(file.id),
-                    folder: file.record.folder.to_str().unwrap().into(),
+                    folder: file.record.folder.text().into_owned(),
                     name: file.record.name.clone(),
                     path: file.path().into(),
                     header,
@@ -1259,6 +1259,7 @@ impl Fixture {
                         || (*subfolders && Path::new(&item.folder).starts_with(path))
                 })
                 .collect(),
+            ViewSource::Device { .. } => Vec::new(),
             ViewSource::Card { volume_id } => {
                 let cards: Vec<&IndexRoot> = self
                     .roots

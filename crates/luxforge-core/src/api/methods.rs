@@ -1473,6 +1473,13 @@ pub(super) const METHODS: &[MethodSpec] = &[
     )
     .read(),
     owner!(
+        "device.list",
+        params::NoParams,
+        owner::files::device_list,
+        "{supported, devices: [{device: {id, name, kind: camera or phone}, state: ready, listing, locked or unavailable, part_reads, files?, cameras, hidden?: {count}}]}: the cameras and phones connected by cable, from what they last reported; device.id is the device_id index.refresh and browse.view take; files is what the last listing found, cameras the bodies its headers name (at most 16) and hidden.count the items it lists that Luxforge does not; supported is false, with no devices, where the platform has no backend or while the sources.devices flag is off"
+    )
+    .read(),
+    owner!(
         "index.folders",
         params::NoParams,
         owner::files::index_folders,

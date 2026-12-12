@@ -7,8 +7,8 @@
 //! structured JSON, never SQL. A smart collection stores exactly a [`ViewQuery`].
 use super::{
     BodyKey, CatalogFolderId, CollectionId, Dimensions, EventId, ExifOrientation, Exposure,
-    FileAvailability, FileId, GroupLayout, Grouping, LibraryChangeSeq, LocalDay, Thresholds,
-    VolumeId,
+    FileAvailability, FileId, FileLocation, GroupLayout, Grouping, LibraryChangeSeq, LocalDay,
+    Thresholds, VolumeId,
 };
 use crate::{AssetId, Error, SourceTag};
 use serde::{Deserialize, Serialize};
@@ -39,6 +39,8 @@ pub enum ViewSource {
     },
     /// The files of one mounted camera card.
     Card { volume_id: VolumeId },
+    /// The files of one connected camera or phone, by the identity `device.list` gives it.
+    Device { device_id: VolumeId },
     /// Every photograph in the catalog but the removed.
     AllPhotographs,
     /// The photographs developed in the last `days` days (default 30).
@@ -73,7 +75,7 @@ impl ViewSource {
     pub fn over_files(&self) -> bool {
         matches!(
             self,
-            Self::Event { .. } | Self::Folder { .. } | Self::Card { .. }
+            Self::Event { .. } | Self::Folder { .. } | Self::Card { .. } | Self::Device { .. }
         )
     }
 }
@@ -314,8 +316,9 @@ pub struct ViewRow {
     pub position: u32,
     #[serde(flatten)]
     pub item: RowItem,
-    /// The file's path, or the photograph's original's.
-    pub path: PathBuf,
+    /// The file's path or its locator on a connected device, or the photograph's original's
+    /// path.
+    pub path: FileLocation,
     pub file_name: String,
     pub kind: SourceTag,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -386,7 +389,7 @@ pub struct RowPair {
 #[serde(deny_unknown_fields)]
 pub struct RowCopy {
     pub file_id: FileId,
-    pub path: PathBuf,
+    pub path: FileLocation,
 }
 
 /// What `browse.rows` answers: rows `from..from + rows.len()` of the view at `revision`.

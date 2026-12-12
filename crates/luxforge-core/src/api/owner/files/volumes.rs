@@ -50,7 +50,9 @@ pub(in crate::api) fn volume_list(
         .collect();
     volumes.sort_by_key(|state| !state.startup);
     for known in folder_rows::volumes(&owner.service.connection)? {
-        if !mounts.is_mounted(&known.id) {
+        // A connected device's volume is recorded for its picks; it is never mounted, and
+        // `device.list` lists it.
+        if !mounts.is_mounted(&known.id) && !known.id.is_device() {
             volumes.push(VolumeState {
                 volume: known,
                 offline: true,

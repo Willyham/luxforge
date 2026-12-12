@@ -2443,6 +2443,7 @@ dependencies = [
  "image",
  "image-webp",
  "kamadak-exif",
+ "luxforge-devices",
  "luxforge-gpu-types",
  "luxforge-jpeg",
  "luxforge-process",

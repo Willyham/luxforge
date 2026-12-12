@@ -96,6 +96,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `collection.remove` | `interaction` collection-remove | When it changed something (announced in the event log): never for a no-op, a refusal or a retry. |
 | `collection.rename` | `interaction` collection-rename | When it changed something (announced in the event log): never for a no-op, a refusal or a retry. |
 | `collection.update-smart` | `interaction` collection-smart-update | When it changed something (announced in the event log): never for a no-op, a refusal or a retry. |
+| `device.list` | Exempt (read) | Lists connected cameras and phones. |
 | `disk.folders` | Exempt (read) | Lists folders on disk. |
 | `draft.begin` | Exempt (internal) | Starts a drag's draft; the gesture records once, at `draft.commit`. |
 | `draft.cancel` | Exempt (internal) | A cancelled drag records nothing. |

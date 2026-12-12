@@ -6,7 +6,9 @@
 //! (`crate::library::items`), and re-picks their files from what the Develop recorded.
 use crate::{
     AssetId, Error,
-    catalog_types::{AssetRowId, FileSignature, LibraryChangeRow, LibraryItem, Pick, Volume},
+    catalog_types::{
+        AssetRowId, FileLocation, FileSignature, LibraryChangeRow, LibraryItem, Pick, Volume,
+    },
     editor::library_rows,
     index::volume_of,
     library::journal::{Desired, Request},
@@ -74,7 +76,7 @@ pub(crate) fn plan(
             volumes.push(volume.clone());
         }
         let pick = Pick {
-            path: source.locator.clone(),
+            path: FileLocation::Disk(source.locator.clone()),
             signature,
             volume_id: volume.id,
             actor: request.actor.to_owned(),
@@ -87,7 +89,7 @@ pub(crate) fn plan(
         changes.push((item, Desired::Value(None)));
         changes.push((
             LibraryItem::Pick {
-                path: source.locator,
+                path: FileLocation::Disk(source.locator),
             },
             Desired::UnlessPresent(pick),
         ));

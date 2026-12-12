@@ -93,7 +93,7 @@ pub fn write(
             let last_seen_ms = file.disk.volume().last_seen_ms;
             if readable && fate == Fate::Picked {
                 library.pick(Pick {
-                    path: file.path.clone(),
+                    path: file.path.clone().into(),
                     signature: file.signature,
                     volume_id: file.disk.id(),
                     actor: if offset % 4 == 0 {
@@ -132,8 +132,8 @@ pub fn write(
                 written.developed += 1;
             }
             batch.push(FileRecord {
-                path: file.path.clone(),
-                folder: file.folder().to_path_buf(),
+                path: file.path.clone().into(),
+                folder: file.folder().into(),
                 name: file.name(),
                 volume_id: file.disk.id(),
                 signature: file.signature,

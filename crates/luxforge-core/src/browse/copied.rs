@@ -16,14 +16,17 @@ use std::collections::HashMap;
 /// the capture instant, none when the file records none.
 type Key = (String, u64, Option<i64>);
 
-/// The removable volumes the catalog records, by mount point.
+/// The removable volumes the catalog records, by mount point. A connected device's volume has no
+/// mount point and holds no path, so it is not among them.
 pub(super) struct Removable(Vec<String>);
 
 impl Removable {
     /// One statement over the catalog's few volumes.
     pub(super) fn read(catalog: &Connection) -> Result<Self, Error> {
         let mounts = catalog
-            .prepare_cached("SELECT mount_point FROM volumes WHERE removable = 1")?
+            .prepare_cached(
+                "SELECT mount_point FROM volumes WHERE removable = 1 AND mount_point != ''",
+            )?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         Ok(Self(mounts))

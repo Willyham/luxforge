@@ -8,6 +8,8 @@
 //! - [`header`]: what a file's header says ([`HeaderMetadata`]), read by the index lane, stored by
 //!   the library and shown by views and the Select workspace.
 //! - [`disk`]: volumes, cards, indexed folders and the index's file and root records.
+//! - [`locator`]: where a listed file is, a path on disk or a locator on a connected device
+//!   ([`FileLocation`], [`DeviceLocator`]), and a device's volume.
 //! - [`organize`]: thresholds, events, moments and group layouts, and the record the organize
 //!   functions (`crate::organize`) read, with the bracket probe the preview lane plugs in.
 //! - [`browse`]: view queries, summaries, rows, facets and the selection.
@@ -30,6 +32,7 @@ pub mod header;
 pub mod identity;
 pub mod jobs;
 pub mod library;
+pub mod locator;
 pub mod merge;
 pub mod organize;
 pub mod previews;
@@ -39,6 +42,7 @@ pub use disk::*;
 pub use header::*;
 pub use identity::*;
 pub use library::*;
+pub use locator::*;
 pub use merge::*;
 pub use organize::*;
 pub use previews::*;

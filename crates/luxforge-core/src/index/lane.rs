@@ -37,6 +37,10 @@
 //!   root's extent ("1,204 of about 12,408 files" when an earlier listing knows it), then a fraction
 //!   of the headers read. Each committed batch advances the index's revision in the same transaction
 //!   and is announced as one event ([`LaneEvent::Committed`]).
+//! - **Connected devices.** Once the owner hands it the device port, the lane follows the port's
+//!   notifications and lists a connected camera or phone as a job, its headers read through the
+//!   port by the same workers (`device.rs`).
+mod device;
 mod keep;
 #[cfg(test)]
 mod test_watch;
@@ -46,7 +50,7 @@ pub(crate) use test_watch::InjectedWatcher;
 use super::{
     IndexDb, database,
     exclude::{Exclusions, OwnDirs},
-    read::{FileTask, HeaderOutcome, read_file},
+    read::{DeviceTask, FileTask, HeaderOutcome, read_device_file, read_file},
     reconcile::{Decision, Reconciler},
     volumes::{MountSource, PlatformMount, mounted_in, volume_in},
     walk::{ListedFolder, Walk, WalkLimits},
@@ -55,12 +59,14 @@ use crate::{
     Error, JobId,
     activity::{ActivityBoard, ActivitySpec},
     catalog_types::{
-        FileId, FileRecord, HeaderState, IndexReport, IndexRoot, RootKind, Volume, VolumeId,
-        jobs::INDEX_REFRESH,
+        FileId, FileLocation, FileRecord, HeaderState, IndexReport, IndexRoot, RootKind, Volume,
+        VolumeId, jobs::INDEX_REFRESH,
     },
     editor::now_ms,
     jobs::JobControl,
 };
+use device::Devices;
+pub(crate) use device::{DeviceFacts, DevicePlan, DevicesNow};
 use keep::Keeper;
 pub(crate) use luxforge_watch::{VolumeEvent, WatchEvent};
 use rusqlite::Connection;
@@ -150,6 +156,9 @@ pub(crate) enum Work {
     /// Watch these indexed folders, each from where its notifications last stopped when the index
     /// kept a cursor for it, as the catalog opens.
     Watch(Vec<RootPlan>),
+    /// Follow the connected devices of this port from now on, and report them. The owner sends it
+    /// once, and only while connected devices are turned on.
+    Devices(Arc<dyn luxforge_devices::DevicePort>),
 }
 
 /// An `index.refresh` job as the lane runs it.
@@ -160,6 +169,8 @@ pub(crate) struct Refresh {
     /// A root that cannot be listed (offline or missing) fails the job with `source-unavailable`;
     /// otherwise the report names it and the other roots are listed.
     pub strict: bool,
+    /// The connected device the job lists, in place of roots.
+    pub device: Option<DevicePlan>,
 }
 
 /// One root a job lists: its path as named, why it is listed, and the volume it was last seen on.
@@ -211,6 +222,13 @@ pub(crate) enum LaneEvent {
     },
     /// A volume was mounted or taken out.
     Volume(VolumeEvent),
+    /// The connected devices as the port reports them now: as the lane begins to follow them, and
+    /// after each of the port's notifications.
+    Devices(DevicesNow),
+    /// The lane follows the connected devices, or could not: a [`Work::Devices`] ended.
+    DevicesWatched,
+    /// A listing read a device's file list: what it learned of the device beyond its rows.
+    DeviceListed(DeviceFacts),
 }
 
 /// What made a batch, which decides under which request it is announced.
@@ -300,6 +318,8 @@ impl Lane {
             last_stamp: 0,
             keeper: Keeper::default(),
             keeping: keeping.clone(),
+            devices: None,
+            wake: inputs.clone(),
         };
         let watcher_inputs = inputs.clone();
         threads.push(
@@ -357,11 +377,39 @@ impl Lane {
     }
 }
 
+/// The file whose header a worker reads: one on disk by its path, or one on a connected device
+/// through the device's request queue.
+enum HeaderTask {
+    Disk(FileTask),
+    Device(Box<DeviceTask>),
+}
+
+impl HeaderTask {
+    /// The file's record when reading its header failed unexpectedly.
+    fn failed(&self) -> FileRecord {
+        let listed = match self {
+            Self::Disk(file) => file.pending(
+                crate::catalog_types::FileSignature {
+                    len: 0,
+                    modified_ns: 0,
+                    identity: None,
+                },
+                None,
+            ),
+            Self::Device(task) => task.listed.clone(),
+        };
+        FileRecord {
+            header: HeaderState::Unreadable("reading its header failed".into()),
+            ..listed
+        }
+    }
+}
+
 /// One header read for a worker, tagged with the listing that asked for it.
 struct Task {
     run: u64,
     control: Arc<JobControl>,
-    file: FileTask,
+    file: HeaderTask,
     #[cfg(test)]
     hold: Option<Arc<luxforge_testbase::Gate>>,
 }
@@ -384,19 +432,11 @@ fn header_worker(queued: &Mutex<Receiver<Task>>, answers: &SyncSender<Answer>) {
             hold.pass_unless(|| task.control.is_cancelled());
         }
         let outcome = (!task.control.is_cancelled()).then(|| {
-            catch_unwind(AssertUnwindSafe(|| read_file(&task.file))).unwrap_or_else(|_| {
-                HeaderOutcome::Read(Box::new(FileRecord {
-                    header: HeaderState::Unreadable("reading its header failed".into()),
-                    ..task.file.pending(
-                        crate::catalog_types::FileSignature {
-                            len: 0,
-                            modified_ns: 0,
-                            identity: None,
-                        },
-                        None,
-                    )
-                }))
-            })
+            catch_unwind(AssertUnwindSafe(|| match &task.file {
+                HeaderTask::Disk(file) => read_file(file),
+                HeaderTask::Device(file) => read_device_file(file),
+            }))
+            .unwrap_or_else(|_| HeaderOutcome::Read(Box::new(task.file.failed())))
         });
         if answers
             .send(Answer {
@@ -426,6 +466,10 @@ struct Coordinator {
     last_stamp: i64,
     keeper: Keeper,
     keeping: Arc<JobControl>,
+    /// The device port and its notifications, once the owner handed the port over.
+    devices: Option<Devices>,
+    /// The lane's own input channel, for the thread that forwards the port's notifications.
+    wake: SyncSender<Input>,
 }
 
 impl Coordinator {
@@ -442,6 +486,14 @@ impl Coordinator {
         loop {
             if self.mailbox.stopping.load(Ordering::SeqCst) {
                 break;
+            }
+            if self
+                .devices
+                .as_ref()
+                .is_some_and(|devices| devices.take_changed())
+            {
+                self.devices_changed();
+                continue;
             }
             let work = self.mailbox.slot().take();
             if let Some(work) = work {
@@ -468,6 +520,44 @@ impl Coordinator {
         }
         // The watcher stops before the thread ends, and the header workers once `tasks` drops.
         self.keeper.stop();
+        if let Some(devices) = self.devices.take() {
+            devices.stop();
+        }
+    }
+
+    /// The port reported a change, or the lane began to follow it: read the devices now, mark
+    /// each device the index lists offline unless it is connected and unlocked, and tell the
+    /// owner. An index that does not exist yet lists no device, and is not created for this.
+    fn devices_changed(&mut self) {
+        let Some(devices) = &self.devices else {
+            return;
+        };
+        let now = devices.now();
+        let ready: Vec<VolumeId> = now
+            .devices
+            .iter()
+            .filter(|device| !device.locked)
+            .map(|device| crate::catalog_types::device_volume(device.id.as_str()))
+            .collect();
+        if (self.connection.is_some() || self.config.index_dir.join(database::INDEX_FILE).exists())
+            && let Ok(connection) = open(&self.config, &mut self.connection)
+        {
+            let marked = (|| -> Result<Option<u64>, Error> {
+                let tx = connection.transaction()?;
+                let revision = database::set_devices_ready(&tx, &ready)?
+                    .then(|| database::advance_revision(&tx))
+                    .transpose()?;
+                tx.commit()?;
+                Ok(revision)
+            })();
+            if let Ok(Some(revision)) = marked {
+                (self.config.post)(LaneEvent::Committed {
+                    revision,
+                    by: Maker::Watcher,
+                });
+            }
+        }
+        (self.config.post)(LaneEvent::Devices(now));
     }
 
     /// A listing's time: later than every earlier one's, so a row it wrote is never taken for one
@@ -494,8 +584,10 @@ impl Coordinator {
                     runs,
                     keeper,
                     keeping,
+                    devices,
                     ..
                 } = self;
+                let port = devices.as_ref().map(|devices| devices.port.clone());
                 let (result, revision) = match open(config, connection) {
                     Ok(connection) => {
                         let mut run = Run::new(
@@ -512,7 +604,12 @@ impl Coordinator {
                         // how it ended, the transaction it held rolls back as it unwinds, and the
                         // workers skip what it left queued.
                         let result = catch_unwind(AssertUnwindSafe(|| {
-                            run.refresh(&refresh.roots, &mounts, refresh.strict)
+                            run.refresh(
+                                &refresh.roots,
+                                &mounts,
+                                refresh.strict,
+                                refresh.device.as_ref().map(|plan| (plan, port.as_ref())),
+                            )
                         }))
                         .unwrap_or_else(|_| {
                             refresh.control.cancel("indexing failed unexpectedly");
@@ -556,6 +653,22 @@ impl Coordinator {
                     }
                 }
                 (self.config.post)(LaneEvent::Watched);
+            }
+            Work::Devices(port) => {
+                if self.devices.is_none() {
+                    self.devices = Devices::watch(port, self.wake.clone()).ok();
+                    // The first report is owed as soon as the port is followed, before the owner
+                    // hears the work ended: it tells a port that reported from one that could
+                    // not be followed.
+                    if self
+                        .devices
+                        .as_ref()
+                        .is_some_and(|devices| devices.take_changed())
+                    {
+                        self.devices_changed();
+                    }
+                }
+                (self.config.post)(LaneEvent::DevicesWatched);
             }
         }
     }
@@ -699,7 +812,9 @@ enum Write {
         record: Box<FileRecord>,
     },
     /// A file gone before its header was read.
-    Gone(PathBuf),
+    Gone(FileLocation),
+    /// A connected device's root: listed, or found there as its listing began.
+    DeviceRoot(database::DeviceRoot),
     Vanished(Vec<FileId>),
     Root(IndexRoot),
     /// The root at this path was listed in full: it is no longer stale. It changes no file or
@@ -788,6 +903,10 @@ impl Batch {
                     true
                 }
                 Write::Gone(path) => database::delete_file_at(&tx, &path)?,
+                Write::DeviceRoot(root) => {
+                    database::upsert_device_root(&tx, &root)?;
+                    true
+                }
                 Write::Vanished(ids) => {
                     database::delete_files(&tx, &ids)?;
                     !ids.is_empty()
@@ -924,6 +1043,9 @@ struct Run<'r> {
     progress: Progress,
     /// The roots it listed in full, with where their notifications would resume from.
     listed: Vec<Listed>,
+    /// Why a header read found its device gone, locked or failed, when one did: the listing of
+    /// that device stops.
+    lost: Option<String>,
 }
 
 /// A root a run listed in full.
@@ -975,6 +1097,7 @@ impl<'r> Run<'r> {
             stamp,
             progress: Progress::default(),
             listed: Vec::new(),
+            lost: None,
         }
     }
 }
@@ -1055,6 +1178,7 @@ impl Run<'_> {
         roots: &[RootPlan],
         mounts: &[PlatformMount],
         strict: bool,
+        device: Option<(&DevicePlan, Option<&Arc<dyn luxforge_devices::DevicePort>>)>,
     ) -> Result<IndexReport, Error> {
         let mut outcome = Ok(());
         for root in roots {
@@ -1062,6 +1186,12 @@ impl Run<'_> {
             if outcome.is_err() {
                 break;
             }
+        }
+        if let (Ok(()), Some((plan, port))) = (&outcome, device) {
+            outcome = match port {
+                Some(port) => self.device(plan, port),
+                None => Err(Error::not_ready("connected devices are not followed")),
+            };
         }
         let settled = self.settle();
         let committed = self.batch.commit(self.connection, &self.config.post);
@@ -1236,7 +1366,7 @@ impl Run<'_> {
                 }),
                 Decision::Reread(_) => {
                     self.report.changed += 1;
-                    self.read(task)?;
+                    self.read(HeaderTask::Disk(task))?;
                 }
                 Decision::Moved { id, reread } => {
                     self.report.moved += 1;
@@ -1246,7 +1376,7 @@ impl Run<'_> {
                         reread,
                     });
                     if reread {
-                        self.read(task)?;
+                        self.read(HeaderTask::Disk(task))?;
                     }
                 }
                 Decision::New => {
@@ -1254,7 +1384,7 @@ impl Run<'_> {
                     self.batch.push(Write::File(Box::new(
                         task.pending(file.signature, file.born_ns),
                     )));
-                    self.read(task)?;
+                    self.read(HeaderTask::Disk(task))?;
                 }
             }
             if self.batch.due() {
@@ -1265,7 +1395,7 @@ impl Run<'_> {
     }
 
     /// Queue one header read, first taking answers while the reads in flight are at their bound.
-    fn read(&mut self, file: FileTask) -> Result<(), Error> {
+    fn read(&mut self, file: HeaderTask) -> Result<(), Error> {
         while self.in_flight >= HEADERS_IN_FLIGHT {
             let answer = self
                 .answers
@@ -1275,7 +1405,10 @@ impl Run<'_> {
         }
         #[cfg(test)]
         let hold = (self.config.hold_reads.as_ref())
-            .filter(|(_, under)| file.path.starts_with(under))
+            .filter(|(_, under)| match &file {
+                HeaderTask::Disk(file) => file.path.starts_with(under),
+                HeaderTask::Device(_) => false,
+            })
             .map(|(gate, _)| gate.clone());
         self.tasks
             .send(Task {
@@ -1345,11 +1478,13 @@ impl Run<'_> {
             Some(HeaderOutcome::Read(record)) => {
                 self.report.headers_read += 1;
                 #[cfg(test)]
-                self.config
-                    .reads
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(record.path.clone());
+                if let Some(path) = record.path.disk() {
+                    self.config
+                        .reads
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(path.to_path_buf());
+                }
                 if matches!(record.header, HeaderState::Unreadable(_)) {
                     self.report.unreadable += 1;
                 }
@@ -1358,6 +1493,9 @@ impl Run<'_> {
             Some(HeaderOutcome::Vanished(path)) => {
                 self.report.removed += 1;
                 self.batch.push(Write::Gone(path));
+            }
+            Some(HeaderOutcome::Lost(reason)) => {
+                self.lost.get_or_insert(reason);
             }
             None => {}
         }
@@ -1390,8 +1528,11 @@ fn forget(connection: &mut Connection, path: &Path, post: &Post) -> Result<(), E
         let mut dropped = Vec::new();
         for id in database::files_under(connection, path)? {
             if inner.is_empty()
-                || database::file(connection, id)?
-                    .is_none_or(|file| !inner.iter().any(|inner| file.path.starts_with(inner)))
+                || database::file(connection, id)?.is_none_or(|file| {
+                    !inner
+                        .iter()
+                        .any(|inner| file.path.disk().is_some_and(|path| path.starts_with(inner)))
+                })
             {
                 dropped.push(id);
             }

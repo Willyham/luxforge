@@ -36,6 +36,7 @@ pub(in crate::api) fn pick_set(
         params.picked,
         request,
         now_ms(),
+        &owner.catalog.files.device_volumes(),
     )?;
     let answer = change(owner, &call.origin, |tx| {
         for volume in &planned.volumes {
@@ -65,6 +66,7 @@ pub(in crate::api) fn pick_list(
             }
         }
         Some(ViewSource::Card { volume_id }) => PickScope::Volume(volume_id),
+        Some(ViewSource::Device { device_id }) => PickScope::Volume(device_id),
         Some(ViewSource::Event { .. }) => {
             return Err(Error::validation(
                 "pick.list cannot list an event's picks until events are evaluated",
@@ -72,7 +74,7 @@ pub(in crate::api) fn pick_list(
         }
         Some(_) => {
             return Err(Error::validation(
-                "pick.list's source lists files: an event, a folder or a card",
+                "pick.list's source lists files: an event, a folder, a card or a device",
             ));
         }
     };
@@ -93,7 +95,7 @@ pub(in crate::api) fn pick_list(
             .prepare_cached("SELECT id FROM files WHERE path = ?1")?;
         for pick in &mut picks {
             pick.file_id = row
-                .query_row([pick.path.to_string_lossy()], |found| found.get(0))
+                .query_row([pick.path.text()], |found| found.get(0))
                 .optional()?
                 .map(crate::catalog_types::FileId);
         }

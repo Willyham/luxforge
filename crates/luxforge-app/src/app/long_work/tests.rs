@@ -325,8 +325,8 @@ fn a_refused_cancel_says_why_in_the_status_line() {
     let photo = root.join("A.JPG");
     std::fs::copy(luxforge_testbase::paths::jpeg(), &photo).unwrap();
     let record = |path: &Path| FileRecord {
-        path: path.to_path_buf(),
-        folder: root.clone(),
+        path: path.into(),
+        folder: root.clone().into(),
         name: path.file_name().unwrap().to_string_lossy().into_owned(),
         volume_id: VolumeId::parse("volume-0123456789").unwrap(),
         signature: FileSignature::of(&std::fs::metadata(path).unwrap()),

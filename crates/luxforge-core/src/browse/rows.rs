@@ -17,7 +17,7 @@ use crate::{
     AssetId, EditorService, Error, SourceTag,
     catalog_types::{
         AssetRowId, CameraBody, CatalogFolderId, CollectionId, Dimensions, ExifOrientation,
-        Exposure, FileAvailability, FileId, Moment, MomentRef, PreviewState, RowItem,
+        Exposure, FileAvailability, FileId, FileLocation, Moment, MomentRef, PreviewState, RowItem,
         StackInputKey, ViewItem, ViewRow,
     },
 };
@@ -224,7 +224,7 @@ fn file_rows(
                 .or(copied)
                 .map(AssetId::parse)
                 .transpose()?,
-            path: facts.path.into(),
+            path: FileLocation::stored(&facts.path),
             file_name: facts.name,
             kind: facts.kind,
             dimensions: facts.dimensions,
@@ -284,7 +284,7 @@ fn photo_rows(
             item: RowItem::Photo {
                 asset_id: asset_id.clone(),
             },
-            path: row.get::<_, String>(2)?.into(),
+            path: FileLocation::Disk(row.get::<_, String>(2)?.into()),
             file_name: row.get(3)?,
             kind: SourceTag::parse(&kind)
                 .ok_or_else(|| Error::incompatible(format!("photograph: unknown kind {kind}")))?,
@@ -384,7 +384,7 @@ fn input_rows(
                 ordinal: key.ordinal(),
                 file_id: found.file_id,
             },
-            path,
+            path: FileLocation::Disk(path),
             file_name,
             kind,
             dimensions: None,

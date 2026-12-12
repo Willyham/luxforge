@@ -11,8 +11,8 @@ use crate::{
     Error,
     catalog_types::{
         AssetRowId, CaptureTime, CatalogFolder, CatalogFolderId, Collection, CollectionId,
-        ExifOrientation, FileAvailability, HeaderMetadata, IndexedFolder, MomentId, Pick, Volume,
-        VolumeId,
+        ExifOrientation, FileAvailability, FileLocation, HeaderMetadata, IndexedFolder, MomentId,
+        Pick, Volume, VolumeId,
     },
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -294,7 +294,7 @@ pub(crate) fn insert_pick(tx: &Transaction<'_>, pick: &Pick) -> Result<(), Error
              request_id, picked_ms)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
-            pick.path.to_string_lossy(),
+            pick.path.text(),
             i64::try_from(pick.signature.len)
                 .map_err(|_| Error::resource_limit("file length exceeds catalog range"))?,
             pick.signature.modified_ns,
@@ -421,7 +421,7 @@ pub(crate) mod library_rows {
     /// One pick from a row of [`PICK_COLUMNS`], without its index row.
     pub(crate) fn read_pick(row: &rusqlite::Row<'_>) -> rusqlite::Result<Pick> {
         Ok(Pick {
-            path: row.get::<_, String>(0)?.into(),
+            path: FileLocation::stored(&row.get::<_, String>(0)?),
             signature: FileSignature {
                 len: row.get::<_, i64>(1)? as u64,
                 modified_ns: row.get(2)?,
@@ -436,10 +436,13 @@ pub(crate) mod library_rows {
     }
 
     /// The pick of the file at `path`, if it is picked.
-    pub(crate) fn pick_at(connection: &Connection, path: &Path) -> Result<Option<Pick>, Error> {
+    pub(crate) fn pick_at(
+        connection: &Connection,
+        path: &FileLocation,
+    ) -> Result<Option<Pick>, Error> {
         Ok(connection
             .prepare_cached(&format!("SELECT {PICK_COLUMNS} FROM picks WHERE path = ?1"))?
-            .query_row([path.to_string_lossy()], read_pick)
+            .query_row([path.text()], read_pick)
             .optional()?)
     }
 
@@ -452,7 +455,7 @@ pub(crate) mod library_rows {
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?
         .execute(params![
-            pick.path.to_string_lossy(),
+            pick.path.text(),
             pick.signature.len as i64,
             pick.signature.modified_ns,
             identity.map(|(device, _)| device),
@@ -465,9 +468,12 @@ pub(crate) mod library_rows {
     }
 
     /// Clear the pick of the file at `path`.
-    pub(crate) fn delete_pick(tx: &Transaction<'_>, path: &Path) -> rusqlite::Result<usize> {
+    pub(crate) fn delete_pick(
+        tx: &Transaction<'_>,
+        path: &FileLocation,
+    ) -> rusqlite::Result<usize> {
         tx.prepare_cached("DELETE FROM picks WHERE path = ?1")?
-            .execute([path.to_string_lossy()])
+            .execute([path.text()])
     }
 
     /// The catalog folder a photograph is in, or none when the catalog has no such photograph.

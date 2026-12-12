@@ -39,7 +39,7 @@
 use super::{Input, LaneEvent, Listed, Post, RootPlan, Run, Write};
 use crate::{
     Error, ErrorKind,
-    catalog_types::{FileSignature, RootKind, VolumeId},
+    catalog_types::{FileLocation, FileSignature, RootKind, VolumeId},
     file_metadata::hidden,
     index::{
         database,
@@ -805,7 +805,8 @@ fn next_stamp(last: &mut i64) -> i64 {
 /// Drop the rows at each of `paths` and under it.
 fn drop_under(run: &mut Run<'_>, paths: &[PathBuf]) -> Result<(), Error> {
     for path in paths {
-        run.batch.push(Write::Gone(path.clone()));
+        run.batch
+            .push(Write::Gone(FileLocation::Disk(path.clone())));
         let under = database::files_under(run.connection, path)?;
         if !under.is_empty() {
             run.batch.push(Write::Vanished(under));

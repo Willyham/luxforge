@@ -31,6 +31,13 @@ pub const GRAIN: &str = "grain";
 /// layout applies and installed modules load whatever its value.
 pub const MODULES_MANAGER: &str = "modules.manager";
 
+/// Connected cameras and phones as sources (`docs/design/connected-cameras.md`): whether
+/// `device.list` answers the devices on a cable, whether one is listed into the index as it
+/// connects, and whether `index.refresh` lists one. Off, `device.list` answers no devices and
+/// nothing asks the platform for them or starts a device's thread. It gates what is started, never
+/// what is read: rows a device left in the index while it was on stay, offline.
+pub const SOURCES_DEVICES: &str = "sources.devices";
+
 /// When a flag's consumer reads it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -148,6 +155,13 @@ const FLAGS: &[FlagSpec] = &[
         id: MODULES_MANAGER,
         title: "Module manager",
         description: "Shows Settings › Modules and the commands that turn tool modules on or off, reorder them and install external modules; nothing renders differently either way.",
+        kind: FlagKind::Toggle { default: false },
+        applies: Applies::Live,
+    },
+    FlagSpec {
+        id: SOURCES_DEVICES,
+        title: "Connected cameras",
+        description: "Lists a camera or phone connected by cable as a source; nothing is copied from it or changed on it.",
         kind: FlagKind::Toggle { default: false },
         applies: Applies::Live,
     },
@@ -602,7 +616,13 @@ mod tests {
         };
         assert_eq!(
             ids(false),
-            ["developer", AI_ANALYSIS, GRAIN, MODULES_MANAGER]
+            [
+                "developer",
+                AI_ANALYSIS,
+                GRAIN,
+                MODULES_MANAGER,
+                SOURCES_DEVICES
+            ]
         );
         assert_eq!(
             ids(true),
@@ -611,6 +631,7 @@ mod tests {
                 AI_ANALYSIS,
                 GRAIN,
                 MODULES_MANAGER,
+                SOURCES_DEVICES,
                 "proof.choice",
                 "proof.number"
             ]
@@ -623,7 +644,7 @@ mod tests {
         let listed = list(&store, &LaunchFlags::default(), true).unwrap();
         let text = serde_json::to_value(&listed).unwrap();
         assert_eq!(
-            text["flags"][4]["options"][1],
+            text["flags"][5]["options"][1],
             json!({"value":"second","label":"Second"})
         );
         assert_eq!(serde_json::from_value::<FlagList>(text).unwrap(), listed);
@@ -662,7 +683,7 @@ mod tests {
 
         let listed = call("list", "flags.list", json!({})).result.unwrap();
         assert_eq!(
-            listed["flags"][4]["id"], "proof.choice",
+            listed["flags"][5]["id"], "proof.choice",
             "a developer host lists proofs"
         );
         let set = call(
@@ -670,7 +691,7 @@ mod tests {
             "flags.set",
             json!({"flag": "proof.choice", "value": "third"}),
         );
-        assert_eq!(set.result.unwrap()["flags"][4]["value"], "third");
+        assert_eq!(set.result.unwrap()["flags"][5]["value"], "third");
         let refused = call(
             "bad",
             "flags.set",
