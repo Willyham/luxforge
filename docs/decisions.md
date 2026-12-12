@@ -507,7 +507,7 @@ Choosing a catalog folder in Select changes what Develop holds, a parent folder 
 
 ## Connected cameras
 
-A camera on a cable speaks PTP and mounts no volume, so Select could not see it. The owner decided on 2026-12-12 ([design](design/connected-cameras.md)); implementation is not authorized:
+A camera on a cable speaks PTP and mounts no volume, so Select could not see it. The owner decided on 2026-12-12 ([design](design/connected-cameras.md)) and authorized its implementation:
 
 - **Browse in place, copy only the picks.** A connected camera is a Select source like a card. Develop N copies the picked files to disk, verifies them, and the catalog points at the copies.
 - **One originals folder**, set once in Settings (default `~/Pictures/Luxforge`), with a dated folder per capture day; Develop's confirmation shows it and does not ask.

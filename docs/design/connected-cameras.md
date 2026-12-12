@@ -1,6 +1,6 @@
 # Connected cameras and copying on Develop
 
-Status: decided, not implemented and not authorized. The [task plan](../../tasks/library/connected-cameras.json) carries the work. This design covers two things that arrive together: a camera or phone connected by cable as a source in Select, and Develop copying picks from a camera or card to a folder on disk. It extends the [catalog](catalog.md), whose rules stand wherever this design does not say otherwise.
+Status: decided and authorized; implementation in progress. The [task plan](../../tasks/library/connected-cameras.json) carries the work. This design covers two things that arrive together: a camera or phone connected by cable as a source in Select, and Develop copying picks from a camera or card to a folder on disk. It extends the [catalog](catalog.md), whose rules stand wherever this design does not say otherwise.
 
 ## Why
 

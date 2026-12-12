@@ -34,11 +34,12 @@ Ready tasks in validated plans whose implementation the owner has not authorized
 
 | Plan | Ready tasks | Notes | Minimum model |
 | --- | --- | --- | --- |
-| [Connected cameras and copying on Develop](../tasks/library/connected-cameras.json) ([design](design/connected-cameras.md)) | TASK-001 the device port, its macOS backend, scripted device and probe; TASK-002 the originals folder and copying on Develop from a card | The two are independent. TASK-001's native probe needs a camera on a cable; its contract tests do not | High tier |
 | [Lightroom import](../tasks/lightroom/lightroom-import.json) ([design](design/lightroom-import.md)) | TASK-001 confirm the catalog format against a copy of the owner's catalog | Needs no code; needs the owner's catalog copy | High tier |
 | [v0.1 release preparation](../tasks/project/release-v0-1.json) ([design](design/release-v0.1.md)) | TASK-002's distribution source/notice review; TASK-003 distribution advisory review | The source archive itself is built (TASK-002, in progress); the packaging tasks are listed under ready now. macOS and Linux ship together; both packaging lanes are executable after identity. Paid Apple membership is active; signing setup is reported complete with profile `luxforge-notarization`; credential validation and final native M4/Linux corpus/install evidence are late gates. `cargo xtask release TAG` checks clean synchronized main and pushes one annotated tag; owner invocation initiates automatic pre-release publication | High tier |
 
 ### In progress
+
+[Connected cameras and copying on Develop](../tasks/library/connected-cameras.json) ([design](design/connected-cameras.md)): TASK-001, the device port with its macOS backend and scripted device, and TASK-002, the originals folder and copying on Develop from a card, are in progress; nothing is delivered yet.
 
 The [MCP adapter](../tasks/programmability/mcp.json) ([design](design/mcp.md)) is implemented and verified on Linux: the registry markers, client identity, `luxforge-mcp` with both profiles, headless mode and pictures, packaging and Settings › Agents. TASK-009's `mcp` journey passes under Xvfb on Linux; its M4 run remains. TASK-011, qualification with real clients on the owner's M4 against a packaged build, follows it and needs the owner's session.
 
@@ -104,7 +105,7 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 - In the desktop: dragging photographs onto a catalog folder, moving collections between groups, changing a smart collection's query, previews in Missing originals' rows, and Locate original… in export's refusal
 - Background availability checks, and a browse filter for a missing value
 - **HDR exposure merges** are [implemented](design/hdr-merge.md) for RAW brackets and measured at photo size, with natural-bracket quality unqualified and 60 MP nine-frame fusion, which reads the spool by bands, unmeasured. [Panorama merges](design/panorama-merge.md) are implemented as the second merge kind, with paged derived sources up to 512 MP, on synthetic frames; natural-panorama quality, photo-sized measurement and the `derived-paged` GPU corpus entry's remaining cells are open ([plan](../tasks/library/panorama-merge.json))
-- **Connected cameras** (planned, not authorized; [design](design/connected-cameras.md), [plan](../tasks/library/connected-cameras.json)): a camera or phone on a cable is not a source today, since it mounts no volume. Planned: browse it in place on macOS, and copy picks from a device or card to one originals folder on Develop
+- **Connected cameras** (in progress; [design](design/connected-cameras.md), [plan](../tasks/library/connected-cameras.json)): a camera or phone on a cable is not a source today, since it mounts no volume. Planned: browse it in place on macOS, and copy picks from a device or card to one originals folder on Develop
 - Catalog portability and backup, carrying each catalog's derived-artifact directory with it (decision pending)
 
 ## RAW

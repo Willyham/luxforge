@@ -3,12 +3,12 @@
   "plan_id": "connected-cameras",
   "title": "Connected cameras and copying on Develop",
   "objective": "Make a camera or phone connected by cable a source in Select on macOS, browsed and picked from in place, and have Develop copy picks from a device or card to one originals folder, verified, with the catalog pointing at the copies, through the shared command service.",
-  "context_summary": "A camera on USB speaks PTP and mounts no volume, so Select, which lists mounted volumes with a DCIM folder, cannot see it. Owner decisions (2026-12-12): browse in place and copy only the picks on Develop; one originals folder set in Settings with a dated folder per capture day; the same copy for cards by default, with leaving them on the card still offered; phones as well as cameras. Recorded defaults in the design: macOS through ImageCaptureCore first with other platforms reporting unsupported, the dated layout, RAW+JPEG pairs copied together, a phone's original assets with only JPEG and DNG shown, the off-by-default sources.devices flag until qualified on the M4, and no live arrival of new files. Copying on Develop for cards (TASK-002, TASK-003) is independent of the device work and useful alone. The device work is tested over a scripted in-memory device; real hardware is the last task. Nothing is ever written to, deleted from or commanded on a device or card, no existing file is replaced, and no catalog format change is planned. Implementation is not authorized.",
+  "context_summary": "A camera on USB speaks PTP and mounts no volume, so Select, which lists mounted volumes with a DCIM folder, cannot see it. Owner decisions (2026-12-12): browse in place and copy only the picks on Develop; one originals folder set in Settings with a dated folder per capture day; the same copy for cards by default, with leaving them on the card still offered; phones as well as cameras. Recorded defaults in the design: macOS through ImageCaptureCore first with other platforms reporting unsupported, the dated layout, RAW+JPEG pairs copied together, a phone's original assets with only JPEG and DNG shown, the off-by-default sources.devices flag until qualified on the M4, and no live arrival of new files. Copying on Develop for cards (TASK-002, TASK-003) is independent of the device work and useful alone. The device work is tested over a scripted in-memory device; real hardware is the last task. Nothing is ever written to, deleted from or commanded on a device or card, no existing file is replaced, and no catalog format change is planned. Implementation was authorized on 2026-12-12.",
   "tasks": [
     {
       "id": "TASK-001",
       "description": "Build the device port: a luxforge-devices crate with the macOS ImageCaptureCore backend, a scripted in-memory device and a read-only probe command.",
-      "status": "ready",
+      "status": "in_progress",
       "dependencies": [],
       "extra_context": [
         "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
@@ -75,7 +75,7 @@
     {
       "id": "TASK-002",
       "description": "Add the originals folder and copying on Develop for picks on a card, in the core and its API.",
-      "status": "ready",
+      "status": "in_progress",
       "dependencies": [],
       "extra_context": [
         "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
