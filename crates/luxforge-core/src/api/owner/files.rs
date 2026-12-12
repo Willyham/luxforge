@@ -33,20 +33,23 @@
 //!
 //! One file per family of methods beside this one: `folders.rs` (`index.add-folder`,
 //! `index.remove-folder`, `index.folders`, `index.refresh`), `volumes.rs` (`volume.list`,
-//! `card.list`, `disk.folders`), and `queries.rs`, the calls parked on the lane's threads.
+//! `card.list`, `disk.folders`), `devices.rs` (`device.list` and a connected device as a source),
+//! and `queries.rs`, the calls parked on the lane's threads.
+mod devices;
 mod folders;
 mod queries;
 #[cfg(test)]
 mod tests;
 mod volumes;
 
+pub(in crate::api) use devices::device_list;
 pub(in crate::api) use folders::{
     index_add_folder, index_folders, index_refresh, index_remove_folder,
 };
 pub(super) use queries::{Deferred, Resume, ask, defer};
 pub(in crate::api) use volumes::{card_list, disk_folders, volume_list};
 
-use super::{Call, ClientId, Owner, catalog::Poster};
+use super::{Call, ClientId, Owner, OwnerCall, catalog::Poster};
 use crate::{
     Error, JobId,
     activity::{ActivityBoard, ActivitySpec},
@@ -56,7 +59,7 @@ use crate::{
     index::{
         database,
         exclude::OwnDirs,
-        lane::{Lane, LaneConfig, LaneEvent, Maker, Refresh, RootPlan, Work},
+        lane::{DevicePlan, Lane, LaneConfig, LaneEvent, Maker, Refresh, RootPlan, Work},
         volumes::MountSource,
         walk::WalkLimits,
     },
@@ -103,6 +106,8 @@ pub(super) struct FilesLane {
     /// Whether the lane's watcher reports volumes mounted and taken out, which keeps the survey
     /// current without a survey per call.
     notified: bool,
+    /// The connected cameras and phones, as the lane last reported them.
+    devices: devices::Connected,
     #[cfg(any(test, feature = "test-holds"))]
     hold: Option<crate::index::lane::Hold>,
     #[cfg(test)]
@@ -127,12 +132,16 @@ enum Task {
         control: Arc<JobControl>,
         source: IndexSource,
         roots: Vec<RootPlan>,
+        /// The connected device the job lists, in place of roots.
+        device: Option<DevicePlan>,
         /// What the activity board says the job is indexing.
         detail: String,
     },
     Forget(PathBuf),
     /// Watch these indexed folders, as the catalog opens.
     Watch(Vec<RootPlan>),
+    /// Follow the connected devices of this port.
+    Devices(Arc<dyn luxforge_devices::DevicePort>),
 }
 
 /// The work the lane is running: which job, if it is one, with its control, and the request its
@@ -194,6 +203,7 @@ impl FilesLane {
             surveys: Surveys::default(),
             watching: HashMap::new(),
             notified: false,
+            devices: devices::Connected::default(),
             #[cfg(any(test, feature = "test-holds"))]
             hold: None,
             #[cfg(test)]
@@ -203,6 +213,11 @@ impl FilesLane {
             #[cfg(test)]
             reads: Arc::default(),
         }
+    }
+
+    /// The volumes of the devices connected now, which a pick on one records.
+    pub(super) fn device_volumes(&self) -> Vec<crate::catalog_types::Volume> {
+        self.devices.volumes()
     }
 
     /// A client left: its calls parked on the lane's threads are dropped. The lane's jobs belong
@@ -280,7 +295,26 @@ pub(super) fn start_refresh(
     detail: String,
     origin: &Origin,
 ) -> Result<JobStarted, Error> {
-    let prepared = prepare_refresh(owner, source, roots, detail, origin)?;
+    start_listing(owner, source, roots, None, detail, origin)
+}
+
+/// [`start_refresh`], for a source that may be a connected device (`device`), which has no roots.
+fn start_listing(
+    owner: &mut Owner,
+    source: IndexSource,
+    roots: Vec<RootPlan>,
+    device: Option<DevicePlan>,
+    detail: String,
+    origin: &Origin,
+) -> Result<JobStarted, Error> {
+    let mut prepared = prepare_refresh(owner, source, roots, detail, origin)?;
+    if let Some(Queued {
+        task: Task::Refresh { device: listed, .. },
+        ..
+    }) = &mut prepared.queued
+    {
+        *listed = device;
+    }
     let job_id = prepared.job_id.clone();
     let deduplicated = prepared.queued.is_none();
     enqueue_refresh(owner, prepared);
@@ -331,6 +365,7 @@ pub(super) fn prepare_refresh(
                 control,
                 source,
                 roots,
+                device: None,
                 detail,
             },
             origin: origin.clone(),
@@ -401,6 +436,8 @@ fn ended(owner: &mut Owner, origin: Origin, job_id: &JobId, revision: Option<u64
 pub(super) fn opened(owner: &mut Owner) {
     #[cfg(any(test, feature = "test-holds"))]
     opening_mounts(owner);
+    // A device connected already is listed as the catalog opens, when devices are turned on.
+    devices::follow(owner);
     let Ok(folders) = indexed_folders(owner) else {
         return;
     };
@@ -468,9 +505,13 @@ fn dispatch(owner: &mut Owner) {
             return;
         };
         if let Err(error) = ensure_lane(owner) {
-            if let Task::Refresh { job_id, .. } = task {
-                owner.jobs.finish(&job_id, Err(error));
-                ended(owner, origin, &job_id, None);
+            match task {
+                Task::Refresh { job_id, .. } => {
+                    owner.jobs.finish(&job_id, Err(error));
+                    ended(owner, origin, &job_id, None);
+                }
+                Task::Devices(_) => devices::unfollowed(owner, &error),
+                Task::Forget(_) | Task::Watch(_) => {}
             }
             continue;
         }
@@ -482,6 +523,7 @@ fn dispatch(owner: &mut Owner) {
                 control,
                 source,
                 roots,
+                device,
                 detail,
             } => {
                 owner.jobs.start(&job_id);
@@ -498,6 +540,7 @@ fn dispatch(owner: &mut Owner) {
                         control: control.clone(),
                         roots,
                         strict: !matches!(source, IndexSource::AllIndexed),
+                        device,
                     }),
                     Some((job_id, source)),
                     Some(control),
@@ -505,7 +548,9 @@ fn dispatch(owner: &mut Owner) {
             }
             Task::Forget(path) => (Work::Forget(path), None, None),
             Task::Watch(roots) => (Work::Watch(roots), None, None),
+            Task::Devices(port) => (Work::Devices(port), None, None),
         };
+        let following = matches!(work, Work::Devices(_));
         match lane.send(work) {
             Ok(()) => {
                 files.running = Some(Running {
@@ -518,6 +563,8 @@ fn dispatch(owner: &mut Owner) {
                 if let Some((job_id, _)) = job {
                     owner.jobs.finish(&job_id, Err(error));
                     ended(owner, origin, &job_id, None);
+                } else if following {
+                    devices::unfollowed(owner, &error);
                 }
             }
         }
@@ -644,13 +691,13 @@ pub(super) fn handle(owner: &mut Owner, message: FilesMessage) {
             result,
             revision,
         }) => {
+            let failed = result.as_ref().err().map(|error| error.kind);
             owner.jobs.finish(&job_id, output(result));
-            let origin = owner
-                .catalog
-                .files
-                .running
-                .take()
-                .map_or_else(unrequested, |running| running.origin);
+            let running = owner.catalog.files.running.take();
+            if let Some((_, source)) = running.as_ref().and_then(|running| running.job.as_ref()) {
+                devices::ended(owner, source, failed);
+            }
+            let origin = running.map_or_else(unrequested, |running| running.origin);
             ended(owner, origin, &job_id, revision);
             owner.record_announced();
             dispatch(owner);
@@ -659,6 +706,16 @@ pub(super) fn handle(owner: &mut Owner, message: FilesMessage) {
             owner.catalog.files.running = None;
             dispatch(owner);
         }
+        FilesMessage::Lane(LaneEvent::DevicesWatched) => {
+            owner.catalog.files.running = None;
+            devices::watched(owner);
+            dispatch(owner);
+        }
+        FilesMessage::Lane(LaneEvent::Devices(now)) => {
+            devices::reported(owner, now);
+            owner.record_announced();
+        }
+        FilesMessage::Lane(LaneEvent::DeviceListed(facts)) => devices::listed(owner, facts),
         FilesMessage::Lane(LaneEvent::Opened(index)) => owner.service.adopt_index(index),
         FilesMessage::Lane(LaneEvent::Started { watcher }) => {
             owner.catalog.files.notified = watcher.is_ok();

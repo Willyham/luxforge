@@ -710,12 +710,13 @@ pub(crate) fn refusal_text(
     }
     let count = data.get("count").and_then(Value::as_u64).unwrap_or(1);
     let name = match &first {
-        LibraryItem::Pick { path } | LibraryItem::IndexedFolder { path } => {
-            path.file_name().map_or_else(
-                || path.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            )
-        }
+        LibraryItem::Pick { path } => path
+            .file_name()
+            .map_or_else(|| path.to_string(), |name| name.into_owned()),
+        LibraryItem::IndexedFolder { path } => path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        ),
         LibraryItem::CatalogFolder { .. } => "a catalog folder".to_owned(),
         LibraryItem::Collection { .. } => "a collection".to_owned(),
         LibraryItem::MergeStack { merge_id } => {
@@ -1996,6 +1997,7 @@ fn catalog_name(source: &ViewSource) -> &'static str {
         ViewSource::Event { .. } => "Event",
         ViewSource::Folder { .. } => "Folder",
         ViewSource::Card { .. } => "Card",
+        ViewSource::Device { .. } => "Camera",
     }
 }
 
@@ -2595,7 +2597,8 @@ pub(crate) fn item_info(
     push(
         "Folder",
         row.path
-            .parent()
+            .disk()
+            .and_then(Path::parent)
             .map(|folder| shown_path(folder, home))
             .filter(|folder| !folder.is_empty()),
     );
@@ -2605,7 +2608,7 @@ pub(crate) fn item_info(
         Some(
             row.copies
                 .iter()
-                .filter_map(|copy| copy.path.parent())
+                .filter_map(|copy| copy.path.disk().and_then(Path::parent))
                 .map(|folder| shown_path(folder, home))
                 .collect::<Vec<_>>()
                 .join(", "),

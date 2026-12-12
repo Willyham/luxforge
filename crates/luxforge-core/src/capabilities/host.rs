@@ -141,6 +141,10 @@ pub struct HostConfig {
     /// How much room the volume that holds a folder has, which a copying Develop checks before
     /// its first copy: the platform's own figure everywhere but in a test that sets one.
     pub free_space: FreeSpace,
+    /// The connected cameras and phones (`docs/design/connected-cameras.md`): `None` is the
+    /// platform's, which is asked for only once the `sources.devices` flag is on, since asking
+    /// starts its browsing. A test gives a scripted port.
+    pub devices: Option<Arc<dyn luxforge_devices::DevicePort>>,
 }
 
 /// The bytes free on the file system that holds a path ([`HostConfig::free_space`]).
@@ -173,6 +177,7 @@ impl HostConfig {
             modules: crate::module_store::ModuleHost::default(),
             originals_default: None,
             free_space: Arc::new(luxforge_watch::free_space),
+            devices: None,
         }
     }
 }
@@ -208,6 +213,7 @@ impl std::fmt::Debug for HostConfig {
             )
             .field("modules", &self.modules)
             .field("originals_default", &self.originals_default)
+            .field("devices", &self.devices.is_some())
             .finish()
     }
 }
@@ -487,6 +493,24 @@ impl CapabilityHost {
     /// What the desktop's launch resolved for each launch flag.
     pub(crate) fn launch_flags(&self) -> &crate::flags::LaunchFlags {
         &self.config.launch_flags
+    }
+
+    /// Whether connected cameras and phones are sources now (the `sources.devices` flag).
+    pub(crate) fn devices_on(&self) -> bool {
+        crate::flags::live_toggle(
+            &self.preferences,
+            self.launch_flags(),
+            crate::flags::SOURCES_DEVICES,
+        )
+    }
+
+    /// The device port ([`HostConfig::devices`]): the host's, else the platform's, whose first
+    /// use starts its browsing. Only asked for while [`Self::devices_on`].
+    pub(crate) fn device_port(&self) -> Arc<dyn luxforge_devices::DevicePort> {
+        self.config
+            .devices
+            .clone()
+            .unwrap_or_else(luxforge_devices::platform)
     }
 
     /// The installed external modules' store, engine and launch record ([`HostConfig::modules`]).

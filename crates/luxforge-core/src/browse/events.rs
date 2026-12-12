@@ -230,10 +230,14 @@ fn compute(
     let roots: Vec<Root> = connection
         .prepare_cached(
             "SELECT path, kind, volume_id, offline FROM roots
-             WHERE kind = ?1 OR (kind = ?2 AND offline = 0) ORDER BY path",
+             WHERE kind = ?1 OR (kind IN (?2, ?3) AND offline = 0) ORDER BY path",
         )?
         .query_map(
-            [RootKind::Indexed.as_str(), RootKind::Card.as_str()],
+            [
+                RootKind::Indexed.as_str(),
+                RootKind::Card.as_str(),
+                RootKind::Device.as_str(),
+            ],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,

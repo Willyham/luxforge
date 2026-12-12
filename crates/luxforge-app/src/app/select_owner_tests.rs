@@ -96,7 +96,7 @@ pub(super) fn file(
         thumbnail: None,
     };
     FileRecord {
-        path: Path::new(LAKE).join(name),
+        path: Path::new(LAKE).join(name).into(),
         folder: LAKE.into(),
         name: name.into(),
         volume_id: ssd(),

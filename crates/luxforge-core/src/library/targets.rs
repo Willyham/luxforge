@@ -5,8 +5,8 @@
 use crate::{
     AssetId, EditorService, Error,
     catalog_types::{
-        AssetRowId, FileId, FileIdentity, FileSignature, MAX_LIBRARY_BATCH, Targets, ViewItem,
-        VolumeId,
+        AssetRowId, FileId, FileIdentity, FileLocation, FileSignature, MAX_LIBRARY_BATCH, Targets,
+        ViewItem, VolumeId,
     },
 };
 use rusqlite::{Connection, OptionalExtension};
@@ -15,12 +15,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// A file a target list names: its path, the key every pick uses, and what the index or the file
-/// itself says of it. A file that is neither listed nor readable carries its path alone, which is
-/// enough to clear its pick.
+/// A file a target list names: where it is, the key every pick uses (its path, or its locator on
+/// a connected device), and what the index or the file itself says of it. A file that is neither
+/// listed nor readable carries its location alone, which is enough to clear its pick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NamedFile {
-    pub path: PathBuf,
+    pub path: FileLocation,
     pub file_id: Option<FileId>,
     pub signature: Option<FileSignature>,
     /// The volume the index lists it on.
@@ -47,7 +47,7 @@ pub(crate) fn files(
     match targets {
         Targets::Paths { paths } => {
             for path in paths {
-                add(file_at(index, path)?);
+                add(file_at(index, &FileLocation::named(path))?);
             }
         }
         Targets::Files { file_ids } => {
@@ -80,7 +80,7 @@ pub(crate) fn files(
                                 "a selected original's merge is no longer in the catalog",
                             )
                         })?;
-                        add(file_at(index, Path::new(&path))?);
+                        add(file_at(index, &FileLocation::Disk(PathBuf::from(path)))?);
                     }
                     ViewItem::Photo(_) => {
                         return Err(Error::validation(
@@ -137,7 +137,8 @@ pub(crate) fn assets(
             let index = service.index()?;
             for &id in file_ids {
                 let file = listed(index.connection(), id)?;
-                add(asset_at(catalog, &file.path)?);
+                // A photograph's original is on disk: a device file is no photograph's.
+                add(asset_at(catalog, file.path.on_disk()?)?);
             }
         }
         Targets::Selection => {
@@ -183,7 +184,7 @@ const LISTED: &str = "id, path, byte_len, modified_ns, device, inode, volume_id"
 fn read_listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<NamedFile> {
     let volume: String = row.get(6)?;
     Ok(NamedFile {
-        path: row.get::<_, String>(1)?.into(),
+        path: FileLocation::stored(&row.get::<_, String>(1)?),
         file_id: Some(FileId(row.get(0)?)),
         signature: Some(FileSignature {
             len: row.get::<_, i64>(2)? as u64,
@@ -211,8 +212,24 @@ fn listed(index: &Connection, id: FileId) -> Result<NamedFile, Error> {
 
 /// The file at `path`: the index's row for it when it has one, otherwise what the file says now.
 /// The path is taken in its canonical spelling when the file can be resolved, as the index lists
-/// it.
-fn file_at(index: &Connection, path: &Path) -> Result<NamedFile, Error> {
+/// it. A file on a connected device is its index row or its locator alone: nothing on a file
+/// system is asked about it.
+fn file_at(index: &Connection, path: &FileLocation) -> Result<NamedFile, Error> {
+    let path = match path {
+        FileLocation::Disk(path) => path.as_path(),
+        FileLocation::Device(_) => {
+            let listed = index
+                .prepare_cached(&format!("SELECT {LISTED} FROM files WHERE path = ?1"))?
+                .query_row([path.text()], read_listed)
+                .optional()?;
+            return Ok(listed.unwrap_or_else(|| NamedFile {
+                path: path.clone(),
+                file_id: None,
+                signature: None,
+                volume_id: None,
+            }));
+        }
+    };
     if !path.is_absolute() {
         return Err(Error::validation(format!(
             "{} is not an absolute path",
@@ -244,7 +261,7 @@ fn file_at(index: &Connection, path: &Path) -> Result<NamedFile, Error> {
         None => None,
     };
     Ok(NamedFile {
-        path: key.to_path_buf(),
+        path: FileLocation::Disk(key.to_path_buf()),
         file_id: None,
         signature,
         volume_id: None,

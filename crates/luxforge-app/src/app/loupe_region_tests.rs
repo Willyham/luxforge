@@ -204,8 +204,8 @@ fn loupe_region_a_real_owner_cuts_the_region_at_full_size() {
     let mut seeder = IndexSeeder::create(&catalog, &catalog_id).expect("an index");
     let files = seeder
         .files(&[FileRecord {
-            path: path.clone(),
-            folder: photos.clone(),
+            path: path.clone().into(),
+            folder: photos.clone().into(),
             name: "A.JPG".into(),
             volume_id: VolumeId::parse("volume-0123456789").unwrap(),
             signature: FileSignature::of(&fs::metadata(&path).unwrap()),

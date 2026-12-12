@@ -16,9 +16,10 @@ use super::{
 use crate::{
     Error,
     catalog_types::{
-        CatalogFolderId, DevelopInto, DevelopPlan, EventId, EventSpan, FolderChoice, FrameFacts,
-        Grouping, LocalDay, MAX_LIBRARY_NAME, MomentId, NoProbe, PlannedEvent, RemovableKind,
-        RemovablePicks, Thresholds, ViewItem, Volume, VolumeId,
+        CatalogFolderId, DevelopInto, DevelopPlan, EventId, EventSpan, FileId, FileLocation,
+        FileSignature, FolderChoice, FrameFacts, Grouping, LocalDay, MAX_LIBRARY_NAME, MomentId,
+        NoProbe, PlannedEvent, RemovableKind, RemovablePicks, Thresholds, ViewItem, Volume,
+        VolumeId,
     },
     editor::library_rows,
     index::volume_of,
@@ -181,6 +182,34 @@ impl Plan {
     }
 }
 
+/// A file a plan covers, which is on a file system: what [`NamedFile`] names, with a path.
+struct DiskFile {
+    path: PathBuf,
+    file_id: Option<FileId>,
+    signature: Option<FileSignature>,
+    volume_id: Option<VolumeId>,
+}
+
+impl DiskFile {
+    /// The named file when it is on a file system. A file on a connected device is refused with
+    /// `not-ready` before anything is read: every step of a plan stats, reads or copies a path,
+    /// and a device file has none.
+    fn of(file: NamedFile) -> Result<Self, Error> {
+        match file.path {
+            FileLocation::Disk(path) => Ok(Self {
+                path,
+                file_id: file.file_id,
+                signature: file.signature,
+                volume_id: file.volume_id,
+            }),
+            FileLocation::Device(locator) => Err(Error::not_ready(format!(
+                "{} is on a connected device, and a pick on a device cannot be developed yet",
+                locator.name()
+            ))),
+        }
+    }
+}
+
 /// Plan developing `files`, reading the catalog, the index and one stat per file: the files by
 /// event and moment, each event's proposed folder, and each file's volume, removability, copies
 /// and whether it is offline. The volumes it saw are kept in `volumes`, by identity.
@@ -190,6 +219,10 @@ pub(crate) fn plan(
     files: Vec<NamedFile>,
     volumes: &mut HashMap<VolumeId, Volume>,
 ) -> Result<Plan, Error> {
+    let files: Vec<DiskFile> = files
+        .into_iter()
+        .map(DiskFile::of)
+        .collect::<Result<_, _>>()?;
     // Every file the index lists in the planned files' folders, and the unlisted ones themselves.
     let mut folders = Vec::new();
     let mut unlisted = Vec::new();
@@ -276,7 +309,7 @@ pub(crate) fn plan(
         files: Vec::with_capacity(files.len()),
         events: Vec::new(),
     };
-    let mut named: Vec<Option<NamedFile>> = files.into_iter().map(Some).collect();
+    let mut named: Vec<Option<DiskFile>> = files.into_iter().map(Some).collect();
     for (event, _, file) in order {
         let group = &set.events[event];
         if plan.events.last().is_none_or(|last| last.id != group.id) {
@@ -546,7 +579,7 @@ impl Resolver<'_> {
         &mut self,
         index: &Connection,
         indexed: &[PathBuf],
-        file: NamedFile,
+        file: DiskFile,
         event: usize,
         pair: Option<PathBuf>,
     ) -> Result<PlannedFile, Error> {
@@ -558,7 +591,8 @@ impl Resolver<'_> {
         let present = found.is_some();
         let recorded_id = match &file.volume_id {
             Some(id) => Some(id.clone()),
-            None => library_rows::pick_at(self.catalog, &file.path)?.map(|pick| pick.volume_id),
+            None => library_rows::pick_at(self.catalog, &FileLocation::Disk(file.path.clone()))?
+                .map(|pick| pick.volume_id),
         };
         let recorded = match &recorded_id {
             Some(id) => self.recorded(id)?,
@@ -626,7 +660,10 @@ impl Resolver<'_> {
             .collect::<Result<_, _>>()?;
         let mut copies = Vec::new();
         for (copy, on) in found {
-            let copy = PathBuf::from(copy);
+            // A file of that name and length on a connected device is no copy on disk.
+            let FileLocation::Disk(copy) = FileLocation::stored(&copy) else {
+                continue;
+            };
             let Ok(on) = VolumeId::parse(on) else {
                 continue;
             };

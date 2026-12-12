@@ -7,8 +7,8 @@
 //! most [`MAX_LIBRARY_BATCH`] items, never split silently. Library changes sit beside each
 //! photograph's history, never inside it.
 use super::{
-    CatalogFolderId, CollectionId, EventId, FileId, FileSignature, LibraryChangeSeq, MergeId,
-    ViewQuery, VolumeId,
+    CatalogFolderId, CollectionId, EventId, FileId, FileLocation, FileSignature, LibraryChangeSeq,
+    MergeId, ViewQuery, VolumeId,
 };
 use crate::{AssetId, Error, JobId, MutationOutcome};
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,8 @@ pub const MAX_PICK_PAGE: usize = 5000;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pick {
-    pub path: PathBuf,
+    /// The picked file: its path, or its locator on a connected device.
+    pub path: FileLocation,
     pub signature: FileSignature,
     pub volume_id: VolumeId,
     pub actor: String,
@@ -129,7 +130,7 @@ pub struct LibraryChange {
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum LibraryItem {
     Pick {
-        path: PathBuf,
+        path: FileLocation,
     },
     AssetFolder {
         asset_id: AssetId,
@@ -195,7 +196,8 @@ impl LibraryItem {
     /// The row's `item_key`: what an intervening change to the same item is found by.
     pub fn key(&self) -> String {
         match self {
-            Self::Pick { path } | Self::IndexedFolder { path } => path.to_string_lossy().into(),
+            Self::Pick { path } => path.text().into_owned(),
+            Self::IndexedFolder { path } => path.to_string_lossy().into(),
             Self::AssetFolder { asset_id }
             | Self::AssetRemoval { asset_id }
             | Self::AssetSource { asset_id }
@@ -214,7 +216,9 @@ impl LibraryItem {
     pub fn from_row(kind: &str, key: &str) -> Result<Self, Error> {
         let path = || PathBuf::from(key);
         Ok(match kind {
-            "pick" => Self::Pick { path: path() },
+            "pick" => Self::Pick {
+                path: FileLocation::stored(key),
+            },
             "indexed-folder" => Self::IndexedFolder { path: path() },
             "asset-folder" => Self::AssetFolder {
                 asset_id: AssetId::parse(key)?,
@@ -879,7 +883,7 @@ pub struct BatchReport {
 pub struct PickPage {
     pub picks: Vec<Pick>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_after: Option<PathBuf>,
+    pub next_after: Option<FileLocation>,
 }
 
 /// What `folder.create` answers: the change and the folder it made. `deduplicated` repeats the

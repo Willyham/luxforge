@@ -3135,7 +3135,7 @@
           "default": null,
           "kind": "json",
           "name": "source",
-          "notes": "{kind: event, event_id}, {kind: folder, path, subfolders?}, {kind: card, volume_id}, {kind: all-photographs}, {kind: recently-developed, days?}, {kind: catalog-folder, folder_id, subfolders?}, {kind: collection, collection_id}, {kind: missing-originals} or {kind: removed}",
+          "notes": "{kind: event, event_id}, {kind: folder, path, subfolders?}, {kind: card, volume_id}, {kind: device, device_id}, {kind: all-photographs}, {kind: recently-developed, days?}, {kind: catalog-folder, folder_id, subfolders?}, {kind: collection, collection_id}, {kind: missing-originals} or {kind: removed}",
           "precision": null,
           "required": true,
           "step": null,
@@ -3539,6 +3539,14 @@
         "query"
       ],
       "reversible": true
+    },
+    "device.list": {
+      "mutates": false,
+      "notes": "{supported, devices: [{device: {id, name, kind: camera or phone}, state: ready, listing, locked or unavailable, part_reads, files?, cameras, hidden?: {count}}]}: the cameras and phones connected by cable, from what they last reported; device.id is the device_id index.refresh and browse.view take; files is what the last listing found, cameras the bodies its headers name (at most 16) and hidden.count the items it lists that Luxforge does not; supported is false, with no devices, where the platform has no backend or while the sources.devices flag is off",
+      "optional": {},
+      "parameters": [],
+      "read_only": true,
+      "required": []
     },
     "disk.folders": {
       "mutates": false,
@@ -6972,7 +6980,7 @@
           "default": null,
           "kind": "json",
           "name": "source",
-          "notes": "{kind: indexed-folder, path}, {kind: card, volume_id}, {kind: folder, path} or {kind: all-indexed}: what to list again",
+          "notes": "{kind: indexed-folder, path}, {kind: card, volume_id}, {kind: device, device_id}, {kind: folder, path} or {kind: all-indexed}: what to list again",
           "precision": null,
           "required": true,
           "step": null,

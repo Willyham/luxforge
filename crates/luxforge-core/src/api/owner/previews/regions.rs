@@ -229,7 +229,9 @@ fn plan(owner: &Owner, item: &PreviewItem) -> Result<(RegionSource, Option<Asset
             })?;
             Ok((
                 RegionSource::File {
-                    path: record.path,
+                    // A device file's region is read through its device, which this lane does
+                    // not do: refused here, before the lane is given anything to open.
+                    path: record.path.on_disk()?.to_path_buf(),
                     kind: record.kind,
                     signature: record.signature,
                 },

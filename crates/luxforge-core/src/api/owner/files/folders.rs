@@ -280,6 +280,7 @@ pub(in crate::api) fn index_refresh(
                 })
             })
         }
+        IndexSource::Device { device_id } => super::devices::refresh(owner, device_id, &origin),
         IndexSource::Card { volume_id } => {
             let known = queries::mounted(owner).get(&volume_id).and_then(|mounted| {
                 mounted

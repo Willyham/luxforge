@@ -514,6 +514,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                     json!("ai.analysis"),
                     json!("grain"),
                     json!("modules.manager"),
+                    json!("sources.devices"),
                     json!("proof.choice"),
                     json!("proof.number"),
                 ],

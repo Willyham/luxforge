@@ -22,6 +22,7 @@ use std::{
     thread::JoinHandle,
 };
 
+mod device_source;
 mod watching;
 
 fn call(owner: &OwnerHandle, client: ClientId, method: &str, params: Value) -> ApiResponse {

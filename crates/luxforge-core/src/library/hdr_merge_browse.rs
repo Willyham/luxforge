@@ -131,8 +131,8 @@ impl Scene {
             .iter()
             .enumerate()
             .map(|(at, path)| FileRecord {
-                path: path.clone(),
-                folder: self.bracket(),
+                path: path.clone().into(),
+                folder: self.bracket().into(),
                 name: path.file_name().unwrap().to_string_lossy().into_owned(),
                 volume_id: self.volume.clone(),
                 signature: FileSignature::of(&path.metadata().unwrap()),

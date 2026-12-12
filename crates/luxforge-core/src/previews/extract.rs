@@ -98,7 +98,7 @@ pub(crate) fn develop_instead(
         )));
     }
     let developed = develop(
-        &record.path,
+        record.path.on_disk()?,
         &record.signature,
         side,
         control.render_cancel(),
@@ -164,7 +164,9 @@ impl FileImages {
     /// `source-unavailable`; a RAW LibRaw cannot identify is `invalid-input`.
     pub(crate) fn open(record: &FileRecord, control: &JobControl) -> Result<Self, Error> {
         control.checkpoint()?;
-        let file = File::open(&record.path).map_err(|error| unavailable(record, error.kind()))?;
+        // A device file has no path to open: it is refused here, before any file system call.
+        let file = File::open(record.path.on_disk()?)
+            .map_err(|error| unavailable(record, error.kind()))?;
         match record.kind {
             // The index lists files, never a derived photograph, whose camera-preview task ends
             // before it opens anything (`camera.rs`).
@@ -317,8 +319,7 @@ impl FileImages {
                     if error.kind == ErrorKind::FileAccess {
                         Error::source_unavailable(format!(
                             "{} cannot be read: {}",
-                            record.path.display(),
-                            error.detail
+                            record.path, error.detail
                         ))
                     } else {
                         error
@@ -406,10 +407,7 @@ fn refusal(format: PreviewFormat) -> &'static str {
 
 /// The file cannot be read now: gone, on an unmounted volume, or refused.
 fn unavailable(record: &FileRecord, kind: std::io::ErrorKind) -> Error {
-    Error::source_unavailable(format!(
-        "{} is not available: {kind}",
-        record.path.display()
-    ))
+    Error::source_unavailable(format!("{} is not available: {kind}", record.path))
 }
 
 /// What a RAW read's failure means for a task: a stopped read is the task's cancellation, a read
@@ -420,7 +418,7 @@ fn raw_failure(record: &FileRecord, error: RawError, control: &JobControl) -> Er
     match error {
         RawError::Cancelled => control.cancelled_error(),
         RawError::Io { .. } => {
-            Error::source_unavailable(format!("{} cannot be read: {error}", record.path.display()))
+            Error::source_unavailable(format!("{} cannot be read: {error}", record.path))
         }
         error => raw_error(error),
     }

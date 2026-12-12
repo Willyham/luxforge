@@ -27,7 +27,7 @@ use crate::{
     AssetId, AssetRecord, EditorService, Error,
     catalog_types::{
         AssetSourceValue, AvailabilityRow, CaptureTime, CatalogFolderId, DevelopOutcome,
-        DevelopedPick, FileAvailability, ItemFailure, LibraryItem, LocalDay,
+        DevelopedPick, FileAvailability, FileLocation, ItemFailure, LibraryItem, LocalDay,
     },
     editor::{
         NewAsset, NewPhotograph, ReadOriginal, insert_photograph, source_signature, upsert_volume,
@@ -439,7 +439,7 @@ pub(crate) fn write(
         }
         changes.push((
             LibraryItem::Pick {
-                path: decided.developed.pick.clone(),
+                path: FileLocation::Disk(decided.developed.pick.clone()),
             },
             Desired::Value(None),
         ));

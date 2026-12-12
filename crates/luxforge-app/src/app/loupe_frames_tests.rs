@@ -470,8 +470,8 @@ fn loupe_frames_a_real_owner_answers_and_the_tier_is_decoded() {
     let mut seeder = IndexSeeder::create(&catalog, &catalog_id).expect("an index");
     let files = seeder
         .files(&[FileRecord {
-            path: path.clone(),
-            folder: photos.clone(),
+            path: path.clone().into(),
+            folder: photos.clone().into(),
             name: "A.JPG".into(),
             volume_id: VolumeId::parse("volume-0123456789").unwrap(),
             signature: FileSignature::of(&fs::metadata(&path).unwrap()),

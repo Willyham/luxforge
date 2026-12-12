@@ -576,7 +576,7 @@ fn browse_a_raw_and_its_jpeg_show_as_one_row() {
             "INSERT INTO picks (path, byte_len, modified_ns, volume_id, actor, request_id, picked_ms)
              VALUES (?1, ?2, ?3, ?4, 'test', 'pick', 1)",
             rusqlite::params![
-                jpeg.record.path.to_str().unwrap(),
+                jpeg.record.path.text(),
                 jpeg.record.signature.len as i64,
                 jpeg.record.signature.modified_ns,
                 jpeg.record.volume_id.as_str(),
@@ -648,7 +648,7 @@ fn browse_a_files_copy_shows_as_its_row() {
             "INSERT INTO picks (path, byte_len, modified_ns, volume_id, actor, request_id, picked_ms)
              VALUES (?1, ?2, ?3, ?4, 'test', 'pick', 1)",
             rusqlite::params![
-                copy.record.path.to_str().unwrap(),
+                copy.record.path.text(),
                 copy.record.signature.len as i64,
                 copy.record.signature.modified_ns,
                 copy.record.volume_id.as_str(),
@@ -1635,7 +1635,7 @@ fn browse_events_follow_the_index_revision() {
             .file(&format!("{}/L1000003.JPG", testing::LAKE))
             .record
             .clone();
-        record.path = PathBuf::from(testing::LAKE).join("L1000005.JPG");
+        record.path = PathBuf::from(testing::LAKE).join("L1000005.JPG").into();
         record.name = "L1000005.JPG".into();
         crate::index::upsert_file(&tx, &record).unwrap();
         tx.commit().unwrap();
@@ -1976,7 +1976,7 @@ fn browse_works_at_the_design_scale() {
             let folder = format!("{root}/{:03}", n / 500);
             let name = format!("DSC_{n:05}.NEF");
             FileRecord {
-                path: PathBuf::from(&folder).join(&name),
+                path: PathBuf::from(&folder).join(&name).into(),
                 folder: folder.into(),
                 name,
                 volume_id: ssd.clone(),

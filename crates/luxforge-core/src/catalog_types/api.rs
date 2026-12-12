@@ -43,7 +43,7 @@ host_params! {
 host_params! {
     /// `index.refresh`.
     pub(crate) struct IndexRefresh {
-        source: IndexSource = json("{kind: indexed-folder, path}, {kind: card, volume_id}, {kind: folder, path} or {kind: all-indexed}: what to list again"),
+        source: IndexSource = json("{kind: indexed-folder, path}, {kind: card, volume_id}, {kind: device, device_id}, {kind: folder, path} or {kind: all-indexed}: what to list again"),
     }
 }
 
@@ -451,7 +451,7 @@ host_params! {
 host_params! {
     /// `browse.view`: a [`ViewQuery`] as fields.
     pub(crate) struct BrowseView {
-        source: ViewSource = json("{kind: event, event_id}, {kind: folder, path, subfolders?}, {kind: card, volume_id}, {kind: all-photographs}, {kind: recently-developed, days?}, {kind: catalog-folder, folder_id, subfolders?}, {kind: collection, collection_id}, {kind: missing-originals} or {kind: removed}"),
+        source: ViewSource = json("{kind: event, event_id}, {kind: folder, path, subfolders?}, {kind: card, volume_id}, {kind: device, device_id}, {kind: all-photographs}, {kind: recently-developed, days?}, {kind: catalog-folder, folder_id, subfolders?}, {kind: collection, collection_id}, {kind: missing-originals} or {kind: removed}"),
         filter: Option<ViewFilter> = json("{text?, picked?, without_pick?, cameras?, lenses?, kinds?, edited?, dates?: {from, to}, places?}"),
         sort: Option<ViewSort> = json("{key: capture-time | date-developed | file-name | last-edited, descending?}"),
         grouping: Option<Grouping> = enumeration(Grouping::ALL.map(Grouping::as_str)).default("day-camera-moment"),
@@ -583,6 +583,12 @@ mod contract_table {
             "Cards",
             &[ResourceLimit, CatalogError],
             "mounted volumes with a DCIM folder",
+        ),
+        method::<NoParams>(
+            "device.list",
+            "DeviceList",
+            &[ResourceLimit, CatalogError],
+            "the cameras and phones connected by cable, each with its state and what its last listing found; none while the sources.devices flag is off",
         ),
         method::<IndexRefresh>(
             "index.refresh",

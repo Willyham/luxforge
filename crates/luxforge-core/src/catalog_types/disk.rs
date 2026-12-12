@@ -4,7 +4,7 @@
 //! None of it is Luxforge's to keep except the list of indexed folders and the volumes that picks
 //! and photographs live on, which the catalog records (`volumes`, `indexed_folders`); the rest is
 //! the index's cache.
-use super::{FileSignature, HeaderMetadata, VolumeId};
+use super::{FileLocation, FileSignature, HeaderMetadata, VolumeId};
 use crate::SourceTag;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -40,6 +40,74 @@ pub struct Card {
     /// How many events its files fall into, once organized.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub events: Option<u32>,
+}
+
+/// A connected camera or phone, as `device.list` names it. `id` is its volume: the same each time
+/// the device is connected, and what `index.refresh` and `browse.view` take as `device_id`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectedDevice {
+    pub id: VolumeId,
+    /// As the device names itself.
+    pub name: String,
+    pub kind: ConnectedKind,
+}
+
+/// What kind of device a connected one is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ConnectedKind {
+    Camera,
+    Phone,
+}
+
+/// What a connected device is doing or can do now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeviceState {
+    /// Connected and unlocked: its files can be listed and read.
+    Ready,
+    /// An `index-refresh` job is listing it, or waits to.
+    Listing,
+    /// Connected, but locked: nothing can be listed or read until the person unlocks it.
+    Locked,
+    /// Connected, but its last listing failed on the device.
+    Unavailable,
+}
+
+/// The items a device lists that the index does not: other kinds of file, and hidden ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HiddenItems {
+    pub count: u32,
+}
+
+/// One connected device, as `device.list` answers it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceEntry {
+    pub device: ConnectedDevice,
+    pub state: DeviceState,
+    /// Whether the device reads parts of files; true until a listing has found that it does not.
+    pub part_reads: bool,
+    /// Supported files listed, once the device has been listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<u32>,
+    /// The bodies' labels, once their headers have been read.
+    #[serde(default)]
+    pub cameras: Vec<String>,
+    /// What the last listing left out, when it left anything out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<HiddenItems>,
+}
+
+/// What `device.list` answers. `supported` is false where the platform has no backend for
+/// connected devices, and while they are turned off.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceList {
+    pub supported: bool,
+    pub devices: Vec<DeviceEntry>,
 }
 
 /// What `card.list` answers.
@@ -176,17 +244,42 @@ pub struct IndexReport {
     /// are listed again or removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<PathBuf>,
+    /// The connected device listed, when the job lists one; `roots` then names no folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<VolumeId>,
+    /// Files listed whose headers were not read and stay pending, and why: a device that does
+    /// not read parts of files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers_pending: Option<HeadersPending>,
 }
 
-/// What `index.refresh` lists again: one indexed folder, a card, any folder being browsed, or every
-/// indexed folder.
+/// Headers a listing left unread ([`IndexReport::headers_pending`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HeadersPending {
+    pub count: u32,
+    pub reason: String,
+}
+
+/// What `index.refresh` lists again: one indexed folder, a card, any folder being browsed, every
+/// indexed folder, or a connected device.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum IndexSource {
-    IndexedFolder { path: PathBuf },
-    Card { volume_id: VolumeId },
-    Folder { path: PathBuf },
+    IndexedFolder {
+        path: PathBuf,
+    },
+    Card {
+        volume_id: VolumeId,
+    },
+    Folder {
+        path: PathBuf,
+    },
     AllIndexed,
+    /// A connected camera or phone, by the identity `device.list` gives it.
+    Device {
+        device_id: VolumeId,
+    },
 }
 
 /// What the index knows of one file's header (`files.header_state`).
@@ -224,9 +317,10 @@ impl HeaderState {
 /// header says.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileRecord {
-    pub path: PathBuf,
-    /// The directory it is in.
-    pub folder: PathBuf,
+    /// Where it is: a path on disk, or a locator on a connected device.
+    pub path: FileLocation,
+    /// The directory it is in, or its folder on the device.
+    pub folder: FileLocation,
     /// Its file name.
     pub name: String,
     pub volume_id: VolumeId,
@@ -265,6 +359,9 @@ pub enum RootKind {
     Card,
     /// A folder opened from On disk: listed while it is browsed, in no event.
     Browsed,
+    /// A connected camera or phone: organized into events, listed again when it connects. Its
+    /// root is the device itself, named by a locator and never by a path.
+    Device,
 }
 
 impl RootKind {
@@ -273,11 +370,12 @@ impl RootKind {
             Self::Indexed => "indexed",
             Self::Card => "card",
             Self::Browsed => "browsed",
+            Self::Device => "device",
         }
     }
 
     pub fn parse(value: &str) -> Option<Self> {
-        [Self::Indexed, Self::Card, Self::Browsed]
+        [Self::Indexed, Self::Card, Self::Browsed, Self::Device]
             .into_iter()
             .find(|kind| kind.as_str() == value)
     }
