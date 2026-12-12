@@ -584,6 +584,12 @@ mod contract_table {
             &[ResourceLimit, CatalogError],
             "mounted volumes with a DCIM folder",
         ),
+        method::<NoParams>(
+            "device.list",
+            "DeviceList",
+            &[ResourceLimit, CatalogError],
+            "cameras and phones connected by cable",
+        ),
         method::<IndexRefresh>(
             "index.refresh",
             "IndexReport",
