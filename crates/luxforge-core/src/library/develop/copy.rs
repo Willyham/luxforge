@@ -8,7 +8,11 @@
 //!   destination folder while their SHA-256 is computed, flushed, read back and compared with that
 //!   hash, given the source's modification time, then put in place under a name nothing else has.
 //!   A copy that does not verify is deleted (`read-error`). The source is any reader: a card's
-//!   file, the bytes a Develop already read of it, or a device's file.
+//!   file, or the bytes a Develop already read of it.
+//! - **From a device** ([`Staged`], [`CopyBytes::Fetched`]). A camera's file has no reader on this
+//!   thread: the device's own thread fetches it whole into a staged file under the originals
+//!   folder, named as a temporary copy is. That file then is the temporary copy: flushed, read
+//!   back and compared with the hash of what was read of it, and put in place, as any other.
 //! - **Names.** A file already there with the same name and the same bytes is used as it is. One
 //!   with the same name and other bytes is never replaced: the copy takes the next free suffix
 //!   (`DSCF0001-2.RAF`).
@@ -67,12 +71,21 @@ pub(crate) fn originals_of(folder: &Path) -> Option<&Path> {
     }
 }
 
+/// How a copy's bytes reach the destination.
+pub(crate) enum CopyBytes<'a> {
+    /// Streamed from this reader into a temporary file in the destination folder.
+    Read(&'a mut dyn Read),
+    /// Already written to this file on the destination's volume ([`Staged`]), which becomes the
+    /// copy or is removed.
+    Fetched(&'a Path),
+}
+
 /// Where a copy's bytes come from.
 pub(crate) struct CopySource<'a> {
     /// The file's name, which the copy takes.
     pub name: &'a OsStr,
-    pub reader: &'a mut dyn Read,
-    /// How many bytes the reader must give.
+    pub bytes: CopyBytes<'a>,
+    /// How many bytes the source must give.
     pub len: u64,
     /// The source's modification time, which the copy is given.
     pub modified: Option<SystemTime>,
@@ -115,8 +128,18 @@ pub(crate) fn store(
             written: false,
         });
     }
-    let mut temporary = Temporary::create(dir, source.name).map_err(unwritable)?;
-    let streamed = temporary.fill(source.reader, source.len, control, pause)?;
+    let (mut temporary, streamed) = match source.bytes {
+        CopyBytes::Read(reader) => {
+            let mut temporary = Temporary::create(dir, source.name).map_err(unwritable)?;
+            let streamed = temporary.fill(reader, source.len, control, pause)?;
+            (temporary, streamed)
+        }
+        CopyBytes::Fetched(staged) => {
+            let temporary = Temporary::adopt(staged)?;
+            let streamed = temporary.settle(source.len, source.fingerprint, control)?;
+            (temporary, streamed)
+        }
+    };
     pause(Phase::Copied);
     let stored = digest(&temporary.path, control)?;
     if stored != streamed || source.fingerprint.is_some_and(|known| known != stored) {
@@ -329,6 +352,45 @@ impl Temporary {
         Ok(format!("{:x}", hash.finalize()))
     }
 
+    /// The file a device's fetch wrote at `staged`, taken as the temporary copy.
+    fn adopt(staged: &Path) -> Result<Self, Error> {
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(staged)
+            .map_err(|error| {
+                file_error(format!("cannot read {}", staged.display()), error.kind())
+            })?;
+        Ok(Self {
+            path: staged.to_path_buf(),
+            file,
+            placed: false,
+        })
+    }
+
+    /// Flush a fetched file, which must hold `len` bytes, and answer the SHA-256 it is held to:
+    /// `fingerprint`, when its bytes were already read and hashed, else its own.
+    fn settle(
+        &self,
+        len: u64,
+        fingerprint: Option<&str>,
+        control: &JobControl,
+    ) -> Result<String, Error> {
+        let path = &self.path;
+        let unwritable =
+            |error: io::Error| file_error(format!("cannot write {}", path.display()), error.kind());
+        if self.file.metadata().map_err(unwritable)?.len() != len {
+            return Err(Error::conflict(
+                "the file changed while it was being copied",
+            ));
+        }
+        flush(&self.file).map_err(unwritable)?;
+        match fingerprint {
+            Some(fingerprint) => Ok(fingerprint.to_owned()),
+            None => digest(path, control),
+        }
+    }
+
     /// The file is in place under its own name: nothing is left to remove but the temporary name,
     /// which [`place`] already took away.
     fn placed(&mut self) {
@@ -341,6 +403,38 @@ impl Drop for Temporary {
         if !self.placed {
             let _ = fs::remove_file(&self.path);
         }
+    }
+}
+
+/// Where a device's fetch writes a whole file before it is copied or compared: a name under
+/// `root` that nothing has, hidden and ending as a temporary copy's does. The file there is
+/// removed when this is dropped, unless [`store`] put it in place.
+pub(crate) struct Staged {
+    path: PathBuf,
+}
+
+impl Staged {
+    /// A name for a fetch of the file `name` under `root`, made when it is not there.
+    pub(crate) fn new(root: &Path, name: &OsStr) -> Result<Self, Error> {
+        fs::create_dir_all(root).map_err(|error| {
+            file_error(format!("cannot copy into {}", root.display()), error.kind())
+        })?;
+        let mut staged = OsString::from(".");
+        staged.push(name);
+        staged.push(format!(".{}{TEMPORARY}", uuid::Uuid::new_v4().simple()));
+        Ok(Self {
+            path: root.join(staged),
+        })
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for Staged {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
     }
 }
 
@@ -412,7 +506,7 @@ mod tests {
             dir,
             CopySource {
                 name: OsStr::new(name),
-                reader: &mut Cursor::new(bytes),
+                bytes: CopyBytes::Read(&mut Cursor::new(bytes)),
                 len: bytes.len() as u64,
                 modified: None,
                 fingerprint: known.then_some(fingerprint.as_str()),
@@ -430,6 +524,47 @@ mod tests {
             .collect();
         names.sort();
         names
+    }
+
+    /// A file a device's fetch staged becomes the copy itself: held to the hash of what was read
+    /// of it, given its name and time, with the staged name gone. One that does not hold those
+    /// bytes is deleted, and one whose bytes are already in place is removed with its guard.
+    #[test]
+    fn device_develop_a_fetched_file_becomes_the_copy_or_is_removed() {
+        let root = temp_dir("copy-fetched");
+        let dir = root.join("2026").join("2026-09-12");
+        let fetched = |bytes: &[u8], held_to: &[u8]| {
+            let staged = Staged::new(&root, OsStr::new("a.jpg")).unwrap();
+            assert!(!staged.path().exists(), "a fetch needs a free name");
+            fs::write(staged.path(), bytes).unwrap();
+            let fingerprint = sha(held_to);
+            store(
+                &dir,
+                CopySource {
+                    name: OsStr::new("a.jpg"),
+                    bytes: CopyBytes::Fetched(staged.path()),
+                    len: bytes.len() as u64,
+                    modified: None,
+                    fingerprint: Some(&fingerprint),
+                },
+                &JobControl::new(),
+                &|_| {},
+            )
+        };
+        let stored = fetched(b"abc", b"abc").unwrap();
+        assert_eq!(stored.path, dir.join("a.jpg"));
+        assert!(stored.written);
+        assert_eq!(stored.fingerprint, sha(b"abc"));
+        assert_eq!(fs::read(&stored.path).unwrap(), b"abc");
+        // The same bytes again are the copy already there, and the staged file goes.
+        let again = fetched(b"abc", b"abc").unwrap();
+        assert_eq!((again.path, again.written), (dir.join("a.jpg"), false));
+        // Bytes that are not the ones read are refused and deleted.
+        let error = fetched(b"abd", b"abe").unwrap_err();
+        assert_eq!(error.kind, crate::ErrorKind::FileAccess);
+        assert_eq!(names(&dir), ["a.jpg"]);
+        assert_eq!(names(&root), ["2026"], "no staged file is left");
+        let _ = fs::remove_dir_all(&root);
     }
 
     /// A day's folder is its year and its date; no day is Undated.
@@ -460,7 +595,7 @@ mod tests {
             &dir,
             CopySource {
                 name: OsStr::new("DSCF0001.RAF"),
-                reader: &mut Cursor::new(b"one"),
+                bytes: CopyBytes::Read(&mut Cursor::new(b"one")),
                 len: 3,
                 modified: Some(modified),
                 fingerprint: None,
@@ -516,7 +651,7 @@ mod tests {
             &dir,
             CopySource {
                 name: OsStr::new("a.jpg"),
-                reader: &mut Cursor::new(b"abc"),
+                bytes: CopyBytes::Read(&mut Cursor::new(b"abc")),
                 len: 3,
                 modified: None,
                 fingerprint: None,
@@ -533,7 +668,7 @@ mod tests {
             &dir,
             CopySource {
                 name: OsStr::new("a.jpg"),
-                reader: &mut Cursor::new(b"abc"),
+                bytes: CopyBytes::Read(&mut Cursor::new(b"abc")),
                 len: 3,
                 modified: None,
                 fingerprint: Some(&wrong),
@@ -563,7 +698,7 @@ mod tests {
             &dir,
             CopySource {
                 name: OsStr::new("a.jpg"),
-                reader: &mut Cursor::new(&bytes),
+                bytes: CopyBytes::Read(&mut Cursor::new(&bytes)),
                 len: bytes.len() as u64,
                 modified: None,
                 fingerprint: None,
@@ -579,7 +714,7 @@ mod tests {
             &dir,
             CopySource {
                 name: OsStr::new("a.jpg"),
-                reader: &mut Cursor::new(b"ab"),
+                bytes: CopyBytes::Read(&mut Cursor::new(b"ab")),
                 len: 3,
                 modified: None,
                 fingerprint: None,

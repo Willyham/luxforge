@@ -5,10 +5,14 @@
 //! its length and its capture time. The catalog records nothing more for it, and nothing is read
 //! from the card or the copy. A copy that took a suffixed name beside another file is not matched.
 //!
-//! Only files on a removable volume the catalog records are looked up, in one indexed statement
-//! (`assets_by_file_name`), so a view of a folder on a fixed disk reads nothing here.
+//! A file on a connected camera or phone is matched the same way, from its index row alone: the
+//! device is asked for nothing.
+//!
+//! Only files on a removable volume the catalog records, and files on a device, are looked up, in
+//! one indexed statement (`assets_by_file_name`), so a view of a folder on a fixed disk reads
+//! nothing here.
 use super::{json_list, within};
-use crate::Error;
+use crate::{Error, catalog_types::DEVICE_SCHEME};
 use rusqlite::Connection;
 use std::collections::HashMap;
 
@@ -17,7 +21,8 @@ use std::collections::HashMap;
 type Key = (String, u64, Option<i64>);
 
 /// The removable volumes the catalog records, by mount point. A connected device's volume has no
-/// mount point and holds no path, so it is not among them.
+/// mount point and holds no path, so it is not among them: its files are known by their stored
+/// form instead.
 pub(super) struct Removable(Vec<String>);
 
 impl Removable {
@@ -32,9 +37,9 @@ impl Removable {
         Ok(Self(mounts))
     }
 
-    /// Whether the file at `path` is on one of them.
+    /// Whether the file the index stores as `path` is on one of them, or on a device.
     pub(super) fn holds(&self, path: &str) -> bool {
-        self.0.iter().any(|mount| within(path, mount))
+        path.starts_with(DEVICE_SCHEME) || self.0.iter().any(|mount| within(path, mount))
     }
 }
 

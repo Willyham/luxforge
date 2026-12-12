@@ -78,6 +78,30 @@ impl Connected {
     }
 }
 
+impl Connected {
+    /// The devices connected and unlocked now, each as its volume and the port's identifier for
+    /// it: what a Develop's picks on a device are there by, and are read through.
+    pub(in crate::api::owner) fn ready(&self) -> Vec<(Volume, luxforge_devices::DeviceId)> {
+        let now = now_ms();
+        self.now
+            .iter()
+            .flat_map(|report| &report.devices)
+            .filter(|device| !device.locked)
+            .map(|device| {
+                let volume = Volume {
+                    id: device_volume(device.id.as_str()),
+                    mount_point: Default::default(),
+                    label: device.name.clone(),
+                    removable: true,
+                    platform_id: None,
+                    last_seen_ms: now,
+                };
+                (volume, device.id.clone())
+            })
+            .collect()
+    }
+}
+
 /// Follow the connected devices when the flag is on, handing the lane the port once: whether the
 /// flag is on.
 pub(super) fn follow(owner: &mut Owner) -> bool {

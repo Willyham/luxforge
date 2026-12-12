@@ -590,8 +590,9 @@ pub struct DevelopInto {
     pub folder: FolderChoice,
 }
 
-/// Picks on a removable volume: how many, and how many have a file of the same name and size in an
-/// indexed folder (a copied card), which the develop job confirms by fingerprint before using it.
+/// Picks on a removable volume or a connected device: how many, and how many have a file of the
+/// same name and size in an indexed folder (a copied card), which the develop job confirms by
+/// fingerprint before using it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemovablePicks {
@@ -687,7 +688,8 @@ pub enum DevelopOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DevelopedPick {
-    pub path: PathBuf,
+    /// The pick: its path, or its locator on a connected device.
+    pub path: FileLocation,
     /// The file actually used: a verified copy in an indexed folder instead of a card's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used: Option<PathBuf>,
@@ -710,7 +712,8 @@ pub struct DevelopedPick {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ItemFailure {
-    pub path: PathBuf,
+    /// The pick: its path, or its locator on a connected device.
+    pub path: FileLocation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_id: Option<AssetId>,
     pub code: String,

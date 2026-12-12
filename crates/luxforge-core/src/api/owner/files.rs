@@ -220,6 +220,14 @@ impl FilesLane {
         self.devices.volumes()
     }
 
+    /// The devices connected and unlocked now, each with the port's identifier for it, from the
+    /// lane's last report: none while the `sources.devices` flag is off.
+    pub(super) fn ready_devices(
+        &self,
+    ) -> Vec<(crate::catalog_types::Volume, luxforge_devices::DeviceId)> {
+        self.devices.ready()
+    }
+
     /// A client left: its calls parked on the lane's threads are dropped. The lane's jobs belong
     /// to no client, so they run on.
     pub(super) fn disconnect(&mut self, client: ClientId) {

@@ -2293,3 +2293,7 @@ fn develop_picks_open_timing() {
 /// Copying on Develop, over this harness.
 #[path = "copy_on_develop_tests.rs"]
 mod copy_on_develop_tests;
+
+/// Developing picks from a connected device, over this harness and the scripted device port.
+#[path = "device_develop_tests.rs"]
+mod device_develop_tests;

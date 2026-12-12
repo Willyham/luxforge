@@ -16,10 +16,9 @@ use super::{
 use crate::{
     Error,
     catalog_types::{
-        CatalogFolderId, DevelopInto, DevelopPlan, EventId, EventSpan, FileId, FileLocation,
-        FileSignature, FolderChoice, FrameFacts, Grouping, LocalDay, MAX_LIBRARY_NAME, MomentId,
-        NoProbe, PlannedEvent, RemovableKind, RemovablePicks, Thresholds, ViewItem, Volume,
-        VolumeId,
+        CatalogFolderId, DevelopInto, DevelopPlan, EventId, EventSpan, FileLocation, FolderChoice,
+        FrameFacts, Grouping, LocalDay, MAX_LIBRARY_NAME, MomentId, NoProbe, PlannedEvent,
+        RemovableKind, RemovablePicks, Thresholds, ViewItem, Volume, VolumeId,
     },
     editor::library_rows,
     index::volume_of,
@@ -49,21 +48,26 @@ pub(crate) struct Plan {
 /// One file of a plan.
 #[derive(Clone, Debug, serde::Serialize)]
 pub(crate) struct PlannedFile {
-    /// Its path, as a pick names it.
-    pub path: PathBuf,
+    /// Where it is, as a pick names it: its path, or its locator on a connected device.
+    pub path: FileLocation,
     /// The event it is in: an index into [`Plan::events`].
     pub event: usize,
     /// The burst or bracket it is a frame of, which its photograph records.
     pub moment: Option<MomentId>,
-    /// The removable volume it is on, when it is on one.
+    /// The removable volume it is on, when it is on one: a card, or a connected device.
     pub removable: Option<VolumeId>,
     /// Files of its name and length in indexed folders on other, fixed volumes: the copies a card's
-    /// pick may be developed from, once one proves to hold its bytes. Only for a removable file.
+    /// or device's pick may be developed from, once one proves to hold its bytes. Only for a
+    /// removable file.
     pub copies: Vec<PathBuf>,
-    /// The label of its volume, when its file is not there because that volume is not connected.
+    /// The label of its volume, when its file is not there because that volume is not connected:
+    /// a card that is not mounted, or a device that is not connected or is locked.
     pub offline: Option<String>,
-    /// Its length, when it is there.
+    /// Its length, when it is there: the file's, or what the index lists for a device's.
     pub bytes: u64,
+    /// The modification time the index lists for a device's file, which its copy is given; a
+    /// file on disk gives its own as it is copied.
+    pub modified_ns: Option<i64>,
     /// The camera-local day the index says it was captured on, which names the folder a copy of
     /// it is planned for; its Develop reads the day from its header.
     pub day: Option<LocalDay>,
@@ -75,11 +79,19 @@ pub(crate) struct PlannedFile {
 /// The JPEG of a RAW+JPEG pair, which is copied with its RAW file and not developed.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub(crate) struct PairedJpeg {
-    pub path: PathBuf,
+    pub path: FileLocation,
     pub bytes: u64,
+    /// As [`PlannedFile::modified_ns`].
+    pub modified_ns: Option<i64>,
 }
 
 impl PlannedFile {
+    /// Whether it is on a connected camera or phone, which has no path: it is developed only
+    /// from a copy.
+    pub(crate) fn on_device(&self) -> bool {
+        self.path.device().is_some()
+    }
+
     /// The bytes a copy of it takes: its own and its paired JPEG's.
     pub(crate) fn copy_bytes(&self) -> u64 {
         self.bytes + self.pair.as_ref().map_or(0, |pair| pair.bytes)
@@ -134,7 +146,11 @@ impl Plan {
                                     || volume.to_string(),
                                     |known| known.label.clone(),
                                 ),
-                                kind: RemovableKind::Card,
+                                kind: if volume.is_device() {
+                                    RemovableKind::Device
+                                } else {
+                                    RemovableKind::Card
+                                },
                                 count: 0,
                                 with_copy: 0,
                                 bytes: 0,
@@ -182,47 +198,24 @@ impl Plan {
     }
 }
 
-/// A file a plan covers, which is on a file system: what [`NamedFile`] names, with a path.
-struct DiskFile {
-    path: PathBuf,
-    file_id: Option<FileId>,
-    signature: Option<FileSignature>,
-    volume_id: Option<VolumeId>,
+/// A location as the index's folder tables and frames key it: its stored text. A device file's
+/// is its locator's, which names nothing on a file system and is only ever compared.
+fn key(location: &FileLocation) -> PathBuf {
+    PathBuf::from(location.text().into_owned())
 }
 
-impl DiskFile {
-    /// The named file when it is on a file system. A file on a connected device is refused with
-    /// `not-ready` before anything is read: every step of a plan stats, reads or copies a path,
-    /// and a device file has none.
-    fn of(file: NamedFile) -> Result<Self, Error> {
-        match file.path {
-            FileLocation::Disk(path) => Ok(Self {
-                path,
-                file_id: file.file_id,
-                signature: file.signature,
-                volume_id: file.volume_id,
-            }),
-            FileLocation::Device(locator) => Err(Error::not_ready(format!(
-                "{} is on a connected device, and a pick on a device cannot be developed yet",
-                locator.name()
-            ))),
-        }
-    }
-}
-
-/// Plan developing `files`, reading the catalog, the index and one stat per file: the files by
-/// event and moment, each event's proposed folder, and each file's volume, removability, copies
-/// and whether it is offline. The volumes it saw are kept in `volumes`, by identity.
+/// Plan developing `files`, reading the catalog, the index and one stat per file on disk: the
+/// files by event and moment, each event's proposed folder, and each file's volume, removability,
+/// copies and whether it is offline. A file on a device is planned from the index alone — nothing
+/// is asked of the device — and is there when its device is one of `devices`, those connected and
+/// unlocked now. The volumes it saw are kept in `volumes`, by identity.
 pub(crate) fn plan(
     catalog: &Connection,
     index: &Connection,
     files: Vec<NamedFile>,
     volumes: &mut HashMap<VolumeId, Volume>,
+    devices: &[Volume],
 ) -> Result<Plan, Error> {
-    let files: Vec<DiskFile> = files
-        .into_iter()
-        .map(DiskFile::of)
-        .collect::<Result<_, _>>()?;
     // Every file the index lists in the planned files' folders, and the unlisted ones themselves.
     let mut folders = Vec::new();
     let mut unlisted = Vec::new();
@@ -230,12 +223,12 @@ pub(crate) fn plan(
     for file in &files {
         match file.file_id {
             Some(id) => {
-                folders.push(parent(&file.path).to_path_buf());
+                folders.push(key(&file.path.parent()));
                 items.push(ViewItem::File(id));
             }
             None => {
                 items.push(unlisted_item(unlisted.len()));
-                unlisted.push(file.path.clone());
+                unlisted.push(key(&file.path));
             }
         }
     }
@@ -248,7 +241,7 @@ pub(crate) fn plan(
     if !missing.is_empty() {
         for at in missing {
             items[at] = unlisted_item(unlisted.len());
-            unlisted.push(files[at].path.clone());
+            unlisted.push(key(&files[at].path));
         }
         frames = frames::frames(index, &folders, &unlisted)?;
     }
@@ -303,13 +296,14 @@ pub(crate) fn plan(
     let mut resolver = Resolver {
         catalog,
         volumes,
+        devices,
         folders: HashMap::new(),
     };
     let mut plan = Plan {
         files: Vec::with_capacity(files.len()),
         events: Vec::new(),
     };
-    let mut named: Vec<Option<DiskFile>> = files.into_iter().map(Some).collect();
+    let mut named: Vec<Option<NamedFile>> = files.into_iter().map(Some).collect();
     for (event, _, file) in order {
         let group = &set.events[event];
         if plan.events.last().is_none_or(|last| last.id != group.id) {
@@ -349,7 +343,7 @@ pub(crate) fn plan(
             .get(&items[file])
             .map(|&jpeg| &frames.frames[jpeg])
             .filter(|jpeg| !planned.contains(&jpeg.item))
-            .map(|jpeg| frames.path(jpeg));
+            .map(|jpeg| FileLocation::from(frames.path(jpeg)));
         let resolved = resolver.file(index, &indexed, named, plan.events.len() - 1, pair)?;
         let moment = moments.get(&items[file]).cloned();
         plan.files.push(PlannedFile {
@@ -524,6 +518,8 @@ pub(crate) fn parent(path: &Path) -> &Path {
 struct Resolver<'a> {
     catalog: &'a Connection,
     volumes: &'a mut HashMap<VolumeId, Volume>,
+    /// The devices connected and unlocked now.
+    devices: &'a [Volume],
     folders: HashMap<PathBuf, Option<Volume>>,
 }
 
@@ -579,20 +575,19 @@ impl Resolver<'_> {
         &mut self,
         index: &Connection,
         indexed: &[PathBuf],
-        file: DiskFile,
+        file: NamedFile,
         event: usize,
-        pair: Option<PathBuf>,
+        pair: Option<FileLocation>,
     ) -> Result<PlannedFile, Error> {
-        let found = file
-            .path
-            .metadata()
-            .ok()
-            .filter(|metadata| metadata.is_file());
+        let path = match &file.path {
+            FileLocation::Disk(path) => path.clone(),
+            FileLocation::Device(_) => return self.device_file(index, indexed, file, event, pair),
+        };
+        let found = path.metadata().ok().filter(|metadata| metadata.is_file());
         let present = found.is_some();
         let recorded_id = match &file.volume_id {
             Some(id) => Some(id.clone()),
-            None => library_rows::pick_at(self.catalog, &FileLocation::Disk(file.path.clone()))?
-                .map(|pick| pick.volume_id),
+            None => library_rows::pick_at(self.catalog, &file.path)?.map(|pick| pick.volume_id),
         };
         let recorded = match &recorded_id {
             Some(id) => self.recorded(id)?,
@@ -600,7 +595,7 @@ impl Resolver<'_> {
         };
         let volume = match recorded {
             Some(volume) => Some(volume),
-            None if present => self.mounted_at(parent(&file.path)),
+            None if present => self.mounted_at(parent(&path)),
             None => None,
         };
         let offline = match &volume {
@@ -611,16 +606,26 @@ impl Resolver<'_> {
             .as_ref()
             .filter(|volume| volume.removable && offline.is_none())
             .map(|volume| volume.id.clone());
-        let copies = match (&removable, &file.signature) {
-            (Some(volume), Some(signature)) => {
-                self.copies(index, indexed, &file.path, signature.len, volume)?
-            }
+        let copies = match (&removable, &file.signature, path.file_name()) {
+            (Some(volume), Some(signature), Some(name)) => self.copies(
+                index,
+                indexed,
+                &name.to_string_lossy(),
+                Some(&path),
+                signature.len,
+                volume,
+            )?,
             _ => Vec::new(),
         };
         // Only a removable file's JPEG is copied with it, so only it is looked at.
-        let pair = pair.filter(|_| removable.is_some()).and_then(|path| {
-            let bytes = path.metadata().ok().filter(|found| found.is_file())?.len();
-            Some(PairedJpeg { path, bytes })
+        let pair = pair.filter(|_| removable.is_some()).and_then(|pair| {
+            let found = pair.disk()?.metadata().ok()?;
+            let bytes = Some(found.len()).filter(|_| found.is_file())?;
+            Some(PairedJpeg {
+                path: pair,
+                bytes,
+                modified_ns: None,
+            })
         });
         Ok(PlannedFile {
             path: file.path,
@@ -630,33 +635,100 @@ impl Resolver<'_> {
             copies,
             offline,
             bytes: found.map_or(0, |found| found.len()),
+            modified_ns: None,
             day: None,
             pair,
         })
     }
 
-    /// The files the index lists with the name and length of the file at `path`, in an indexed
-    /// folder, on a volume other than `volume` that is not removable: a card's copies. One indexed
-    /// query (`files_by_name_and_length`).
+    /// One file of the plan on a device, from the index and the catalog alone: its volume is its
+    /// device's, removable; it is there when the device is connected and unlocked now, and is
+    /// otherwise offline, under the name the catalog recorded for the device; its length and
+    /// modification time are what the index lists, or what its pick recorded; and its copies and
+    /// its paired JPEG, also a file of the device, are found as a card's are.
+    fn device_file(
+        &mut self,
+        index: &Connection,
+        indexed: &[PathBuf],
+        file: NamedFile,
+        event: usize,
+        pair: Option<FileLocation>,
+    ) -> Result<PlannedFile, Error> {
+        let Some(device) = file.path.device().map(|locator| locator.device().clone()) else {
+            return Err(Error::internal("a device file has a locator"));
+        };
+        let connected = self.devices.iter().find(|volume| volume.id == device);
+        let offline = match connected {
+            Some(volume) => {
+                // The name the device has now, over the one it was recorded with.
+                self.volumes.insert(device.clone(), volume.clone());
+                None
+            }
+            None => Some(
+                self.recorded(&device)?
+                    .map_or_else(|| device.to_string(), |volume| volume.label),
+            ),
+        };
+        let signature = match file.signature {
+            Some(signature) => Some(signature),
+            None => library_rows::pick_at(self.catalog, &file.path)?.map(|pick| pick.signature),
+        };
+        let removable = offline.is_none().then(|| device.clone());
+        let copies = match (&removable, &signature, file.path.file_name()) {
+            (Some(volume), Some(signature), Some(name)) => {
+                self.copies(index, indexed, &name, None, signature.len, volume)?
+            }
+            _ => Vec::new(),
+        };
+        let pair = match pair.filter(|_| removable.is_some()) {
+            Some(pair) => index
+                .prepare_cached("SELECT byte_len, modified_ns FROM files WHERE path = ?1")?
+                .query_row([pair.text()], |row| {
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+                })
+                .optional()?
+                .map(|(bytes, modified_ns)| PairedJpeg {
+                    path: pair,
+                    bytes: bytes.max(0) as u64,
+                    modified_ns: Some(modified_ns),
+                }),
+            None => None,
+        };
+        Ok(PlannedFile {
+            path: file.path,
+            event,
+            moment: None,
+            removable,
+            copies,
+            bytes: signature
+                .filter(|_| offline.is_none())
+                .map_or(0, |signature| signature.len),
+            modified_ns: signature.map(|signature| signature.modified_ns),
+            offline,
+            day: None,
+            pair,
+        })
+    }
+
+    /// The files the index lists with the name `name` and the length `len`, in an indexed folder,
+    /// on a volume other than `volume` that is not removable, and not the file `at` itself: a
+    /// card's or a device's copies. One indexed query (`files_by_name_and_length`).
     fn copies(
         &mut self,
         index: &Connection,
         indexed: &[PathBuf],
-        path: &Path,
+        name: &str,
+        at: Option<&Path>,
         len: u64,
         volume: &VolumeId,
     ) -> Result<Vec<PathBuf>, Error> {
-        let Some(name) = path.file_name() else {
-            return Ok(Vec::new());
-        };
         let found: Vec<(String, String)> = index
             .prepare_cached(
                 "SELECT path, volume_id FROM files WHERE name = ?1 AND byte_len = ?2 ORDER BY path",
             )?
-            .query_map(
-                rusqlite::params![name.to_string_lossy(), len as i64],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?
+            .query_map(rusqlite::params![name, len as i64], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
             .collect::<Result<_, _>>()?;
         let mut copies = Vec::new();
         for (copy, on) in found {
@@ -667,7 +739,7 @@ impl Resolver<'_> {
             let Ok(on) = VolumeId::parse(on) else {
                 continue;
             };
-            if copy == path
+            if at == Some(copy.as_path())
                 || on == *volume
                 || !indexed.iter().any(|folder| copy.starts_with(folder))
                 || self.recorded(&on)?.is_some_and(|known| known.removable)

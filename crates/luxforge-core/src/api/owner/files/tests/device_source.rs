@@ -563,7 +563,7 @@ fn device_source_locator_never_reaches_a_filesystem_open() {
     );
     assert_eq!(code, "source-unavailable", "{message}");
 
-    // A pick on it lives in the catalog's own columns, by its locator; Develop refuses it whole.
+    // A pick on it lives in the catalog's own columns, by its locator.
     fixture.ok(
         "pick.set",
         json!({
@@ -581,13 +581,15 @@ fn device_source_locator_never_reaches_a_filesystem_open() {
             .all(|listed| listed["volume"]["id"] != device_id.as_str()),
         "{volumes}"
     );
-    let (code, message) = refused(
-        fixture.owner(),
-        fixture.client,
+    // A plan of it is made from the index alone, as a device's pick.
+    let plan = fixture.ok(
         "pick.plan",
         json!({"targets": {"kind": "files", "file_ids": [file.0]}}),
     );
-    assert_eq!(code, "not-ready", "{message}");
+    assert_eq!(
+        plan["events"][0]["removable"][0]["kind"], "device",
+        "{plan}"
+    );
     // Nothing above asked the device for anything either.
     assert_eq!(devices.requests(), []);
 

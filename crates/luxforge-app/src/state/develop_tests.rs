@@ -423,7 +423,7 @@ fn develop_copy_confirmation_always_copies_a_cameras_picks() {
 
 fn developed(name: &str, asset: &AssetId, used: Option<&str>) -> DevelopedPick {
     DevelopedPick {
-        path: PathBuf::from(format!("/Volumes/CARD/DCIM/{name}")),
+        path: PathBuf::from(format!("/Volumes/CARD/DCIM/{name}")).into(),
         used: used.map(PathBuf::from),
         copied_to: None,
         asset_id: asset.clone(),

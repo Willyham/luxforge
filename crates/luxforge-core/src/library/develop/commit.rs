@@ -40,10 +40,7 @@ use crate::{
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::json;
-use std::{
-    collections::HashMap,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashMap, path::Path};
 
 /// What one developed file becomes.
 #[derive(Debug)]
@@ -439,7 +436,7 @@ pub(crate) fn write(
         }
         changes.push((
             LibraryItem::Pick {
-                path: FileLocation::Disk(decided.developed.pick.clone()),
+                path: decided.developed.pick.clone(),
             },
             Desired::Value(None),
         ));
@@ -455,10 +452,10 @@ fn label(decided: &[Decided]) -> String {
     match decided {
         [one] => format!(
             "Developed {}",
-            one.developed.pick.file_name().map_or_else(
-                || one.developed.pick.display().to_string(),
-                |name| name.to_string_lossy().into_owned()
-            )
+            one.developed
+                .pick
+                .file_name()
+                .map_or_else(|| one.developed.pick.to_string(), |name| name.into_owned())
         ),
         many => format!("Developed {}", many.len()),
     }
@@ -467,7 +464,7 @@ fn label(decided: &[Decided]) -> String {
 /// A developed file the owner refused to commit, with why.
 #[derive(Debug)]
 pub(crate) struct Refused {
-    pub pick: PathBuf,
+    pub pick: FileLocation,
     pub asset: Option<AssetId>,
     pub error: Error,
 }
@@ -480,9 +477,9 @@ impl Refused {
 }
 
 /// A pick a Develop did not bring in, as its report lists it.
-pub(crate) fn failure(path: &Path, asset: Option<&AssetId>, error: &Error) -> ItemFailure {
+pub(crate) fn failure(path: &FileLocation, asset: Option<&AssetId>, error: &Error) -> ItemFailure {
     ItemFailure {
-        path: path.to_path_buf(),
+        path: path.clone(),
         asset_id: asset.cloned(),
         code: error.kind.code().to_owned(),
         message: error.detail.clone(),

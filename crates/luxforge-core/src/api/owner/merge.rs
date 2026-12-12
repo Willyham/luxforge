@@ -886,7 +886,8 @@ fn proposal(owner: &Owner, inputs: &[Named], reference: Option<usize>) -> Result
         .collect();
     let mut volumes = HashMap::new();
     let index = owner.service.index()?;
-    let plan = develop::plan(catalog, index.connection(), files, &mut volumes)?;
+    // A merge's inputs are on disk, so no device is asked after.
+    let plan = develop::plan(catalog, index.connection(), files, &mut volumes, &[])?;
     drop(index);
     let at = reference
         .filter(|&at| at < inputs.len())
