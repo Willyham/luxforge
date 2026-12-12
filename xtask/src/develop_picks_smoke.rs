@@ -993,7 +993,7 @@ mod tests {
         let expected = json!({"card": "/Volumes/NIKON Z 8/DCIM", "count": 20});
         let plan = plan(&expected).unwrap();
         plan.validate().unwrap();
-        assert_eq!(plan.len(), 18);
+        assert_eq!(plan.len(), 19);
         assert!(plan.scripted());
     }
 }
