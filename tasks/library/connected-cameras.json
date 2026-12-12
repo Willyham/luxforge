@@ -291,7 +291,7 @@
     {
       "id": "TASK-005",
       "description": "Read previews from a device: the thumbnail stage, embedded and loupe tiers over ranged reads, the spool, the 100% region and the device read queue.",
-      "status": "in_progress",
+      "status": "completed",
       "dependencies": [
         "TASK-004"
       ],
@@ -353,7 +353,7 @@
     {
       "id": "TASK-006",
       "description": "Develop picks from a device: copy through the port into the originals folder with the copy engine, the refusal rule, and the In the catalog mark.",
-      "status": "in_progress",
+      "status": "completed",
       "dependencies": [
         "TASK-002",
         "TASK-004"
@@ -408,7 +408,7 @@
     {
       "id": "TASK-007",
       "description": "Show connected devices in Select: the Cameras and cards section, the connection notice, locked and whole-file states, hidden-item counts, and Develop's confirmation for a device.",
-      "status": "pending",
+      "status": "in_progress",
       "dependencies": [
         "TASK-003",
         "TASK-005",
