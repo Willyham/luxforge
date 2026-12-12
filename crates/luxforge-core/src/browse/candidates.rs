@@ -8,7 +8,7 @@
 //! never one query per file.
 
 use super::{
-    EventCache,
+    EventCache, copied,
     filter::Filter,
     json_list, local_day, places,
     stacks::{self, Stacks},
@@ -678,6 +678,13 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
         .iter()
         .map(|folder| offline.iter().any(|root| within(folder, root)))
         .collect();
+    // A card's folders, whose files may be in the catalog as their copies.
+    let cards = copied::card_roots(connection)?;
+    let folder_card: Vec<bool> = names
+        .folders
+        .iter()
+        .map(|folder| cards.iter().any(|root| within(folder, root)))
+        .collect();
     drop(index);
     // Picks and developed originals in the source's folders, one range query each per subtree.
     let mut picked = HashSet::new();
@@ -714,9 +721,27 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
         names,
         stacks: Stacks::default(),
     };
+    // A card's files no photograph names, matched to the photographs made of their copies.
+    let wanted: Vec<copied::CopyKey> = read
+        .iter()
+        .filter(|(fact, extra, path)| {
+            folder_card[fact.folder.0 as usize]
+                && extra.len.is_some()
+                && !developed.contains(&**path)
+        })
+        .map(|(fact, extra, _)| copied::key(&fact.name, extra.len.unwrap_or(0), fact.instant_ms))
+        .collect();
+    let copies = copied::photographs(&service.connection, &wanted)?;
+    drop(wanted);
     for (fact, mut extra, path) in read {
         extra.picked = picked.contains(&*path);
-        extra.in_catalog = developed.contains(&*path);
+        extra.in_catalog = developed.contains(&*path)
+            || (folder_card[fact.folder.0 as usize]
+                && copies.contains_key(&copied::key(
+                    &fact.name,
+                    extra.len.unwrap_or(0),
+                    fact.instant_ms,
+                )));
         if folder_offline[fact.folder.0 as usize] {
             extra.availability = FileAvailability::Offline;
         }

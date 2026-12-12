@@ -132,6 +132,12 @@ pub struct HostConfig {
     /// `luxforge-json` give theirs under the data root. The default has no store, so every
     /// lifecycle write is refused `not-ready`.
     pub modules: crate::module_store::ModuleHost,
+    /// The person's Pictures folder, whose `Luxforge` folder is the default originals folder a
+    /// Develop copies card picks into when the person chose none (`originals_folder`): the
+    /// desktop and `luxforge-json` give [`user_pictures_dir`]. `None` — every test and evidence
+    /// host — has no default, so nothing is ever copied into the person's real Pictures folder
+    /// unless a folder is chosen.
+    pub pictures_dir: Option<PathBuf>,
 }
 
 impl HostConfig {
@@ -159,8 +165,25 @@ impl HostConfig {
             usage_consent: Arc::new(crate::usage::consent::Usage::headless()),
             updates: None,
             modules: crate::module_store::ModuleHost::default(),
+            pictures_dir: None,
         }
     }
+}
+
+/// The person's Pictures folder, the way the platform names it: `Pictures` in the home folder
+/// (`HOME`, or `USERPROFILE` on Windows), or on Linux `XDG_PICTURES_DIR` when it is an absolute
+/// path. `None` when the home folder is not known. Reads the environment only.
+pub fn user_pictures_dir() -> Option<PathBuf> {
+    if cfg!(target_os = "linux")
+        && let Some(xdg) = std::env::var_os("XDG_PICTURES_DIR").map(PathBuf::from)
+        && xdg.is_absolute()
+    {
+        return Some(xdg);
+    }
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .filter(|home| home.is_absolute())?;
+    Some(home.join("Pictures"))
 }
 
 /// This machine's installed memory as the operating system reports it, for
@@ -193,6 +216,7 @@ impl std::fmt::Debug for HostConfig {
                 &self.updates.as_ref().map(|port| port.status().updater),
             )
             .field("modules", &self.modules)
+            .field("pictures_dir", &self.pictures_dir)
             .finish()
     }
 }
@@ -448,6 +472,24 @@ impl CapabilityHost {
     /// What the desktop's launch resolved for each launch flag.
     pub(crate) fn launch_flags(&self) -> &crate::flags::LaunchFlags {
         &self.config.launch_flags
+    }
+
+    /// The folder a Develop copies card picks into ([`crate::preferences::Preferences::originals_folder`]):
+    /// the person's choice, else the Pictures folder's `Luxforge` folder; none when the host knows
+    /// no Pictures folder and none is chosen.
+    pub(crate) fn originals_folder(
+        &self,
+        preferences: &crate::preferences::Preferences,
+    ) -> Option<PathBuf> {
+        preferences.originals_folder(self.default_originals().as_deref())
+    }
+
+    /// The originals folder when the person chose none: the Pictures folder's `Luxforge` folder.
+    pub(crate) fn default_originals(&self) -> Option<PathBuf> {
+        self.config
+            .pictures_dir
+            .as_ref()
+            .map(|pictures| pictures.join("Luxforge"))
     }
 
     /// The installed external modules' store, engine and launch record ([`HostConfig::modules`]).

@@ -130,6 +130,11 @@ fn run() -> Result<(), (String, String)> {
             vec![luxforge_diffusion::DiffusionRuntime::shared()],
         )),
         modules: installed.host,
+        // The default originals folder, the Pictures folder's Luxforge folder, for a launch with
+        // a configuration; one without has no default.
+        pictures_dir: paths
+            .as_ref()
+            .and_then(|_| luxforge_core::capabilities::host::user_pictures_dir()),
         ..HostConfig::unconfigured()
     };
     let (owner, join) = OwnerHandle::start_with_host(&catalog, Arc::new(registry), host)

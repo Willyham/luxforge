@@ -39,8 +39,11 @@ fn card(count: u32, with_copy: u32) -> RemovablePicks {
     RemovablePicks {
         volume_id: VolumeId::parse("volume-0123456789").unwrap(),
         label: "NIKON Z 8".into(),
+        kind: luxforge_core::catalog_types::RemovableKind::Card,
         count,
         with_copy,
+        bytes: 0,
+        copy_to: Vec::new(),
     }
 }
 
@@ -316,6 +319,7 @@ fn developed(name: &str, asset: &AssetId, used: Option<&str>) -> DevelopedPick {
     DevelopedPick {
         path: PathBuf::from(format!("/Volumes/CARD/DCIM/{name}")),
         used: used.map(PathBuf::from),
+        copied_to: None,
         asset_id: asset.clone(),
         outcome: DevelopOutcome::Created,
         folder_id: CatalogFolderId::new(),

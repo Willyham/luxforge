@@ -105,6 +105,12 @@ pub(super) fn host_config(config: &Config, tiles: Arc<GpuTiles>) -> HostConfig {
             },
             vec![luxforge_diffusion::DiffusionRuntime::shared()],
         )),
+        // The default originals folder is the person's Pictures folder's Luxforge folder; an
+        // evidence run has none, so it never copies into the person's Pictures folder.
+        pictures_dir: match config.evidence {
+            Some(_) => None,
+            None => luxforge_core::capabilities::host::user_pictures_dir(),
+        },
         ..HostConfig::unconfigured()
     }
 }

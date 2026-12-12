@@ -32,6 +32,7 @@
 //! `previews.rs` (the preview-state seam to the preview lane).
 
 mod candidates;
+mod copied;
 mod events;
 mod facets;
 mod filter;

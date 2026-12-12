@@ -15,8 +15,8 @@ use crate::{
     editor::{library_rows, now_ms, upsert_volume},
     library::{
         develop::{
-            self, BATCH_FILES, BATCH_TIME, Decided, Destination, Developed, Plan, PlannedFile,
-            send_back,
+            self, BATCH_FILES, BATCH_TIME, Decided, Destination, Developed, OnRemovable, Plan,
+            PlannedFile, send_back,
         },
         folders::counted,
         journal::{self, Request},
@@ -40,7 +40,16 @@ pub(in crate::api) fn pick_plan(
     let files = files(owner, call.client, params.targets.as_ref(), in_view)?;
     let mut volumes = HashMap::new();
     let plan = planned(owner, files, &mut volumes)?;
-    value(plan.answer(&volumes))
+    let originals = originals(owner)?;
+    value(plan.answer(&volumes, originals.as_deref()))
+}
+
+/// The originals folder a Develop copies card picks into now: the person's `originals_folder`,
+/// else the Pictures folder's `Luxforge` folder; none when the host knows neither. Reads the small
+/// preferences file.
+fn originals(owner: &Owner) -> Result<Option<PathBuf>, Error> {
+    let preferences = owner.host.preferences.read()?;
+    Ok(owner.host.originals_folder(&preferences))
 }
 
 /// `pick.develop`: plan as `pick.plan` does, take each event's folder from `into`, refuse picks on
@@ -67,18 +76,35 @@ pub(in crate::api) fn pick_develop(
         develop::destinations(&owner.service.connection, &plan, &params.into, now_ms())?;
     let use_copies = params.use_copies.unwrap_or(false);
     let confirm_removable = params.confirm_removable.unwrap_or(false);
-    if !confirm_removable {
+    let copy_to_originals = params.copy_to_originals.unwrap_or(false);
+    if !confirm_removable && !copy_to_originals {
         uncovered(&plan, &volumes, use_copies)?;
     }
+    // The originals folder, when some pick may be copied into it.
+    let copy_to = match copy_to_originals && plan.files.iter().any(|file| file.removable.is_some())
+    {
+        false => None,
+        true => Some(originals(owner)?.ok_or_else(|| {
+            Error::not_ready(
+                "there is no originals folder to copy into: set originals_folder with \
+                 preferences.set",
+            )
+        })?),
+    };
     let count = plan.files.len();
     let origin = call.origin.clone();
-    let resolved = json!({"files":plan.files,"destinations":destinations,"of_event":of_event,"use_copies":use_copies,"confirm_removable":confirm_removable});
+    let resolved = json!({"files":plan.files,"destinations":destinations,"of_event":of_event,"use_copies":use_copies,"confirm_removable":confirm_removable,"copy_to":copy_to});
     let job = DevelopJob {
         files: plan.files,
         of_event,
         destinations,
         use_copies,
         confirm_removable,
+        copy_to,
+        #[cfg(test)]
+        room: owner.originals_room,
+        #[cfg(not(test))]
+        room: None,
         method: call.request.method.clone(),
         mutation: params.mutation,
         origin: origin.clone(),
@@ -166,14 +192,14 @@ fn planned(
 }
 
 /// Refuse a Develop with picks on a removable volume that nothing covers: not offline, and with no
-/// copy to verify when `use_copies` is set. `conflict`, naming the first such volume and how many
-/// picks it holds, and what would develop them.
+/// copy to verify when `use_copies` is set. `conflict`, naming the first such volume, how many
+/// picks it holds and their bytes, and what would develop them.
 fn uncovered(
     plan: &Plan,
     volumes: &HashMap<VolumeId, Volume>,
     use_copies: bool,
 ) -> Result<(), Error> {
-    let mut on: Vec<(&VolumeId, u32, u32)> = Vec::new();
+    let mut on: Vec<(&VolumeId, u32, u32, u64)> = Vec::new();
     for file in &plan.files {
         let Some(volume) = &file.removable else {
             continue;
@@ -183,14 +209,15 @@ fn uncovered(
         }
         let copied = u32::from(!file.copies.is_empty());
         match on.iter_mut().find(|(known, ..)| *known == volume) {
-            Some((_, count, with_copy)) => {
+            Some((_, count, with_copy, bytes)) => {
                 *count += 1;
                 *with_copy += copied;
+                *bytes += file.copied_bytes();
             }
-            None => on.push((volume, 1, copied)),
+            None => on.push((volume, 1, copied, file.copied_bytes())),
         }
     }
-    let Some((volume, count, with_copy)) = on.first() else {
+    let Some((volume, count, with_copy, bytes)) = on.first() else {
         return Ok(());
     };
     let label = volumes
@@ -198,15 +225,15 @@ fn uncovered(
         .map_or_else(|| volume.to_string(), |known| known.label.clone());
     let picks = counted(*count as usize, "pick is", "picks are");
     let remedy = if *with_copy > 0 {
-        "use_copies develops them from their copies in indexed folders, confirm_removable from the \
-         volume itself"
+        "copy_to_originals copies them to the originals folder, use_copies develops them from \
+         their copies in indexed folders, confirm_removable from the volume itself"
     } else {
-        "they have no copy in an indexed folder; confirm_removable develops them from the volume \
-         itself"
+        "copy_to_originals copies them to the originals folder; they have no copy in an indexed \
+         folder; confirm_removable develops them from the volume itself"
     };
     Err(
         Error::conflict(format!("{picks} on the removable volume {label}: {remedy}")).with_data(
-            json!({"volume_id": volume, "label": label, "count": count, "with_copy": with_copy}),
+            json!({"volume_id": volume, "label": label, "count": count, "with_copy": with_copy, "bytes": bytes}),
         ),
     )
 }
@@ -220,6 +247,10 @@ struct DevelopJob {
     destinations: Vec<Destination>,
     use_copies: bool,
     confirm_removable: bool,
+    /// The originals folder card picks are copied into, with `copy_to_originals`.
+    copy_to: Option<PathBuf>,
+    /// The free space a test says the originals folder's volume has.
+    room: Option<u64>,
     method: String,
     mutation: MutationRequest,
     origin: Origin,
@@ -244,6 +275,27 @@ impl DevelopJob {
         // A Develop of one file is what opening a file is: what it reads is kept for the
         // preparation that follows. A larger one keeps nothing, holding one file at a time.
         let keep = total == 1;
+        // The picks to copy into the originals folder, and whether it has room for them, before
+        // anything is read: a pick a copy in an indexed folder may cover counts too.
+        let copying: Vec<&PlannedFile> = match &self.copy_to {
+            Some(_) => self
+                .files
+                .iter()
+                .filter(|file| file.removable.is_some() && file.offline.is_none())
+                .collect(),
+            None => Vec::new(),
+        };
+        if let (Some(originals), false) = (&self.copy_to, copying.is_empty()) {
+            let bytes = copying.iter().map(|file| file.copied_bytes()).sum();
+            develop::copy::preflight(originals, bytes, self.room)?;
+        }
+        let copy_total = copying.len();
+        let copied = std::cell::Cell::new(0_usize);
+        let removable = OnRemovable {
+            use_copies: self.use_copies,
+            copy_to: self.copy_to.as_deref(),
+            confirm_removable: self.confirm_removable,
+        };
         let mut report = DevelopReport::default();
         let mut batch: Vec<Developed> = Vec::new();
         let mut gathering = Instant::now();
@@ -253,13 +305,21 @@ impl DevelopJob {
             if batch.is_empty() {
                 gathering = Instant::now();
             }
+            let copying = || {
+                copied.set(copied.get() + 1);
+                job.control.set_phase(COPYING);
+                job.control.set_progress(
+                    Some(at as f64 / total.max(1) as f64),
+                    &format!("Copying {} of {copy_total}", copied.get()),
+                );
+            };
             match develop::develop_file(
                 file,
-                self.use_copies,
-                self.confirm_removable,
+                removable,
                 keep,
                 job.control,
                 &|phase| job.pause(phase),
+                &copying,
             ) {
                 Ok(developed) => batch.push(developed),
                 Err(error) if error.kind == ErrorKind::Cancelled => return Err(error),
@@ -268,6 +328,9 @@ impl DevelopJob {
                     .push(develop::failure(&file.path, None, &error)),
             }
             let done = at + 1;
+            if copy_total > 0 {
+                job.control.set_phase(DEVELOPING);
+            }
             job.control.set_progress(
                 Some(done as f64 / total.max(1) as f64),
                 &format!("{done} of {total}"),
@@ -320,6 +383,11 @@ impl DevelopJob {
         Ok(report)
     }
 }
+
+/// The develop job's phase while it copies a pick into the originals folder.
+const COPYING: &str = "copying";
+/// The develop job's phase between copies, once a Develop copies anything.
+const DEVELOPING: &str = "developing";
 
 /// Commit one batch on the owner, as one library change of the Develop's request: decide what each
 /// file becomes, then write them. A change the catalog refuses reports every file of the batch

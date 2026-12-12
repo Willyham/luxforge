@@ -586,15 +586,33 @@ pub struct DevelopInto {
     pub folder: FolderChoice,
 }
 
+/// What holds removable picks: a card (a removable volume) or, later, a connected device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RemovableKind {
+    /// A removable volume, mounted: a memory card in a reader, or a camera that mounts as one.
+    Card,
+    /// A camera or phone connected by cable, read over its connection.
+    Device,
+}
+
 /// Picks on a removable volume: how many, and how many have a file of the same name and size in an
-/// indexed folder (a copied card), which the develop job confirms by fingerprint before using it.
+/// indexed folder (a copied card), which the develop job confirms by fingerprint before using it;
+/// the bytes copying them to the originals folder writes (with the JPEGs of RAW+JPEG pairs) and the
+/// dated folders those copies would fill.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemovablePicks {
     pub volume_id: VolumeId,
     pub label: String,
+    pub kind: RemovableKind,
     pub count: u32,
     pub with_copy: u32,
+    pub bytes: u64,
+    /// `<originals>/<YYYY>/<YYYY-MM-DD>` per capture day, and `<originals>/Undated`, ascending;
+    /// empty when there is no originals folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub copy_to: Vec<PathBuf>,
 }
 
 /// One event's share of a Develop, as `pick.plan` proposes it.
@@ -659,6 +677,10 @@ pub struct DevelopedPick {
     /// The file actually used: a verified copy in an indexed folder instead of a card's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used: Option<PathBuf>,
+    /// The copy in the originals folder the photograph was made of, when a card's pick was copied
+    /// there (or its bytes found there already).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_to: Option<PathBuf>,
     pub asset_id: AssetId,
     pub outcome: DevelopOutcome,
     /// The catalog folder the photograph is in after the Develop: the one it was filed in, or a

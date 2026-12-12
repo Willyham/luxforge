@@ -108,6 +108,7 @@ host_params! {
         mutation: MutationRequest,
         targets: Option<Targets> = json("the picks to develop; default every pick in the caller's view"),
         use_copies: Option<bool> = boolean().default(false).notes("develop a card's pick from its fingerprint-verified copy in an indexed folder"),
+        copy_to_originals: Option<bool> = boolean().default(false).notes("copy a card's pick (with the JPEG of its RAW+JPEG pair) into the originals folder's dated folder, verified by SHA-256, and develop the copy; use_copies wins for the picks it covers"),
         confirm_removable: Option<bool> = boolean().default(false).notes("develop picks with no copy from removable media, pointing the catalog at the card"),
     }
 }
@@ -660,13 +661,13 @@ mod contract_table {
             "pick.plan",
             "DevelopPlan",
             &[Validation, CatalogError],
-            "what developing these picks would do: the picks by event with their capture days and undated count, each event's proposed catalog folder (the one an earlier Develop of it made, with day folders, or its place, filed Year › Place › Day) and the picks on removable media with or without a copy of the same name and size",
+            "what developing these picks would do: the picks by event with their capture days and undated count, each event's proposed catalog folder (the one an earlier Develop of it made, with day folders, or its place, filed Year › Place › Day) and the picks on removable media with or without a copy of the same name and size, with the bytes and dated originals folders copying them would fill",
         ),
         method::<PickDevelop>(
             "pick.develop",
             "DevelopReport",
-            &[Validation, SourceUnavailable, ResourceLimit, Conflict, CatalogError, Cancelled],
-            "brings the picks into the catalog folders into names, in batches, each a library change: a place files each photograph under its capture year, the place and its day (\"2026 › Konstanz › 12 Sep\"), each folder found by name or made by the batch; an identical file links, a missing original relinks on a fingerprint match, a card's pick uses its verified copy when use_copies is set and needs confirm_removable otherwise; committed picks are cleared; each developed pick names folder_id, the catalog folder its photograph is in after the Develop (a linked or relinked photograph's own), and chosen_folder_id, the folder its choice named (the place or existing folder over its day folder, else folder_id), which the desktop's Develop holds after it; a cancelled or failed job keeps what it committed and nothing partial",
+            &[Validation, SourceUnavailable, FileAccess, ResourceLimit, Conflict, NotReady, CatalogError, Cancelled],
+            "brings the picks into the catalog folders into names, in batches, each a library change: a place files each photograph under its capture year, the place and its day (\"2026 › Konstanz › 12 Sep\"), each folder found by name or made by the batch; an identical file links, a missing original relinks on a fingerprint match, a card's pick uses its verified copy when use_copies is set, is copied to the originals folder and developed from the copy when copy_to_originals is set, and needs confirm_removable otherwise; committed picks are cleared; each developed pick names folder_id, the catalog folder its photograph is in after the Develop (a linked or relinked photograph's own), and chosen_folder_id, the folder its choice named (the place or existing folder over its day folder, else folder_id), which the desktop's Develop holds after it; a cancelled or failed job keeps what it committed and nothing partial",
         )
         .starts(&jobs::DEVELOP_PICKS),
         method::<NoParams>(

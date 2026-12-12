@@ -21,8 +21,11 @@
 //! decodes nothing again ([`crate::editor::ReadOriginal`]); any other Develop drops it with the
 //! file, so a batch holds one file's bytes at a time.
 //!
-//! A card's pick may then be developed from a copy in an indexed folder ([`from_copy`]), once the
-//! copy's own streamed fingerprint is the card file's.
+//! The read takes its bytes from a [`CopySource`] — a file ([`FileSource`]) today, any other
+//! reader of one file's bytes later — so a copy on Develop (`copy.rs`) is made of the very bytes
+//! the fingerprint is streamed from. A card's pick may instead be developed from a copy in an
+//! indexed folder ([`verified_copy`]), once the copy's own streamed fingerprint is the card
+//! file's.
 use crate::{
     EditorService, Error, ErrorKind, SourceKind,
     atomic_file::file_error,
@@ -43,10 +46,12 @@ use crate::{
 };
 use sha2::{Digest, Sha256};
 use std::{
+    ffi::OsStr,
     fs::File,
     io::{Cursor, ErrorKind as IoErrorKind, Read},
     path::{Path, PathBuf},
     sync::Arc,
+    time::SystemTime,
 };
 
 /// One file read and interpreted for a Develop: what its photograph is made of.
@@ -106,6 +111,38 @@ pub(crate) fn read_with(
     control: &JobControl,
     pause: &dyn Fn(Phase),
 ) -> Result<ReadFile, Error> {
+    let (path, signature, bytes, fingerprint) = read_bytes(path, control, pause)?;
+    let interpreted = interpret(bytes, keep, profiles, control)?;
+    ReadFile::new(path, signature, fingerprint, interpreted)
+}
+
+/// What a file's bytes say it is: its header and interpretation, read without developing it.
+pub(crate) struct Interpreted {
+    pub source: SourceKind,
+    pub width: u32,
+    pub height: u32,
+    pub header: HeaderMetadata,
+    pub place: Option<String>,
+    pub kept: Option<ReadContent>,
+}
+
+/// The header a file's bytes carry, as the index's header reader reads it; empty when it reads
+/// none.
+pub(crate) fn header_of(bytes: &[u8]) -> HeaderMetadata {
+    read_header(&mut Cursor::new(bytes), bytes.len() as u64)
+        .map(|read| read.header.metadata())
+        .unwrap_or_default()
+}
+
+/// Interpret a file's `bytes`, taking them: its header and, for a JPEG, its size and orientation
+/// checked as a decode checks them; for a RAW, its decoder's metadata, after unpacking the mosaic.
+/// What was read is kept when `keep` is set ([`ReadFile::kept`]).
+pub(crate) fn interpret(
+    bytes: Vec<u8>,
+    keep: bool,
+    profiles: JpegProfiles,
+    control: &JobControl,
+) -> Result<Interpreted, Error> {
     let cancelled = |error: Error| {
         if control.is_cancelled() {
             control.cancelled_error()
@@ -113,10 +150,7 @@ pub(crate) fn read_with(
             error
         }
     };
-    let (path, signature, bytes, fingerprint) = read_bytes(path, control, pause)?;
-    let header = read_header(&mut Cursor::new(&bytes[..]), bytes.len() as u64)
-        .map(|read| read.header.metadata())
-        .unwrap_or_default();
+    let header = header_of(&bytes);
     let (source, stored, orientation, kept) = if bytes.starts_with(&[0xff, 0xd8]) {
         let (source, stored, orientation) = jpeg(&bytes, profiles)?;
         let kept = keep.then(|| ReadContent::Jpeg(Arc::new(bytes)));
@@ -156,56 +190,63 @@ pub(crate) fn read_with(
         .position
         .as_ref()
         .and_then(|position| Gazetteer.nearest(position));
-    let volume = volume_of(&path, crate::editor::now_ms())?;
-    Ok(ReadFile {
-        path,
-        signature,
-        fingerprint,
+    Ok(Interpreted {
         source,
         width,
         height,
         header,
         place,
-        volume,
         kept,
     })
 }
 
-/// A card file's pick developed from a copy instead: the first of `copies` whose streamed
-/// fingerprint is `card`'s, with its path, signature and volume, and everything else read from the
-/// card's identical bytes; none when no copy holds them. A copy that cannot be read or holds other
-/// bytes is passed over; only a cancel stops the search.
-pub(crate) fn from_copy(
-    card: &ReadFile,
+impl ReadFile {
+    /// The file at `path`, with `signature` and the fingerprint `fingerprint`, as `interpreted`
+    /// says it is, on the volume it is on now.
+    pub(crate) fn new(
+        path: PathBuf,
+        signature: SourceSignature,
+        fingerprint: String,
+        interpreted: Interpreted,
+    ) -> Result<Self, Error> {
+        let volume = volume_of(&path, crate::editor::now_ms())?;
+        Ok(Self {
+            path,
+            signature,
+            fingerprint,
+            source: interpreted.source,
+            width: interpreted.width,
+            height: interpreted.height,
+            header: interpreted.header,
+            place: interpreted.place,
+            volume,
+            kept: interpreted.kept,
+        })
+    }
+}
+
+/// A card file's pick developed from a copy in an indexed folder instead: the first of `copies`
+/// whose streamed fingerprint is `fingerprint`, with its canonical path and signature; none when
+/// no copy holds those bytes. A copy that cannot be read, has another length than `len`, is the
+/// card's file itself or holds other bytes is passed over; only a cancel stops the search.
+pub(crate) fn verified_copy(
+    fingerprint: &str,
+    len: u64,
+    card: &Path,
     copies: &[PathBuf],
     control: &JobControl,
     pause: &dyn Fn(Phase),
-) -> Result<Option<ReadFile>, Error> {
+) -> Result<Option<(PathBuf, SourceSignature)>, Error> {
     for copy in copies {
         control.checkpoint()?;
         let Ok((path, signature)) = EditorService::request_signature(copy) else {
             continue;
         };
-        if signature.byte_len() != card.signature.byte_len() || path == card.path {
+        if signature.byte_len() != len || path == card {
             continue;
         }
-        match locate::verify_file(
-            &path,
-            &signature,
-            &card.fingerprint,
-            control,
-            pause,
-            &|_, _| {},
-        ) {
-            Ok(signature) => {
-                let volume = volume_of(&path, crate::editor::now_ms())?;
-                return Ok(Some(ReadFile {
-                    path,
-                    signature,
-                    volume,
-                    ..card.clone()
-                }));
-            }
+        match locate::verify_file(&path, &signature, fingerprint, control, pause, &|_, _| {}) {
+            Ok(signature) => return Ok(Some((path, signature))),
             Err(error) if error.kind == ErrorKind::Cancelled => return Err(error),
             Err(_) => {}
         }
@@ -220,56 +261,158 @@ pub(super) fn read_bytes(
     control: &JobControl,
     pause: &dyn Fn(Phase),
 ) -> Result<(PathBuf, SourceSignature, Vec<u8>, String), Error> {
-    let unreadable = |error: std::io::Error| match error.kind() {
-        IoErrorKind::NotFound => {
-            Error::source_unavailable(format!("{} is missing", path.display()))
+    let mut source = FileSource::open(path)?;
+    let (bytes, fingerprint) = read_source(&mut source, control, pause)?;
+    Ok((source.path, source.signature, bytes, fingerprint))
+}
+
+/// One file's bytes as a Develop reads them, from a file or any other source: its name, length and
+/// modification time, a reader over its bytes from the first, and a check that it did not change
+/// while it was read. A copy on Develop takes one, so the file a copy is made of may be a
+/// camera's, read over its connection, as well as a card's.
+pub(crate) trait CopySource {
+    /// Its file name, which a copy of it takes.
+    fn name(&self) -> &OsStr;
+    /// Its length in bytes, as it was before the read.
+    fn len(&self) -> u64;
+    /// Its modification time, which a copy of it keeps.
+    fn modified(&self) -> SystemTime;
+    /// How a message names it.
+    fn shown(&self) -> String;
+    /// Its bytes, from the first, read once.
+    fn reader(&mut self) -> &mut dyn Read;
+    /// After its last byte: `conflict` when it changed while it was read.
+    fn finish(&mut self) -> Result<(), Error>;
+}
+
+/// A file on disk as a [`CopySource`]: its canonical path, an open handle and the signature it had
+/// when it was opened, which it must keep while it is read.
+pub(crate) struct FileSource {
+    /// Its canonical path.
+    pub path: PathBuf,
+    /// Its signature when it was opened.
+    pub signature: SourceSignature,
+    /// The path the caller named, which messages name.
+    named: PathBuf,
+    file: File,
+    modified: SystemTime,
+}
+
+impl FileSource {
+    /// Open the regular file at `path`: `source-unavailable` when it is missing, the file-access
+    /// refusal when it cannot be read, `resource-limit` when it is larger than an original
+    /// Luxforge reads.
+    pub(crate) fn open(path: &Path) -> Result<Self, Error> {
+        let canonical = path
+            .canonicalize()
+            .map_err(|error| unreadable(path, error))?;
+        let file = File::open(&canonical).map_err(|error| unreadable(path, error))?;
+        let signature = held_signature(&canonical, &file)?;
+        let metadata = file.metadata().map_err(|error| unreadable(path, error))?;
+        if !metadata.is_file() {
+            return Err(Error::unsupported_input(format!(
+                "{} is not a file",
+                path.display()
+            )));
         }
-        kind => file_error(format!("cannot read {}", path.display()), kind),
-    };
-    let canonical = path.canonicalize().map_err(unreadable)?;
-    let mut file = File::open(&canonical).map_err(unreadable)?;
-    let before = held_signature(&canonical, &file)?;
-    if !file.metadata().map_err(unreadable)?.is_file() {
-        return Err(Error::unsupported_input(format!(
-            "{} is not a file",
-            path.display()
-        )));
+        if signature.byte_len() > luxforge_raw::MAX_SOURCE_BYTES as u64 {
+            return Err(too_large(path));
+        }
+        Ok(Self {
+            path: canonical,
+            signature,
+            named: path.to_path_buf(),
+            file,
+            modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+        })
     }
-    let len = before.byte_len();
+}
+
+impl CopySource for FileSource {
+    fn name(&self) -> &OsStr {
+        self.path.file_name().unwrap_or(self.path.as_os_str())
+    }
+
+    fn len(&self) -> u64 {
+        self.signature.byte_len()
+    }
+
+    fn modified(&self) -> SystemTime {
+        self.modified
+    }
+
+    fn shown(&self) -> String {
+        self.named.display().to_string()
+    }
+
+    fn reader(&mut self) -> &mut dyn Read {
+        &mut self.file
+    }
+
+    fn finish(&mut self) -> Result<(), Error> {
+        if held_signature(&self.path, &self.file)? != self.signature {
+            return Err(changed(&self.named));
+        }
+        Ok(())
+    }
+}
+
+/// Read all of `source`'s bytes and their SHA-256 (lowercase hex, as fingerprints are stored), in
+/// [`CHUNK`]s from its reader, cancellable between them, bounded by the file kind's limit once its
+/// first bytes say which it is; refused when it holds other than its length or changed while it
+/// was read ([`CopySource::finish`]).
+pub(crate) fn read_source(
+    source: &mut dyn CopySource,
+    control: &JobControl,
+    pause: &dyn Fn(Phase),
+) -> Result<(Vec<u8>, String), Error> {
+    let len = source.len();
+    let shown = PathBuf::from(source.shown());
     if len > luxforge_raw::MAX_SOURCE_BYTES as u64 {
-        return Err(too_large(path));
+        return Err(too_large(&shown));
     }
     let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(len as usize)
-        .map_err(|_| Error::resource_limit(format!("cannot hold {} to read it", path.display())))?;
+    bytes.try_reserve_exact(len as usize).map_err(|_| {
+        Error::resource_limit(format!("cannot hold {} to read it", shown.display()))
+    })?;
     let mut hash = Sha256::new();
     loop {
         pause(Phase::Hashing);
         control.checkpoint()?;
         let from = bytes.len();
-        let count = match file.by_ref().take(CHUNK as u64).read_to_end(&mut bytes) {
+        let count = match source.reader().take(CHUNK as u64).read_to_end(&mut bytes) {
             Ok(count) => count,
             Err(error) if error.kind() == IoErrorKind::Interrupted => continue,
-            Err(error) => return Err(unreadable(error)),
+            Err(error) => return Err(unreadable(&shown, error)),
         };
         if count == 0 {
             break;
         }
         if bytes.len() as u64 > len {
-            return Err(changed(path));
+            return Err(changed(&shown));
         }
         if from == 0 && bytes.starts_with(&[0xff, 0xd8]) && len > MAX_JPEG_BYTES as u64 {
-            return Err(too_large(path));
+            return Err(too_large(&shown));
         }
         hash.update(&bytes[from..]);
     }
     pause(Phase::Hashed);
-    let after = held_signature(&canonical, &file)?;
-    if after != before || bytes.len() as u64 != len {
-        return Err(changed(path));
+    source.finish()?;
+    if bytes.len() as u64 != len {
+        return Err(changed(&shown));
     }
-    Ok((canonical, before, bytes, format!("{:x}", hash.finalize())))
+    Ok((bytes, format!("{:x}", hash.finalize())))
+}
+
+/// A read of `path` that failed: `source-unavailable` when it is missing, else the file-access
+/// refusal.
+fn unreadable(path: &Path, error: std::io::Error) -> Error {
+    match error.kind() {
+        IoErrorKind::NotFound => {
+            Error::source_unavailable(format!("{} is missing", path.display()))
+        }
+        kind => file_error(format!("cannot read {}", path.display()), kind),
+    }
 }
 
 /// A JPEG's interpretation from its header alone, checked as a decode checks it before its first

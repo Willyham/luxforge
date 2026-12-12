@@ -57,6 +57,11 @@ pub(crate) enum Phase {
     Verified,
     /// A batch job is about to take its next photograph (`super::batch`).
     NextPhotograph,
+    /// A copy on Develop is about to write its next chunk to its temporary file
+    /// (`super::develop::copy`).
+    Copying,
+    /// A copy's temporary file is written and flushed, before it is read back and compared.
+    Copied,
 }
 
 /// A chosen file that passed every check made before reading it.

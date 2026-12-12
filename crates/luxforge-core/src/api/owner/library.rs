@@ -32,6 +32,8 @@ pub(in crate::api) mod sources;
 mod worker_tests;
 
 // Developing picks: `pick.plan`, `pick.develop`, `asset.send-back`.
+#[cfg(test)]
+mod copy_on_develop_tests;
 pub(in crate::api) mod develop;
 #[cfg(test)]
 mod develop_picks_tests;

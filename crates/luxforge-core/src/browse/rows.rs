@@ -9,7 +9,7 @@
 use super::{
     View,
     candidates::{exposure, position},
-    json_list, places,
+    copied, json_list, places,
     previews::GridStates,
     stacks, within,
 };
@@ -104,6 +104,8 @@ struct FileFacts {
     lens: Option<String>,
     exposure: Exposure,
     folder: String,
+    byte_len: u64,
+    capture_ms: Option<i64>,
 }
 
 fn camera_label(row: &Row<'_>, first: usize) -> Result<Option<String>, Error> {
@@ -140,7 +142,7 @@ fn file_rows(
     let mut statement = connection.prepare_cached(
         "SELECT id, path, name, kind, width, height, orientation, local_text, latitude, longitude,
              altitude_m, make, model, lens, exposure_time_s, f_number, iso, exposure_bias_ev,
-             focal_mm, focal_35mm_mm, folder
+             focal_mm, focal_35mm_mm, folder, byte_len, capture_ms
          FROM files WHERE id IN (SELECT value FROM json_each(?1))",
     )?;
     let raw: Vec<i64> = ids.iter().map(|file| file.0).collect();
@@ -163,6 +165,8 @@ fn file_rows(
             lens: row.get(13)?,
             exposure: exposure(row, 14)?,
             folder: row.get(20)?,
+            byte_len: row.get::<_, i64>(21)?.max(0) as u64,
+            capture_ms: row.get(22)?,
         };
         found.insert(row.get(0)?, facts);
     }
@@ -172,6 +176,7 @@ fn file_rows(
         .prepare_cached("SELECT path FROM roots WHERE offline = 1")?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
+    let cards = copied::card_roots(connection)?;
     drop(index);
     let previews = grid(&items)?;
     let paths: Vec<&str> = found.values().map(|facts| facts.path.as_str()).collect();
@@ -189,6 +194,14 @@ fn file_rows(
         )?
         .query_map([&paths], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    // A card's files no photograph names, by the photographs made of their copies.
+    let on_card = |facts: &FileFacts| cards.iter().any(|root| within(&facts.folder, root));
+    let wanted: Vec<copied::CopyKey> = found
+        .values()
+        .filter(|facts| !developed.contains_key(&facts.path) && on_card(facts))
+        .map(|facts| copied::key(&facts.name, facts.byte_len, facts.capture_ms))
+        .collect();
+    let copies = copied::photographs(&service.connection, &wanted)?;
     let mut answer = Vec::with_capacity(ids.len());
     for (&(position, file), preview) in window.iter().zip(previews) {
         let facts = found.remove(&file.0).ok_or_else(|| gone(position))?;
@@ -203,6 +216,13 @@ fn file_rows(
             picked: picked.contains(&facts.path),
             developed_as: developed
                 .get(&facts.path)
+                .or_else(|| {
+                    on_card(&facts)
+                        .then(|| {
+                            copies.get(&copied::key(&facts.name, facts.byte_len, facts.capture_ms))
+                        })
+                        .flatten()
+                })
                 .map(|id| AssetId::parse(id.as_str()))
                 .transpose()?,
             path: facts.path.into(),

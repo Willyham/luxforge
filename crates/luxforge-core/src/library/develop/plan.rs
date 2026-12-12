@@ -9,6 +9,7 @@
 //! finds the folder this one made, and a bracket's developed frames record the moment they share.
 //! A file the index does not list is an undated frame of its folder.
 use super::{
+    copy,
     filing::{Destination, made_from},
     frames::{self, Frames, unlisted_item},
 };
@@ -16,8 +17,8 @@ use crate::{
     Error,
     catalog_types::{
         CatalogFolderId, DevelopInto, DevelopPlan, EventId, EventSpan, FolderChoice, FrameFacts,
-        Grouping, LocalDay, MAX_LIBRARY_NAME, MomentId, NoProbe, PlannedEvent, RemovablePicks,
-        Thresholds, ViewItem, Volume, VolumeId,
+        Grouping, LocalDay, MAX_LIBRARY_NAME, MomentId, NoProbe, PlannedEvent, RemovableKind,
+        RemovablePicks, Thresholds, ViewItem, Volume, VolumeId,
     },
     editor::library_rows,
     index::volume_of,
@@ -60,6 +61,14 @@ pub(crate) struct PlannedFile {
     pub copies: Vec<PathBuf>,
     /// The label of its volume, when its file is not there because that volume is not connected.
     pub offline: Option<String>,
+    /// Its length in bytes, as the index or its pick records it; 0 when neither does.
+    pub bytes: u64,
+    /// Its camera-local capture day, as the index records it: the dated folder a copy of it
+    /// would go into. None when undated or unlisted.
+    pub day: Option<LocalDay>,
+    /// The camera's JPEG beside a RAW file on removable media, which the RAW file's pick stands
+    /// for as a RAW+JPEG pair and which is not itself planned, with its length: copied with it.
+    pub companion: Option<(PathBuf, u64)>,
 }
 
 /// One event of a plan and the folder proposed for it.
@@ -81,9 +90,21 @@ pub(crate) struct PlanEvent {
     pub undated: u32,
 }
 
+impl PlannedFile {
+    /// The bytes copying it to the originals folder writes: its own and its companion's.
+    pub(crate) fn copied_bytes(&self) -> u64 {
+        self.bytes + self.companion.as_ref().map_or(0, |(_, len)| *len)
+    }
+}
+
 impl Plan {
-    /// What `pick.plan` answers.
-    pub(crate) fn answer(&self, volumes: &HashMap<VolumeId, Volume>) -> DevelopPlan {
+    /// What `pick.plan` answers, with the folders copies into `originals` (when there is an
+    /// originals folder) would fill.
+    pub(crate) fn answer(
+        &self,
+        volumes: &HashMap<VolumeId, Volume>,
+        originals: Option<&Path>,
+    ) -> DevelopPlan {
         let events = self
             .events
             .iter()
@@ -105,14 +126,25 @@ impl Plan {
                                     || volume.to_string(),
                                     |known| known.label.clone(),
                                 ),
+                                kind: RemovableKind::Card,
                                 count: 0,
                                 with_copy: 0,
+                                bytes: 0,
+                                copy_to: Vec::new(),
                             });
                             removable.len() - 1
                         }
                     };
-                    removable[at].count += 1;
-                    removable[at].with_copy += u32::from(!file.copies.is_empty());
+                    let group = &mut removable[at];
+                    group.count += 1;
+                    group.with_copy += u32::from(!file.copies.is_empty());
+                    group.bytes += file.copied_bytes();
+                    if let Some(originals) = originals {
+                        let folder = copy::dated_folder(originals, file.day);
+                        if let Err(at) = group.copy_to.binary_search(&folder) {
+                            group.copy_to.insert(at, folder);
+                        }
+                    }
                 }
                 PlannedEvent {
                     event_id: Some(event.id.clone()),
@@ -184,6 +216,14 @@ pub(crate) fn plan(
         &Gazetteer,
     );
     let moments = moments(&frames);
+    // Each RAW file's JPEG of a RAW+JPEG pair, by the RAW file's item.
+    let companions: HashMap<ViewItem, PathBuf> = organize::pairs(&frames.frames, |frame| {
+        frames.kinds.get(&frame.item).copied()
+    })
+    .into_iter()
+    .map(|(raw, jpeg)| (frames.frames[raw].item, frames.path(&frames.frames[jpeg])))
+    .collect();
+    let planned_paths: HashSet<PathBuf> = files.iter().map(|file| file.path.clone()).collect();
     // Each frame's event and its position in the events' order.
     let mut placed = vec![(usize::MAX, usize::MAX); frames.frames.len()];
     for (event, group) in set.events.iter().enumerate() {
@@ -251,7 +291,8 @@ pub(crate) fn plan(
             });
         }
         let event = plan.events.last_mut().expect("its event");
-        match frames.frames[frame_of[&items[file]]].local_day {
+        let day = frames.frames[frame_of[&items[file]]].local_day;
+        match day {
             Some(day) => {
                 if let Err(at) = event.days.binary_search(&day) {
                     event.days.insert(at, day);
@@ -260,9 +301,17 @@ pub(crate) fn plan(
             None => event.undated += 1,
         }
         let named = named[file].take().expect("each file is planned once");
-        let planned = resolver.file(index, &indexed, named, plan.events.len() - 1)?;
+        let companion = companions
+            .get(&items[file])
+            .filter(|jpeg| !planned_paths.contains(*jpeg))
+            .cloned();
+        let planned = resolver.file(index, &indexed, named, plan.events.len() - 1, companion)?;
         let moment = moments.get(&items[file]).cloned();
-        plan.files.push(PlannedFile { moment, ..planned });
+        plan.files.push(PlannedFile {
+            moment,
+            day,
+            ..planned
+        });
         plan.events.last_mut().expect("its event").files.end += 1;
     }
     Ok(plan)
@@ -487,6 +536,7 @@ impl Resolver<'_> {
         indexed: &[PathBuf],
         file: NamedFile,
         event: usize,
+        companion: Option<PathBuf>,
     ) -> Result<PlannedFile, Error> {
         let present = file
             .path
@@ -519,13 +569,25 @@ impl Resolver<'_> {
             }
             _ => Vec::new(),
         };
+        // A removable RAW file's JPEG, when it is there: one stat.
+        let companion = match (&removable, companion) {
+            (Some(_), Some(jpeg)) => jpeg
+                .metadata()
+                .ok()
+                .filter(std::fs::Metadata::is_file)
+                .map(|metadata| (jpeg, metadata.len())),
+            _ => None,
+        };
         Ok(PlannedFile {
+            bytes: file.signature.as_ref().map_or(0, |signature| signature.len),
             path: file.path,
             event,
             moment: None,
             removable,
             copies,
             offline,
+            day: None,
+            companion,
         })
     }
 
