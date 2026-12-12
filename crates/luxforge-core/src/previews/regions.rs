@@ -16,11 +16,14 @@
 //! answer once the next is written, and the client's answer when it disconnects. Nothing about a
 //! region is a row of the index, and nothing outlives the process: the worker clears the
 //! directory when it starts.
-use super::region::{self, FrameSize, RegionRequest};
+use super::region::{self, EmbeddedRegion, FrameSize, RegionImage, RegionRequest};
 use crate::{
-    AssetRecord, Error, JobId, SourceTag,
+    AssetRecord, Error, ErrorKind, JobId, SourceTag,
     atomic_file::file_error,
-    catalog_types::{Dimensions, FileSignature, PixelRect, PreviewItem, RegionAnswer},
+    catalog_types::{
+        DeviceLocator, Dimensions, FileSignature, PixelRect, PreviewItem, RegionAnswer,
+    },
+    device_reads::{DeviceFile, DeviceReads, Opened, ReadClass, ReadFailure, Stop},
     jobs::JobControl,
 };
 use std::{
@@ -46,6 +49,14 @@ pub(crate) enum RegionSource {
         path: PathBuf,
         kind: SourceTag,
         signature: FileSignature,
+    },
+    /// A file of the index on a connected device, as its row records it, read through the
+    /// device's queue and the spool, never opened as a path.
+    Device {
+        locator: DeviceLocator,
+        kind: SourceTag,
+        signature: FileSignature,
+        reads: Arc<DeviceReads>,
     },
     /// A developed photograph's original, as the catalog records it: the file must still be the
     /// one the catalog recorded ([`AssetRecord::is_original`]), and one that is gone or is another
@@ -155,8 +166,28 @@ pub(crate) fn remove(path: &Path) {
 pub(crate) fn answer(work: &RegionWork) -> Result<RegionAnswer, Error> {
     let control = &work.control;
     control.checkpoint()?;
-    let request = request(work)?;
-    let image = region::region(&request, control.render_cancel())?;
+    let image = match &work.source {
+        RegionSource::Device {
+            locator,
+            kind,
+            signature,
+            reads,
+        } => {
+            let stop: Stop = {
+                let control = control.clone();
+                Arc::new(move || control.is_cancelled())
+            };
+            // The frame on screen: its reads go before every other read of the device.
+            let file = reads.file(locator, *signature, ReadClass::LookAhead, stop);
+            device_region(work, &file, *kind, *signature).map_err(|error| match error.kind {
+                ErrorKind::Cancelled => control.cancelled_error(),
+                _ => error,
+            })?
+        }
+        RegionSource::File { .. } | RegionSource::Original(_) => {
+            region::region(&request(work)?, control.render_cancel())?
+        }
+    };
     control.checkpoint()?;
     let jpeg = region::encode_region(&image)?;
     control.checkpoint()?;
@@ -175,11 +206,87 @@ pub(crate) fn answer(work: &RegionWork) -> Result<RegionAnswer, Error> {
     })
 }
 
+/// The 100% region of the device file `file`, which is `kind` and has `signature`: byte for byte
+/// the region of the same file on disk.
+///
+/// - **A JPEG original** is read whole by ranges and cut as a file's is.
+/// - **A RAW** answers from the development the slot keeps of it, when it keeps one, without
+///   asking the device for anything; else from its full-size embedded preview, listed and
+///   extracted by ranges; else from a development of the whole file, fetched into the spool. The
+///   development is kept under the spooled file's path, which is the file's own name there.
+/// - **A device that does not read parts of files** hands the file over whole into the spool, and
+///   the region is the spooled file's.
+fn device_region(
+    work: &RegionWork,
+    file: &DeviceFile,
+    kind: SourceTag,
+    signature: FileSignature,
+) -> Result<RegionImage, Error> {
+    let cancel = work.control.render_cancel();
+    region::check_rect(work.rect)?;
+    // A spooled file carries the device file's length and modification time, so the region's
+    // own open takes it for the file the index recorded.
+    let request = RegionRequest {
+        path: file.spool_path(),
+        kind,
+        signature,
+        rect: work.rect,
+        frame: frame(work),
+    };
+    if kind == SourceTag::Derived {
+        return Err(crate::artifacts::derived_source::no_original_file(
+            "a 100% region of the original",
+        ));
+    }
+    if kind == SourceTag::Raw
+        && let Some(kept) = region::kept_region(&request, cancel)
+    {
+        return kept;
+    }
+    let source = match file.open()? {
+        Opened::Whole(_spooled) => return region::region(&request, cancel),
+        Opened::Ranged(source) => source,
+    };
+    // A failed read is the device's failure, whatever the reader above it made of it.
+    let lost = |error: Error| match source.failure() {
+        Some(failure) => file.failed(&failure),
+        None => error,
+    };
+    if kind == SourceTag::Jpeg {
+        let bytes = source.read_all().map_err(|failure| match failure {
+            ReadFailure::File(error) => error,
+            ReadFailure::Device(error) => file.failed(&error),
+        })?;
+        return region::jpeg_region_of(&bytes, &request, cancel);
+    }
+    match region::embedded_raw(&source, &request, cancel).map_err(lost)? {
+        EmbeddedRegion::Region(image) => Ok(image),
+        EmbeddedRegion::NotFullSize { .. } => {
+            drop(source);
+            let _spooled = file.spooled()?;
+            region::region(&request, cancel)
+        }
+    }
+}
+
+/// The frame `work`'s rectangle is named in, when the request named one.
+fn frame(work: &RegionWork) -> Option<FrameSize> {
+    work.frame.map(|frame| FrameSize {
+        width: frame.width,
+        height: frame.height,
+    })
+}
+
 /// The domain's request for `work`: a file's path, kind and indexed signature as planned, or a
 /// photograph's original checked against the catalog's record and taken at the signature it has
 /// now, which the region's open then holds the file to.
 fn request(work: &RegionWork) -> Result<RegionRequest, Error> {
     let (path, kind, signature) = match &work.source {
+        RegionSource::Device { .. } => {
+            return Err(Error::internal(
+                "a device file's region is read through its device",
+            ));
+        }
         RegionSource::File {
             path,
             kind,
@@ -209,10 +316,7 @@ fn request(work: &RegionWork) -> Result<RegionRequest, Error> {
         kind,
         signature,
         rect: work.rect,
-        frame: work.frame.map(|frame| FrameSize {
-            width: frame.width,
-            height: frame.height,
-        }),
+        frame: frame(work),
     })
 }
 

@@ -189,6 +189,8 @@ fn task((file, tier): (FileId, PreviewTier)) -> Task {
         control: JobControl::new(),
         budget: SHARED_PREVIEW_BUDGET_BYTES,
         develops: true,
+        priority: PreviewPriority::Visible,
+        devices: None,
         camera: None,
         develop: None,
         hold: None,

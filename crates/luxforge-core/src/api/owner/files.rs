@@ -43,6 +43,7 @@ mod tests;
 mod volumes;
 
 pub(in crate::api) use devices::device_list;
+pub(in crate::api::owner) use devices::reads as device_reads;
 pub(in crate::api) use folders::{
     index_add_folder, index_folders, index_refresh, index_remove_folder,
 };
@@ -141,7 +142,7 @@ enum Task {
     /// Watch these indexed folders, as the catalog opens.
     Watch(Vec<RootPlan>),
     /// Follow the connected devices of this port.
-    Devices(Arc<dyn luxforge_devices::DevicePort>),
+    Devices(Arc<crate::device_reads::DeviceReads>),
 }
 
 /// The work the lane is running: which job, if it is one, with its control, and the request its
@@ -556,7 +557,7 @@ fn dispatch(owner: &mut Owner) {
             }
             Task::Forget(path) => (Work::Forget(path), None, None),
             Task::Watch(roots) => (Work::Watch(roots), None, None),
-            Task::Devices(port) => (Work::Devices(port), None, None),
+            Task::Devices(reads) => (Work::Devices(reads), None, None),
         };
         let following = matches!(work, Work::Devices(_));
         match lane.send(work) {

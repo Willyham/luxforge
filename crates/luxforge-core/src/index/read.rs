@@ -4,22 +4,26 @@
 //! extension whose container the reader does not recognize, or whose read fails, is listed as
 //! unreadable with the reason.
 //!
-//! A file on a connected device is read the same way through the device port
-//! ([`read_device_file`]): its signature is the listing's, and the header reader takes a
-//! [`DeviceReader`], which asks the device for a window of the file at a time, in place of an open
-//! file. Nothing here opens a device file's locator: a [`DeviceTask`] carries no path.
+//! A file on a connected device is read the same way through the device's read queue
+//! ([`read_device_file`]), in the headers' place in its order: its signature is the listing's, and
+//! the header reader takes the device file's bytes, asked of the device a block at a time, in
+//! place of an open file. A device that does not read parts of files hands the file over whole
+//! into the spool, and the header is read from there. Nothing here opens a device file's locator:
+//! a [`DeviceTask`] carries no path.
 use crate::{
-    SourceTag,
+    ErrorKind as Kind, SourceTag,
     catalog_types::{
         DeviceLocator, FileLocation, FileRecord, FileSignature, HeaderState, VolumeId, born_ns,
     },
+    device_reads::{DeviceReads, Opened, Positioned, ReadClass, Stop},
     export::metadata::header::{Container, read_header},
 };
-use luxforge_devices::{Device, DeviceError, DeviceFile, DeviceReader};
+use luxforge_devices::{DeviceError, DeviceFile};
 use std::{
     fs::File,
     io::ErrorKind,
     path::PathBuf,
+    sync::Arc,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -72,13 +76,16 @@ pub(crate) enum HeaderOutcome {
     Lost(String),
 }
 
-/// One device file whose header is to be read: the device's request queue, the file as the
-/// device listed it, and its record as it was listed, header pending.
-#[derive(Clone, Debug)]
+/// One device file whose header is to be read: the devices' read queues and spool, the file as
+/// the device listed it, its place, its record as it was listed, header pending, and the listing
+/// job's cancellation.
+#[derive(Clone)]
 pub(crate) struct DeviceTask {
-    pub device: Device,
+    pub reads: Arc<DeviceReads>,
     pub file: DeviceFile,
+    pub locator: DeviceLocator,
     pub listed: FileRecord,
+    pub stop: Stop,
 }
 
 /// A time as the index stores one, in nanoseconds since the Unix epoch.
@@ -125,7 +132,8 @@ pub(crate) fn device_pending(
     }
 }
 
-/// Read the header of `task`'s device file through ranged reads of the device.
+/// Read the header of `task`'s device file: through ranged reads of the device, or from the
+/// whole file in the spool where the device reads no parts of files.
 pub(crate) fn read_device_file(task: &DeviceTask) -> HeaderOutcome {
     let unreadable = |reason: &str| {
         HeaderOutcome::Read(Box::new(FileRecord {
@@ -133,8 +141,38 @@ pub(crate) fn read_device_file(task: &DeviceTask) -> HeaderOutcome {
             ..task.listed.clone()
         }))
     };
-    let mut reader = DeviceReader::new(&task.device, &task.file);
-    match read_header(&mut reader, task.file.length) {
+    let file = task.reads.file(
+        &task.locator,
+        task.listed.signature,
+        ReadClass::Headers,
+        task.stop.clone(),
+    );
+    let opened = match file.open() {
+        Ok(opened) => opened,
+        // A file larger than the whole spool is never read whole.
+        Err(error) if error.kind == Kind::ResourceLimit => return unreadable(&error.detail),
+        // The device left, the listing was cancelled or the spool could not be written: the
+        // header stays pending.
+        Err(error) => return HeaderOutcome::Lost(error.detail),
+    };
+    let read = match &opened {
+        Opened::Ranged(source) => read_header(
+            &mut Positioned::new(source, task.file.length),
+            task.file.length,
+        ),
+        Opened::Whole(spooled) => {
+            File::open(spooled.path()).and_then(|mut file| read_header(&mut file, task.file.length))
+        }
+    };
+    // A reader that makes do with what it read before a failure still met the device's failure.
+    let read = match &opened {
+        Opened::Ranged(source) => match source.failure() {
+            Some(failure) => Err(std::io::Error::from(failure)),
+            None => read,
+        },
+        Opened::Whole(_) => read,
+    };
+    match read {
         Ok(read) if read.header.container == Container::Unknown => {
             unreadable("not a JPEG or a RAW container Luxforge reads")
         }

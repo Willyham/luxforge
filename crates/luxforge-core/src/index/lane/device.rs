@@ -10,24 +10,25 @@
 //!   online in the index by it, and posts the list to the owner ([`LaneEvent::Devices`]), which
 //!   answers `device.list` from the last one. A device is offline from the notification, never
 //!   from a read that failed.
-//! - **A listing.** The lane opens the device's request queue for the listing alone and drops it
-//!   as the listing ends, so the device's thread and session live no longer than the work. It
-//!   asks for the file list, writes a row per supported file from the listing alone and commits
-//!   them, then reads the headers of the new and changed files, newest first, through ranged
-//!   reads on the header workers ([`super::super::read::read_device_file`]). The device serves
-//!   one request at a time, so the workers' reads queue on its thread in the order asked.
+//! - **A listing.** The lane takes the device's read queue ([`DeviceReads::queue`]), which the
+//!   preview lane shares and which stays open while the device is connected. It asks the port
+//!   for the file list, writes a row per supported file from the listing alone and commits
+//!   them, then reads the headers of the new and changed files, newest first, on the header
+//!   workers ([`super::super::read::read_device_file`]), through the queue, where they wait
+//!   behind the loupe's and the visible cells' reads and ahead of the background's.
 //! - **By signature.** A file is unchanged when its locator, length and dates are what the index
 //!   holds: its row is not written, so its [`FileId`], its picks and its previews stay, and its
 //!   header is not read again unless it was still pending. Rows the listing did not see are
 //!   dropped only when the listing completes.
-//! - **Without part reads.** A device that does not read parts of files is listed, and the headers
-//!   it would have read stay pending; the job's report says how many and why.
+//! - **Without part reads.** A device that does not read parts of files hands each file over
+//!   whole into the spool, and its header is read from there, in the same order.
 //! - **A device that leaves.** A read that fails because the device left, locked or errored ends
 //!   the job with `source-unavailable` and what it committed. No row is marked unreadable for it.
 use super::{HeaderTask, Input, LaneEvent, Run, Write};
 use crate::{
     Error,
-    catalog_types::{DeviceLocator, FileId, HeadersPending, VolumeId},
+    catalog_types::{DeviceLocator, FileId, VolumeId},
+    device_reads::{DeviceReads, Stop},
     editor::now_ms,
     index::{
         database::{self, DeviceRoot},
@@ -81,9 +82,10 @@ pub(crate) struct DeviceFacts {
     pub hidden: u32,
 }
 
-/// The port and the thread that forwards its notifications.
+/// The port, the read queues over it and the thread that forwards its notifications.
 pub(super) struct Devices {
-    pub(super) port: Arc<dyn DevicePort>,
+    pub(super) reads: Arc<DeviceReads>,
+    port: Arc<dyn DevicePort>,
     /// Set by the forwarding thread when the port reported a change the coordinator has not read.
     changed: Arc<AtomicBool>,
     stopping: Arc<AtomicBool>,
@@ -93,12 +95,10 @@ pub(super) struct Devices {
 }
 
 impl Devices {
-    /// Subscribe to `port` and start the thread that tells the coordinator, through `inputs`,
-    /// that the devices changed. The first report is owed at once.
-    pub(super) fn watch(
-        port: Arc<dyn DevicePort>,
-        inputs: SyncSender<Input>,
-    ) -> Result<Self, Error> {
+    /// Subscribe to `reads`' port and start the thread that tells the coordinator, through
+    /// `inputs`, that the devices changed. The first report is owed at once.
+    pub(super) fn watch(reads: Arc<DeviceReads>, inputs: SyncSender<Input>) -> Result<Self, Error> {
+        let port = reads.port().clone();
         let (events, received) = sync_channel::<DeviceEvent>(DEVICE_EVENTS);
         let changed = Arc::new(AtomicBool::new(true));
         let stopping = Arc::new(AtomicBool::new(false));
@@ -123,6 +123,7 @@ impl Devices {
         };
         port.subscribe(events.clone());
         Ok(Self {
+            reads,
             port,
             changed,
             stopping,
@@ -207,22 +208,24 @@ fn newest_first(files: &[Listed], unread: &mut [usize]) {
 }
 
 impl Run<'_> {
-    /// List the connected device `plan` names, through `port`: the module documents the steps.
+    /// List the connected device `plan` names, through `reads`: the module documents the steps.
     pub(super) fn device(
         &mut self,
         plan: &DevicePlan,
-        port: &Arc<dyn DevicePort>,
+        reads: &Arc<DeviceReads>,
     ) -> Result<(), Error> {
         self.checkpoint()?;
         self.report.device = Some(plan.volume.clone());
         self.control.set_phase("listing");
         self.control
             .set_progress(None, &format!("listing {}", plan.name));
-        let device = port.open(&plan.id);
-        let listing = device
+        let queue = reads.queue(&plan.volume)?;
+        let listing = queue
+            .device()
             .list()
             .wait()
             .map_err(|error| failed(&plan.name, &error))?;
+        queue.learn_part_reads(listing.part_reads);
         self.checkpoint()?;
         let total = listing.files.len();
         let files: Vec<Listed> = listing
@@ -285,38 +288,35 @@ impl Run<'_> {
         self.batch.commit(self.connection, &self.config.post)?;
         self.report.files += count;
 
-        if listing.part_reads {
-            newest_first(&files, &mut unread);
-            self.control.set_phase("reading headers");
-            for at in unread {
-                self.checkpoint()?;
-                if self.lost.is_some() {
-                    break;
-                }
-                let file = &files[at];
-                self.read(HeaderTask::Device(Box::new(DeviceTask {
-                    device: device.clone(),
-                    file: file.file.clone(),
-                    listed: device_pending(&file.file, &file.locator, file.kind, self.stamp),
-                })))?;
-                self.drain_ready()?;
-            }
-            self.settle()?;
+        newest_first(&files, &mut unread);
+        self.control.set_phase("reading headers");
+        // A header read stops with the job or the lane, wherever it waits.
+        let stop: Stop = {
+            let (control, lane) = (self.control.clone(), self.stop.clone());
+            Arc::new(move || control.is_cancelled() || lane.is_cancelled())
+        };
+        for at in unread {
             self.checkpoint()?;
-            if let Some(lost) = self.lost.take() {
-                return Err(Error::source_unavailable(format!(
-                    "{} cannot be read: {lost}",
-                    plan.name
-                )));
+            if self.lost.is_some() {
+                break;
             }
-        } else if !unread.is_empty() {
-            self.report.headers_pending = Some(HeadersPending {
-                count: u32::try_from(unread.len()).unwrap_or(u32::MAX),
-                reason: format!(
-                    "{} does not read parts of files, so their headers wait for whole files",
-                    plan.name
-                ),
-            });
+            let file = &files[at];
+            self.read(HeaderTask::Device(Box::new(DeviceTask {
+                reads: reads.clone(),
+                file: file.file.clone(),
+                locator: file.locator.clone(),
+                listed: device_pending(&file.file, &file.locator, file.kind, self.stamp),
+                stop: stop.clone(),
+            })))?;
+            self.drain_ready()?;
+        }
+        self.settle()?;
+        self.checkpoint()?;
+        if let Some(lost) = self.lost.take() {
+            return Err(Error::source_unavailable(format!(
+                "{} cannot be read: {lost}",
+                plan.name
+            )));
         }
         let vanished: Vec<FileId> = known
             .values()

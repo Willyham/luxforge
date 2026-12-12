@@ -96,7 +96,7 @@ use crate::{
     source::{JPEG_LIMITS, RawPrepared, raw_error, upright_position},
 };
 use luxforge_jpeg::{Region, RegionDecoder, Settings};
-use luxforge_raw::{EmbeddedImage, EmbeddedPreviews, RawError};
+use luxforge_raw::{EmbeddedImage, EmbeddedPreviews, RandomAccess, RawError};
 use std::{
     fs::File,
     io,
@@ -327,6 +327,16 @@ pub(crate) fn is_full_size(preview: FrameSize, visible: FrameSize) -> bool {
         && short * 100 >= visible_short * FULL_SIZE_PERCENT
 }
 
+/// The region of the frame the development slot keeps for `request`'s file, when it keeps that
+/// frame: what answers a device file's next region without asking its device for anything.
+pub(crate) fn kept_region(
+    request: &RegionRequest,
+    cancel: &Cancel,
+) -> Option<Result<RegionImage, Error>> {
+    let frame = DEVELOPMENTS.kept(&request.path, &request.signature)?;
+    Some(developed_cut(&frame, request, cancel))
+}
+
 /// [`region`] through `developments`, developing with `develop`.
 fn region_in(
     developments: &Developments,
@@ -487,18 +497,30 @@ fn jpeg_region(
     cancel.check()?;
     let bytes = read_bounded_file(&mut opened.file)?;
     drop(opened);
-    let header = luxforge_jpeg::header(&bytes)?;
+    jpeg_region_of(&bytes, request, cancel)
+}
+
+/// The region of a JPEG original whose whole file is `bytes`: a file read from disk, or one read
+/// from a connected device.
+pub(crate) fn jpeg_region_of(
+    bytes: &[u8],
+    request: &RegionRequest,
+    cancel: &Cancel,
+) -> Result<RegionImage, Error> {
+    cancel.check()?;
+    let header = luxforge_jpeg::header(bytes)?;
     let stored = FrameSize {
         width: header.width,
         height: header.height,
     };
-    upright_region(&bytes, stored, jpeg_orientation(&bytes), request, cancel)
+    upright_region(bytes, stored, jpeg_orientation(bytes), request, cancel)
 }
 
-/// The embedded path for the RAW read through `file`: its largest embedded JPEG's region when it
-/// is full size, else [`EmbeddedRegion::NotFullSize`].
-fn embedded_raw(
-    file: &File,
+/// The embedded path for the RAW read through `file` — a file on disk, or one on a connected
+/// device read by ranges: its largest embedded JPEG's region when it is full size, else
+/// [`EmbeddedRegion::NotFullSize`].
+pub(crate) fn embedded_raw<R: RandomAccess>(
+    file: R,
     request: &RegionRequest,
     cancel: &Cancel,
 ) -> Result<EmbeddedRegion, Error> {

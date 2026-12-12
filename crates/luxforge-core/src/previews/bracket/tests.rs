@@ -989,6 +989,8 @@ fn task(file: FileId) -> Task {
         control: JobControl::new(),
         budget: SHARED_PREVIEW_BUDGET_BYTES,
         develops: true,
+        priority: crate::catalog_types::PreviewPriority::Visible,
+        devices: None,
         camera: None,
         develop: None,
         hold: None,
