@@ -10,9 +10,10 @@
 //!    ([`plan::destinations`]).
 //! 2. **Read** on the worker, one file at a time (`read.rs`): one bounded read streaming the
 //!    fingerprint, the header from the same bytes and the interpretation without developing; a
-//!    card's pick from its verified copy in an indexed folder when asked, or copied into the
-//!    originals folder from the same read and developed from that copy (`copy.rs`,
-//!    [`develop_file`]). A Develop of one file —
+//!    card's or a connected device's pick from its verified copy in an indexed folder when asked,
+//!    or copied into the originals folder from the same read and developed from that copy
+//!    (`copy.rs`, [`develop_file`]); a device's file is read over its connection (`device.rs`).
+//!    A Develop of one file —
 //!    what opening a file is — keeps what it read, and once it is committed the service keeps
 //!    that for the preparation that follows ([`EditorService::keep_read`]).
 //! 3. **Commit** on the owner, in batches (`commit.rs`): the first batch one file, so Develop can
@@ -32,6 +33,7 @@
 //! gathered is written. A file that fails is reported and stays picked. Originals are only read.
 mod commit;
 pub(crate) mod copy;
+mod device;
 mod filing;
 mod frames;
 mod plan;
@@ -42,6 +44,7 @@ pub(crate) mod send_back;
 pub(crate) mod develop_picks_tests;
 
 pub(crate) use commit::{Decided, Refused, decide, failure, write};
+pub(crate) use device::DeviceReaders;
 pub(crate) use filing::{Destination, file_one, made_from};
 #[allow(
     unused_imports,
@@ -57,7 +60,7 @@ pub(crate) use read::{
 use super::{availability::SYSTEM_ACTOR, journal::Request, locate::Phase};
 use crate::{
     AssetId, EditorService, EditorState, Error, JobId,
-    catalog_types::{CatalogFolderId, FolderValue, MomentId},
+    catalog_types::{CatalogFolderId, FilePlace, FolderValue, MomentId},
     editor::{library_rows, now_ms},
     jobs::JobControl,
 };
@@ -117,7 +120,7 @@ impl EditorService {
             },
         };
         let developed = Developed {
-            pick: file.path.clone(),
+            pick: file.path.clone().into(),
             used: None,
             copied_to: None,
             file,
@@ -155,11 +158,14 @@ pub(crate) const BATCH_TIME: Duration = Duration::from_secs(5);
 /// One pick read and interpreted on the worker, for the owner to commit.
 #[derive(Debug)]
 pub(crate) struct Developed {
-    /// The pick's path, which the report names and whose pick the commit clears.
-    pub pick: PathBuf,
-    /// The copy developed in its place, when a card's pick was developed from a verified copy.
+    /// The pick's place, which the report names and whose pick the commit clears: a path, or a
+    /// connected device's file.
+    pub pick: FilePlace,
+    /// The copy developed in its place, when a card's or a device's pick was developed from a
+    /// verified copy.
     pub used: Option<PathBuf>,
-    /// The copy in the originals folder developed in its place, when a card's pick was copied.
+    /// The copy in the originals folder developed in its place, when a card's or a device's pick
+    /// was copied.
     pub copied_to: Option<PathBuf>,
     /// The file the photograph is made of: the pick's, or its copy's.
     pub file: ReadFile,
@@ -167,28 +173,82 @@ pub(crate) struct Developed {
 }
 
 /// How a Develop treats picks on removable media (`pick.develop`'s `use_copies`,
-/// `copy_to_originals` and `confirm_removable`).
-#[derive(Clone, Copy, Debug, Default)]
+/// `copy_to_originals` and `confirm_removable`), and the connected devices it reads.
+#[derive(Clone, Copy)]
 pub(crate) struct OnRemovable<'a> {
-    /// Develop a card's pick from its verified copy in an indexed folder, when it has one.
+    /// Develop a card's or a device's pick from its verified copy in an indexed folder, when it
+    /// has one.
     pub use_copies: bool,
-    /// Copy a card's pick into this originals folder and develop the copy.
+    /// Copy a card's or a device's pick into this originals folder and develop the copy.
     pub copy_to: Option<&'a Path>,
-    /// Develop a card's pick from the card itself.
+    /// Develop a card's pick from the card itself. A device's pick is never developed from the
+    /// device.
     pub confirm_removable: bool,
+    /// The connected devices the Develop reads.
+    pub devices: &'a DeviceReaders,
 }
 
-/// Read one planned file for a Develop, on the worker: refused at once when its volume is not
-/// connected; otherwise read and interpreted. A card's pick is read once, its fingerprint streamed,
-/// then, in this order: with `use_copies`, developed from the first copy in an indexed folder that
-/// proves to hold its bytes; with `copy_to`, copied into that originals folder's dated folder with
-/// the JPEG of its RAW+JPEG pair, from the same bytes, and developed from the copy
-/// ([`copy::stage`]), `copying` hearing the copy start; with `confirm_removable`, developed from
-/// the card; otherwise refused (`conflict`, naming why). A copy is put in place only once its file
-/// is interpreted, so a file that cannot be developed leaves no copy. With `keep`, for a Develop of
-/// this one file, what was read is kept for the preparation that follows ([`ReadFile::kept`]).
-/// `pause` hears each phase, for a test to hold it there; [`Phase::Verified`] is the file ready
-/// to commit.
+/// A removable pick's bytes as a Develop reads them: a file on a card, or a connected device's
+/// file read over its connection.
+enum PickSource<'a> {
+    File(FileSource),
+    Device(device::DeviceSource<'a>),
+}
+
+impl<'a> PickSource<'a> {
+    /// The source of the file at `place`, `len` bytes long and modified at `modified_ns` as the
+    /// index records it (a device's file has no other record).
+    fn open(
+        place: &FilePlace,
+        len: u64,
+        modified_ns: Option<i64>,
+        devices: &DeviceReaders,
+        control: &'a JobControl,
+    ) -> Result<Self, Error> {
+        match place {
+            FilePlace::Disk(path) => Ok(Self::File(FileSource::open(path)?)),
+            FilePlace::Device(locator) => Ok(Self::Device(devices.open(
+                locator,
+                len,
+                modified_ns,
+                control,
+            )?)),
+        }
+    }
+
+    /// All of its bytes and their SHA-256, read once.
+    fn read(
+        &mut self,
+        devices: &DeviceReaders,
+        control: &JobControl,
+        pause: &dyn Fn(Phase),
+    ) -> Result<(Vec<u8>, String), Error> {
+        match self {
+            Self::File(source) => read_source(source, control, pause),
+            Self::Device(source) => devices.read(source, control, pause),
+        }
+    }
+
+    fn source(&self) -> &dyn CopySource {
+        match self {
+            Self::File(source) => source,
+            Self::Device(source) => source,
+        }
+    }
+}
+
+/// Read one planned file for a Develop, on the worker: refused at once when its volume or device
+/// is not connected; otherwise read and interpreted. A card's or a device's pick is read once, its
+/// fingerprint streamed, then, in this order: with `use_copies`, developed from the first copy in
+/// an indexed folder that proves to hold its bytes; with `copy_to`, copied into that originals
+/// folder's dated folder with the JPEG of its RAW+JPEG pair, from the same bytes, and developed
+/// from the copy ([`copy::stage`]), `copying` hearing the copy start; with `confirm_removable`, a
+/// card's pick developed from the card; otherwise refused (`conflict`, naming why). A device's
+/// pick is read over its connection (`device.rs`) and is never developed from the device. A copy
+/// is put in place only once its file is interpreted, so a file that cannot be developed leaves no
+/// copy. With `keep`, for a Develop of this one file, what was read is kept for the preparation
+/// that follows ([`ReadFile::kept`]). `pause` hears each phase, for a test to hold it there;
+/// [`Phase::Verified`] is the file ready to commit.
 pub(crate) fn develop_file(
     file: &PlannedFile,
     removable: OnRemovable<'_>,
@@ -198,14 +258,18 @@ pub(crate) fn develop_file(
     copying: &dyn Fn(),
 ) -> Result<Developed, Error> {
     if let Some(label) = &file.offline {
+        let what = match file.place {
+            FilePlace::Disk(_) => "the volume",
+            FilePlace::Device(_) => "the device",
+        };
         return Err(Error::source_unavailable(format!(
-            "the volume {label} is not connected"
+            "{what} {label} is not connected"
         )));
     }
     let developed = |file_read, used, copied_to| {
         pause(Phase::Verified);
         Ok(Developed {
-            pick: file.path.clone(),
+            pick: file.place.clone(),
             used,
             copied_to,
             file: file_read,
@@ -213,16 +277,18 @@ pub(crate) fn develop_file(
         })
     };
     if file.removable.is_none() {
-        return developed(read(&file.path, keep, control, pause)?, None, None);
+        let path = file.place.on_disk("developing")?;
+        return developed(read(path, keep, control, pause)?, None, None);
     }
-    let mut source = FileSource::open(&file.path)?;
-    let (bytes, fingerprint) = read_source(&mut source, control, pause)?;
+    let devices = removable.devices;
+    let mut source = PickSource::open(&file.place, file.bytes, file.modified_ns, devices, control)?;
+    let (bytes, fingerprint) = source.read(devices, control, pause)?;
     if removable.use_copies
         && !file.copies.is_empty()
         && let Some((path, signature)) = verified_copy(
             &fingerprint,
-            source.len(),
-            &source.path,
+            source.source().len(),
+            &file.place,
             &file.copies,
             control,
             pause,
@@ -240,7 +306,7 @@ pub(crate) fn develop_file(
             .map(crate::catalog_types::CaptureTime::local_day);
         let folder = copy::dated_folder(originals, day);
         let staged = copy::stage(
-            copy::Bytes::of(&source, &bytes, &fingerprint),
+            copy::Bytes::of(source.source(), &bytes, &fingerprint),
             &folder,
             control,
             pause,
@@ -248,11 +314,17 @@ pub(crate) fn develop_file(
         let interpreted = interpret(bytes, keep, JpegProfiles::Srgb, control)?;
         // The JPEG of its RAW+JPEG pair goes with it, into the same folder.
         let companion = match &file.companion {
-            Some((jpeg, _)) => {
-                let mut source = FileSource::open(jpeg)?;
-                let (bytes, fingerprint) = read_source(&mut source, control, pause)?;
+            Some(companion) => {
+                let mut source = PickSource::open(
+                    &companion.place,
+                    companion.bytes,
+                    companion.modified_ns,
+                    devices,
+                    control,
+                )?;
+                let (bytes, fingerprint) = source.read(devices, control, pause)?;
                 Some(copy::stage(
-                    copy::Bytes::of(&source, &bytes, &fingerprint),
+                    copy::Bytes::of(source.source(), &bytes, &fingerprint),
                     &folder,
                     control,
                     pause,
@@ -269,16 +341,24 @@ pub(crate) fn develop_file(
         let read = ReadFile::new(path.clone(), signature, fingerprint, interpreted)?;
         return developed(read, None, Some(path));
     }
-    if removable.confirm_removable {
-        let interpreted = interpret(bytes, keep, JpegProfiles::Srgb, control)?;
-        let read = ReadFile::new(source.path, source.signature, fingerprint, interpreted)?;
-        return developed(read, None, None);
+    match source {
+        PickSource::File(source) if removable.confirm_removable => {
+            let interpreted = interpret(bytes, keep, JpegProfiles::Srgb, control)?;
+            let read = ReadFile::new(source.path, source.signature, fingerprint, interpreted)?;
+            developed(read, None, None)
+        }
+        PickSource::File(_) => Err(Error::conflict(format!(
+            "no copy of {} in an indexed folder holds its bytes; copy_to_originals copies it to \
+             the originals folder, confirm_removable develops it from the removable volume",
+            file.place.display()
+        ))),
+        PickSource::Device(source) => Err(Error::conflict(format!(
+            "no copy of {} in an indexed folder holds its bytes, and a camera's or phone's \
+             photographs are copied before they are developed: copy_to_originals copies it to the \
+             originals folder",
+            source.shown()
+        ))),
     }
-    Err(Error::conflict(format!(
-        "no copy of {} in an indexed folder holds its bytes; copy_to_originals copies it to the \
-         originals folder, confirm_removable develops it from the removable volume",
-        file.path.display()
-    )))
 }
 
 /// The catalog folder a developed photograph is in now, for its Develop's report.

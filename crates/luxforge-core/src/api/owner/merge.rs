@@ -876,10 +876,10 @@ struct Proposed {
 /// none): the folder choice a Develop of the inputs would make for its event, for its capture day.
 fn proposal(owner: &Owner, inputs: &[Named], reference: Option<usize>) -> Result<Proposed, Error> {
     let catalog = &owner.service.connection;
-    let files: Vec<crate::library::targets::NamedFile> = inputs
+    let files: Vec<crate::library::targets::NamedPlace> = inputs
         .iter()
-        .map(|input| crate::library::targets::NamedFile {
-            path: input.path.clone(),
+        .map(|input| crate::library::targets::NamedPlace {
+            place: input.path.clone().into(),
             file_id: input.file_id,
             signature: input.signature,
             volume_id: input.volume_id.clone(),
@@ -887,7 +887,8 @@ fn proposal(owner: &Owner, inputs: &[Named], reference: Option<usize>) -> Result
         .collect();
     let mut volumes = HashMap::new();
     let index = owner.service.index()?;
-    let plan = develop::plan(catalog, index.connection(), files, &mut volumes)?;
+    // A merge's inputs are files on disk: no device is consulted.
+    let plan = develop::plan(catalog, index.connection(), files, &|_| false, &mut volumes)?;
     drop(index);
     let at = reference
         .filter(|&at| at < inputs.len())
@@ -896,7 +897,7 @@ fn proposal(owner: &Owner, inputs: &[Named], reference: Option<usize>) -> Result
     let event = plan
         .files
         .iter()
-        .find(|file| file.path == reference.path)
+        .find(|file| file.place.disk() == Some(reference.path.as_path()))
         .map_or(0, |file| file.event);
     let event = plan
         .events

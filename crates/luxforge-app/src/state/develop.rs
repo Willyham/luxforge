@@ -850,14 +850,16 @@ pub(crate) fn developed_photos(report: &DevelopReport) -> Vec<StripPhoto> {
         {
             continue;
         }
-        let file = developed.used.as_ref().unwrap_or(&developed.path);
+        let name = match &developed.used {
+            Some(used) => used
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned()),
+            None => developed.path.file_name(),
+        };
         photos.push(StripPhoto {
             asset_id: developed.asset_id.clone(),
             kind: None,
-            name: file
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            name: name.unwrap_or_default(),
         });
     }
     photos
@@ -868,11 +870,7 @@ pub(crate) fn developed_photos(report: &DevelopReport) -> Vec<StripPhoto> {
 pub(crate) fn developed_sentence(report: &DevelopReport) -> String {
     let developed = developed_photos(report).len() as u32;
     let first = report.failed.first().map(|failure| {
-        let name = failure
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = failure.path.file_name().unwrap_or_default();
         format!("{name}: {}", failure.message)
     });
     match (developed, first) {

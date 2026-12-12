@@ -5,33 +5,16 @@
 use crate::{
     AssetId, EditorService, Error,
     catalog_types::{
-        AssetRowId, DeviceKey, FileId, FileIdentity, FilePlace, FileSignature, MAX_LIBRARY_BATCH,
-        Targets, ViewItem, VolumeId,
+        AssetRowId, FileId, FileIdentity, FilePlace, FileSignature, MAX_LIBRARY_BATCH, Targets,
+        ViewItem, VolumeId,
     },
 };
 use rusqlite::{Connection, OptionalExtension};
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashSet, path::Path};
 
-/// A file a target list names: its path, the key every pick uses, and what the index or the file
-/// itself says of it. A file that is neither listed nor readable carries its path alone, which is
-/// enough to clear its pick.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct NamedFile {
-    pub path: PathBuf,
-    pub file_id: Option<FileId>,
-    pub signature: Option<FileSignature>,
-    /// The volume the index lists it on.
-    pub volume_id: Option<VolumeId>,
-}
-
-/// The connected devices files a target list names are on, with how many each.
-pub(crate) type OnDevices = Vec<(DeviceKey, u32)>;
-
-/// A file a target list names at its place: on disk, or on a connected camera or phone. What
-/// picking reads; Develop reads files on disk alone ([`NamedPlace::split`]).
+/// A file a target list names at its place: on disk, or on a connected camera or phone, with what
+/// the index or the file itself says of it. A file that is neither listed nor readable carries its
+/// place alone, which is enough to clear its pick.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct NamedPlace {
     pub place: FilePlace,
@@ -39,31 +22,6 @@ pub(crate) struct NamedPlace {
     pub signature: Option<FileSignature>,
     /// The volume the index lists it on.
     pub volume_id: Option<VolumeId>,
-}
-
-impl NamedPlace {
-    /// The files on disk among `named`, and the devices the others are on with how many each.
-    pub(crate) fn split(named: Vec<NamedPlace>) -> (Vec<NamedFile>, OnDevices) {
-        let mut files = Vec::with_capacity(named.len());
-        let mut devices: Vec<(DeviceKey, u32)> = Vec::new();
-        for file in named {
-            match file.place {
-                FilePlace::Disk(path) => files.push(NamedFile {
-                    path,
-                    file_id: file.file_id,
-                    signature: file.signature,
-                    volume_id: file.volume_id,
-                }),
-                FilePlace::Device(locator) => {
-                    match devices.iter_mut().find(|(key, _)| *key == locator.device) {
-                        Some((_, count)) => *count += 1,
-                        None => devices.push((locator.device, 1)),
-                    }
-                }
-            }
-        }
-        (files, devices)
-    }
 }
 
 /// The files `targets` names, on disk or on a connected device. `selected` answers the items

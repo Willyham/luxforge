@@ -72,6 +72,21 @@ impl DeviceTable {
         self.entry(key).is_some()
     }
 
+    /// Why the connected device `key` cannot be read now, when it cannot: locked, or not ready.
+    pub(in crate::api::owner) fn unreadable(&self, key: DeviceKey) -> Option<String> {
+        let entry = self.entry(key)?;
+        if self.readable(key).is_some() {
+            return None;
+        }
+        Some(match entry.status.state {
+            DeviceState::Locked => format!(
+                "{} is locked: unlock it, or trust this computer on it",
+                entry.status.info.name
+            ),
+            _ => format!("{} is not ready to be read", entry.status.info.name),
+        })
+    }
+
     fn entry(&self, key: DeviceKey) -> Option<&Entry> {
         self.connected
             .iter()
@@ -84,8 +99,12 @@ impl DeviceTable {
             .find(|entry| entry.status.info.id == id)
     }
 
-    /// The port's handle on the connected device `key`, ready to be read.
-    pub(super) fn readable(&self, key: DeviceKey) -> Option<(Device, String, Option<bool>)> {
+    /// The port's handle on the connected device `key`, ready to be read: a lookup in its
+    /// registry, which asks the device nothing.
+    pub(in crate::api::owner) fn readable(
+        &self,
+        key: DeviceKey,
+    ) -> Option<(Device, String, Option<bool>)> {
         let entry = self
             .entry(key)
             .filter(|entry| entry.status.state == DeviceState::Ready)?;

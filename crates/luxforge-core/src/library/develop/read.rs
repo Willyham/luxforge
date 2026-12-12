@@ -21,15 +21,15 @@
 //! decodes nothing again ([`crate::editor::ReadOriginal`]); any other Develop drops it with the
 //! file, so a batch holds one file's bytes at a time.
 //!
-//! The read takes its bytes from a [`CopySource`] — a file ([`FileSource`]) today, any other
-//! reader of one file's bytes later — so a copy on Develop (`copy.rs`) is made of the very bytes
-//! the fingerprint is streamed from. A card's pick may instead be developed from a copy in an
-//! indexed folder ([`verified_copy`]), once the copy's own streamed fingerprint is the card
-//! file's.
+//! The read takes its bytes from a [`CopySource`] — a file ([`FileSource`]) or a connected
+//! camera's or phone's file read over its connection (`device.rs`) — so a copy on Develop
+//! (`copy.rs`) is made of the very bytes the fingerprint is streamed from. A card's or a device's
+//! pick may instead be developed from a copy in an indexed folder ([`verified_copy`]), once the
+//! copy's own streamed fingerprint is the pick's.
 use crate::{
     EditorService, Error, ErrorKind, SourceKind,
     atomic_file::file_error,
-    catalog_types::{Dimensions, ExifOrientation, HeaderMetadata, PlaceNames, Volume},
+    catalog_types::{Dimensions, ExifOrientation, FilePlace, HeaderMetadata, PlaceNames, Volume},
     editor::{
         RawInterpretation, ReadContent, SourceSignature, source_signature,
         source_signature_for_handle,
@@ -225,14 +225,14 @@ impl ReadFile {
     }
 }
 
-/// A card file's pick developed from a copy in an indexed folder instead: the first of `copies`
-/// whose streamed fingerprint is `fingerprint`, with its canonical path and signature; none when
-/// no copy holds those bytes. A copy that cannot be read, has another length than `len`, is the
-/// card's file itself or holds other bytes is passed over; only a cancel stops the search.
+/// A card's or a device's pick developed from a copy in an indexed folder instead: the first of
+/// `copies` whose streamed fingerprint is `fingerprint`, with its canonical path and signature;
+/// none when no copy holds those bytes. A copy that cannot be read, has another length than `len`,
+/// is the pick's file itself or holds other bytes is passed over; only a cancel stops the search.
 pub(crate) fn verified_copy(
     fingerprint: &str,
     len: u64,
-    card: &Path,
+    pick: &FilePlace,
     copies: &[PathBuf],
     control: &JobControl,
     pause: &dyn Fn(Phase),
@@ -242,7 +242,7 @@ pub(crate) fn verified_copy(
         let Ok((path, signature)) = EditorService::request_signature(copy) else {
             continue;
         };
-        if signature.byte_len() != len || path == card {
+        if signature.byte_len() != len || pick.disk() == Some(path.as_path()) {
             continue;
         }
         match locate::verify_file(&path, &signature, fingerprint, control, pause, &|_, _| {}) {

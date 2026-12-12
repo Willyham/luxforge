@@ -38,6 +38,8 @@ pub(in crate::api) mod develop;
 #[cfg(test)]
 mod develop_picks_tests;
 #[cfg(test)]
+mod device_develop_tests;
+#[cfg(test)]
 mod durable_requests_tests;
 /// Opening a file as every client does — develop, prepare, adopt — for the core's tests.
 #[cfg(test)]

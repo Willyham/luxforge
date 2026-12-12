@@ -1,13 +1,14 @@
-//! A card's files whose copy is a photograph (`docs/design/connected-cameras.md`, "In the
-//! catalog"): a Develop that copied a card's pick into the originals folder made the photograph of
-//! the copy, so no photograph names the card's file. Such a file is "In the catalog" when a
-//! photograph not in Removed has its file name (ignoring case), its length and its capture instant
-//! (both undated, or the same instant), read from columns the catalog already has (`assets`'
-//! `file_name` and `byte_len`, `capture`'s `capture_ms`), without reading the card.
+//! A card's or a connected device's files whose copy is a photograph
+//! (`docs/design/connected-cameras.md`, "In the catalog"): a Develop that copied a card's or a
+//! device's pick into the originals folder made the photograph of the copy, so no photograph names
+//! the card's or device's file. Such a file is "In the catalog" when a photograph not in Removed
+//! has its file name (ignoring case), its length and its capture instant (both undated, or the same
+//! instant), read from columns the catalog already has (`assets`' `file_name` and `byte_len`,
+//! `capture`'s `capture_ms`), without reading the card or the device.
 //!
-//! Only files under a card root of the index are matched this way, and only when no photograph
-//! names the file itself; one indexed lookup a distinct name (`assets_by_file_name`), never a
-//! query a file.
+//! Only files under a card or device root of the index are matched this way, and only when no
+//! photograph names the file itself; one indexed lookup a distinct name (`assets_by_file_name`),
+//! never a query a file.
 use super::json_list;
 use crate::Error;
 use rusqlite::Connection;
@@ -21,10 +22,11 @@ pub(super) fn key(name: &str, len: u64, capture_ms: Option<i64>) -> CopyKey {
     (name.to_lowercase(), len, capture_ms)
 }
 
-/// The folders of the index's card roots: the files under them are a card's.
+/// The folders of the index's card and device roots: the files under them are a card's or a
+/// connected device's.
 pub(super) fn card_roots(index: &Connection) -> Result<Vec<String>, Error> {
     Ok(index
-        .prepare_cached("SELECT path FROM roots WHERE kind = 'card'")?
+        .prepare_cached("SELECT path FROM roots WHERE kind IN ('card', 'device')")?
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?)
 }

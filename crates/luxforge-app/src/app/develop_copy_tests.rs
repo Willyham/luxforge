@@ -246,7 +246,7 @@ fn develop_copy_copies_a_cards_picks_by_default() {
     for (developed, (file, sum)) in report.developed.iter().map(|developed| {
         let at = files
             .iter()
-            .position(|file| *file == developed.path)
+            .position(|file| developed.path.disk() == Some(file.as_path()))
             .expect("one of the picks");
         (developed, (&files[at], &before[at]))
     }) {

@@ -185,7 +185,7 @@ fn develop(service: &mut EditorService, files: Vec<ReadFile>) -> (Vec<AssetId>, 
     let developed = files
         .into_iter()
         .map(|file| Developed {
-            pick: file.path.clone(),
+            pick: file.path.clone().into(),
             used: None,
             copied_to: None,
             file,
@@ -379,7 +379,7 @@ fn a_contribution_that_is_refused_refuses_the_new_photograph_by_the_modules_name
         assert_eq!(refused.len(), 1 + usize::from(jpeg_refused));
         assert_eq!(created.len(), usize::from(!jpeg_refused));
         let error = &refused[0].error;
-        assert_eq!(refused[0].pick, raw.path);
+        assert_eq!(refused[0].pick, raw.path.clone().into());
         assert_eq!(error.kind.code(), kind, "{}", error.detail);
         assert!(error.detail.starts_with(refusal), "{}", error.detail);
         let photographs: i64 = service

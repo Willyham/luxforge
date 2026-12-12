@@ -317,7 +317,7 @@ fn filmstrip_confirmation_says_what_happens_to_card_picks() {
 
 fn developed(name: &str, asset: &AssetId, used: Option<&str>) -> DevelopedPick {
     DevelopedPick {
-        path: PathBuf::from(format!("/Volumes/CARD/DCIM/{name}")),
+        path: PathBuf::from(format!("/Volumes/CARD/DCIM/{name}")).into(),
         used: used.map(PathBuf::from),
         copied_to: None,
         asset_id: asset.clone(),
