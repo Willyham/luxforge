@@ -75,7 +75,7 @@
     {
       "id": "TASK-002",
       "description": "Add the originals folder and copying on Develop for picks on a card, in the core and its API.",
-      "status": "in_progress",
+      "status": "completed",
       "dependencies": [],
       "extra_context": [
         "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
@@ -146,7 +146,7 @@
     {
       "id": "TASK-003",
       "description": "Show copying on Develop in the desktop: the confirmation's copy sentence and Leave them on the card, copy progress, and the Settings row.",
-      "status": "pending",
+      "status": "in_progress",
       "dependencies": [
         "TASK-002"
       ],
@@ -209,7 +209,7 @@
     {
       "id": "TASK-004",
       "description": "Make a connected device an index source: the device locator, device volumes, device.list, listing and header reads over the port, reconciliation and offline.",
-      "status": "pending",
+      "status": "in_progress",
       "dependencies": [
         "TASK-001"
       ],
