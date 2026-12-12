@@ -1170,6 +1170,9 @@ const SOURCE_RULES: &[SourceRule] = &[
             // command-line tool runs beside a main thread serving ImageCaptureCore.
             "crates/luxforge-devices/src/registry.rs",
             "crates/luxforge-devices/src/macos/mod.rs",
+            // The catalog owner's one forwarder of its device port's events into its channel,
+            // started only while `sources.devices` is on (`docs/design/connected-cameras.md`).
+            "crates/luxforge-core/src/device_source.rs",
             // The local model runtime's load watcher: one scoped thread, alive only while a model
             // loads, that cancels the load through ONNX Runtime when its job is cancelled.
             "crates/luxforge-onnx/src/cancel.rs",
@@ -1452,6 +1455,7 @@ const DEPENDENCY_RULES: &[DependencyRule] = &[
             "luxforge-diffusion",
             "luxforge-raw",
             "luxforge-watch",
+            "luxforge-devices",
             "luxforge-jpeg",
             "rusqlite",
             "rfd",

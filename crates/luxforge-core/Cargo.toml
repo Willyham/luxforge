@@ -25,6 +25,10 @@ luxforge-testbase = { path = "../luxforge-testbase", optional = true }
 luxforge-process = { path = "../luxforge-process" }
 luxforge-raw = { path = "../luxforge-raw" }
 luxforge-watch = { path = "../luxforge-watch" }
+# Cameras and phones connected by cable (`docs/design/connected-cameras.md`): the port the index
+# lane lists a device and reads its headers through, and the scripted device the core's tests drive
+# it with. A leaf that depends on no workspace crate, as `luxforge-watch` is.
+luxforge-devices = { path = "../luxforge-devices" }
 moxcms.workspace = true
 rayon.workspace = true
 roxmltree.workspace = true

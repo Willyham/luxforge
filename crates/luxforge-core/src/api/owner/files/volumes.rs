@@ -31,6 +31,8 @@ pub(in crate::api) fn volume_list(
     _: &Call<'_>,
     _: NoParams,
 ) -> Result<Value, Error> {
+    // Asking about the disk lists the connected devices too, as it lists the cards.
+    super::devices::ensure(owner);
     if !queries::learned(owner) {
         return queries::wait_for_survey(owner);
     }
@@ -50,6 +52,10 @@ pub(in crate::api) fn volume_list(
         .collect();
     volumes.sort_by_key(|state| !state.startup);
     for known in folder_rows::volumes(&owner.service.connection)? {
+        // A connected device's volume is no volume of the disk: `device.list` answers it.
+        if crate::catalog_types::DeviceKey::of_volume(&known.id).is_some() {
+            continue;
+        }
         if !mounts.is_mounted(&known.id) {
             volumes.push(VolumeState {
                 volume: known,
@@ -68,6 +74,7 @@ pub(in crate::api) fn card_list(
     _: &Call<'_>,
     _: NoParams,
 ) -> Result<Value, Error> {
+    super::devices::ensure(owner);
     if !queries::learned(owner) {
         return queries::wait_for_survey(owner);
     }

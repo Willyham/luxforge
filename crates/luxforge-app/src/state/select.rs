@@ -710,12 +710,13 @@ pub(crate) fn refusal_text(
     }
     let count = data.get("count").and_then(Value::as_u64).unwrap_or(1);
     let name = match &first {
-        LibraryItem::Pick { path } | LibraryItem::IndexedFolder { path } => {
-            path.file_name().map_or_else(
-                || path.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            )
-        }
+        LibraryItem::Pick { path } => path
+            .file_name()
+            .unwrap_or_else(|| path.display().to_string()),
+        LibraryItem::IndexedFolder { path } => path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        ),
         LibraryItem::CatalogFolder { .. } => "a catalog folder".to_owned(),
         LibraryItem::Collection { .. } => "a collection".to_owned(),
         LibraryItem::MergeStack { merge_id } => {
@@ -1996,6 +1997,7 @@ fn catalog_name(source: &ViewSource) -> &'static str {
         ViewSource::Event { .. } => "Event",
         ViewSource::Folder { .. } => "Folder",
         ViewSource::Card { .. } => "Card",
+        ViewSource::Device { .. } => "Device",
     }
 }
 
@@ -2596,7 +2598,7 @@ pub(crate) fn item_info(
         "Folder",
         row.path
             .parent()
-            .map(|folder| shown_path(folder, home))
+            .map(|folder| shown_place(&folder, home))
             .filter(|folder| !folder.is_empty()),
     );
     // Copies of the file in other folders, which the row stands for.
@@ -2606,7 +2608,7 @@ pub(crate) fn item_info(
             row.copies
                 .iter()
                 .filter_map(|copy| copy.path.parent())
-                .map(|folder| shown_path(folder, home))
+                .map(|folder| shown_place(&folder, home))
                 .collect::<Vec<_>>()
                 .join(", "),
         ),
@@ -2862,6 +2864,15 @@ pub(crate) fn dates(first: Option<LocalDay>, last: Option<LocalDay>, year: bool)
 }
 
 /// A path as the desktop shows it, under the home folder as `~`.
+/// A file's place as a person reads it: a path on disk as [`shown_path`] shows it, a connected
+/// device's as its locator.
+fn shown_place(place: &luxforge_core::catalog_types::FilePlace, home: Option<&Path>) -> String {
+    match place.disk() {
+        Some(path) => shown_path(path, home),
+        None => place.display().to_string(),
+    }
+}
+
 pub(crate) fn shown_path(path: &Path, home: Option<&Path>) -> String {
     if let Some(home) = home
         && let Ok(rest) = path.strip_prefix(home)

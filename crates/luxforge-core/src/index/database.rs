@@ -16,9 +16,9 @@
 use crate::{
     Error, SourceTag,
     catalog_types::{
-        CameraBody, CaptureTime, Dimensions, EmbeddedFormat, EmbeddedImage, ExifOrientation,
-        Exposure, FileId, FileIdentity, FileRecord, FileSignature, GeoPosition, HeaderMetadata,
-        HeaderState, IndexRoot, RootKind, VolumeId,
+        CameraBody, CaptureTime, DeviceKey, Dimensions, EmbeddedFormat, EmbeddedImage,
+        ExifOrientation, Exposure, FileId, FileIdentity, FileRecord, FileSignature, GeoPosition,
+        HeaderMetadata, HeaderState, IndexRoot, RootKind, VolumeId,
     },
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -28,15 +28,16 @@ use std::{
     time::Duration,
 };
 
-/// Format 7: files with their signatures, birth times (`born_ns`) and header columns, the roots listed with where each
-/// watched root's change notifications resume (`cursor_volume`, `cursor_event`) and whether a
+/// Format 8: files with their signatures, birth times (`born_ns`) and header columns, each at its
+/// place (a path on disk, or a connected device's `device:<id>/<path>`), the roots listed (a
+/// connected device's of kind `device`) with where each watched root's change notifications resume (`cursor_volume`, `cursor_event`) and whether a
 /// listing the index lane ran on its own stopped before it ended (`stale`), the preview records of
 /// files and developed photographs — a photograph's rendered tier with whether it is approximate
 /// and which renderer drew it, and why the reference did (`drawn_by`, `drawn_reason`) — and the
 /// brightness fingerprints of files' complete grid tiers (`grid_fingerprints`, the preview lane's
 /// bracket check). Any other marker, a database SQLite cannot read, and an index of another
 /// catalog are discarded and recreated.
-pub const INDEX_FORMAT: i64 = 7;
+pub const INDEX_FORMAT: i64 = 8;
 /// The database's file name inside the index directory.
 pub const INDEX_FILE: &str = "index.sqlite";
 /// The preview cache's directory inside the index directory; the preview lane owns its layout.
@@ -58,7 +59,7 @@ const SCHEMA: &str = "
     CREATE TABLE roots (
         id INTEGER PRIMARY KEY,
         path TEXT NOT NULL UNIQUE,
-        kind TEXT NOT NULL CHECK (kind IN ('indexed', 'card', 'browsed')),
+        kind TEXT NOT NULL CHECK (kind IN ('indexed', 'card', 'browsed', 'device')),
         volume_id TEXT NOT NULL,
         listed_ms INTEGER,
         file_count INTEGER CHECK (file_count IS NULL OR file_count >= 0),
@@ -430,8 +431,8 @@ pub(crate) fn upsert_file(tx: &Transaction<'_>, file: &FileRecord) -> Result<Fil
 )?
 .query_row(
         params![
-            file.path.to_string_lossy(),
-            file.folder.to_string_lossy(),
+            file.path.to_stored(),
+            file.folder.to_stored(),
             file.name,
             file.volume_id.as_str(),
             i64::try_from(file.signature.len)
@@ -678,19 +679,34 @@ const KNOWN_COLUMNS: &str =
     "id, path, name, volume_id, byte_len, modified_ns, device, inode, header_state, born_ns";
 
 fn known(row: &rusqlite::Row<'_>) -> rusqlite::Result<KnownFile> {
+    let (id, path, signature, born_ns, pending) = known_columns(row)?;
     Ok(KnownFile {
-        id: FileId(row.get(0)?),
-        path: row.get::<_, String>(1)?.into(),
+        id,
+        path: path.into(),
         name: row.get(2)?,
         volume_id: row.get(3)?,
-        signature: FileSignature {
+        signature,
+        born_ns,
+        pending,
+    })
+}
+
+/// The row's id, stored place, signature, birth time and whether its header is pending, from a
+/// row of [`KNOWN_COLUMNS`].
+fn known_columns(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<(FileId, String, FileSignature, Option<i64>, bool)> {
+    Ok((
+        FileId(row.get(0)?),
+        row.get(1)?,
+        FileSignature {
             len: u64::try_from(row.get::<_, i64>(4)?).unwrap_or_default(),
             modified_ns: row.get(5)?,
             identity: FileIdentity::from_columns(row.get(6)?, row.get(7)?),
         },
-        born_ns: row.get(9)?,
-        pending: row.get::<_, String>(8)? == "pending",
-    })
+        row.get(9)?,
+        row.get::<_, String>(8)? == "pending",
+    ))
 }
 
 /// The rows of the files the index lists directly in `folder`.
@@ -802,8 +818,8 @@ pub(crate) fn move_file(
     )?
     .execute(params![
         id.0,
-        record.path.to_string_lossy(),
-        record.folder.to_string_lossy(),
+        record.path.to_stored(),
+        record.folder.to_stored(),
         record.name,
         record.volume_id.as_str(),
         i64::try_from(record.signature.len)
@@ -854,10 +870,117 @@ pub(crate) fn delete_file_at(tx: &Transaction<'_>, path: &Path) -> Result<bool, 
         > 0)
 }
 
-/// Every root the index lists, in path order.
+/// What the index holds of a connected device's root (`device:<id>`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct DeviceRoot {
+    pub listed_ms: Option<i64>,
+    pub file_count: Option<u32>,
+    pub offline: bool,
+}
+
+/// The root of the connected device `key`, if the index lists one.
+pub(crate) fn device_root(
+    connection: &Connection,
+    key: DeviceKey,
+) -> Result<Option<DeviceRoot>, Error> {
+    Ok(connection
+        .prepare_cached(
+            "SELECT listed_ms, file_count, offline FROM roots WHERE path = ?1 AND kind = 'device'",
+        )?
+        .query_row([key.root().to_stored()], |row| {
+            Ok(DeviceRoot {
+                listed_ms: row.get(0)?,
+                file_count: row.get(1)?,
+                offline: row.get(2)?,
+            })
+        })
+        .optional()?)
+}
+
+/// Record the connected device `key`'s root, online, with what its last complete listing found.
+pub(crate) fn upsert_device_root(
+    tx: &Transaction<'_>,
+    key: DeviceKey,
+    listed_ms: Option<i64>,
+    file_count: Option<u32>,
+) -> Result<(), Error> {
+    tx.prepare_cached(
+        "INSERT INTO roots (path, kind, volume_id, listed_ms, file_count, offline)
+         VALUES (?1, 'device', ?2, ?3, ?4, 0)
+         ON CONFLICT(path) DO UPDATE SET kind = 'device', volume_id = excluded.volume_id,
+             listed_ms = excluded.listed_ms, file_count = excluded.file_count, offline = 0",
+    )?
+    .execute(params![
+        key.root().to_stored(),
+        key.volume_id().as_str(),
+        listed_ms,
+        file_count,
+    ])?;
+    Ok(())
+}
+
+/// Mark the roots of the connected devices `online` online and every other device's offline, as
+/// the port reported them: whether any changed.
+pub(crate) fn set_devices_online(
+    tx: &Transaction<'_>,
+    online: &[DeviceKey],
+) -> Result<bool, Error> {
+    let online: Vec<String> = online.iter().map(|key| key.root().to_stored()).collect();
+    let mut changed = 0;
+    let mut statement =
+        tx.prepare_cached("SELECT path, offline FROM roots WHERE kind = 'device'")?;
+    let roots: Vec<(String, bool)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut update = tx.prepare_cached("UPDATE roots SET offline = ?2 WHERE path = ?1")?;
+    for (path, offline) in roots {
+        let now = !online.contains(&path);
+        if now != offline {
+            changed += update.execute(params![path, now])?;
+        }
+    }
+    Ok(changed > 0)
+}
+
+/// The rows under the stored place `root` (a connected device's `device:<id>`), in path order.
+pub(crate) fn files_under_place(
+    connection: &Connection,
+    root: &str,
+) -> Result<Vec<KnownPlace>, Error> {
+    let (from, to) = crate::browse::subtree_bounds(root);
+    let mut statement = connection.prepare_cached(&format!(
+        "SELECT {KNOWN_COLUMNS} FROM files WHERE path >= ?1 AND path < ?2 ORDER BY path"
+    ))?;
+    let rows = statement.query_map(params![from, to], |row| {
+        let file = known_columns(row)?;
+        Ok(KnownPlace {
+            id: file.0,
+            path: file.1,
+            signature: file.2,
+            born_ns: file.3,
+            pending: file.4,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// What a device listing reconciles against of one row: its stored place as text, its signature
+/// and whether its header is still to be read.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct KnownPlace {
+    pub id: FileId,
+    pub path: String,
+    pub signature: FileSignature,
+    pub born_ns: Option<i64>,
+    pub pending: bool,
+}
+
+/// Every root on disk the index lists, in path order: a connected device's root, which names no
+/// folder, is not among them ([`device_root`]).
 pub(crate) fn roots(connection: &Connection) -> Result<Vec<IndexRoot>, Error> {
     let mut statement = connection.prepare_cached(
-        "SELECT path, kind, volume_id, listed_ms, file_count, offline FROM roots ORDER BY path",
+        "SELECT path, kind, volume_id, listed_ms, file_count, offline FROM roots
+         WHERE kind != 'device' ORDER BY path",
     )?;
     let rows = statement.query_map([], |row| {
         Ok((
@@ -999,7 +1122,24 @@ pub(crate) fn cameras_under(
     root: &Path,
     limit: usize,
 ) -> Result<Vec<CameraBody>, Error> {
-    let (from, to) = under(root);
+    cameras_between(connection, under(root), limit)
+}
+
+/// The distinct camera bodies the headers under the stored place `root` (a connected device's
+/// `device:<id>`) name, at most `limit`.
+pub(crate) fn cameras_under_place(
+    connection: &Connection,
+    root: &str,
+    limit: usize,
+) -> Result<Vec<CameraBody>, Error> {
+    cameras_between(connection, crate::browse::subtree_bounds(root), limit)
+}
+
+fn cameras_between(
+    connection: &Connection,
+    (from, to): (String, String),
+    limit: usize,
+) -> Result<Vec<CameraBody>, Error> {
     let mut statement = connection.prepare_cached(
         "SELECT DISTINCT make, model, body_serial FROM files
          WHERE path >= ?1 AND path < ?2 AND make IS NOT NULL
@@ -1095,9 +1235,9 @@ mod tests {
         assert_eq!(dir, root.canonicalize().unwrap().join("catalog.index"));
         type Spoil = fn(&Path);
         let spoilers: [(&str, Spoil); 3] = [
-            ("index format 8 is not supported", |dir| {
+            ("index format 9 is not supported", |dir| {
                 let connection = Connection::open(dir.join(INDEX_FILE)).unwrap();
-                connection.pragma_update(None, "user_version", 8).unwrap();
+                connection.pragma_update(None, "user_version", 9).unwrap();
             }),
             ("not a database", |dir| {
                 std::fs::write(dir.join(INDEX_FILE), vec![0x5a; 8192]).unwrap();

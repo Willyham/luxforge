@@ -21,7 +21,6 @@ use crate::{
 use std::{
     cmp::{Ordering, Reverse},
     collections::{HashMap, HashSet},
-    path::Path,
 };
 
 /// One client's evaluated view as the owner holds it: its items in order, 16 bytes each, its
@@ -285,7 +284,8 @@ fn collapse(
                 let folder = &candidates.names.folders[fact.folder.0 as usize];
                 Some(RowCopy {
                     file_id,
-                    path: Path::new(folder).join(&*fact.name),
+                    path: crate::catalog_types::FilePlace::from_stored(folder.as_str())
+                        .join(&fact.name),
                 })
             })
             .collect();

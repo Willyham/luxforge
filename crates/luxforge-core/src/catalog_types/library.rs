@@ -7,8 +7,8 @@
 //! most [`MAX_LIBRARY_BATCH`] items, never split silently. Library changes sit beside each
 //! photograph's history, never inside it.
 use super::{
-    CatalogFolderId, CollectionId, EventId, FileId, FileSignature, LibraryChangeSeq, MergeId,
-    ViewQuery, VolumeId,
+    CatalogFolderId, CollectionId, EventId, FileId, FilePlace, FileSignature, LibraryChangeSeq,
+    MergeId, ViewQuery, VolumeId,
 };
 use crate::{AssetId, Error, JobId, MutationOutcome};
 use serde::{Deserialize, Serialize};
@@ -27,11 +27,12 @@ pub const MAX_PICK_PAGE: usize = 5000;
 
 /// A picked file (`picks`): kept by path and signature with who picked it and when, until it is
 /// developed or cleared, so a culling session survives a crash or a restart. A picked file whose
-/// signature changes keeps its pick and loses its cached previews.
+/// signature changes keeps its pick and loses its cached previews. A pick on a connected device's
+/// file is kept at its device place (`device:<id>/<path>`), which is never a path on disk.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pick {
-    pub path: PathBuf,
+    pub path: FilePlace,
     pub signature: FileSignature,
     pub volume_id: VolumeId,
     pub actor: String,
@@ -47,8 +48,9 @@ pub struct Pick {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Targets {
+    /// Files by place: absolute paths, or a connected device's `device:<id>/<path>`.
     Paths {
-        paths: Vec<PathBuf>,
+        paths: Vec<FilePlace>,
     },
     Files {
         file_ids: Vec<FileId>,
@@ -129,7 +131,7 @@ pub struct LibraryChange {
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum LibraryItem {
     Pick {
-        path: PathBuf,
+        path: FilePlace,
     },
     AssetFolder {
         asset_id: AssetId,
@@ -195,7 +197,8 @@ impl LibraryItem {
     /// The row's `item_key`: what an intervening change to the same item is found by.
     pub fn key(&self) -> String {
         match self {
-            Self::Pick { path } | Self::IndexedFolder { path } => path.to_string_lossy().into(),
+            Self::Pick { path } => path.to_stored(),
+            Self::IndexedFolder { path } => path.to_string_lossy().into(),
             Self::AssetFolder { asset_id }
             | Self::AssetRemoval { asset_id }
             | Self::AssetSource { asset_id }
@@ -214,7 +217,9 @@ impl LibraryItem {
     pub fn from_row(kind: &str, key: &str) -> Result<Self, Error> {
         let path = || PathBuf::from(key);
         Ok(match kind {
-            "pick" => Self::Pick { path: path() },
+            "pick" => Self::Pick {
+                path: FilePlace::from_stored(key),
+            },
             "indexed-folder" => Self::IndexedFolder { path: path() },
             "asset-folder" => Self::AssetFolder {
                 asset_id: AssetId::parse(key)?,
@@ -869,7 +874,7 @@ pub struct BatchReport {
 pub struct PickPage {
     pub picks: Vec<Pick>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_after: Option<PathBuf>,
+    pub next_after: Option<FilePlace>,
 }
 
 /// What `folder.create` answers: the change and the folder it made. `deduplicated` repeats the

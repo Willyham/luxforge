@@ -74,7 +74,7 @@ pub(crate) fn plan(
             volumes.push(volume.clone());
         }
         let pick = Pick {
-            path: source.locator.clone(),
+            path: source.locator.clone().into(),
             signature,
             volume_id: volume.id,
             actor: request.actor.to_owned(),
@@ -87,7 +87,7 @@ pub(crate) fn plan(
         changes.push((item, Desired::Value(None)));
         changes.push((
             LibraryItem::Pick {
-                path: source.locator,
+                path: source.locator.into(),
             },
             Desired::UnlessPresent(pick),
         ));

@@ -360,6 +360,16 @@ fn read_source(
                 .collect();
             read_files(reader, &scopes)
         }
+        ViewSource::Device { device_id } => {
+            let root = device_root(reader.service, *device_id)?;
+            read_files(
+                reader,
+                &[FileScope::Folder {
+                    path: &root,
+                    subfolders: true,
+                }],
+            )
+        }
         ViewSource::AllPhotographs => read_photos(reader, PhotoScope::All, needs),
         ViewSource::RecentlyDeveloped { days } => read_photos(
             reader,
@@ -445,6 +455,7 @@ pub(super) fn source_files(
         }
         ViewSource::Folder { path, subfolders } => (vec![folder_text(path)?], *subfolders),
         ViewSource::Card { volume_id } => (card_roots(service, volume_id.as_str())?, true),
+        ViewSource::Device { device_id } => (vec![device_root(service, *device_id)?], true),
         _ => {
             return Err(Error::validation(
                 "the source is over developed photographs, not files",
@@ -497,6 +508,27 @@ fn card_roots(service: &EditorService, volume: &str) -> Result<Vec<String>, Erro
         )));
     }
     Ok(roots)
+}
+
+/// The stored root of the connected device `key`, which the index must list: browsable from the
+/// index whether the device is connected or not.
+fn device_root(
+    service: &EditorService,
+    key: crate::catalog_types::DeviceKey,
+) -> Result<String, Error> {
+    let root = key.root().to_stored();
+    let index = service.index()?;
+    let listed: bool = index.connection().query_row(
+        "SELECT EXISTS(SELECT 1 FROM roots WHERE kind = 'device' AND path = ?1)",
+        [&root],
+        |row| row.get(0),
+    )?;
+    if !listed {
+        return Err(Error::validation(format!(
+            "the device {key} has not been listed"
+        )));
+    }
+    Ok(root)
 }
 
 /// A collection's kind and, for a smart collection, its stored query.

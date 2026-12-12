@@ -229,7 +229,7 @@ fn plan(owner: &Owner, item: &PreviewItem) -> Result<(RegionSource, Option<Asset
             })?;
             Ok((
                 RegionSource::File {
-                    path: record.path,
+                    path: record.path.into_disk("a 100% region")?,
                     kind: record.kind,
                     signature: record.signature,
                 },

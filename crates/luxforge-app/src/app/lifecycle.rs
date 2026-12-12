@@ -111,6 +111,13 @@ pub(super) fn host_config(config: &Config, tiles: Arc<GpuTiles>) -> HostConfig {
             Some(_) => None,
             None => luxforge_core::capabilities::host::user_pictures_dir(),
         },
+        // Cameras and phones connected by cable: the platform's port, whose calls the event loop
+        // on this main thread serves. The core starts it only while `sources.devices` is on; an
+        // evidence run reaches no real device.
+        devices: config
+            .evidence
+            .is_none()
+            .then(luxforge_core::device_source::DevicePortStarter::platform),
         ..HostConfig::unconfigured()
     }
 }

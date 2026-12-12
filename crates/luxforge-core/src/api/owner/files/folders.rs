@@ -301,6 +301,7 @@ pub(in crate::api) fn index_refresh(
                 })
             })
         }
+        IndexSource::Device { device_id } => super::devices::refresh(owner, device_id, &origin),
         IndexSource::Folder { path } => {
             absolute(&path)?;
             let own = own_dirs(owner);

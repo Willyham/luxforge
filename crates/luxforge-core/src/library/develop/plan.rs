@@ -544,7 +544,8 @@ impl Resolver<'_> {
             .is_ok_and(|metadata| metadata.is_file());
         let recorded_id = match &file.volume_id {
             Some(id) => Some(id.clone()),
-            None => library_rows::pick_at(self.catalog, &file.path)?.map(|pick| pick.volume_id),
+            None => library_rows::pick_at(self.catalog, &file.path.clone().into())?
+                .map(|pick| pick.volume_id),
         };
         let recorded = match &recorded_id {
             Some(id) => self.recorded(id)?,

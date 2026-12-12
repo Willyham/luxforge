@@ -750,8 +750,8 @@ fn missing(index: &mut IndexDb, root: &Path, count: usize) -> Vec<FileId> {
     let files = (0..count)
         .map(|n| {
             let record = FileRecord {
-                path: root.join(format!("gone/{n}.JPG")),
-                folder: root.join("gone"),
+                path: root.join(format!("gone/{n}.JPG")).into(),
+                folder: root.join("gone").into(),
                 name: format!("{n}.JPG"),
                 volume_id: VolumeId::parse("volume-0123456789").unwrap(),
                 signature: FileSignature {

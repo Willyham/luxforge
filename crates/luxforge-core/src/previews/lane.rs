@@ -522,7 +522,19 @@ fn make(
         // Another request made it since this task was queued.
         return Ok(cached.info());
     }
-    check_unchanged(&record.path, &record.signature, "since it was indexed")?;
+    // A connected device's file has no preview read from it here yet: it is unavailable, not
+    // unreadable, so a later read may make one.
+    let path = record
+        .path
+        .disk()
+        .map(std::path::Path::to_path_buf)
+        .ok_or_else(|| {
+            Error::source_unavailable(format!(
+                "{} is on a connected camera or phone, whose previews are not read yet",
+                record.path.display()
+            ))
+        })?;
+    check_unchanged(&path, &record.signature, "since it was indexed")?;
     let mut images = FileImages::open(&record, control).inspect_err(|error| {
         ended.permanent = lasting(error.kind);
     })?;
@@ -531,11 +543,7 @@ fn make(
         && let Some(made) = images.thumbnail(&record, control)?
     {
         control.checkpoint()?;
-        check_unchanged(
-            &record.path,
-            &record.signature,
-            "while its previews were read",
-        )?;
+        check_unchanged(&path, &record.signature, "while its previews were read")?;
         store.write(file, tier, &record.signature, &made, now_ms())?;
         stage();
         #[cfg(test)]
@@ -577,11 +585,7 @@ fn make(
         }
     };
     control.checkpoint()?;
-    check_unchanged(
-        &record.path,
-        &record.signature,
-        "while its previews were read",
-    )?;
+    check_unchanged(&path, &record.signature, "while its previews were read")?;
     let written = store.write(file, tier, &record.signature, &made, now_ms())?;
     if tier != PreviewTier::Grid {
         store.evict(task.budget, &written.path)?;

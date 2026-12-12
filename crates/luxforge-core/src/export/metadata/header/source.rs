@@ -5,6 +5,22 @@
 use super::{CHUNK_BYTES, HEADER_HEAD_BYTES, MAX_HEADER_BYTES, MAX_HEADER_READS};
 use std::io::{self, Read, Seek, SeekFrom};
 
+/// A file read at positions: what the bounded header read takes, so the same parsers read a file
+/// on disk, a whole file in memory or a connected device's file through ranged reads
+/// (`crate::device_source::DeviceFileReader`). Every `Read + Seek` is one.
+pub trait PositionalRead {
+    /// Fill `out` with the bytes at `at`, or fail: an I/O error the caller words, `UnexpectedEof`
+    /// for a range past the end.
+    fn read_exact_at(&mut self, at: u64, out: &mut [u8]) -> io::Result<()>;
+}
+
+impl<R: Read + Seek> PositionalRead for R {
+    fn read_exact_at(&mut self, at: u64, out: &mut [u8]) -> io::Result<()> {
+        self.seek(SeekFrom::Start(at))?;
+        self.read_exact(out)
+    }
+}
+
 /// Random access to a file's bytes for the header parsers. Every read copies a short range; a
 /// range outside the file, or one the budget no longer allows, fills nothing and is `false`.
 pub(super) trait Source {
@@ -56,7 +72,7 @@ struct Chunk {
 /// An open file read once at its head, then only in [`CHUNK_BYTES`]-aligned chunks around the
 /// ranges the parsers ask for, each kept, until [`MAX_HEADER_BYTES`] or [`MAX_HEADER_READS`] is
 /// spent. Past the budget, or after an I/O error, it serves only what it already holds.
-pub(super) struct Bounded<'f, R> {
+pub(super) struct Bounded<'f, R: ?Sized> {
     file: &'f mut R,
     len: u64,
     /// Every byte read, chunk after chunk: never more than [`MAX_HEADER_BYTES`].
@@ -66,7 +82,7 @@ pub(super) struct Bounded<'f, R> {
     error: Option<io::Error>,
 }
 
-impl<'f, R: Read + Seek> Bounded<'f, R> {
+impl<'f, R: PositionalRead + ?Sized> Bounded<'f, R> {
     /// The file `len` bytes long, its first [`HEADER_HEAD_BYTES`] (or all of it, when shorter)
     /// read at once.
     pub(super) fn new(file: &'f mut R, len: u64) -> Self {
@@ -108,8 +124,7 @@ impl<'f, R: Read + Seek> Bounded<'f, R> {
         self.buffer.resize(buffer_at + len, 0);
         let read = self
             .file
-            .seek(SeekFrom::Start(file_at))
-            .and_then(|_| self.file.read_exact(&mut self.buffer[buffer_at..]));
+            .read_exact_at(file_at, &mut self.buffer[buffer_at..]);
         if let Err(error) = read {
             self.buffer.truncate(buffer_at);
             self.error = Some(error);
@@ -125,7 +140,7 @@ impl<'f, R: Read + Seek> Bounded<'f, R> {
     }
 }
 
-impl<R: Read + Seek> Source for Bounded<'_, R> {
+impl<R: PositionalRead + ?Sized> Source for Bounded<'_, R> {
     fn len(&self) -> u64 {
         self.len
     }

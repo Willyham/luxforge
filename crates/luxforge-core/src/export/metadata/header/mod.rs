@@ -2,13 +2,14 @@
 //! file it lists (`docs/design/catalog.md#browsing-the-filesystem`), and never image data.
 //!
 //! Contract:
-//! - [`read_header`] reads an open file's first [`HEADER_HEAD_BYTES`] in one read, then only
-//!   ranges the container itself names — an IFD, a value, a box, the next JPEG segment, a RAF's
-//!   embedded JPEG or directory — in [`CHUNK_BYTES`]-aligned chunks, each read once and kept, until
-//!   the parsers are done or [`MAX_HEADER_BYTES`] or [`MAX_HEADER_READS`] is spent. Past the budget
-//!   it returns what it has and says so ([`HeaderRead::capped`]). It never reads image data, never
-//!   allocates from a declared count, never panics on malformed input, and returns an I/O error as
-//!   an error.
+//! - [`read_header`] reads a file at positions ([`PositionalRead`]: an open file, bytes in memory,
+//!   or a connected device's file through ranged reads): its first [`HEADER_HEAD_BYTES`] in one
+//!   read, then only ranges the container itself names — an IFD, a value, a box, the next JPEG
+//!   segment, a RAF's embedded JPEG or directory — in [`CHUNK_BYTES`]-aligned chunks, each read
+//!   once and kept, until the parsers are done or [`MAX_HEADER_BYTES`] or [`MAX_HEADER_READS`] is
+//!   spent. Past the budget it returns what it has and says so ([`HeaderRead::capped`]). It never
+//!   reads image data, never allocates from a declared count, never panics on malformed input, and
+//!   returns an I/O error as an error.
 //! - [`FileHeader::from_bytes`] runs the same parsers over a whole file in memory. A bounded read
 //!   that was not capped equals it.
 //! - Containers: JPEG (the first `Exif` APP1 and the frame header), TIFF and the RAW formats built
@@ -36,7 +37,8 @@ use crate::catalog_types::{
     self, CameraBody, EmbeddedFormat, EmbeddedImage, ExifOrientation, Exposure, GeoPosition,
     HeaderMetadata,
 };
-use std::io::{self, Read, Seek};
+pub use source::PositionalRead;
+use std::io;
 
 /// The first read of every file. What organizing needs is usually within a file's first 64 KiB
 /// (`docs/design/catalog.md#keeping-up-with-the-disk`): a JPEG's EXIF segment is at most 64 KiB, and
@@ -332,7 +334,7 @@ pub struct HeaderRead {
 ///
 /// Returns `io::Result` rather than the crate's error so that the caller, which knows the path,
 /// words the error and can tell a file that vanished (`NotFound`) from one it cannot read.
-pub fn read_header<R: Read + Seek>(file: &mut R, len: u64) -> io::Result<HeaderRead> {
+pub fn read_header<R: PositionalRead + ?Sized>(file: &mut R, len: u64) -> io::Result<HeaderRead> {
     let mut source = source::Bounded::new(file, len);
     let header = container::read(&mut source);
     let (bytes_read, reads, capped, error) = source.finish();

@@ -385,7 +385,7 @@ fn input_rows(
                 ordinal: key.ordinal(),
                 file_id: found.file_id,
             },
-            path,
+            path: path.into(),
             file_name,
             kind,
             dimensions: None,

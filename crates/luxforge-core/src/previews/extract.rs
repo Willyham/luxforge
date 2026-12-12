@@ -98,7 +98,7 @@ pub(crate) fn develop_instead(
         )));
     }
     let developed = develop(
-        &record.path,
+        record.path.on_disk("developing a preview")?,
         &record.signature,
         side,
         control.render_cancel(),
@@ -164,7 +164,8 @@ impl FileImages {
     /// `source-unavailable`; a RAW LibRaw cannot identify is `invalid-input`.
     pub(crate) fn open(record: &FileRecord, control: &JobControl) -> Result<Self, Error> {
         control.checkpoint()?;
-        let file = File::open(&record.path).map_err(|error| unavailable(record, error.kind()))?;
+        let file = File::open(record.path.on_disk("reading previews")?)
+            .map_err(|error| unavailable(record, error.kind()))?;
         match record.kind {
             // The index lists files, never a derived photograph, whose camera-preview task ends
             // before it opens anything (`camera.rs`).

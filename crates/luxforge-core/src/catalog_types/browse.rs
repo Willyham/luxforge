@@ -39,6 +39,9 @@ pub enum ViewSource {
     },
     /// The files of one mounted camera card.
     Card { volume_id: VolumeId },
+    /// The files of one connected camera or phone, as a card's: from the index while it is
+    /// connected, and from its cached rows, offline, once it is not.
+    Device { device_id: super::DeviceKey },
     /// Every photograph in the catalog but the removed.
     AllPhotographs,
     /// The photographs developed in the last `days` days (default 30).
@@ -73,7 +76,7 @@ impl ViewSource {
     pub fn over_files(&self) -> bool {
         matches!(
             self,
-            Self::Event { .. } | Self::Folder { .. } | Self::Card { .. }
+            Self::Event { .. } | Self::Folder { .. } | Self::Card { .. } | Self::Device { .. }
         )
     }
 }
@@ -314,8 +317,9 @@ pub struct ViewRow {
     pub position: u32,
     #[serde(flatten)]
     pub item: RowItem,
-    /// The file's path, or the photograph's original's.
-    pub path: PathBuf,
+    /// The file's place (a path on disk, or a connected device's `device:<id>/<path>`), or the
+    /// photograph's original's path.
+    pub path: super::FilePlace,
     pub file_name: String,
     pub kind: SourceTag,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -386,7 +390,7 @@ pub struct RowPair {
 #[serde(deny_unknown_fields)]
 pub struct RowCopy {
     pub file_id: FileId,
-    pub path: PathBuf,
+    pub path: super::FilePlace,
 }
 
 /// What `browse.rows` answers: rows `from..from + rows.len()` of the view at `revision`.

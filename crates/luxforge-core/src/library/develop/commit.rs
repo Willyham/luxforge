@@ -439,7 +439,7 @@ pub(crate) fn write(
         }
         changes.push((
             LibraryItem::Pick {
-                path: decided.developed.pick.clone(),
+                path: decided.developed.pick.clone().into(),
             },
             Desired::Value(None),
         ));

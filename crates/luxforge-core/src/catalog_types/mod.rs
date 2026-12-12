@@ -15,6 +15,7 @@
 //!   availability and missing originals, batch reports.
 //! - [`merge`]: merges' provenance, their result-led stacks and their lifecycle state, and how a
 //!   view shows a stack.
+//! - [`place`]: where a file is, on disk or on a connected device ([`FilePlace`]).
 //! - [`previews`]: preview tiers, items, origins and answers.
 //! - [`jobs`]: the long-running catalog work, each kind named once.
 //! - `api`: every catalog method's parameters, answer, envelope and error codes, declared once
@@ -32,6 +33,7 @@ pub mod jobs;
 pub mod library;
 pub mod merge;
 pub mod organize;
+pub mod place;
 pub mod previews;
 
 pub use browse::*;
@@ -41,4 +43,5 @@ pub use identity::*;
 pub use library::*;
 pub use merge::*;
 pub use organize::*;
+pub use place::*;
 pub use previews::*;

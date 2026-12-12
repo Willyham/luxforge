@@ -1,7 +1,8 @@
-//! Events over the files of the indexed folders and mounted cards, and `event.list`.
+//! Events over the files of the indexed folders, mounted cards and connected devices, and
+//! `event.list`.
 //!
 //! Events are computed on demand by `organize::events` from the index's rows under the roots of
-//! kind `indexed` (online or offline) and of kind `card` while mounted, and kept in memory keyed
+//! kind `indexed` (online or offline) and of kind `card` or `device` while mounted or connected, and kept in memory keyed
 //! by the index revision and the event thresholds ([`EventCache`]), so listing them again or
 //! opening one costs no scan until the index changes. What is cached is each event's summary and
 //! its files' rows, never frame facts. Picks change with the library, not the index, so each
@@ -230,10 +231,14 @@ fn compute(
     let roots: Vec<Root> = connection
         .prepare_cached(
             "SELECT path, kind, volume_id, offline FROM roots
-             WHERE kind = ?1 OR (kind = ?2 AND offline = 0) ORDER BY path",
+             WHERE kind = ?1 OR (kind IN (?2, ?3) AND offline = 0) ORDER BY path",
         )?
         .query_map(
-            [RootKind::Indexed.as_str(), RootKind::Card.as_str()],
+            [
+                RootKind::Indexed.as_str(),
+                RootKind::Card.as_str(),
+                RootKind::Device.as_str(),
+            ],
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,

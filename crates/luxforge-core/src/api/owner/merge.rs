@@ -474,7 +474,10 @@ fn inputs(
         return Err(input_count(kind, count));
     }
     let items: Vec<Item> = match targets {
-        Targets::Paths { paths } => paths.iter().cloned().map(Item::Path).collect(),
+        Targets::Paths { paths } => paths
+            .iter()
+            .map(|place| place.clone().into_disk("merging").map(Item::Path))
+            .collect::<Result<_, _>>()?,
         Targets::Files { file_ids } => file_ids.iter().copied().map(Item::File).collect(),
         Targets::Assets { asset_ids } => asset_ids.iter().cloned().map(Item::Asset).collect(),
         Targets::Selection => owner
@@ -515,8 +518,9 @@ fn inputs(
             Item::File(id) => {
                 let record = crate::index::database::file(index, id)?
                     .ok_or_else(|| Error::validation(format!("unknown file {}", id.0)))?;
-                let photograph = photograph_at(catalog, &record.path)?;
-                (record.path, Some(id), photograph)
+                let path = record.path.into_disk("merging")?;
+                let photograph = photograph_at(catalog, &path)?;
+                (path, Some(id), photograph)
             }
             Item::Asset(id) => {
                 let photograph = photograph_by(catalog, "id", &id.to_string())?

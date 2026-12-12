@@ -140,7 +140,12 @@ pub(crate) fn local_day(instant_ms: i64, offset_minutes: Option<i16>) -> LocalDa
 /// `/a/b-x` or `/a/bc`. Paths are stored as text and compared bytewise, as SQLite's default
 /// collation and Rust's `str` both do.
 pub(crate) fn subtree_bounds(path: &str) -> (String, String) {
-    let separator = std::path::MAIN_SEPARATOR;
+    // A connected device's places are `/`-separated on every platform.
+    let separator = if path.starts_with(crate::catalog_types::DEVICE_SCHEME) {
+        '/'
+    } else {
+        std::path::MAIN_SEPARATOR
+    };
     let mut lower = path.to_owned();
     if !lower.ends_with(separator) {
         lower.push(separator);

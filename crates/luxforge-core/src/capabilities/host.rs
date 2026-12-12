@@ -138,6 +138,11 @@ pub struct HostConfig {
     /// host — has no default, so nothing is ever copied into the person's real Pictures folder
     /// unless a folder is chosen.
     pub pictures_dir: Option<PathBuf>,
+    /// What starts the host's port to cameras and phones connected by cable
+    /// ([`crate::device_source`]): the desktop's platform port, whose calls its main thread serves,
+    /// or a test's scripted one. The owner starts it only while the `sources.devices` flag is on.
+    /// `None`, every other host's, lists no devices.
+    pub devices: Option<crate::device_source::DevicePortStarter>,
 }
 
 impl HostConfig {
@@ -166,6 +171,7 @@ impl HostConfig {
             updates: None,
             modules: crate::module_store::ModuleHost::default(),
             pictures_dir: None,
+            devices: None,
         }
     }
 }
@@ -217,6 +223,7 @@ impl std::fmt::Debug for HostConfig {
             )
             .field("modules", &self.modules)
             .field("pictures_dir", &self.pictures_dir)
+            .field("devices", &self.devices.is_some())
             .finish()
     }
 }
@@ -490,6 +497,15 @@ impl CapabilityHost {
             .pictures_dir
             .as_ref()
             .map(|pictures| pictures.join("Luxforge"))
+    }
+
+    /// The host's device port starter, when it has one and `sources.devices` is on.
+    pub(crate) fn device_starter(&self) -> Option<&crate::device_source::DevicePortStarter> {
+        self.config.devices.as_ref().filter(|_| {
+            self.config
+                .launch_flags
+                .toggle(crate::flags::SOURCES_DEVICES)
+        })
     }
 
     /// The installed external modules' store, engine and launch record ([`HostConfig::modules`]).

@@ -449,8 +449,8 @@ fn develop_picks_plan_groups_by_event_and_proposes_folders() {
         &Shot::at("2026:10:01 10:00:00"),
     );
     let mut gone_record = record(&was, &gone_volume.id);
-    gone_record.path = gone.clone();
-    gone_record.folder = gone.parent().unwrap().to_path_buf();
+    gone_record.path = gone.clone().into();
+    gone_record.folder = gone.parent().unwrap().to_path_buf().into();
     gone_record.name = "gone.jpg".into();
 
     harness.index_paths(&[&before_picks, &k1, &k2, &k3, &z1, &copy]);

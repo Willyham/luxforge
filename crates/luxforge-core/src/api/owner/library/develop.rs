@@ -20,7 +20,7 @@ use crate::{
         },
         folders::counted,
         journal::{self, Request},
-        targets::{self, NamedFile},
+        targets::{self, NamedFile, NamedPlace},
     },
 };
 use serde_json::{Value, json};
@@ -37,11 +37,19 @@ pub(in crate::api) fn pick_plan(
         Some(_) => Vec::new(),
         None => super::super::views::current_items(owner, call.client)?,
     };
-    let files = files(owner, call.client, params.targets.as_ref(), in_view)?;
+    let (files, devices) = files(owner, call.client, params.targets.as_ref(), in_view)?;
     let mut volumes = HashMap::new();
     let plan = planned(owner, files, &mut volumes)?;
     let originals = originals(owner)?;
-    value(plan.answer(&volumes, originals.as_deref()))
+    let mut answer = plan.answer(&volumes, originals.as_deref());
+    // Picks on a connected camera or phone are counted; those on one not connected are offline.
+    for (device, count) in devices {
+        answer.count += count;
+        if !owner.catalog.files.devices.connected(device) {
+            answer.offline += count;
+        }
+    }
+    value(answer)
 }
 
 /// The originals folder a Develop copies card picks into now: the person's `originals_folder`,
@@ -66,7 +74,14 @@ pub(in crate::api) fn pick_develop(
         Some(_) => Vec::new(),
         None => super::super::views::current_items(owner, call.client)?,
     };
-    let files = files(owner, call.client, params.targets.as_ref(), in_view)?;
+    let (files, devices) = files(owner, call.client, params.targets.as_ref(), in_view)?;
+    if let Some((device, count)) = devices.first() {
+        return Err(Error::conflict(format!(
+            "{count} of the picks are on {}, and picks on a connected camera or phone are not \
+             developed yet",
+            owner.catalog.files.devices.name(*device)
+        )));
+    }
     if files.is_empty() {
         return Err(Error::validation("there are no picks to develop"));
     }
@@ -145,15 +160,17 @@ pub(in crate::api) fn asset_send_back(
 }
 
 /// The files a plan or a Develop covers: those `targets` names, picked or not, or with none, the
-/// picked files among the items of the caller's view.
+/// picked files among the items of the caller's view; with the connected devices the others are
+/// on, and how many each.
 fn files(
     owner: &Owner,
     client: ClientId,
     targets: Option<&Targets>,
     in_view: Vec<ViewItem>,
-) -> Result<Vec<NamedFile>, Error> {
+) -> Result<(Vec<NamedFile>, targets::OnDevices), Error> {
     if let Some(targets) = targets {
-        return targets::files(&owner.service, targets, || selected(owner, client));
+        let named = targets::places(&owner.service, targets, || selected(owner, client))?;
+        return Ok(NamedPlace::split(named));
     }
     let file_ids: Vec<FileId> = in_view
         .into_iter()
@@ -163,17 +180,17 @@ fn files(
         })
         .collect();
     if file_ids.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
     let mut picked = Vec::new();
-    for file in targets::files(&owner.service, &Targets::Files { file_ids }, || {
+    for file in targets::places(&owner.service, &Targets::Files { file_ids }, || {
         selected(owner, client)
     })? {
-        if library_rows::pick_at(&owner.service.connection, &file.path)?.is_some() {
+        if library_rows::pick_at(&owner.service.connection, &file.place)?.is_some() {
             picked.push(file);
         }
     }
-    Ok(picked)
+    Ok(NamedPlace::split(picked))
 }
 
 /// The plan of `files`, reading the catalog and the index.

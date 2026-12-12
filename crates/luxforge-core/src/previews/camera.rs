@@ -108,8 +108,8 @@ pub(crate) fn make(
     }
     let signature = original(source)?;
     let record = FileRecord {
-        path: source.locator.clone(),
-        folder: source.folder.clone(),
+        path: source.locator.clone().into(),
+        folder: source.folder.clone().into(),
         name: source.name.clone(),
         volume_id: source.volume_id.clone(),
         signature,
