@@ -87,6 +87,7 @@ impl Decided {
         DevelopedPick {
             path: self.developed.pick.clone(),
             used: self.developed.used.clone(),
+            copied_to: self.developed.copied_to.clone(),
             asset_id: self.asset_id().clone(),
             outcome,
             folder_id,

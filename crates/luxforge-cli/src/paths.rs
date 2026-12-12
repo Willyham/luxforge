@@ -8,6 +8,10 @@ pub struct Paths {
     pub config: PathBuf,
     pub data: PathBuf,
     pub logs: PathBuf,
+    /// The folder Develop copies picks from cameras and cards into while the person has chosen
+    /// none: `originals` under an explicit root, so a run kept inside one never writes into the
+    /// person's pictures; otherwise `Luxforge` in their Pictures folder.
+    pub originals: PathBuf,
 }
 impl Paths {
     pub fn resolve(root: Option<&PathBuf>) -> Option<Self> {
@@ -16,15 +20,18 @@ impl Paths {
                 config: root.join("config"),
                 data: root.join("data"),
                 logs: root.join("logs"),
+                originals: root.join("originals"),
             });
         }
         let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
             .map(PathBuf::from)?;
+        let originals = home.join("Pictures").join("Luxforge");
         if cfg!(target_os = "macos") {
             Some(Self {
                 config: home.join("Library/Application Support/Luxforge"),
                 data: home.join("Library/Application Support/Luxforge"),
                 logs: home.join("Library/Logs/Luxforge"),
+                originals,
             })
         } else if cfg!(windows) {
             let local = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
@@ -33,6 +40,7 @@ impl Paths {
                 config: roaming.join("Luxforge"),
                 data: local.join("Luxforge/Data"),
                 logs: local.join("Luxforge/Logs"),
+                originals,
             })
         } else {
             let base = |key, fallback| {
@@ -45,6 +53,7 @@ impl Paths {
                 config: base("XDG_CONFIG_HOME", ".config").join("luxforge"),
                 data: base("XDG_DATA_HOME", ".local/share").join("luxforge"),
                 logs: base("XDG_STATE_HOME", ".local/state").join("luxforge/logs"),
+                originals,
             })
         }
     }

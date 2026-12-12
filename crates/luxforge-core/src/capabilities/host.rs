@@ -132,7 +132,19 @@ pub struct HostConfig {
     /// `luxforge-json` give theirs under the data root. The default has no store, so every
     /// lifecycle write is refused `not-ready`.
     pub modules: crate::module_store::ModuleHost,
+    /// The folder Develop copies picks from cameras and cards into while the person has chosen
+    /// none (the `originals_folder` preference): the desktop and `luxforge-json` give the Pictures
+    /// folder's `Luxforge`, or `originals` under an explicit data root or evidence directory, and
+    /// tests a folder of their own, so no automated run writes into the person's pictures. `None` refuses a copying
+    /// Develop with `not-ready` until the preference names a folder.
+    pub originals_default: Option<PathBuf>,
+    /// How much room the volume that holds a folder has, which a copying Develop checks before
+    /// its first copy: the platform's own figure everywhere but in a test that sets one.
+    pub free_space: FreeSpace,
 }
+
+/// The bytes free on the file system that holds a path ([`HostConfig::free_space`]).
+pub type FreeSpace = Arc<dyn Fn(&std::path::Path) -> std::io::Result<u64> + Send + Sync>;
 
 impl HostConfig {
     /// No directories, no secure store, no transport and no GPU provider: every settings,
@@ -159,6 +171,8 @@ impl HostConfig {
             usage_consent: Arc::new(crate::usage::consent::Usage::headless()),
             updates: None,
             modules: crate::module_store::ModuleHost::default(),
+            originals_default: None,
+            free_space: Arc::new(luxforge_watch::free_space),
         }
     }
 }
@@ -193,6 +207,7 @@ impl std::fmt::Debug for HostConfig {
                 &self.updates.as_ref().map(|port| port.status().updater),
             )
             .field("modules", &self.modules)
+            .field("originals_default", &self.originals_default)
             .finish()
     }
 }
@@ -388,6 +403,30 @@ pub(crate) struct CapabilityHost {
 }
 
 impl CapabilityHost {
+    /// The originals folder nobody chose ([`HostConfig::originals_default`]).
+    pub(crate) fn originals_default(&self) -> Option<&std::path::Path> {
+        self.config.originals_default.as_deref()
+    }
+
+    /// How much room a folder's volume has ([`HostConfig::free_space`]).
+    pub(crate) fn free_space(&self) -> FreeSpace {
+        self.config.free_space.clone()
+    }
+
+    /// The folder a copying Develop copies into now: the person's choice, else the host's
+    /// default. `not-ready` when there is neither.
+    pub(crate) fn originals_folder(&self) -> Result<PathBuf, Error> {
+        match self.preferences.read()?.originals_folder {
+            Some(chosen) => Ok(chosen),
+            None => self.config.originals_default.clone().ok_or_else(|| {
+                Error::not_ready(
+                    "no originals folder is set: preferences.set originals_folder names the \
+                     folder picks from cameras and cards are copied to",
+                )
+            }),
+        }
+    }
+
     pub(crate) fn new(config: HostConfig) -> Self {
         let runtime = Runtime::new(
             config.inference.clone(),

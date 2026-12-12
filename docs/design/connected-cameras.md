@@ -63,15 +63,15 @@ Develop then, for each such pick, copies the file, verifies the copy and develop
 
 - **The copy.** The file's bytes are streamed to a temporary file in the destination folder while their SHA-256 is computed, flushed to disk, read back and compared with that hash, given the source's modification time, then renamed into place without replacing anything. A copy that does not verify is deleted and the pick fails with `read-error` and stays picked. The fingerprint computed during the copy is the catalog's, so the file is hashed once.
 - **Names.** A file already at the destination with the same name and the same bytes is used as it is. One with the same name and other bytes is never overwritten: the copy takes the next free suffix (`DSCF0001-2.RAF`).
-- **Room.** Before the first copy the batch's bytes are compared with the destination volume's free space; too little refuses the Develop with `resource-limit`, naming both figures, and nothing is copied. An originals folder that cannot be created or written refuses it with `read-error`, the file-access refusal, naming the folder.
-- **Cancel and failure.** A cancelled or failed Develop keeps what it committed, as now. A partial temporary file is deleted; a completed copy whose batch did not commit stays on disk and the next Develop finds it by name and bytes.
+ Both are checked on the Develop lane's worker as the job starts, so the job ends failed with that error; a file whose name already holds a file of its length in its folder is not counted, so a second Develop of the same picks needs no room.
+- **Cancel and failure.** A cancelled or failed Develop keeps what it committed, as now. A partial temporary file is deleted; a completed copy whose batch did not commit stays on disk and the next Develop finds it by name and bytes. A file is copied before it is interpreted, from the one read that hashes it, so a file Luxforge cannot open leaves its verified copy in the originals folder while its pick fails and stays picked.
 - **Undo.** Undoing a Develop sends its photographs back and picks the source files again, as now. The copies stay on disk: Luxforge deletes no photograph file. Developing again reuses them.
-- **In the catalog.** A camera's or card's file whose copy is a photograph in the catalog is marked "In the catalog" in the grid, matched by name, length and capture time without reading the device.
+- **In the catalog.** A camera's or card's file whose copy is a photograph in the catalog is marked "In the catalog" in the grid, matched by name, length and capture time without reading the device. A copy that took a suffixed name is not matched; developing its file again finds the copy by its bytes and links to its photograph.
 - **Opening one file** from a card (Open, a drop, `--open`) still develops it where it is, since the person named that file.
 
 ### Settings
 
-General gains **Copy photographs from cameras and cards to**, a folder chooser showing the current folder. It is the `originals_folder` preference: stored only when chosen, `~/Pictures/Luxforge` otherwise, taking effect at the next Develop. Changing it moves nothing.
+General gains **Copy photographs from cameras and cards to**, a folder chooser showing the current folder. It is the `originals_folder` preference: stored only when chosen, `~/Pictures/Luxforge` otherwise, taking effect at the next Develop. Changing it moves nothing. The default is the host's (`HostConfig::originals_default`): a run under `--data-root` or an evidence directory uses `originals` inside that root, so no automated run writes into the person's pictures.
 
 ## Model
 
@@ -116,11 +116,11 @@ Added with the feature, through the command registry:
 | `device.list` | — | `{supported, devices: [{device: {id, name, kind: camera or phone}, state: ready, listing, locked or unavailable, part_reads, files?, cameras, hidden?: {count}}]}`; `supported` is false where the platform has no backend |
 | `index.refresh` | adds `source: {kind: device, device_id}` | the `index-refresh` job, as a card's |
 | `browse.view` | adds the source `{kind: device, device_id}` | as a card's |
-| `pick.plan` | — | each event's `removable` entries gain `kind: card or device`, `bytes` and `copy_to` (the folders the copies would fill) |
+| `pick.plan` | — | each event's `removable` entries gain `kind: card or device`, `bytes` (the picks' bytes, each RAW file's paired JPEG with it), `with_copy_bytes` (those of the picks counted in `with_copy`, which `use_copies` does not copy again) and `copy_to` (the folders the copies would fill, by the capture day the index knows; empty on a host with no originals folder) |
 | `pick.develop` | adds `copy_to_originals?` | each developed entry gains `copied_to?`, the copy's path |
 | `preferences.read`, `preferences.set` | `originals_folder` | as any preference |
 
-`pick.develop` refuses picks on a device or removable volume up front (`conflict`, with the counts and bytes) unless `copy_to_originals` is set, `use_copies` covers them, or, for a card only, `confirm_removable` is set. Device picks have no `confirm_removable`. Previews and regions of device files are read through `preview.read` and `preview.region` by item, unchanged.
+`pick.develop` refuses picks on a device or removable volume up front (`conflict`, with the counts and bytes) unless `copy_to_originals` is set, `use_copies` covers them, or, for a card only, `confirm_removable` is set. Device picks have no `confirm_removable`. For a card's pick the order is: a copy in an indexed folder that proves to hold its bytes (`use_copies`), then the card itself (`confirm_removable`), then a copy in the originals folder (`copy_to_originals`); so a request with both `confirm_removable` and `copy_to_originals` leaves a card's picks on the card and copies a device's. A host with no originals folder (no `originals_folder` stored and no default) answers `not-ready` when a pick is to be copied. Previews and regions of device files are read through `preview.read` and `preview.region` by item, unchanged.
 
 ## Performance
 

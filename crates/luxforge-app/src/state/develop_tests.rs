@@ -5,7 +5,7 @@
 use super::*;
 use luxforge_core::catalog_types::{
     CatalogFolder, DevelopOutcome, DevelopedPick, EventId, ItemFailure, LibraryChangeSeq,
-    RemovablePicks, VolumeId,
+    RemovableKind, RemovablePicks, VolumeId,
 };
 use std::path::{Path, PathBuf};
 
@@ -39,8 +39,14 @@ fn card(count: u32, with_copy: u32) -> RemovablePicks {
     RemovablePicks {
         volume_id: VolumeId::parse("volume-0123456789").unwrap(),
         label: "NIKON Z 8".into(),
+        kind: RemovableKind::Card,
         count,
         with_copy,
+        bytes: u64::from(count) * 1_000_000,
+        with_copy_bytes: u64::from(with_copy) * 1_000_000,
+        copy_to: vec![PathBuf::from(
+            "/Users/anna/Pictures/Luxforge/2026/2026-09-12",
+        )],
     }
 }
 
@@ -316,6 +322,7 @@ fn developed(name: &str, asset: &AssetId, used: Option<&str>) -> DevelopedPick {
     DevelopedPick {
         path: PathBuf::from(format!("/Volumes/CARD/DCIM/{name}")),
         used: used.map(PathBuf::from),
+        copied_to: None,
         asset_id: asset.clone(),
         outcome: DevelopOutcome::Created,
         folder_id: CatalogFolderId::new(),

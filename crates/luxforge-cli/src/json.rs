@@ -130,6 +130,7 @@ fn run() -> Result<(), (String, String)> {
             vec![luxforge_diffusion::DiffusionRuntime::shared()],
         )),
         modules: installed.host,
+        originals_default: paths.as_ref().map(|paths| paths.originals.clone()),
         ..HostConfig::unconfigured()
     };
     let (owner, join) = OwnerHandle::start_with_host(&catalog, Arc::new(registry), host)

@@ -714,9 +714,26 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
         names,
         stacks: Stacks::default(),
     };
-    for (fact, mut extra, path) in read {
+    // A card's file whose copy is a photograph is in the catalog too.
+    let removable = super::copied::Removable::read(&service.connection)?;
+    let on_card: Vec<bool> = read
+        .iter()
+        .map(|(_, _, path)| !developed.contains(&**path) && removable.holds(path))
+        .collect();
+    let copies = super::copied::Copies::of(
+        &service.connection,
+        read.iter()
+            .zip(&on_card)
+            .filter(|(_, on_card)| **on_card)
+            .map(|((fact, extra, _), _)| (&*fact.name, extra.len.unwrap_or(0), fact.instant_ms)),
+    )?;
+    for ((fact, mut extra, path), on_card) in read.into_iter().zip(on_card) {
         extra.picked = picked.contains(&*path);
-        extra.in_catalog = developed.contains(&*path);
+        extra.in_catalog = developed.contains(&*path)
+            || (on_card
+                && copies
+                    .photograph(&fact.name, extra.len.unwrap_or(0), fact.instant_ms)
+                    .is_some());
         if folder_offline[fact.folder.0 as usize] {
             extra.availability = FileAvailability::Offline;
         }

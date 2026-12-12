@@ -593,8 +593,29 @@ pub struct DevelopInto {
 pub struct RemovablePicks {
     pub volume_id: VolumeId,
     pub label: String,
+    /// What the picks are on: a card or other removable volume, or a connected camera or phone.
+    pub kind: RemovableKind,
     pub count: u32,
     pub with_copy: u32,
+    /// The bytes of these picks, each RAW file's paired JPEG with it: what a Develop that copies
+    /// them all (`copy_to_originals`) writes at most.
+    pub bytes: u64,
+    /// The bytes of the picks counted in `with_copy`, which a Develop with `use_copies` develops
+    /// from their copies and does not copy again.
+    pub with_copy_bytes: u64,
+    /// The folders in the originals folder a copying Develop would put these picks in, by the
+    /// capture day the index knows for each, sorted; empty on a host with no originals folder.
+    pub copy_to: Vec<PathBuf>,
+}
+
+/// What picks that are not on a fixed disk are on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RemovableKind {
+    /// A card or other removable volume, which the catalog may point at.
+    Card,
+    /// A camera or phone connected by cable, whose files have no path.
+    Device,
 }
 
 /// One event's share of a Develop, as `pick.plan` proposes it.
@@ -659,6 +680,10 @@ pub struct DevelopedPick {
     /// The file actually used: a verified copy in an indexed folder instead of a card's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used: Option<PathBuf>,
+    /// The copy of a camera's or card's file in the originals folder that the photograph is made
+    /// of: one this Develop wrote, or one with the same bytes already there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_to: Option<PathBuf>,
     pub asset_id: AssetId,
     pub outcome: DevelopOutcome,
     /// The catalog folder the photograph is in after the Develop: the one it was filed in, or a

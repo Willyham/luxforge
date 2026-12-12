@@ -69,6 +69,8 @@ pub(super) fn host_config(config: &Config, tiles: Arc<GpuTiles>) -> HostConfig {
         preferences_dir: paths.map(|paths| paths.config.clone()),
         config_dir: paths.map(Paths::module_config),
         resource_dir: paths.map(Paths::module_resources),
+        // An evidence run's and a `--data-root` run's are inside their own root.
+        originals_default: paths.map(|paths| paths.originals.clone()),
         secrets,
         // A Linux release build's payload updater reads its feed and archives over the system
         // transport; every other launch gets an unavailable port naming why.

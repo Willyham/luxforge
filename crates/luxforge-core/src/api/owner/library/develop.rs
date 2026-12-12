@@ -7,6 +7,7 @@ use super::{Call, ClientId, Commit, JobContext, Owner, Task, change, retried, se
 use crate::{
     Error, ErrorKind, JobId, MutationRequest,
     api::{Origin, methods::value},
+    capabilities::host::FreeSpace,
     catalog_types::{
         DevelopOutcome, DevelopReport, FileId, Targets, ViewItem, Volume, VolumeId,
         api::{AssetTargets, PickDevelop, PickPlan},
@@ -16,7 +17,7 @@ use crate::{
     library::{
         develop::{
             self, BATCH_FILES, BATCH_TIME, Decided, Destination, Developed, Plan, PlannedFile,
-            send_back,
+            Removable, copy, send_back,
         },
         folders::counted,
         journal::{self, Request},
@@ -40,7 +41,9 @@ pub(in crate::api) fn pick_plan(
     let files = files(owner, call.client, params.targets.as_ref(), in_view)?;
     let mut volumes = HashMap::new();
     let plan = planned(owner, files, &mut volumes)?;
-    value(plan.answer(&volumes))
+    // The folder a copying Develop would copy into, when the host has one.
+    let originals = owner.host.originals_folder().ok();
+    value(plan.answer(&volumes, originals.as_deref()))
 }
 
 /// `pick.develop`: plan as `pick.plan` does, take each event's folder from `into`, refuse picks on
@@ -67,18 +70,29 @@ pub(in crate::api) fn pick_develop(
         develop::destinations(&owner.service.connection, &plan, &params.into, now_ms())?;
     let use_copies = params.use_copies.unwrap_or(false);
     let confirm_removable = params.confirm_removable.unwrap_or(false);
-    if !confirm_removable {
+    let copy_to_originals = params.copy_to_originals.unwrap_or(false);
+    if !confirm_removable && !copy_to_originals {
         uncovered(&plan, &volumes, use_copies)?;
+    }
+    // The originals folder is read only when some pick is copied into it, so a Develop of files
+    // on a fixed disk needs none.
+    let mut removable = Removable {
+        use_copies,
+        confirm_removable,
+        copy_to: None,
+    };
+    if copy_to_originals && !confirm_removable && plan.files.iter().any(on_removable) {
+        removable.copy_to = Some(owner.host.originals_folder()?);
     }
     let count = plan.files.len();
     let origin = call.origin.clone();
-    let resolved = json!({"files":plan.files,"destinations":destinations,"of_event":of_event,"use_copies":use_copies,"confirm_removable":confirm_removable});
+    let resolved = json!({"files":plan.files,"destinations":destinations,"of_event":of_event,"use_copies":use_copies,"confirm_removable":confirm_removable,"copy_to":removable.copy_to});
     let job = DevelopJob {
         files: plan.files,
         of_event,
         destinations,
-        use_copies,
-        confirm_removable,
+        removable,
+        free_space: owner.host.free_space(),
         method: call.request.method.clone(),
         mutation: params.mutation,
         origin: origin.clone(),
@@ -165,6 +179,11 @@ fn planned(
     )
 }
 
+/// Whether a planned file is on removable media that is connected.
+fn on_removable(file: &PlannedFile) -> bool {
+    file.removable.is_some() && file.offline.is_none()
+}
+
 /// Refuse a Develop with picks on a removable volume that nothing covers: not offline, and with no
 /// copy to verify when `use_copies` is set. `conflict`, naming the first such volume and how many
 /// picks it holds, and what would develop them.
@@ -198,11 +217,11 @@ fn uncovered(
         .map_or_else(|| volume.to_string(), |known| known.label.clone());
     let picks = counted(*count as usize, "pick is", "picks are");
     let remedy = if *with_copy > 0 {
-        "use_copies develops them from their copies in indexed folders, confirm_removable from the \
-         volume itself"
+        "use_copies develops them from their copies in indexed folders, copy_to_originals from \
+         copies it makes in the originals folder, confirm_removable from the volume itself"
     } else {
-        "they have no copy in an indexed folder; confirm_removable develops them from the volume \
-         itself"
+        "they have no copy in an indexed folder; copy_to_originals copies them to the originals \
+         folder, confirm_removable develops them from the volume itself"
     };
     Err(
         Error::conflict(format!("{picks} on the removable volume {label}: {remedy}")).with_data(
@@ -218,8 +237,9 @@ struct DevelopJob {
     /// Each event's folder: an index into `destinations`.
     of_event: Vec<usize>,
     destinations: Vec<Destination>,
-    use_copies: bool,
-    confirm_removable: bool,
+    removable: Removable,
+    /// How much room the originals folder's volume has, asked before the first copy.
+    free_space: FreeSpace,
     method: String,
     mutation: MutationRequest,
     origin: Origin,
@@ -241,6 +261,42 @@ impl DevelopJob {
     /// and ends the job cancelled, keeping every batch committed so far.
     fn develop(self, job: &JobContext<'_>) -> Result<DevelopReport, Error> {
         let total = self.files.len();
+        // The picks copied into the originals folder, unless a copy in an indexed folder stands
+        // for one: their folder and its room are checked before anything is copied.
+        let copied: Vec<&PlannedFile> = self
+            .files
+            .iter()
+            .filter(|file| self.removable.copies(file))
+            .collect();
+        if let Some(originals) = self
+            .removable
+            .copy_to
+            .as_deref()
+            .filter(|_| !copied.is_empty())
+        {
+            let mut wanted = Vec::new();
+            for file in copied
+                .iter()
+                .filter(|file| !self.removable.may_use_copy(file))
+            {
+                let dir = copy::folder(originals, file.day);
+                for (path, len) in std::iter::once((&file.path, file.bytes))
+                    .chain(file.pair.iter().map(|pair| (&pair.path, pair.bytes)))
+                {
+                    if let Some(name) = path.file_name() {
+                        wanted.push(copy::Wanted {
+                            dir: dir.clone(),
+                            name,
+                            len,
+                        });
+                    }
+                }
+            }
+            copy::preflight(originals, &wanted, &self.free_space)?;
+        }
+        let copies = copied.len();
+        drop(copied);
+        let mut copying = 0;
         // A Develop of one file is what opening a file is: what it reads is kept for the
         // preparation that follows. A larger one keeps nothing, holding one file at a time.
         let keep = total == 1;
@@ -253,14 +309,16 @@ impl DevelopJob {
             if batch.is_empty() {
                 gathering = Instant::now();
             }
-            match develop::develop_file(
-                file,
-                self.use_copies,
-                self.confirm_removable,
-                keep,
-                job.control,
-                &|phase| job.pause(phase),
-            ) {
+            if self.removable.copies(file) {
+                copying += 1;
+                job.control.set_progress(
+                    Some(at as f64 / total.max(1) as f64),
+                    &format!("Copying {copying} of {copies}"),
+                );
+            }
+            match develop::develop_file(file, &self.removable, keep, job.control, &|phase| {
+                job.pause(phase)
+            }) {
                 Ok(developed) => batch.push(developed),
                 Err(error) if error.kind == ErrorKind::Cancelled => return Err(error),
                 Err(error) => report
