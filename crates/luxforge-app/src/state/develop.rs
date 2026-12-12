@@ -468,7 +468,8 @@ fn left_sentence(label: &str, count: u32, copies: u32, copies_used: bool) -> Str
         format!("{} picks are on {label}.", thousands(count))
     };
     if copies == 0 || !copies_used {
-        format!("{on} They are developed from it, and the catalog points at it.")
+        let they = if count == 1 { "It is" } else { "They are" };
+        format!("{on} {they} developed from it, and the catalog points at it.")
     } else if copies == count {
         let their = if count == 1 {
             "Its copy"

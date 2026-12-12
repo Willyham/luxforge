@@ -408,7 +408,7 @@
     {
       "id": "TASK-007",
       "description": "Show connected devices in Select: the Cameras and cards section, the connection notice, locked and whole-file states, hidden-item counts, and Develop's confirmation for a device.",
-      "status": "in_progress",
+      "status": "completed",
       "dependencies": [
         "TASK-003",
         "TASK-005",

@@ -140,7 +140,7 @@ pub fn plan(
             Step::new("develop-empty", script::Step::key("d")).status(DEVELOP_GUIDANCE),
             select("select", SelectStep::Switch(SelectWorkspace::Select)),
             select("viewed", SelectStep::Source(FOLDER.into()))
-                .status(format!("{FOLDER} \u{b7} {count} in view")),
+                .status(format!("{FOLDER} \u{b7} {} in view", thousands(count))),
             select("right", arrow(ArrowKey::Right, false)),
             select("right-again", arrow(ArrowKey::Right, false)),
             select("extended", arrow(ArrowKey::Right, true)),
@@ -161,7 +161,8 @@ pub fn plan(
                 },
             )
             .status(format!(
-                "{FOLDER} changed elsewhere and was read again \u{b7} {count} in view"
+                "{FOLDER} changed elsewhere and was read again \u{b7} {} in view",
+                thousands(count)
             )),
             select(
                 "regrouped",
@@ -199,7 +200,7 @@ pub fn plan(
             select("background", SelectStep::ContinueInBackground),
             select("cancelled", SelectStep::CancelWork).status_starts("Cancelled reading "),
             select("folder", SelectStep::Folder(folder.into()))
-                .status(format!("images \u{b7} {images} in view")),
+                .status(format!("images \u{b7} {} in view", thousands(images))),
             select("add-folder", SelectStep::AddFolder(add_folder.into())).status(format!(
                 "Added {ADD_FOLDER} to indexed folders \u{b7} Undo \u{2318}Z"
             )),

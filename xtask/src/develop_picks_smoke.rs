@@ -1110,7 +1110,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             && leave["model"]["leave"] == true
             && leave["model"]["notes"]
                 == json!([format!(
-                    "1 pick is on {CARD}. They are developed from it, and the catalog points at it."
+                    "1 pick is on {CARD}. It is developed from it, and the catalog points at it."
                 )])
             && leave["params"]["confirm_removable"] == true
             && leave["params"].get("copy_to_originals").is_none()
