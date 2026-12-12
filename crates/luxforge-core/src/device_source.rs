@@ -9,14 +9,15 @@
 //!   once, as it starts, and only while the `sources.devices` flag is on: with it off, nothing
 //!   starts a port, a device thread or the thread that forwards the port's events.
 //! - **Reading.** [`DeviceFileReader`] reads a device's file at positions for the header reader
-//!   (and, later, for preview extraction) through the port's ranged reads: at most
+//!   (and, through [`DeviceRanges`]' windows, for preview extraction) through the port's ranged
+//!   reads: at most
 //!   [`luxforge_devices::MAX_READ`] a call, at the priority it was made with, waiting on the
 //!   device's answer on the calling thread (an index header worker, never the owner or UI thread),
 //!   and giving up when its cancel says so. A device that left, locked or failed while it was being
 //!   read answers an error whose [`DeviceFileReader::failure`] says so, so the caller reports
 //!   `source-unavailable` rather than an unreadable file.
 use crate::export::metadata::header::PositionalRead;
-use luxforge_devices::{Device, DeviceError, DeviceEvent, DevicePort, MAX_READ, Priority};
+use luxforge_devices::{Device, DeviceError, DeviceEvent, DevicePort, MAX_READ, Pending, Priority};
 use std::{
     io,
     sync::{
@@ -80,6 +81,17 @@ pub(crate) const PLATFORM_SUPPORTED: bool = cfg!(target_os = "macos");
 /// How often a reader waiting on a device looks at its cancel.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
+/// The first pause before a request the device's full queue refused (`Busy`) is made again; each
+/// later pause doubles, up to [`BUSY_PAUSE_MAX`].
+const BUSY_PAUSE_FIRST: Duration = Duration::from_millis(5);
+const BUSY_PAUSE_MAX: Duration = Duration::from_millis(200);
+/// How long a reader keeps asking a busy device before it gives up with `Busy`.
+const BUSY_GIVE_UP: Duration = Duration::from_secs(30);
+
+/// A pause a reader takes, cancellably, before asking a busy device again: it answers whether the
+/// work was cancelled meanwhile.
+type Pause = Box<dyn Fn(Duration) -> bool + Send>;
+
 /// A connected device's file read at positions through the port's ranged reads: what the header
 /// reader and preview extraction read a device's file through, as they read a file on disk.
 pub struct DeviceFileReader {
@@ -87,6 +99,7 @@ pub struct DeviceFileReader {
     path: String,
     priority: Priority,
     cancelled: Box<dyn Fn() -> bool + Send>,
+    pause: Option<Pause>,
     failure: Option<DeviceError>,
 }
 
@@ -104,8 +117,18 @@ impl DeviceFileReader {
             path: path.into(),
             priority,
             cancelled: Box::new(cancelled),
+            pause: None,
             failure: None,
         }
+    }
+
+    /// Ask a device whose queue is full again after `pause` (which waits cancellably and answers
+    /// whether the work was cancelled meanwhile), doubling from 5 ms to 200 ms between tries for
+    /// at most 30 s, rather than failing at once with [`DeviceError::Busy`]. A reader without one
+    /// fails at once.
+    pub fn pausing_when_busy(mut self, pause: impl Fn(Duration) -> bool + Send + 'static) -> Self {
+        self.pause = Some(Box::new(pause));
+        self
     }
 
     /// Why the last read failed, as the device said: [`DeviceError::Unavailable`] or
@@ -115,9 +138,35 @@ impl DeviceFileReader {
         self.failure.as_ref()
     }
 
+    /// Ask the device for one range: a full queue is asked again after a pause when the reader has
+    /// one. Nothing is asked once the reader's cancel says so, so a read of several ranges stops
+    /// between them.
+    fn request(&self, at: u64, length: u64) -> Result<Pending<Vec<u8>>, DeviceError> {
+        let mut pause = BUSY_PAUSE_FIRST;
+        let mut waited = Duration::ZERO;
+        loop {
+            if (self.cancelled)() {
+                return Err(DeviceError::Cancelled);
+            }
+            match self.device.read(&self.path, at, length, self.priority) {
+                Err(DeviceError::Busy) if waited < BUSY_GIVE_UP => {
+                    let Some(wait) = &self.pause else {
+                        return Err(DeviceError::Busy);
+                    };
+                    if wait(pause) {
+                        return Err(DeviceError::Cancelled);
+                    }
+                    waited += pause;
+                    pause = (pause * 2).min(BUSY_PAUSE_MAX);
+                }
+                answer => return answer,
+            }
+        }
+    }
+
     /// One read of at most [`MAX_READ`] bytes at `at`, waiting for the device's answer.
     fn read_range(&mut self, at: u64, length: u64) -> Result<Vec<u8>, DeviceError> {
-        let pending = self.device.read(&self.path, at, length, self.priority)?;
+        let pending = self.request(at, length)?;
         loop {
             if let Some(answer) = pending.wait_timeout(CANCEL_POLL) {
                 return answer;
@@ -157,6 +206,157 @@ impl PositionalRead for DeviceFileReader {
             }
             out[filled..filled + bytes.len()].copy_from_slice(&bytes);
             filled += bytes.len();
+        }
+        Ok(())
+    }
+}
+
+/// The bytes one window of [`DeviceRanges`] holds: small reads at nearby positions (a RAW's
+/// listing reads 17 to 205 KB a file, in LibRaw's 16 KiB blocks) are one ranged read, since each
+/// round trip to a camera costs 5 to 50 ms.
+pub const DEVICE_WINDOW: u64 = 256 * 1024;
+/// Where a window starts: the read's position rounded down to this, so a read just before the
+/// last one is in the window too.
+const WINDOW_ALIGN: u64 = 64 * 1024;
+/// The windows one [`DeviceRanges`] keeps, the least recently read replaced first: at most 1 MiB.
+const WINDOWS: usize = 4;
+
+/// A connected device's file read at positions in windows: what preview extraction reads a
+/// device's file through, as `luxforge-raw`'s [`RandomAccess`](luxforge_raw::RandomAccess) and
+/// as a [`PositionalRead`], so the extraction and its parsers never know a device is there.
+///
+/// A read shorter than [`DEVICE_WINDOW`] is answered from one of the [`WINDOWS`] windows it keeps,
+/// each one ranged read of the device at most [`DEVICE_WINDOW`] long, aligned down to 64 KiB; a
+/// longer read goes straight into the caller's buffer in ranges of at most
+/// [`luxforge_devices::MAX_READ`]. Its memory is the windows', at most 1 MiB, whatever the file's
+/// size. A read waits on the device on the calling thread (a preview worker, never the owner or
+/// UI thread), checks its cancel between ranges, and a device that left, locked or failed fails it
+/// with [`Self::failure`] saying so.
+pub struct DeviceRanges {
+    reader: std::cell::RefCell<DeviceFileReader>,
+    windows: std::cell::RefCell<Vec<(u64, Vec<u8>)>>,
+    len: u64,
+    failed: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl DeviceRanges {
+    /// The file read through `reader`, `len` bytes long as the device's listing says.
+    pub fn new(reader: DeviceFileReader, len: u64) -> Self {
+        Self {
+            reader: std::cell::RefCell::new(reader),
+            windows: std::cell::RefCell::new(Vec::with_capacity(WINDOWS)),
+            len,
+            failed: Arc::default(),
+        }
+    }
+
+    /// Set once a read of the device fails, whatever the parser reading through it then makes of
+    /// the failure: what tells a file its device could not read from a file that is corrupt.
+    pub fn failed(&self) -> Arc<std::sync::atomic::AtomicBool> {
+        Arc::clone(&self.failed)
+    }
+
+    /// Read through the device, recording a failure.
+    fn device_read(&self, at: u64, out: &mut [u8]) -> io::Result<()> {
+        self.reader
+            .borrow_mut()
+            .read_exact_at(at, out)
+            .inspect_err(|_| {
+                self.failed
+                    .store(true, std::sync::atomic::Ordering::Release);
+            })
+    }
+
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Why the last read failed, as the device said ([`DeviceFileReader::failure`]).
+    pub fn failure(&self) -> Option<DeviceError> {
+        self.reader.borrow().failure().cloned()
+    }
+
+    /// Up to `out.len()` bytes at `at`; 0 only at the end.
+    fn read_at(&self, at: u64, out: &mut [u8]) -> io::Result<usize> {
+        if at >= self.len || out.is_empty() {
+            return Ok(0);
+        }
+        let wanted = (out.len() as u64).min(self.len - at) as usize;
+        let out = &mut out[..wanted];
+        if wanted as u64 >= DEVICE_WINDOW {
+            self.device_read(at, out)?;
+            return Ok(wanted);
+        }
+        let mut filled = 0;
+        while filled < wanted {
+            let position = at + filled as u64;
+            filled += self.read_window(position, &mut out[filled..])?;
+        }
+        Ok(wanted)
+    }
+
+    /// Copy what a window holds at `at` into `out`, reading the window first when none holds it;
+    /// answers how many bytes it copied, at least one.
+    fn read_window(&self, at: u64, out: &mut [u8]) -> io::Result<usize> {
+        let mut windows = self.windows.borrow_mut();
+        let held = windows
+            .iter()
+            .position(|(start, bytes)| (*start..*start + bytes.len() as u64).contains(&at));
+        let index = match held {
+            Some(index) => index,
+            None => {
+                let start = at - at % WINDOW_ALIGN;
+                let length = DEVICE_WINDOW.min(self.len - start);
+                let mut bytes = vec![0; length as usize];
+                self.device_read(start, &mut bytes)?;
+                if windows.len() == WINDOWS {
+                    windows.remove(0);
+                }
+                windows.push((start, bytes));
+                windows.len() - 1
+            }
+        };
+        // The most recently read last, so the first is replaced first.
+        let window = windows.remove(index);
+        let from = (at - window.0) as usize;
+        let count = out.len().min(window.1.len() - from);
+        out[..count].copy_from_slice(&window.1[from..from + count]);
+        windows.push(window);
+        Ok(count)
+    }
+}
+
+impl luxforge_raw::RandomAccess for DeviceRanges {
+    fn size(&self) -> io::Result<u64> {
+        Ok(self.len)
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        DeviceRanges::read_at(self, offset, buf)
+    }
+}
+
+impl PositionalRead for DeviceRanges {
+    fn read_exact_at(&mut self, at: u64, out: &mut [u8]) -> io::Result<()> {
+        if at
+            .checked_add(out.len() as u64)
+            .is_none_or(|end| end > self.len)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the device's file ended before the range",
+            ));
+        }
+        let mut filled = 0;
+        while filled < out.len() {
+            match DeviceRanges::read_at(self, at + filled as u64, &mut out[filled..])? {
+                0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+                read => filled += read,
+            }
         }
         Ok(())
     }

@@ -87,16 +87,18 @@
 //! file's bytes (within `luxforge_raw::MAX_SOURCE_BYTES`) and the mosaic, the mosaic and the float
 //! planes, then the planes and the rendered RGBA8 frame; only the frame is kept.
 
+use super::{device::DeviceAccess, extract::SourceFile, spool::SpoolLease};
 use crate::{
     Cancel, Error, LayerId, LinearSettings, ModuleRegistry, ProxyBounds, ProxyPlan, RawPayload,
     Recipe, RenderContext, RenderOptions, RenderSource, SnapshotId, SourceImage, SourceTag,
-    catalog_types::{FileSignature, LOUPE_MAX_SIDE, PixelRect, PreviewOrigin},
+    catalog_types::{DeviceLocator, FileSignature, LOUPE_MAX_SIDE, PixelRect, PreviewOrigin},
     export::metadata::jpeg_orientation,
+    jobs::JobControl,
     read_bounded_file,
     source::{JPEG_LIMITS, RawPrepared, raw_error, upright_position},
 };
 use luxforge_jpeg::{Region, RegionDecoder, Settings};
-use luxforge_raw::{EmbeddedImage, EmbeddedPreviews, RawError};
+use luxforge_raw::{EmbeddedImage, EmbeddedPreviews, RandomAccess, RawError};
 use std::{
     fs::File,
     io,
@@ -328,6 +330,148 @@ pub(crate) fn is_full_size(preview: FrameSize, visible: FrameSize) -> bool {
 }
 
 /// [`region`] through `developments`, developing with `develop`.
+/// A 100% region of a connected device's file, as the owner planned it: the file as its listing
+/// recorded it, the access its reads go through, and the request's rectangle.
+pub(crate) struct DeviceRegion<'a> {
+    pub locator: &'a DeviceLocator,
+    pub kind: SourceTag,
+    pub signature: &'a FileSignature,
+    pub access: &'a DeviceAccess,
+    pub rect: PixelRect,
+    pub frame: Option<FrameSize>,
+}
+
+/// The 100% region of a connected device's file, labelled as [`region`] labels a file's on disk:
+///
+/// - from its copy in the device spool, through [`region`], when the spool holds it already or
+///   the device answers no part reads (fetched first);
+/// - a JPEG original read whole by ranges (within the JPEG byte limit) and cut;
+/// - a RAW's embedded full-size preview read by ranges, for that region alone;
+/// - otherwise the RAW fetched whole into the spool and developed, the one development kept as
+///   for a file on disk (by the spooled copy's path and signature), so the next region of the
+///   frame reads nothing from the device.
+///
+/// A device that left or locked, or a read that failed, is `source-unavailable`.
+pub(crate) fn device_region(
+    request: &DeviceRegion<'_>,
+    control: &Arc<JobControl>,
+) -> Result<RegionImage, Error> {
+    // A read withdrawn because the job was stopped is the stop, not the device's failure.
+    device_region_in(request, control).map_err(|error| {
+        if control.is_cancelled() {
+            control.cancelled_error()
+        } else {
+            error
+        }
+    })
+}
+
+fn device_region_in(
+    request: &DeviceRegion<'_>,
+    control: &Arc<JobControl>,
+) -> Result<RegionImage, Error> {
+    check_rect(request.rect)?;
+    let cancel = control.render_cancel();
+    let spooled = |lease: &SpoolLease| {
+        let on_disk = RegionRequest {
+            path: lease.path().to_path_buf(),
+            kind: request.kind,
+            signature: lease.signature(),
+            rect: request.rect,
+            frame: request.frame,
+        };
+        region(&on_disk, cancel)
+    };
+    let fetch = || {
+        request.access.spool.fetch(
+            request.access.device(request.locator)?,
+            request.locator,
+            request.signature,
+            request.access.priority,
+            control,
+        )
+    };
+    if let Some(lease) = request
+        .access
+        .spool
+        .cached(request.locator, request.signature)
+    {
+        return spooled(&lease);
+    }
+    if !request.access.part_reads {
+        return spooled(&fetch()?);
+    }
+    let (source, failed) =
+        request
+            .access
+            .source(request.locator, request.signature.len, control)?;
+    let device_failed = |error: Error| {
+        if failed.load(std::sync::atomic::Ordering::Acquire)
+            && error.kind != crate::ErrorKind::Cancelled
+        {
+            Error::source_unavailable(format!(
+                "{} cannot be read from the camera or phone: {}",
+                request.locator.name(),
+                error.detail
+            ))
+        } else {
+            error
+        }
+    };
+    let on_device = RegionRequest {
+        path: PathBuf::new(),
+        kind: request.kind,
+        signature: *request.signature,
+        rect: request.rect,
+        frame: request.frame,
+    };
+    match request.kind {
+        SourceTag::Derived => Err(crate::artifacts::derived_source::no_original_file(
+            "a 100% region of the original",
+        )),
+        SourceTag::Jpeg => {
+            cancel.check()?;
+            let SourceFile::Device(ranges) = source else {
+                return Err(Error::internal(
+                    "a device's file is read through the device",
+                ));
+            };
+            let len = usize::try_from(ranges.len())
+                .ok()
+                .filter(|len| *len <= crate::source::MAX_JPEG_BYTES)
+                .ok_or_else(|| Error::resource_limit("encoded bytes"))?;
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(len)
+                .map_err(|_| Error::resource_limit("encoded byte allocation"))?;
+            bytes.resize(len, 0);
+            let mut ranges = *ranges;
+            crate::export::metadata::header::PositionalRead::read_exact_at(
+                &mut ranges,
+                0,
+                &mut bytes,
+            )
+            .map_err(|error| {
+                device_failed(Error::source_unavailable(format!(
+                    "{} cannot be read: {error}",
+                    request.locator.name()
+                )))
+            })?;
+            drop(ranges);
+            let header = luxforge_jpeg::header(&bytes)?;
+            let stored = FrameSize {
+                width: header.width,
+                height: header.height,
+            };
+            upright_region(&bytes, stored, jpeg_orientation(&bytes), &on_device, cancel)
+        }
+        SourceTag::Raw => match embedded_raw(source, &on_device, cancel).map_err(device_failed)? {
+            EmbeddedRegion::Region(image) => Ok(image),
+            EmbeddedRegion::NotFullSize { .. } => spooled(&fetch()?),
+        },
+    }
+}
+
 fn region_in(
     developments: &Developments,
     request: &RegionRequest,
@@ -497,8 +641,8 @@ fn jpeg_region(
 
 /// The embedded path for the RAW read through `file`: its largest embedded JPEG's region when it
 /// is full size, else [`EmbeddedRegion::NotFullSize`].
-fn embedded_raw(
-    file: &File,
+fn embedded_raw<R: RandomAccess>(
+    file: R,
     request: &RegionRequest,
     cancel: &Cancel,
 ) -> Result<EmbeddedRegion, Error> {

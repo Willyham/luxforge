@@ -990,6 +990,7 @@ fn task(file: FileId) -> Task {
         budget: SHARED_PREVIEW_BUDGET_BYTES,
         develops: true,
         camera: None,
+        device: None,
         develop: None,
         hold: None,
         stage_hold: None,

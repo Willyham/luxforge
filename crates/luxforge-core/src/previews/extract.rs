@@ -28,6 +28,7 @@ use super::{
     FILE_GRID_SIDE,
     region::{self, DevelopedPreview},
 };
+use crate::device_source::DeviceRanges;
 use crate::{
     Cancel, Error, ErrorKind, ProxyBounds, ProxyPlan, Raster, SourceImage, SourceTag,
     catalog_types::{EmbeddedFormat, FileRecord, FileSignature, HeaderState, PreviewOrigin},
@@ -40,7 +41,7 @@ use luxforge_raw::{
     EmbeddedImage, EmbeddedPreview, EmbeddedPreviews, MAX_EMBEDDED_IMAGE_BYTES,
     MAX_EMBEDDED_READ_BUDGET, PreviewFormat, RandomAccess, RawError,
 };
-use std::{borrow::Cow, fs::File, path::Path, sync::Arc};
+use std::{borrow::Cow, fs::File, io, path::Path, sync::Arc};
 
 /// The quality every preview is encoded at.
 const QUALITY: u8 = 85;
@@ -90,6 +91,21 @@ pub(crate) fn develop_instead(
     control: &JobControl,
     develop: Develop<'_>,
 ) -> Result<Made, Error> {
+    let path = record.path.on_disk("developing a preview")?;
+    develop_from(record, path, &record.signature, side, why, control, develop)
+}
+
+/// [`develop_instead`] for `record`'s file read from `path` at `signature`: a connected device's
+/// file developed from its copy in the device spool.
+pub(crate) fn develop_from(
+    record: &FileRecord,
+    path: &Path,
+    signature: &FileSignature,
+    side: u32,
+    why: &str,
+    control: &JobControl,
+    develop: Develop<'_>,
+) -> Result<Made, Error> {
     control.checkpoint()?;
     if record.kind != SourceTag::Raw {
         return Err(Error::internal(format!(
@@ -97,22 +113,18 @@ pub(crate) fn develop_instead(
             record.name
         )));
     }
-    let developed = develop(
-        record.path.on_disk("developing a preview")?,
-        &record.signature,
-        side,
-        control.render_cancel(),
-    )
-    .map_err(|error| match error.kind {
-        ErrorKind::Cancelled => control.cancelled_error(),
-        ErrorKind::SourceUnavailable => error,
-        kind => Error::new(
-            kind,
-            format!(
-                "{} has no usable preview ({why}) and cannot be developed: {}",
-                record.name, error.detail
+    let developed = develop(path, signature, side, control.render_cancel()).map_err(|error| {
+        match error.kind {
+            ErrorKind::Cancelled => control.cancelled_error(),
+            ErrorKind::SourceUnavailable => error,
+            kind => Error::new(
+                kind,
+                format!(
+                    "{} has no usable preview ({why}) and cannot be developed: {}",
+                    record.name, error.detail
+                ),
             ),
-        ),
+        }
     })?;
     control.checkpoint()?;
     let mut jpeg = Vec::new();
@@ -139,16 +151,79 @@ pub(crate) fn develop_instead(
     })
 }
 
+/// What a tier's extraction reads a file through: the file on disk, or a connected device's file
+/// read in windows of ranged reads ([`DeviceRanges`]). Both are `luxforge-raw`'s
+/// [`RandomAccess`], so the embedded-preview listing and extraction, the EXIF thumbnail's read and
+/// the JPEG original's whole read are the same code over either, and neither `luxforge-raw` nor
+/// `luxforge-jpeg` knows a device is there.
+pub(crate) enum SourceFile {
+    Disk(File),
+    Device(Box<DeviceRanges>),
+}
+
+impl RandomAccess for SourceFile {
+    fn size(&self) -> io::Result<u64> {
+        match self {
+            Self::Disk(file) => file.size(),
+            Self::Device(ranges) => ranges.size(),
+        }
+    }
+
+    fn read_at(&self, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Disk(file) => RandomAccess::read_at(file, offset, buf),
+            Self::Device(ranges) => RandomAccess::read_at(ranges, offset, buf),
+        }
+    }
+}
+
+impl SourceFile {
+    /// The whole file, as a JPEG original's decode takes it: a file on disk through its one bounded
+    /// read, a device's by ranges straight into one buffer of its length, within the same limit
+    /// (`MAX_JPEG_BYTES`). A read that fails, or a device that left, is `source-unavailable`.
+    pub(crate) fn read_whole(&mut self, record: &FileRecord) -> Result<Vec<u8>, Error> {
+        let unreadable = |detail: String| {
+            Error::source_unavailable(format!(
+                "{} cannot be read: {detail}",
+                record.path.display()
+            ))
+        };
+        match self {
+            Self::Disk(file) => crate::read_bounded_file(file).map_err(|error| {
+                if error.kind == ErrorKind::FileAccess {
+                    unreadable(error.detail)
+                } else {
+                    error
+                }
+            }),
+            Self::Device(ranges) => {
+                let len = usize::try_from(ranges.len())
+                    .ok()
+                    .filter(|len| *len <= crate::source::MAX_JPEG_BYTES)
+                    .ok_or_else(|| Error::resource_limit("encoded bytes"))?;
+                let mut bytes = Vec::new();
+                bytes
+                    .try_reserve_exact(len)
+                    .map_err(|_| Error::resource_limit("encoded byte allocation"))?;
+                bytes.resize(len, 0);
+                read_exact_at(self, 0, &mut bytes)
+                    .map_err(|error| unreadable(error.to_string()))?;
+                Ok(bytes)
+            }
+        }
+    }
+}
+
 /// The images one file offers one task, opened once: the file, and for a RAW its listing.
 pub(crate) enum FileImages {
     Jpeg {
-        file: File,
+        file: SourceFile,
         /// Where the index says the EXIF thumbnail is, and the orientation the header records.
         thumbnail: Option<crate::catalog_types::EmbeddedImage>,
         orientation: u8,
     },
     Raw {
-        previews: EmbeddedPreviews<File>,
+        previews: EmbeddedPreviews<SourceFile>,
         /// The listing's images in the order a tier tries them.
         candidates: Vec<EmbeddedPreview>,
         /// The smallest extractable image, when the file carries another.
@@ -166,6 +241,18 @@ impl FileImages {
         control.checkpoint()?;
         let file = File::open(record.path.on_disk("reading previews")?)
             .map_err(|error| unavailable(record, error.kind()))?;
+        Self::open_source(record, SourceFile::Disk(file), control)
+    }
+
+    /// The images of `record`'s file read through `file`: the file on disk, or a connected
+    /// device's file read by ranges. A RAW LibRaw cannot identify is `invalid-input`; a read that
+    /// fails is `source-unavailable`.
+    pub(crate) fn open_source(
+        record: &FileRecord,
+        file: SourceFile,
+        control: &JobControl,
+    ) -> Result<Self, Error> {
+        control.checkpoint()?;
         match record.kind {
             // The index lists files, never a derived photograph, whose camera-preview task ends
             // before it opens anything (`camera.rs`).
@@ -314,17 +401,7 @@ impl FileImages {
     ) -> Result<Found, Error> {
         match self {
             Self::Jpeg { file, .. } => {
-                let bytes = crate::read_bounded_file(file).map_err(|error| {
-                    if error.kind == ErrorKind::FileAccess {
-                        Error::source_unavailable(format!(
-                            "{} cannot be read: {}",
-                            record.path.display(),
-                            error.detail
-                        ))
-                    } else {
-                        error
-                    }
-                })?;
+                let bytes = file.read_whole(record)?;
                 let orientation = jpeg_orientation(&bytes);
                 decode_jpeg(&bytes, side, control)
                     .and_then(|pixels| {
@@ -427,8 +504,31 @@ fn raw_failure(record: &FileRecord, error: RawError, control: &JobControl) -> Er
     }
 }
 
+/// A grid tier's thumbnail stage made from a thumbnail a connected device keeps for the file
+/// (`Device::thumbnail`): the encoded JPEG fitted within [`FILE_GRID_SIDE`] and turned upright by
+/// `orientation`, origin `exif-thumbnail`, as the EXIF thumbnail's stage is made. One that does not
+/// decode is no stage (`None`); a cancellation stops the task.
+pub(crate) fn thumbnail_stage(
+    jpeg: &[u8],
+    orientation: u8,
+    control: &JobControl,
+) -> Result<Option<Made>, Error> {
+    match decode_jpeg(jpeg, FILE_GRID_SIDE, control).and_then(|pixels| {
+        finish(
+            pixels,
+            FILE_GRID_SIDE,
+            orientation,
+            PreviewOrigin::ExifThumbnail,
+            control,
+        )
+    }) {
+        Ok(made) => Ok(Some(made)),
+        Err(error) => stop_on(error).map(|()| None),
+    }
+}
+
 /// Fill `buf` from `offset` of `file`.
-fn read_exact_at(file: &File, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+fn read_exact_at(file: &impl RandomAccess, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
     let mut filled = 0;
     while filled < buf.len() {
         match RandomAccess::read_at(file, offset + filled as u64, &mut buf[filled..])? {

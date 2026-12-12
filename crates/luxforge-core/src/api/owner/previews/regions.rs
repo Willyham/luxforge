@@ -220,13 +220,38 @@ pub(in crate::api) fn preview_region(
 
 /// Where `item`'s region comes from, from SQL alone: a file's index row, or a developed
 /// photograph's original as the catalog records it, with the photograph's asset.
-fn plan(owner: &Owner, item: &PreviewItem) -> Result<(RegionSource, Option<AssetId>), Error> {
+fn plan(owner: &mut Owner, item: &PreviewItem) -> Result<(RegionSource, Option<AssetId>), Error> {
     match item {
         PreviewItem::File { file_id } => {
-            let index = owner.service.index()?;
-            let record = crate::index::file(index.connection(), *file_id)?.ok_or_else(|| {
-                Error::validation(format!("the index holds no file {}", file_id.0))
-            })?;
+            let (record, index_dir) = {
+                let index = owner.service.index()?;
+                let record =
+                    crate::index::file(index.connection(), *file_id)?.ok_or_else(|| {
+                        Error::validation(format!("the index holds no file {}", file_id.0))
+                    })?;
+                (record, index.dir().to_path_buf())
+            };
+            if let crate::catalog_types::FilePlace::Device(locator) = record.path {
+                // A region is on screen now: the device's most urgent work.
+                let readable = owner.catalog.files.devices.readable(locator.device);
+                let access = crate::previews::DeviceAccess {
+                    part_reads: readable
+                        .as_ref()
+                        .is_none_or(|(_, _, part)| *part != Some(false)),
+                    device: readable.map(|(device, ..)| device),
+                    priority: luxforge_devices::Priority::Urgent,
+                    spool: owner.catalog.previews.spool(&index_dir),
+                };
+                return Ok((
+                    RegionSource::Device {
+                        locator,
+                        kind: record.kind,
+                        signature: record.signature,
+                        access,
+                    },
+                    None,
+                ));
+            }
             Ok((
                 RegionSource::File {
                     path: record.path.into_disk("a 100% region")?,
@@ -279,13 +304,12 @@ fn dispatch(owner: &mut Owner) {
     let Some((client, work)) = regions.waiting.pop_front() else {
         return;
     };
-    let (path, asset_id) = match &work.source {
-        RegionSource::File { path, .. } => (path, None),
-        RegionSource::Original(asset) => (&asset.locator, Some(asset.id.clone())),
+    let (detail, asset_id) = match &work.source {
+        RegionSource::File { path, .. } => (path.file_name(), None),
+        RegionSource::Original(asset) => (asset.locator.file_name(), Some(asset.id.clone())),
+        RegionSource::Device { locator, .. } => (Some(std::ffi::OsStr::new(locator.name())), None),
     };
-    let detail = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned());
+    let detail = detail.map(|name| name.to_string_lossy().into_owned());
     owner.jobs.start(&work.job_id);
     work.control.begin_activity(lane.board.begin(ActivitySpec {
         kind: PREVIEW_REGION.activity,

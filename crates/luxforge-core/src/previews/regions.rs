@@ -16,11 +16,16 @@
 //! answer once the next is written, and the client's answer when it disconnects. Nothing about a
 //! region is a row of the index, and nothing outlives the process: the worker clears the
 //! directory when it starts.
-use super::region::{self, FrameSize, RegionRequest};
+use super::{
+    device::DeviceAccess,
+    region::{self, FrameSize, RegionRequest},
+};
 use crate::{
     AssetRecord, Error, JobId, SourceTag,
     atomic_file::file_error,
-    catalog_types::{Dimensions, FileSignature, PixelRect, PreviewItem, RegionAnswer},
+    catalog_types::{
+        DeviceLocator, Dimensions, FileSignature, PixelRect, PreviewItem, RegionAnswer,
+    },
     jobs::JobControl,
 };
 use std::{
@@ -51,6 +56,14 @@ pub(crate) enum RegionSource {
     /// one the catalog recorded ([`AssetRecord::is_original`]), and one that is gone or is another
     /// file is `source-unavailable`.
     Original(Box<AssetRecord>),
+    /// A connected device's file of the index, as its listing recorded it, read through the
+    /// device's ranged reads or from its copy in the device spool (`region::device_region`).
+    Device {
+        locator: DeviceLocator,
+        kind: SourceTag,
+        signature: FileSignature,
+        access: DeviceAccess,
+    },
 }
 
 /// One region job, planned by the owner and answered by the worker.
@@ -155,8 +168,28 @@ pub(crate) fn remove(path: &Path) {
 pub(crate) fn answer(work: &RegionWork) -> Result<RegionAnswer, Error> {
     let control = &work.control;
     control.checkpoint()?;
-    let request = request(work)?;
-    let image = region::region(&request, control.render_cancel())?;
+    let image = match &work.source {
+        RegionSource::Device {
+            locator,
+            kind,
+            signature,
+            access,
+        } => region::device_region(
+            &region::DeviceRegion {
+                locator,
+                kind: *kind,
+                signature,
+                access,
+                rect: work.rect,
+                frame: work.frame.map(|frame| FrameSize {
+                    width: frame.width,
+                    height: frame.height,
+                }),
+            },
+            control,
+        )?,
+        _ => region::region(&request(work)?, control.render_cancel())?,
+    };
     control.checkpoint()?;
     let jpeg = region::encode_region(&image)?;
     control.checkpoint()?;
@@ -202,6 +235,11 @@ fn request(work: &RegionWork) -> Result<RegionRequest, Error> {
                 asset.source.tag(),
                 FileSignature::of(&metadata),
             )
+        }
+        RegionSource::Device { .. } => {
+            return Err(Error::internal(
+                "a device's region is answered through its own path",
+            ));
         }
     };
     Ok(RegionRequest {

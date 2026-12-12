@@ -38,4 +38,5 @@ pub(crate) mod walk;
 pub(crate) use database::file;
 pub use database::{INDEX_FILE, INDEX_FORMAT, IndexDb, IndexOpened, PREVIEWS_DIR, index_dir};
 pub(crate) use database::{upsert_file, upsert_root};
+pub(crate) use read::header_of_copy;
 pub(crate) use volumes::volume_of;

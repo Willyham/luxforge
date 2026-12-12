@@ -191,6 +191,21 @@ pub(crate) fn read_device(task: &DeviceTask) -> HeaderOutcome {
     HeaderOutcome::Read(Box::new(task.record(header)))
 }
 
+/// The header of a device's file read from its whole copy at `path` (in the device spool), for a
+/// device that answers no part reads: the header, or unreadable with why.
+pub(crate) fn header_of_copy(path: &std::path::Path) -> HeaderState {
+    let read = File::open(path)
+        .map_err(|error| format!("cannot open its copy: {}", error.kind()))
+        .and_then(|mut file| {
+            let len = file
+                .metadata()
+                .map_err(|error| format!("cannot read its copy: {}", error.kind()))?
+                .len();
+            header_of(&mut file, len)
+        });
+    read.unwrap_or_else(HeaderState::Unreadable)
+}
+
 /// The header of a file `len` bytes long read through `reader`, or why it is unreadable.
 fn header_of<R: PositionalRead + ?Sized>(reader: &mut R, len: u64) -> Result<HeaderState, String> {
     match read_header(reader, len) {

@@ -700,6 +700,66 @@ fn device_source_the_flag_off_lists_no_device_and_starts_no_port() {
     );
 }
 
+/// Through the owner: a device's file is previewed on the device worker, its tier then served from
+/// the cache without asking the device again, its 100% region answered; once the device leaves,
+/// the cached tier is still served and a tier not yet made is `source-unavailable`.
+#[test]
+#[slow]
+fn device_previews_preview_read_and_region_of_a_device_file_through_the_owner() {
+    let (shots, hidden) = shots();
+    let rig = Rig::new("device-previews", true);
+    let port = rig.port();
+    let id = port.connect(camera("X100VI", &shots, &hidden));
+    rig.listed(id);
+    let started = rig.ok(
+        "index.refresh",
+        json!({"source": {"kind": "device", "device_id": DeviceKey(id)}}),
+    );
+    rig.finished(&started["job_id"]);
+    let file_id = |name: &str| -> i64 {
+        rig.index()
+            .query_row(
+                "SELECT id FROM files WHERE path = ?1",
+                [place(id, name)],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    let item = json!({"kind": "file", "file_id": file_id("IMG_0100.JPG")});
+    let read = json!({"item": item, "tier": "loupe", "priority": "visible"});
+    let queued = rig.ok("preview.read", read.clone());
+    assert_eq!(queued["state"], "queued", "{queued}");
+    let job = rig.finished(&queued["job_id"]);
+    assert_eq!(job["status"], "ready", "{job}");
+    let served = port.requests(id).len();
+    let ready = rig.ok("preview.read", read.clone());
+    assert_eq!(ready["state"], "ready", "{ready}");
+    assert_eq!(
+        port.requests(id).len(),
+        served,
+        "the cached tier asks nothing"
+    );
+
+    let region = rig.ok(
+        "preview.region",
+        json!({"item": item, "rect": {"x": 10, "y": 10, "width": 64, "height": 48}}),
+    );
+    let job = rig.finished(&region["job_id"]);
+    assert_eq!(job["status"], "ready", "{job}");
+    assert_eq!(job["result"]["origin"], "embedded", "{job}");
+
+    port.disconnect(id);
+    rig.gone(id);
+    let cached = rig.ok("preview.read", read);
+    assert_eq!(cached["state"], "ready", "{cached}");
+    let other = json!({"item": {"kind": "file", "file_id": file_id("DSC_0003.JPG")},
+        "tier": "loupe", "priority": "visible"});
+    let queued = rig.ok("preview.read", other);
+    let job = rig.finished(&queued["job_id"]);
+    assert_eq!(job["status"], "failed", "{job}");
+    assert_eq!(job["error"]["code"], "source-unavailable", "{job}");
+}
+
 /// A device's locator never reaches a file system call: everything that reads a file on disk takes
 /// its path through `on_disk`, which refuses a locator; its stored text is no path.
 #[test]

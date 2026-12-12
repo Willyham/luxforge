@@ -60,14 +60,14 @@ use crate::{
     EditorService, Error, ErrorKind, JobId,
     activity::{ActivityBoard, ActivitySpec},
     catalog_types::{
-        AssetRowId, FileId, PreviewAnswer, PreviewItem, PreviewOrigin, PreviewPriority,
+        AssetRowId, DeviceKey, FileId, PreviewAnswer, PreviewItem, PreviewOrigin, PreviewPriority,
         PreviewState, PreviewTier, SHARED_PREVIEW_BUDGET_BYTES, ViewItem, api::PreviewRead,
         jobs::PREVIEW_EXTRACT,
     },
     jobs::{CatalogOpened, JobControl, JobKind, Jobs, Output},
     previews::{
-        self, CameraSource, Failures, Outcome, Post, Queue, RegionDone, RenderDone, Store, Task,
-        TaskKey, WorkerEvent, Workers, region,
+        self, CameraSource, DeviceAccess, Failures, Outcome, Post, Queue, RegionDone, RenderDone,
+        Spool, Store, Task, TaskKey, WorkerEvent, Workers, region,
     },
 };
 use rusqlite::Connection;
@@ -108,12 +108,18 @@ pub(super) struct PreviewsLane {
     /// The bytes the loupe and large tiers may take together.
     budget: u64,
     queue: Queue,
+    /// The tasks of connected devices' files, in the same order, for the device worker.
+    device_queue: Queue,
     /// Every queued or running task and who wants it.
     tasks: HashMap<TaskKey, Wanted>,
     /// Which task each client-requested job is.
     jobs: HashMap<JobId, TaskKey>,
     /// Started with the first task.
     workers: Option<Workers>,
+    /// The one worker of connected devices' files, started with the first such task.
+    device_workers: Option<Workers>,
+    /// The device spool, made on first use (`previews::Spool`).
+    spool: Option<Arc<Spool>>,
     views: HashMap<ClientId, View>,
     wakers: HashMap<ClientId, EventWake>,
     failures: Failures,
@@ -153,6 +159,8 @@ struct Wanted {
     for_render: bool,
     /// For a photograph's camera preview, its original as the catalog records it.
     camera: Option<Arc<CameraSource>>,
+    /// The connected device its file is on, whose worker makes it; none for a file on disk.
+    device: Option<DeviceKey>,
     running: bool,
     /// Its photograph left the catalog while it ran ([`forget_photographs`]): whatever it answers
     /// is nobody's. It runs again only for a request that joined it since — a later photograph
@@ -170,6 +178,7 @@ impl Wanted {
             waiters: BTreeSet::new(),
             for_render: false,
             camera: None,
+            device: None,
             running: false,
             forgotten: false,
         }
@@ -323,9 +332,12 @@ impl PreviewsLane {
             board,
             budget: SHARED_PREVIEW_BUDGET_BYTES,
             queue: Queue::default(),
+            device_queue: Queue::default(),
             tasks: HashMap::new(),
             jobs: HashMap::new(),
             workers: None,
+            device_workers: None,
+            spool: None,
             views: HashMap::new(),
             wakers: HashMap::new(),
             failures: Failures::default(),
@@ -426,6 +438,14 @@ impl PreviewsLane {
         region::wake_development_waiters();
         region::release_development();
         drop(self.workers);
+        drop(self.device_workers);
+    }
+
+    /// The device spool of the index at `index_dir`, made on first use: emptied of what an
+    /// earlier run left the first time a worker uses it. A connected device's previews and regions
+    /// fetch whole files into it.
+    pub(super) fn spool(&mut self, index_dir: &std::path::Path) -> Arc<Spool> {
+        Arc::clone(self.spool.get_or_insert_with(|| Spool::new(index_dir)))
     }
 
     /// Each file's grid state, in the order given, in one query, reporting `unavailable` for a
@@ -524,18 +544,45 @@ impl PreviewsLane {
         }
     }
 
-    /// Queue `key` at `priority`, or join it where it waits or runs.
-    fn want(&mut self, key: TaskKey, priority: PreviewPriority) -> Result<&mut Wanted, Error> {
+    /// Queue `key` at `priority`, or join it where it waits or runs: on the device worker's queue
+    /// when its file is on the connected `device`.
+    fn want(
+        &mut self,
+        key: TaskKey,
+        priority: PreviewPriority,
+        device: Option<DeviceKey>,
+    ) -> Result<&mut Wanted, Error> {
         let running = self.tasks.get(&key).is_some_and(|wanted| wanted.running);
         if !running {
-            self.queue.push(key, priority)?;
+            match device {
+                Some(_) => self.device_queue.push(key, priority)?,
+                None => self.queue.push(key, priority)?,
+            };
         }
         let wanted = self
             .tasks
             .entry(key)
             .or_insert_with(|| Wanted::new(priority));
         wanted.priority = wanted.priority.max(priority);
+        wanted.device = device;
         Ok(wanted)
+    }
+
+    /// Queue `wanted`'s task `key` again at its priority, on its own queue.
+    fn requeue(&mut self, key: TaskKey, priority: PreviewPriority, device: bool) -> bool {
+        let queue = if device {
+            &mut self.device_queue
+        } else {
+            &mut self.queue
+        };
+        queue.push(key, priority).is_ok()
+    }
+
+    /// Take `key` out of whichever queue it waits in.
+    fn unqueue(&mut self, key: &TaskKey) {
+        if !self.queue.remove(key) {
+            self.device_queue.remove(key);
+        }
     }
 
     /// Forget `key` when nothing wants it any more: out of the queue while it waits, stopped at its
@@ -551,7 +598,7 @@ impl PreviewsLane {
             wanted.control.cancel(UNWANTED);
             region::wake_development_waiters();
         } else {
-            self.queue.remove(&key);
+            self.unqueue(&key);
             self.tasks.remove(&key);
         }
     }
@@ -617,7 +664,7 @@ pub(in crate::api) fn preview_read(
         tier => tier,
     };
     let key = (ViewItem::File(file), tier);
-    let fallback = {
+    let (fallback, device) = {
         let index = owner.service.index()?;
         let tiers = previews::file_tiers(index.connection(), file)?
             .ok_or_else(|| Error::validation(format!("the index holds no file {}", file.0)))?;
@@ -655,11 +702,11 @@ pub(in crate::api) fn preview_read(
                 _ => Err(error.clone()),
             };
         }
-        fallback
+        (fallback, tiers.device)
     };
     ensure_workers(owner)?;
     let lane = &mut owner.catalog.previews;
-    let wanted = lane.want(key, priority)?;
+    let wanted = lane.want(key, priority, device)?;
     wanted.waiters.insert(call.client);
     let running = wanted.running;
     let (job_id, opened) = match &wanted.job {
@@ -768,22 +815,28 @@ pub(super) fn want_view_items(
         previews::grids_wanted(index.connection(), &files)?
     };
     let lane = &owner.catalog.previews;
-    let keys: Vec<TaskKey> = wanted
+    let keys: Vec<(TaskKey, Option<DeviceKey>)> = wanted
         .into_iter()
-        .map(|(file, signature)| ((ViewItem::File(file), PreviewTier::Grid), signature))
-        .filter(|(key, signature)| {
+        .map(|(file, signature, device)| {
+            ((ViewItem::File(file), PreviewTier::Grid), signature, device)
+        })
+        .filter(|(key, signature, _)| {
             lane.failures.get(key, signature).is_none()
                 && lane.deferred.get(key, signature).is_none()
         })
-        .map(|(key, _)| key)
+        .map(|(key, _, device)| (key, device))
         .collect();
-    let new = keys
+    let (new, new_device) = keys
         .iter()
-        .filter(|key| !lane.tasks.contains_key(key))
-        .count();
-    if !lane.queue.fits(new) {
+        .filter(|(key, _)| !lane.tasks.contains_key(key))
+        .fold((0, 0), |(disk, device), (_, on)| match on {
+            Some(_) => (disk, device + 1),
+            None => (disk + 1, device),
+        });
+    if !lane.queue.fits(new) || !lane.device_queue.fits(new_device) {
         return Err(Error::resource_limit(format!(
-            "the preview queue cannot take the {new} grid previews this view lacks"
+            "the preview queue cannot take the {} grid previews this view lacks",
+            new + new_device
         )));
     }
     let room = lane.queue.room() - new;
@@ -816,10 +869,13 @@ pub(super) fn want_view_items(
     }));
     let mut running = false;
     let mut pending = HashSet::with_capacity(keys.len() + cameras.len());
-    let photos = cameras.into_iter().map(|(key, photo)| (key, Some(photo)));
-    for (key, camera) in keys.into_iter().map(|key| (key, None)).chain(photos) {
+    let photos = cameras
+        .into_iter()
+        .map(|(key, photo)| (key, None, Some(photo)));
+    let files = keys.into_iter().map(|(key, device)| (key, device, None));
+    for (key, device, camera) in files.chain(photos) {
         let wanted = lane
-            .want(key, PreviewPriority::Background)
+            .want(key, PreviewPriority::Background, device)
             .expect("the queue was checked to fit them");
         wanted.views.insert(client);
         if let Some(camera) = camera {
@@ -959,7 +1015,7 @@ fn want_camera(
     if ensure_workers(owner).is_err() {
         return;
     }
-    let Ok(wanted) = owner.catalog.previews.want(key, priority) else {
+    let Ok(wanted) = owner.catalog.previews.want(key, priority, None) else {
         return;
     };
     wanted.for_render = true;
@@ -968,49 +1024,133 @@ fn want_camera(
     dispatch(owner);
 }
 
-/// Hand the highest-priority tasks to the idle workers.
+/// Hand the highest-priority tasks to the idle workers: files on disk to the extraction workers,
+/// connected devices' files to the device worker.
 fn dispatch(owner: &mut Owner) {
+    dispatch_disk(owner);
+    dispatch_devices(owner);
+}
+
+fn dispatch_disk(owner: &mut Owner) {
     let lane = &mut owner.catalog.previews;
-    let Some(workers) = lane.workers.as_mut() else {
+    let Some(mut workers) = lane.workers.take() else {
         return;
     };
     while workers.has_idle() {
         let Some((key, _)) = lane.queue.pop() else {
             break;
         };
-        let Some(wanted) = lane.tasks.get_mut(&key) else {
+        let Some(task) = start_task(lane, &mut owner.jobs, key, None) else {
             continue;
-        };
-        wanted.running = true;
-        if let Some(job_id) = &wanted.job {
-            owner.jobs.start(job_id);
-        }
-        for client in &wanted.views {
-            if let Some(view) = lane.views.get(client) {
-                owner.jobs.start(&view.job_id);
-            }
-        }
-        #[cfg(test)]
-        lane.dispatched.push(key);
-        let task = Task {
-            key,
-            control: wanted.control.clone(),
-            budget: lane.budget,
-            develops: wanted.priority >= PreviewPriority::Visible,
-            camera: wanted.camera.clone(),
-            #[cfg(test)]
-            develop: lane.develop.clone(),
-            #[cfg(test)]
-            hold: lane.hold.clone(),
-            #[cfg(test)]
-            stage_hold: lane.stage_hold.clone(),
         };
         if workers.dispatch(task).is_err() {
             // That worker has gone; the task waits for another.
-            wanted.running = false;
-            let _ = lane.queue.push(key, wanted.priority);
+            if let Some(wanted) = lane.tasks.get_mut(&key) {
+                wanted.running = false;
+                let _ = lane.queue.push(key, wanted.priority);
+            }
         }
     }
+    lane.workers = Some(workers);
+}
+
+/// Hand the device worker the highest-priority device task while it is idle, with the port's
+/// handle on its device as the device table holds it now (none when it is not connected and
+/// ready, and the task is `source-unavailable`), whether the device answers part reads, the
+/// device priority its order maps to, and the spool. The worker starts with the first such task.
+fn dispatch_devices(owner: &mut Owner) {
+    if owner.catalog.previews.device_queue.len() == 0 {
+        return;
+    }
+    if owner.catalog.previews.device_workers.is_none() && ensure_device_worker(owner).is_err() {
+        return;
+    }
+    let Ok(index_dir) = owner.service.index().map(|index| index.dir().to_path_buf()) else {
+        return;
+    };
+    let spool = owner.catalog.previews.spool(&index_dir);
+    let lane = &mut owner.catalog.previews;
+    let Some(mut workers) = lane.device_workers.take() else {
+        return;
+    };
+    while workers.has_idle() {
+        let Some((key, _)) = lane.device_queue.pop() else {
+            break;
+        };
+        let Some(wanted) = lane.tasks.get(&key) else {
+            continue;
+        };
+        let readable = wanted
+            .device
+            .and_then(|device| owner.catalog.files.devices.readable(device));
+        let access = DeviceAccess {
+            part_reads: readable
+                .as_ref()
+                .is_none_or(|(_, _, part)| *part != Some(false)),
+            device: readable.map(|(device, ..)| device),
+            priority: previews::device_priority(wanted.priority),
+            spool: Arc::clone(&spool),
+        };
+        let Some(task) = start_task(lane, &mut owner.jobs, key, Some(access)) else {
+            continue;
+        };
+        if workers.dispatch(task).is_err()
+            && let Some(wanted) = lane.tasks.get_mut(&key)
+        {
+            wanted.running = false;
+            let _ = lane.device_queue.push(key, wanted.priority);
+        }
+    }
+    lane.device_workers = Some(workers);
+}
+
+/// Mark `key`'s task running, start its jobs and make the task a worker runs.
+fn start_task(
+    lane: &mut PreviewsLane,
+    jobs: &mut Jobs,
+    key: TaskKey,
+    device: Option<DeviceAccess>,
+) -> Option<Task> {
+    let wanted = lane.tasks.get_mut(&key)?;
+    wanted.running = true;
+    if let Some(job_id) = &wanted.job {
+        jobs.start(job_id);
+    }
+    for client in &wanted.views {
+        if let Some(view) = lane.views.get(client) {
+            jobs.start(&view.job_id);
+        }
+    }
+    #[cfg(test)]
+    lane.dispatched.push(key);
+    Some(Task {
+        key,
+        control: wanted.control.clone(),
+        budget: lane.budget,
+        develops: wanted.priority >= PreviewPriority::Visible,
+        camera: wanted.camera.clone(),
+        device: device.map(Box::new),
+        #[cfg(test)]
+        develop: lane.develop.clone(),
+        #[cfg(test)]
+        hold: lane.hold.clone(),
+        #[cfg(test)]
+        stage_hold: lane.stage_hold.clone(),
+    })
+}
+
+/// Start the device worker with its own connection to the index.
+fn ensure_device_worker(owner: &mut Owner) -> Result<(), Error> {
+    let store = {
+        let index = owner.service.index()?;
+        Store::new(index.connect()?, index.previews_dir())
+    };
+    let poster = owner.catalog.previews.poster.clone();
+    let post: Post = Arc::new(move |event| {
+        poster.post(CatalogMessage::Previews(PreviewsMessage::Worker(event)));
+    });
+    owner.catalog.previews.device_workers = Some(Workers::start_device(store, post)?);
+    Ok(())
 }
 
 pub(super) fn handle(owner: &mut Owner, message: PreviewsMessage) {
@@ -1097,11 +1237,15 @@ fn finished(owner: &mut Owner, worker: usize, key: TaskKey, outcome: Outcome) {
     if let Some(workers) = lane.workers.as_mut() {
         workers.finished(worker);
     }
+    if let Some(workers) = lane.device_workers.as_mut() {
+        workers.finished(worker);
+    }
     let Outcome {
         mut result,
         signature,
         mut permanent,
         mut deferred,
+        header_written,
     } = outcome;
     if lane.tasks.get(&key).is_some_and(|wanted| wanted.forgotten) {
         // Its photograph left the catalog while it ran: it answers nobody and is remembered for
@@ -1140,7 +1284,7 @@ fn finished(owner: &mut Owner, worker: usize, key: TaskKey, outcome: Outcome) {
             wanted.forgotten = false;
         }
         wanted.running = false;
-        if lane.queue.push(key, wanted.priority).is_ok() {
+        if lane.requeue(key, wanted.priority, wanted.device.is_some()) {
             lane.tasks.insert(key, wanted);
             dispatch(owner);
             return;
@@ -1175,7 +1319,9 @@ fn finished(owner: &mut Owner, worker: usize, key: TaskKey, outcome: Outcome) {
         if !view.pending.remove(&key) {
             continue;
         }
-        view.fingerprinted |= fingerprint;
+        // A header a device's listing left pending, written from its spooled copy, is announced
+        // with the fingerprints.
+        view.fingerprinted |= fingerprint || header_written;
         if deferred {
             view.deferred += 1;
         } else if result.is_err() {
@@ -1320,7 +1466,7 @@ impl PreviewsLane {
                 wanted.forgotten = true;
                 wanted.camera = None;
             } else {
-                self.queue.remove(&key);
+                self.unqueue(&key);
                 self.tasks.remove(&key);
             }
             for client in views {

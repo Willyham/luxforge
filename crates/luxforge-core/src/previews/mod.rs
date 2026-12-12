@@ -31,6 +31,12 @@
 //!   rendered tiers, never approximate, and camera previews — what is
 //!   served and what stands in meanwhile, writes, collection, forgetting the photographs that
 //!   leave the catalog, and the grid's states.
+//! - `device.rs` and `spool.rs`: a connected camera's or phone's files previewed through the same
+//!   extraction, read by ranges through the device port (the extraction's `SourceFile`), the
+//!   grid's thumbnail stage from the thumbnail the device keeps, and the device spool under
+//!   `<catalog>.index/devices/spool/`: whole files fetched for a development, a region's or a
+//!   device without part reads, bounded at 2 GiB, least recently used out first, never one in use.
+//!   One extraction worker apart from the others serves every device's tasks.
 //! - `camera.rs`: a developed photograph's camera preview, which it shows until its first render,
 //!   extracted from its original as a browsed file's tiers are, on an extraction worker.
 //! - `bracket.rs`: the brightness check for brackets the metadata cannot show: a
@@ -47,6 +53,7 @@
 mod bracket;
 mod cache;
 mod camera;
+mod device;
 mod display;
 mod extract;
 mod lane;
@@ -55,6 +62,10 @@ pub(crate) mod region;
 mod regions;
 pub(crate) mod rendered;
 mod renders;
+mod spool;
+
+pub(crate) use device::{DeviceAccess, device_priority};
+pub(crate) use spool::Spool;
 
 #[allow(
     unused_imports,
@@ -91,3 +102,7 @@ pub(crate) const FILE_GRID_SIDE: u32 = 512;
 #[cfg(test)]
 #[path = "tests.rs"]
 pub(crate) mod preview_cache;
+
+#[cfg(test)]
+#[path = "device_tests.rs"]
+mod device_previews;

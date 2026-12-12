@@ -32,8 +32,8 @@ use crate::{
     Error,
     atomic_file::file_error,
     catalog_types::{
-        FileId, FileIdentity, FileSignature, PreviewInfo, PreviewItem, PreviewOrigin, PreviewState,
-        PreviewTier,
+        DeviceKey, FileId, FileIdentity, FileSignature, PreviewInfo, PreviewItem, PreviewOrigin,
+        PreviewState, PreviewTier,
     },
 };
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -232,6 +232,17 @@ pub(crate) struct FileTiers {
     pub signature: FileSignature,
     pub grid: Option<CachedPreview>,
     pub loupe: Option<CachedPreview>,
+    /// The connected device the file is on; none for a file on disk.
+    pub device: Option<DeviceKey>,
+}
+
+/// The device a file's stored path names (`device:<32 hex>/…`), as the queries below select it.
+const DEVICE_OF_PATH: &str =
+    "CASE WHEN substr(f.path, 1, 7) = 'device:' THEN substr(f.path, 8, 32) END";
+
+/// The device key a [`DEVICE_OF_PATH`] column holds.
+fn device_key(text: Option<String>) -> Option<DeviceKey> {
+    text.and_then(|text| DeviceKey::parse(&text).ok())
 }
 
 impl FileTiers {
@@ -250,21 +261,23 @@ pub(crate) fn file_tiers(
     file: FileId,
 ) -> Result<Option<FileTiers>, Error> {
     // The file's signature, then the columns of [`Stored`] from each of its preview rows.
-    let mut statement = connection.prepare_cached(
+    let mut statement = connection.prepare_cached(&format!(
         "SELECT f.byte_len, f.modified_ns, f.device, f.inode, p.file_id, p.tier, p.byte_len,
              p.modified_ns, p.device, p.inode, p.path, p.width, p.height, p.bytes, p.origin,
-             p.last_used_ms
+             p.last_used_ms, {DEVICE_OF_PATH}
          FROM files f LEFT JOIN previews p ON p.file_id = f.id
-         WHERE f.id = ?1",
-    )?;
+         WHERE f.id = ?1"
+    ))?;
     let mut rows = statement.query([file.0])?;
     let mut found: Option<FileTiers> = None;
     while let Some(row) = rows.next()? {
         let current = signature(row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?);
+        let device = device_key(row.get(16)?);
         let tiers = found.get_or_insert(FileTiers {
             signature: current,
             grid: None,
             loupe: None,
+            device,
         });
         if row.get::<_, Option<i64>>(4)?.is_none() {
             continue;
@@ -300,6 +313,8 @@ pub(crate) fn touch(connection: &Connection, file: FileId, now_ms: i64) -> Resul
 pub(crate) struct GridRow {
     pub state: PreviewState,
     pub signature: Option<FileSignature>,
+    /// The connected device the file is on; none for a file on disk.
+    pub device: Option<DeviceKey>,
 }
 
 /// Each file's grid state, in the order given, in one query: [`PreviewState::Ready`] for a valid
@@ -313,14 +328,14 @@ pub(crate) fn grid_rows(connection: &Connection, files: &[FileId]) -> Result<Vec
     }
     let ids = serde_json::to_string(&files.iter().map(|file| file.0).collect::<Vec<_>>())
         .map_err(|error| Error::internal(format!("file ids: {error}")))?;
-    let mut statement = connection.prepare_cached(
+    let mut statement = connection.prepare_cached(&format!(
         "SELECT f.byte_len, f.modified_ns, f.device, f.inode,
-                p.byte_len, p.modified_ns, p.device, p.inode, p.origin
+                p.byte_len, p.modified_ns, p.device, p.inode, p.origin, {DEVICE_OF_PATH}
          FROM json_each(?1) j
          LEFT JOIN files f ON f.id = j.value
          LEFT JOIN previews p ON p.file_id = f.id AND p.tier = 'grid'
-         ORDER BY j.key",
-    )?;
+         ORDER BY j.key"
+    ))?;
     let rows = statement.query_map([ids], |row| {
         let current = match row.get::<_, Option<i64>>(0)? {
             Some(len) => Some(signature(len, row.get(1)?, row.get(2)?, row.get(3)?)),
@@ -331,11 +346,12 @@ pub(crate) fn grid_rows(connection: &Connection, files: &[FileId]) -> Result<Vec
             None => None,
         };
         let origin: Option<String> = row.get(8)?;
-        Ok((current, recorded, origin))
+        let device = device_key(row.get(9)?);
+        Ok((current, recorded, origin, device))
     })?;
     let mut states = Vec::with_capacity(files.len());
     for row in rows {
-        let (current, recorded, origin) = row?;
+        let (current, recorded, origin, device) = row?;
         let state = match (
             current,
             recorded,
@@ -353,6 +369,7 @@ pub(crate) fn grid_rows(connection: &Connection, files: &[FileId]) -> Result<Vec
         states.push(GridRow {
             state,
             signature: current,
+            device,
         });
     }
     Ok(states)
@@ -668,11 +685,12 @@ impl Store {
 }
 
 /// How the grid tiers of `files` stand, for the view job: the files the index holds whose grid is
-/// not complete and valid, with their current signatures. One query.
+/// not complete and valid, with their current signatures and the connected device each is on, if
+/// any. One query.
 pub(crate) fn grids_wanted(
     connection: &Connection,
     files: &[FileId],
-) -> Result<Vec<(FileId, FileSignature)>, Error> {
+) -> Result<Vec<(FileId, FileSignature, Option<DeviceKey>)>, Error> {
     let rows = grid_rows(connection, files)?;
     let mut seen = HashSet::with_capacity(files.len());
     Ok(files
@@ -680,7 +698,7 @@ pub(crate) fn grids_wanted(
         .zip(rows)
         .filter_map(|(file, row)| match (row.state, row.signature) {
             (PreviewState::Ready, _) | (_, None) => None,
-            (_, Some(signature)) => seen.insert(*file).then_some((*file, signature)),
+            (_, Some(signature)) => seen.insert(*file).then_some((*file, signature, row.device)),
         })
         .collect())
 }
