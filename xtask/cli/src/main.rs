@@ -16,6 +16,7 @@ const FULL_COMMANDS: &[&str] = &[
     "generate-catalog",
     "raw-camera-metadata",
     "inspect-dng",
+    "device-probe",
     "module-package",
     "module-check",
     "raw-authentic",

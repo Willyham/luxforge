@@ -21,6 +21,7 @@ mod detail_grid_performance;
 mod detail_performance;
 mod detail_smoke;
 mod develop_picks_smoke;
+mod device_probe;
 mod diagnostics;
 mod editor_acceptance;
 mod editor_latency;
@@ -408,6 +409,22 @@ fn main_result() -> Result {
             };
             a.done()?;
             generate_catalog::run(&out, &options)?;
+        }
+        "device-probe" => {
+            let out = absolute(&root, &a.path("--output")?);
+            let compare = a
+                .value("--compare")?
+                .map(|p| absolute(&root, Path::new(&p)));
+            let timeout = a
+                .value("--timeout")?
+                .map(|s| s.to_string_lossy().parse::<u64>())
+                .transpose()?
+                .map_or(
+                    device_probe::DEFAULT_TIMEOUT,
+                    std::time::Duration::from_secs,
+                );
+            a.done()?;
+            device_probe::run(&out, compare.as_deref(), timeout)?;
         }
         "raw-camera-metadata" => {
             let index = absolute(&root, &a.path("--index")?);

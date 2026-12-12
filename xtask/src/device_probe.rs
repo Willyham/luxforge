@@ -1,0 +1,461 @@
+//! `device-probe`: open a connected camera or phone read-only through `luxforge-devices` and
+//! report what it answers: when it was discovered and listed, its files' counts and bytes by
+//! extension, part reads at several offsets and sizes, thumbnails and its capabilities. With
+//! `--compare DIR` (the same card in a reader) it checks that sampled ranges read through the
+//! device equal the same ranges of the files on disk.
+//!
+//! The report names no file, serial number or device identifier: files are described by
+//! extension and role ("largest RAW"), the device by its kind. Nothing is written to the device;
+//! the port offers no such operation. With no device connected within the timeout the probe says
+//! so and fails: a skipped check is not a pass.
+use crate::*;
+use luxforge_devices::{
+    Device, DeviceError, DeviceEvent, DeviceFile, DeviceKind, DevicePort, DeviceState, Devices,
+    MAX_READ, Priority, serve_main_thread,
+};
+use std::{
+    collections::BTreeMap,
+    fmt::Write as _,
+    fs::File,
+    io::{Read as _, Seek, SeekFrom},
+    sync::mpsc::{Receiver, sync_channel},
+    time::{Duration, Instant},
+};
+
+/// How long the probe waits for a device to connect unless told otherwise.
+pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
+/// How long it waits for a connected device's listing.
+const LISTING_TIMEOUT: Duration = Duration::from_secs(180);
+const KIB: u64 = 1024;
+const MIB: u64 = 1024 * 1024;
+/// The read sizes tried at each offset.
+const SIZES: [u64; 3] = [64 * KIB, MIB, MAX_READ];
+/// How many thumbnails are timed.
+const THUMBNAILS: usize = 8;
+
+fn ms(duration: Duration) -> f64 {
+    (duration.as_secs_f64() * 1e5).round() / 100.0
+}
+
+fn extension(file: &DeviceFile) -> String {
+    file.name
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_ascii_uppercase())
+        .unwrap_or_else(|| "(none)".into())
+}
+
+fn kind(kind: DeviceKind) -> &'static str {
+    match kind {
+        DeviceKind::Camera => "camera",
+        DeviceKind::Phone => "phone",
+    }
+}
+
+/// The files the probe reads from, each with a role that names it in the report.
+fn samples(files: &[DeviceFile]) -> Vec<(String, &DeviceFile)> {
+    let jpeg = |f: &&DeviceFile| matches!(extension(f).as_str(), "JPG" | "JPEG");
+    let candidates = [
+        (
+            "largest RAW",
+            files.iter().filter(|f| f.raw).max_by_key(|f| f.length),
+        ),
+        (
+            "newest RAW",
+            files.iter().filter(|f| f.raw).max_by_key(|f| f.modified),
+        ),
+        (
+            "largest JPEG",
+            files.iter().filter(jpeg).max_by_key(|f| f.length),
+        ),
+        (
+            "smallest file",
+            files
+                .iter()
+                .filter(|f| f.length > 0)
+                .min_by_key(|f| f.length),
+        ),
+    ];
+    let mut chosen: Vec<(String, &DeviceFile)> = Vec::new();
+    for (role, file) in candidates {
+        if let Some(file) = file
+            && file.length > 0
+            && !chosen.iter().any(|(_, c)| c.path() == file.path())
+        {
+            chosen.push((format!("{role} (.{})", extension(file)), file));
+        }
+    }
+    chosen
+}
+
+/// The file on disk at the device file's place under `root`, or by its name alone.
+fn on_disk(root: &Path, file: &DeviceFile) -> Option<PathBuf> {
+    [root.join(file.path()), root.join(&file.name)]
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
+fn disk_range(path: &Path, offset: u64, length: usize) -> Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = Vec::with_capacity(length);
+    file.take(length as u64).read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn wait_for(
+    events: &Receiver<DeviceEvent>,
+    deadline: Instant,
+    mut wanted: impl FnMut(&DeviceEvent) -> bool,
+) -> Option<DeviceEvent> {
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        match events.recv_timeout(left) {
+            Ok(event) if wanted(&event) => return Some(event),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+    }
+}
+
+struct Outcome {
+    report: Value,
+    failures: Vec<String>,
+}
+
+fn probe(timeout: Duration, compare: Option<&Path>) -> Outcome {
+    let mut failures = Vec::new();
+    let (sender, events) = sync_channel(64);
+    let started = Instant::now();
+    let port = Devices::start(sender);
+    let mut report = json!({
+        "tool": "device-probe",
+        "platform": std::env::consts::OS,
+        "supported": port.supported(),
+        "connect_timeout_s": timeout.as_secs_f64(),
+    });
+    if !port.supported() {
+        failures.push("connected devices are not supported on this platform".into());
+        report["status"] = json!("unsupported");
+        return Outcome { report, failures };
+    }
+    let Some(DeviceEvent::Connected(status)) = wait_for(&events, started + timeout, |e| {
+        matches!(e, DeviceEvent::Connected(_))
+    }) else {
+        failures.push(format!(
+            "no camera or phone connected within {} s",
+            timeout.as_secs()
+        ));
+        report["status"] = json!("no-device");
+        return Outcome { report, failures };
+    };
+    let id = status.info.id;
+    let discovered = started.elapsed();
+    report["device"] = json!({ "kind": kind(status.info.kind) });
+    report["discovery_ms"] = json!(ms(discovered));
+    let others = port.devices().len().saturating_sub(1);
+    if others > 0 {
+        report["other_devices_ignored"] = json!(others);
+    }
+
+    let ready = wait_for(&events, Instant::now() + LISTING_TIMEOUT, |e| {
+        matches!(e, DeviceEvent::Ready { id: ready, .. } if *ready == id)
+            || matches!(e, DeviceEvent::Disconnected(gone) if *gone == id)
+    });
+    let state = port
+        .devices()
+        .into_iter()
+        .find(|s| s.info.id == id)
+        .map(|s| s.state);
+    if !matches!(ready, Some(DeviceEvent::Ready { .. })) {
+        let reason = match state {
+            Some(DeviceState::Locked) => "the device is locked: unlock it and trust this computer",
+            None => "the device disconnected before its listing completed",
+            _ => "the device's listing did not complete",
+        };
+        failures.push(reason.into());
+        report["status"] = json!(if state == Some(DeviceState::Locked) {
+            "locked"
+        } else {
+            "not-ready"
+        });
+        return Outcome { report, failures };
+    }
+    report["ready_after_connect_ms"] = json!(ms(started.elapsed() - discovered));
+    let Some(device) = port.device(id) else {
+        failures.push("the device disconnected".into());
+        return Outcome { report, failures };
+    };
+
+    let listing_started = Instant::now();
+    let files = match device.list(Priority::Urgent).and_then(|p| p.wait()) {
+        Ok(files) => files,
+        Err(error) => {
+            failures.push(format!("listing failed: {error}"));
+            return Outcome { report, failures };
+        }
+    };
+    report["listing_ms"] = json!(ms(listing_started.elapsed()));
+    let part_reads = port
+        .devices()
+        .iter()
+        .find(|s| s.info.id == id)
+        .and_then(|s| s.part_reads);
+    report["capabilities"] = json!({ "part_reads": part_reads });
+
+    let mut by_extension: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    for file in &files {
+        let entry = by_extension.entry(extension(file)).or_default();
+        entry.0 += 1;
+        entry.1 += file.length;
+    }
+    let folders: std::collections::BTreeSet<&str> =
+        files.iter().map(|f| f.folder.as_str()).collect();
+    report["files"] = json!({
+        "count": files.len(),
+        "bytes": files.iter().map(|f| f.length).sum::<u64>(),
+        "raw": files.iter().filter(|f| f.raw).count(),
+        "jpeg_paired_with_raw": files.iter().filter(|f| f.raw_pair.is_some()).count(),
+        "with_pixel_size": files.iter().filter(|f| f.width.is_some()).count(),
+        "with_orientation": files.iter().filter(|f| f.orientation.is_some()).count(),
+        "with_dates": files.iter().filter(|f| f.created.is_some()).count(),
+        "folders": folders.len(),
+        "by_extension": by_extension
+            .iter()
+            .map(|(ext, (count, bytes))| json!({"extension": ext, "count": count, "bytes": bytes}))
+            .collect::<Vec<_>>(),
+    });
+
+    let (reads, compared) = part_reads_report(&device, &files, compare, &mut failures);
+    report["part_reads"] = json!(reads);
+    if let Some(compared) = compared {
+        report["compare"] = compared;
+    }
+    report["thumbnails"] = thumbnails_report(&device, &files, &mut failures);
+    report["status"] = json!(if failures.is_empty() {
+        "passed"
+    } else {
+        "failed"
+    });
+    report["total_ms"] = json!(ms(started.elapsed()));
+    Outcome { report, failures }
+}
+
+fn part_reads_report(
+    device: &Device,
+    files: &[DeviceFile],
+    compare: Option<&Path>,
+    failures: &mut Vec<String>,
+) -> (Vec<Value>, Option<Value>) {
+    let mut reads = Vec::new();
+    let (mut matched, mut mismatched, mut missing) = (0, 0, 0);
+    for (role, file) in samples(files) {
+        let disk = compare.and_then(|root| on_disk(root, file));
+        if compare.is_some() && disk.is_none() {
+            missing += 1;
+        }
+        let last = file.length.saturating_sub(MIB);
+        for (place, offset) in [
+            ("start", 0),
+            ("middle", file.length / 2),
+            ("last MiB", last),
+        ] {
+            for size in SIZES {
+                let begun = Instant::now();
+                let answer = device
+                    .read(&file.path(), offset, size, Priority::Urgent)
+                    .and_then(|p| p.wait());
+                let elapsed = begun.elapsed();
+                let mut row = json!({
+                    "file": role,
+                    "file_bytes": file.length,
+                    "at": place,
+                    "offset": offset,
+                    "requested": size,
+                    "ms": ms(elapsed),
+                });
+                match answer {
+                    Ok(bytes) => {
+                        row["bytes"] = json!(bytes.len());
+                        if !elapsed.is_zero() {
+                            row["mb_per_s"] = json!(
+                                (bytes.len() as f64 / 1e6 / elapsed.as_secs_f64() * 10.0).round()
+                                    / 10.0
+                            );
+                        }
+                        if let Some(disk) = &disk {
+                            match disk_range(disk, offset, bytes.len()) {
+                                Ok(expected) if expected == bytes => {
+                                    matched += 1;
+                                    row["equals_disk"] = json!(true);
+                                }
+                                Ok(_) => {
+                                    mismatched += 1;
+                                    row["equals_disk"] = json!(false);
+                                    failures.push(format!(
+                                        "{role} at {place}, {size} bytes: the device's bytes differ from the disk's"
+                                    ));
+                                }
+                                Err(error) => failures
+                                    .push(format!("reading the card's copy failed: {error}")),
+                            }
+                        }
+                    }
+                    Err(DeviceError::NoPartReads) => {
+                        row["error"] = json!("no-part-reads");
+                    }
+                    Err(error) => {
+                        row["error"] = json!(error.to_string());
+                        failures.push(format!("{role} at {place}, {size} bytes: {error}"));
+                    }
+                }
+                reads.push(row);
+            }
+        }
+    }
+    let compared = compare.map(|_| {
+        if matched == 0 {
+            failures.push("--compare: no range could be compared with a file on disk".into());
+        }
+        json!({ "ranges_equal": matched, "ranges_differ": mismatched, "files_not_found_on_disk": missing })
+    });
+    (reads, compared)
+}
+
+fn thumbnails_report(device: &Device, files: &[DeviceFile], failures: &mut Vec<String>) -> Value {
+    let mut timed = Vec::new();
+    let mut errors = 0;
+    let step = (files.len() / THUMBNAILS).max(1);
+    for file in files.iter().step_by(step).take(THUMBNAILS) {
+        let begun = Instant::now();
+        match device
+            .thumbnail(&file.path(), Priority::Urgent)
+            .and_then(|p| p.wait())
+        {
+            Ok(bytes) => timed.push(json!({
+                "extension": extension(file),
+                "bytes": bytes.len(),
+                "ms": ms(begun.elapsed()),
+            })),
+            Err(_) => errors += 1,
+        }
+    }
+    if timed.is_empty() && !files.is_empty() {
+        failures.push("no thumbnail could be read".into());
+    }
+    json!({ "read": timed, "failed": errors })
+}
+
+fn markdown(report: &Value, failures: &[String]) -> String {
+    let mut md = String::from("# Device probe\n\n");
+    let field = |key: &str| {
+        report
+            .get(key)
+            .map(|v| v.to_string())
+            .unwrap_or_else(|| "-".into())
+    };
+    for (label, key) in [
+        ("Status", "status"),
+        ("Platform", "platform"),
+        ("Discovery (ms)", "discovery_ms"),
+        ("Ready after connecting (ms)", "ready_after_connect_ms"),
+        ("Listing (ms)", "listing_ms"),
+    ] {
+        let _ = writeln!(md, "- {label}: {}", field(key));
+    }
+    if let Some(device) = report.get("device") {
+        let _ = writeln!(md, "- Device: {}", device["kind"]);
+    }
+    if let Some(caps) = report.get("capabilities") {
+        let _ = writeln!(md, "- Part reads: {}", caps["part_reads"]);
+    }
+    if let Some(files) = report.get("files") {
+        let _ = writeln!(
+            md,
+            "\n## Files\n\n{} files, {} bytes, {} RAW, {} JPEGs paired with a RAW, in {} folders.\n\n| Extension | Count | Bytes |\n| --- | ---: | ---: |",
+            files["count"],
+            files["bytes"],
+            files["raw"],
+            files["jpeg_paired_with_raw"],
+            files["folders"]
+        );
+        for row in files["by_extension"].as_array().into_iter().flatten() {
+            let _ = writeln!(
+                md,
+                "| {} | {} | {} |",
+                row["extension"].as_str().unwrap_or("?"),
+                row["count"],
+                row["bytes"]
+            );
+        }
+    }
+    if let Some(reads) = report.get("part_reads").and_then(Value::as_array) {
+        let _ = writeln!(
+            md,
+            "\n## Part reads\n\n| File | At | Requested | Bytes | ms | MB/s | Equals disk |\n| --- | --- | ---: | ---: | ---: | ---: | --- |"
+        );
+        for row in reads {
+            let _ = writeln!(
+                md,
+                "| {} | {} | {} | {} | {} | {} | {} |",
+                row["file"].as_str().unwrap_or("?"),
+                row["at"].as_str().unwrap_or("?"),
+                row["requested"],
+                row.get("bytes")
+                    .map_or_else(|| row["error"].to_string(), Value::to_string),
+                row["ms"],
+                row.get("mb_per_s").map_or("-".into(), Value::to_string),
+                row.get("equals_disk").map_or("-".into(), Value::to_string),
+            );
+        }
+    }
+    if let Some(compare) = report.get("compare") {
+        let _ = writeln!(md, "\n## Compared with the card\n\n{compare}");
+    }
+    if let Some(thumbnails) = report.get("thumbnails") {
+        let _ = writeln!(
+            md,
+            "\n## Thumbnails\n\n| Extension | Bytes | ms |\n| --- | ---: | ---: |"
+        );
+        for row in thumbnails["read"].as_array().into_iter().flatten() {
+            let _ = writeln!(
+                md,
+                "| {} | {} | {} |",
+                row["extension"].as_str().unwrap_or("?"),
+                row["bytes"],
+                row["ms"]
+            );
+        }
+        let _ = writeln!(md, "\nFailed: {}", thumbnails["failed"]);
+    }
+    if !failures.is_empty() {
+        let _ = writeln!(md, "\n## Failures\n");
+        for failure in failures {
+            let _ = writeln!(md, "- {failure}");
+        }
+    }
+    md
+}
+
+/// `cargo xtask device-probe --output NEW_DIR [--compare DIR] [--timeout SECONDS]`.
+pub fn run(out: &Path, compare: Option<&Path>, timeout: Duration) -> Result {
+    ensure(!out.exists(), format!("{} already exists", out.display()))?;
+    if let Some(compare) = compare {
+        ensure(
+            compare.is_dir(),
+            format!("--compare {} is not a folder", compare.display()),
+        )?;
+    }
+    let Outcome {
+        mut report,
+        failures,
+    } = serve_main_thread(|| probe(timeout, compare));
+    report["failures"] = json!(failures);
+    fs::create_dir_all(out)?;
+    write_json(&out.join("report.json"), &report)?;
+    fs::write(out.join("report.md"), markdown(&report, &failures))?;
+    println!("device-probe: {} ({})", report["status"], out.display());
+    ensure(
+        failures.is_empty(),
+        format!("device-probe: {}", failures.join("; ")),
+    )
+}

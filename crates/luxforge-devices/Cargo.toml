@@ -1,0 +1,43 @@
+[package]
+name = "luxforge-devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Cameras and phones connected by cable (`docs/design/connected-cameras.md`, "Reading from a
+# device"): the port the catalog's lanes read a device through, its platform backends and a scripted
+# in-memory device for other crates' tests. It depends on no workspace crate, which `cargo xtask
+# check-repository` enforces.
+[dependencies]
+sha2.workspace = true
+
+# Hardware SHA-256 on aarch64; the reason is in `crates/luxforge-raw/Cargo.toml`.
+[target.'cfg(all(target_arch = "aarch64", not(target_os = "windows")))'.dependencies]
+sha2 = { workspace = true, features = ["asm"] }
+
+# ImageCaptureCore through `objc2-image-capture-core`, the one package this crate adds to the
+# lockfile, with only the camera bindings built (no scanner, no CoreGraphics thumbnails); the rest
+# is already in the lockfile and pinned to the versions it resolves to, as `luxforge-sparkle` pins
+# them. The run loop each device thread sits in is CoreFoundation's.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.4"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSObject", "NSString", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSProgress", "NSURL", "block2"] }
+objc2-image-capture-core = { version = "=0.3.2", default-features = false, features = ["std", "block2", "libc", "ICDevice", "ICDeviceBrowser", "ICCameraDevice", "ICCameraItem", "ICCameraFile", "ICCameraFolder", "ImageCaptureConstants"] }
+objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "CFDate", "block2"] }
+block2 = "=0.6.2"
+dispatch2.workspace = true
+# Already in the lockfile; pinned here to the version it resolves to, as `luxforge-watch` does.
+libc = "=0.2.189"
+
+[dev-dependencies]
+luxforge-test-macros = { path = "../luxforge-test-macros" }
+luxforge-testbase = { path = "../luxforge-testbase" }
+
+# Only the macOS backend holds `unsafe`: it sends Objective-C messages to ImageCaptureCore and
+# implements its delegate protocols. Every other module forbids it, and nothing unsafe crosses the
+# public API. The rest of the workspace retains its forbid(unsafe_code) policy.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
