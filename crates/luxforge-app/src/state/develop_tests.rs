@@ -288,7 +288,7 @@ fn develop_copy_confirmation_says_and_sends_each_choice() {
         ]
     );
     assert_eq!((shown.copies, shown.leave), (Some(false), Some(false)));
-    assert_eq!(shown.footer, "Nothing on the card or camera is changed.");
+    assert_eq!(shown.footer, "The card or camera is untouched.");
     assert_eq!(sent(&unused), [false, false, true]);
     // Left on the card, as before copying: the catalog points at it.
     unused.leave_on_card = true;

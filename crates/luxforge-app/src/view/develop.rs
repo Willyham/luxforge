@@ -357,7 +357,7 @@ mod tests {
             notes: vec!["12 picks are on NIKON Z 8.".into()],
             copies: Some(true),
             leave: Some(false),
-            footer: "Nothing on the card or camera is changed.",
+            footer: "The card or camera is untouched.",
             refusal: Some("Name the place".into()),
         };
         let _ = confirmation(&model);

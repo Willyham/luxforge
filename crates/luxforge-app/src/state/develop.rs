@@ -447,7 +447,7 @@ pub(crate) fn confirm_model_from(confirmation: &Confirmation, home: Option<&Path
             .offers_leaving()
             .then_some(confirmation.leave_on_card),
         footer: if confirmation.copies_to_originals() {
-            "Nothing on the card or camera is changed."
+            "The card or camera is untouched."
         } else {
             "The files stay where they are."
         },

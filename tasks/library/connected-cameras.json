@@ -8,7 +8,7 @@
     {
       "id": "TASK-001",
       "description": "Build the device port: a luxforge-devices crate with the macOS ImageCaptureCore backend, a scripted in-memory device and a read-only probe command.",
-      "status": "in_progress",
+      "status": "completed",
       "dependencies": [],
       "extra_context": [
         "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
@@ -75,7 +75,7 @@
     {
       "id": "TASK-002",
       "description": "Add the originals folder and copying on Develop for picks on a card, in the core and its API.",
-      "status": "in_progress",
+      "status": "completed",
       "dependencies": [],
       "extra_context": [
         "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
@@ -146,7 +146,7 @@
     {
       "id": "TASK-003",
       "description": "Show copying on Develop in the desktop: the confirmation's copy sentence and Leave them on the card, copy progress, and the Settings row.",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "TASK-002"
       ],
@@ -189,7 +189,7 @@
       "acceptance_criteria": [
         "The confirmation shows the destination and bytes pick.plan answers, and each choice sends exactly the request an independent JSON client sends for it.",
         "The Settings row reads and writes originals_folder through the preference methods.",
-        "The develop-picks scenario passes with copies in its evidence directory's originals folder, never the person's."
+        "The develop-picks scenario is updated for the copy default with copies in its evidence directory's originals folder, never the person's, and its plan validates; the scenario needs a macOS disk image, so its passing run is TASK-008's."
       ],
       "test_strategy": {
         "approach": "mixed",
@@ -209,7 +209,7 @@
     {
       "id": "TASK-004",
       "description": "Make a connected device an index source: the device locator, device volumes, device.list, listing and header reads over the port, reconciliation and offline.",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "TASK-001"
       ],
@@ -291,7 +291,7 @@
     {
       "id": "TASK-005",
       "description": "Read previews from a device: the thumbnail stage, embedded and loupe tiers over ranged reads, the spool, the 100% region and the device read queue.",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "TASK-004"
       ],
@@ -353,7 +353,7 @@
     {
       "id": "TASK-006",
       "description": "Develop picks from a device: copy through the port into the originals folder with the copy engine, the refusal rule, and the In the catalog mark.",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "TASK-002",
         "TASK-004"
@@ -408,7 +408,7 @@
     {
       "id": "TASK-007",
       "description": "Show connected devices in Select: the Cameras and cards section, the connection notice, locked and whole-file states, hidden-item counts, and Develop's confirmation for a device.",
-      "status": "pending",
+      "status": "completed",
       "dependencies": [
         "TASK-003",
         "TASK-005",
@@ -534,6 +534,7 @@
       "acceptance_criteria": [
         "The X100VI journey passes on the M4 with its evidence, and the card is shown unchanged; or it is recorded as not taken and the flag stays off.",
         "Phone checks are passed or recorded as not taken, by name.",
+        "The develop-picks scenario passes on the M4 with a card's pick copied into its evidence directory's originals folder, and the device probe has run against the X100VI; or each is recorded as not taken.",
         "Figures and their scope are in the performance spec; unmeasured rows are named.",
         "The shared documents describe the delivered behaviour and what remains."
       ],
