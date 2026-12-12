@@ -315,6 +315,7 @@ const SHIPPED_SOURCES: &[&str] = &[
     "crates/luxforge-raw/src",
     "crates/luxforge-process/src",
     "crates/luxforge-watch/src",
+    "crates/luxforge-devices/src",
     "crates/luxforge-input/src",
     "crates/luxforge-evidence/src",
     "crates/luxforge-jpeg/src",
@@ -338,6 +339,7 @@ const SHIPPED_CRATES: &[&str] = &[
     "crates/luxforge-raw",
     "crates/luxforge-process",
     "crates/luxforge-watch",
+    "crates/luxforge-devices",
     "crates/luxforge-input",
     "crates/luxforge-evidence",
     "crates/luxforge-jpeg",
@@ -1154,6 +1156,11 @@ const SOURCE_RULES: &[SourceRule] = &[
             // (blocking on its completion port); macOS delivers on a dispatch queue instead.
             "crates/luxforge-watch/src/linux.rs",
             "crates/luxforge-watch/src/windows.rs",
+            // Connected devices: one thread per device, which owns its session and ends with its
+            // last queue; and the worker a command-line tool's main thread runs the macOS run
+            // loop beside (`with_main_loop`), which the desktop never calls.
+            "crates/luxforge-devices/src/service.rs",
+            "crates/luxforge-devices/src/macos.rs",
             // The local model runtime's load watcher: one scoped thread, alive only while a model
             // loads, that cancels the load through ONNX Runtime when its job is cancelled.
             "crates/luxforge-onnx/src/cancel.rs",
@@ -1604,6 +1611,17 @@ const DEPENDENCY_RULES: &[DependencyRule] = &[
         tables: &[Table::Normal, Table::Build],
         allowed: &[],
         reason: "luxforge-watch may depend on no workspace crate and no path, except in its \
+                 [dev-dependencies]",
+    },
+    // The device port's platform code is a leaf the core's lanes read through: it builds against
+    // no workspace crate. Its tests may use the test base, which reaches no workspace crate either.
+    DependencyRule {
+        name: "devices-leaf",
+        refuses: Depends::WorkspaceCrate,
+        manifests: &["crates/luxforge-devices"],
+        tables: &[Table::Normal, Table::Build],
+        allowed: &[],
+        reason: "luxforge-devices may depend on no workspace crate and no path, except in its \
                  [dev-dependencies]",
     },
     // One HTTP client: `ureq` and `ureq-proto` belong to the module transport in `luxforge-net`.
@@ -5602,6 +5620,42 @@ mod tests {
             let error = refusal(tmp.path(), rule, what);
             assert!(
                 error.contains("luxforge-watch/Cargo.toml:")
+                    && error.contains("no workspace crate"),
+                "{what}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_device_port_builds_against_no_workspace_crate_but_its_tests_may_use_the_test_base() {
+        let tmp = tempfile::tempdir().unwrap();
+        let manifest = tmp.path().join("crates/luxforge-devices/Cargo.toml");
+        fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+        let clean = "[package]\nname = \"luxforge-devices\"\n\n[dependencies]\n\n\
+                     [target.'cfg(target_os = \"macos\")'.dependencies]\n\
+                     objc2-image-capture-core.workspace = true\n\n[dev-dependencies]\n\
+                     luxforge-testbase = { path = \"../luxforge-testbase\" }\n";
+        fs::write(&manifest, clean).unwrap();
+        let rule = &["devices-leaf"];
+        assert_eq!(read(tmp.path(), rule).unwrap(), (0, 1));
+        for (what, extra) in [
+            (
+                "the watcher",
+                "[dependencies]\nluxforge-watch = { path = \"../luxforge-watch\" }\n",
+            ),
+            (
+                "the core, for one platform",
+                "[target.'cfg(target_os = \"macos\")'.dependencies]\nluxforge-core = { path = \"../luxforge-core\" }\n",
+            ),
+            (
+                "a path in its build",
+                "[build-dependencies]\nhelper = { path = \"../helper\" }\n",
+            ),
+        ] {
+            fs::write(&manifest, format!("{clean}\n{extra}")).unwrap();
+            let error = refusal(tmp.path(), rule, what);
+            assert!(
+                error.contains("luxforge-devices/Cargo.toml:")
                     && error.contains("no workspace crate"),
                 "{what}: {error}"
             );

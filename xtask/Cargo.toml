@@ -26,6 +26,9 @@ image-webp.workspace = true
 kamadak-exif.workspace = true
 tiff.workspace = true
 luxforge-core = { path = "../crates/luxforge-core" }
+# `device-probe`: the port connected cameras are read through, and its scripted device for the
+# probe's own tests.
+luxforge-devices = { path = "../crates/luxforge-devices" }
 luxforge-evidence = { path = "../crates/luxforge-evidence" }
 luxforge-raw = { path = "../crates/luxforge-raw" }
 luxforge-reference = { path = "../crates/luxforge-reference" }
