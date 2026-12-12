@@ -777,7 +777,9 @@ impl Editor {
         if let Some(change) = report.changes.last() {
             self.select.own_change = Some(change.0);
         }
-        let sentence = developed_sentence(&report);
+        let sentence = developed_sentence(&report, |device| {
+            self.select.state.device_name(device).map(str::to_owned)
+        });
         let photos = developed_photos(&report);
         self.status.text = sentence;
         if photos.is_empty() {

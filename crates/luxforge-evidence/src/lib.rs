@@ -287,6 +287,9 @@ pub enum Step {
     Agents(AgentsStep),
     /// Automatic updates: the offer and Settings › General's Updates group. See [`UpdateStep`].
     Update(UpdateStep),
+    /// A scripted camera or phone of an `--evidence-devices` run connected or disconnected. See
+    /// [`DeviceStep`].
+    Device(DeviceStep),
     /// Change General rows of the Settings sheet as their own controls do, and wait for the
     /// desktop's preference writer to answer: each field a row shows, with a value its control
     /// offers — a boolean for a switch, an option's value for a choice. `{"preference":
@@ -501,6 +504,9 @@ impl Step {
             Self::Usage(step) => step.validate(),
             Self::Agents(step) => step.validate(),
             Self::Update(_) => Ok(()),
+            Self::Device(DeviceStep::Connect(name) | DeviceStep::Disconnect(name)) => {
+                text(name, "device name")
+            }
             Self::Preference(fields) => {
                 if fields.is_empty() {
                     return Err("preference needs at least one field".into());
@@ -1767,6 +1773,18 @@ impl UsageStep {
     }
 }
 
+/// A scripted device of an `--evidence-devices` run, by the name its fixture gives it:
+/// `{"device": {"connect": "X100VI"}}` plugs it in and is captured once Select's Cameras and
+/// cards lists it, counted, and, while Select is shown, the connection notice offers it;
+/// `{"device": {"disconnect": "X100VI"}}` unplugs it and is captured once its row has left.
+/// Each frame records the owner's own `device.list` and every call each scripted device served.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DeviceStep {
+    Connect(String),
+    Disconnect(String),
+}
+
 /// One step on automatic updates, spelled `{"update": "offer"}`, `{"update": "check"}` or
 /// `{"update": {"notice": "later"}}`:
 ///
@@ -2894,6 +2912,11 @@ pub const MAX_AGENT_PICKS: usize = 64;
 /// `"introduction"` presses the title bar's ?, which shows the Select introduction again, and is
 /// captured at once; it fails while Select is not shown or the sheet is already open. Return and
 /// Escape close it through `key` steps.
+///
+/// `{"notice": "browse"}` presses the connection notice's Browse, which reads the card or device
+/// it offers and views it, and is captured once Select has settled on that view; `{"notice":
+/// "not_now"}` presses Not now and is captured once the notice is gone. Either fails while no
+/// notice is shown, and Browse while the notice offers none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SelectStep {
@@ -2943,6 +2966,15 @@ pub enum SelectStep {
     MergePreview(MergePreviewStep),
     Merged,
     Introduction,
+    Notice(NoticeButton),
+}
+
+/// A button of the connection notice a card or a camera connected while Select was shown gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeButton {
+    Browse,
+    NotNow,
 }
 
 /// The kind of merge a `merge_choose` step presses on the selection's merge menu.
@@ -3051,7 +3083,8 @@ impl SelectStep {
             | Self::MergeChoose { .. }
             | Self::MergePreview(_)
             | Self::Merged
-            | Self::Introduction => Ok(()),
+            | Self::Introduction
+            | Self::Notice(_) => Ok(()),
         }
     }
 }

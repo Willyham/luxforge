@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 luxforge-cli = { path = "../luxforge-cli" }
 luxforge-core = { path = "../luxforge-core" }
+# An evidence launch's scripted camera (`--evidence-devices`), the port the core's own tests drive;
+# an ordinary launch hands the core the platform's port and never builds one.
+luxforge-devices = { path = "../luxforge-devices" }
 luxforge-gpu = { path = "../luxforge-gpu" }
 luxforge-evidence = { path = "../luxforge-evidence" }
 luxforge-net = { path = "../luxforge-net" }

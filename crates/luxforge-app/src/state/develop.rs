@@ -9,11 +9,12 @@ use luxforge_core::{
     AssetId, EntryId, MutationRequest,
     catalog_types::{
         CatalogFolder, CatalogFolderId, CatalogFolders, DevelopInto, DevelopPlan, DevelopReport,
-        FolderChoice, LocalDay, MAX_LIBRARY_NAME, PlannedEvent, PreviewOrigin, RemovableKind,
-        VolumeId,
+        DeviceKey, FilePlace, FolderChoice, LocalDay, MAX_LIBRARY_NAME, PlannedEvent,
+        PreviewOrigin, RemovableKind, VolumeId,
     },
 };
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Develop N's confirmation, as the person has left it: the plan it was opened on, each event's
@@ -867,12 +868,53 @@ pub(crate) fn developed_photos(report: &DevelopReport) -> Vec<StripPhoto> {
 
 /// What the status bar says once a Develop has ended: how many it developed, and the first thing
 /// it could not.
-pub(crate) fn developed_sentence(report: &DevelopReport) -> String {
+///
+/// Picks a camera or phone could not be copied from because it was disconnected are said once per
+/// device, by the name `device_name` gives it: "X100VI was disconnected; 3 photographs were not
+/// copied and are still picked".
+pub(crate) fn developed_sentence(
+    report: &DevelopReport,
+    device_name: impl Fn(DeviceKey) -> Option<String>,
+) -> String {
     let developed = developed_photos(report).len() as u32;
-    let first = report.failed.first().map(|failure| {
+    let mut gone: BTreeMap<DeviceKey, u32> = BTreeMap::new();
+    let mut others = Vec::new();
+    for failure in &report.failed {
+        match &failure.path {
+            FilePlace::Device(locator) if failure.code == "source-unavailable" => {
+                *gone.entry(locator.device).or_default() += 1;
+            }
+            _ => others.push(failure),
+        }
+    }
+    let first = others.first().map(|failure| {
         let name = failure.path.file_name().unwrap_or_default();
         format!("{name}: {}", failure.message)
     });
+    if !gone.is_empty() {
+        let mut parts = Vec::new();
+        if developed > 0 {
+            parts.push(format!("Developed {}", thousands(developed)));
+        }
+        for (device, count) in gone {
+            let name = device_name(device).unwrap_or_else(|| "The camera".to_owned());
+            parts.push(if count == 1 {
+                format!("{name} was disconnected; 1 photograph was not copied and is still picked")
+            } else {
+                format!(
+                    "{name} was disconnected; {} photographs were not copied and are still picked",
+                    thousands(count)
+                )
+            });
+        }
+        if let Some(first) = first {
+            parts.push(format!(
+                "{} could not be developed \u{b7} {first}",
+                thousands(others.len() as u32)
+            ));
+        }
+        return parts.join(" \u{b7} ");
+    }
     match (developed, first) {
         (0, Some(first)) => format!("Could not develop the picks \u{b7} {first}"),
         (0, None) => "Nothing was developed".to_owned(),

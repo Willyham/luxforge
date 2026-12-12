@@ -1,10 +1,10 @@
 //! The Select workspace.
+use crate::app::select::Disks;
 use crate::state::select::{QueryChange, ReadSource, SelectMenu, SelectPanel, Shown};
 use luxforge_core::{
     ClientSession,
     catalog_types::{
-        Cards, CatalogCounts, DiskFolders, Facets, IndexFolders, LibraryChange, ViewRows,
-        ViewSource, ViewSummary, Volumes,
+        CatalogCounts, DiskFolders, Facets, LibraryChange, ViewRows, ViewSource, ViewSummary,
     },
 };
 use luxforge_ui::{GridContext, GridPress};
@@ -50,9 +50,11 @@ pub(crate) enum SelectMessage {
         path: PathBuf,
         result: Result<DiskFolders, String>,
     },
-    /// `card.list`, `volume.list` and `index.folders` answered, read each time Select is shown,
-    /// after a change of the indexed folders and when a listing begins or ends.
-    Disks(Result<Box<(Cards, Volumes, IndexFolders)>, String>),
+    /// `card.list`, `volume.list`, `index.folders` and, while the desktop asks for devices,
+    /// `device.list` answered, read each time Select is shown, after a change of the indexed
+    /// folders, when a listing begins or ends, and when the owner wakes the desktop for a device
+    /// connected, locked, unlocked or gone.
+    Disks(Result<Box<Disks>, String>),
     /// Add a folder…: the title bar's button, `Cmd+O` or On disk's `+` — the native folder dialog.
     AddFolder,
     /// The folder the dialog chose, or none when it was dismissed: `index.add-folder` of it.

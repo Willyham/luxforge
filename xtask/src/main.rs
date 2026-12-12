@@ -10,6 +10,7 @@ mod catalog_probes;
 /// copied, so `editor-acceptance` records the evidence of exactly the checks `cargo test` makes.
 #[path = "../../crates/luxforge-core/tests/modules/conformance/mod.rs"]
 mod conformance;
+mod connected_camera_smoke;
 mod controls_smoke;
 mod copy_settings_smoke;
 mod corrections_raw_smoke;

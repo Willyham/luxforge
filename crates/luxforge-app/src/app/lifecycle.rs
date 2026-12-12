@@ -113,11 +113,12 @@ pub(super) fn host_config(config: &Config, tiles: Arc<GpuTiles>) -> HostConfig {
         },
         // Cameras and phones connected by cable: the platform's port, whose calls the event loop
         // on this main thread serves. The core starts it only while `sources.devices` is on; an
-        // evidence run reaches no real device.
-        devices: config
-            .evidence
-            .is_none()
-            .then(luxforge_core::device_source::DevicePortStarter::platform),
+        // evidence run reaches no real device: `--evidence-devices` gives it scripted ones.
+        devices: match (&config.evidence, &config.evidence_devices) {
+            (None, _) => Some(luxforge_core::device_source::DevicePortStarter::platform()),
+            (Some(_), Some(fixture)) => Some(fixture.starter()),
+            (Some(_), None) => None,
+        },
         ..HostConfig::unconfigured()
     }
 }

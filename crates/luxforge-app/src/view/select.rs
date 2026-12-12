@@ -401,7 +401,7 @@ fn title_bar<'a>(
 
 // -- Sources panel ---------------------------------------------------------------------------------
 
-/// Cards when one is mounted, On disk and Catalog, a rule between each, scrolling above a rule,
+/// Cameras and cards when a card is mounted or a device connected, On disk and Catalog, a rule between each, scrolling above a rule,
 /// and the Performance section pinned under it, as in Develop.
 fn sources<'a>(
     model: &'a SourcesModel,
@@ -412,7 +412,7 @@ fn sources<'a>(
     let mut content = Column::new();
     if !model.cards.is_empty() {
         content = content
-            .push(section("Cards", &model.cards))
+            .push(section("Cameras and cards", &model.cards))
             .push(source_rule());
     }
     let content = content
@@ -503,7 +503,9 @@ pub(crate) fn source(model: &SourceRow) -> Element<'_, Message> {
         icon: match model.icon {
             SourceIcon::AllPhotographs => Icon::Photos,
             SourceIcon::Folder => Icon::Folder,
-            SourceIcon::Drive => Icon::Drive,
+            // The icon set has no phone: a phone is drawn as a card is.
+            SourceIcon::Drive | SourceIcon::Phone => Icon::Drive,
+            SourceIcon::Camera => Icon::Camera,
             SourceIcon::Recent => Icon::Clock,
             SourceIcon::Missing => Icon::Warning,
             SourceIcon::Removed => Icon::Trash,
@@ -609,25 +611,30 @@ fn forget_sheet(model: &ForgetSheet) -> Element<'_, Message> {
     .into()
 }
 
-/// A connected card's notice: what its listing found, with Not now and Browse.
+/// A connected card's or device's notice: what its listing found, with Not now and, while it can
+/// be read, Browse.
 fn card_notice(model: &CardNotice) -> Element<'_, Message> {
+    let mut buttons = vec![(
+        "Not now".to_owned(),
+        Message::Select(SelectMessage::DismissCard),
+    )];
+    if let Some(browse) = &model.browse {
+        buttons.push((
+            "Browse".to_owned(),
+            Message::Select(SelectMessage::Read(browse.clone())),
+        ));
+    }
     notice_card(
         &NoticeCardModel {
-            icon: Icon::Drive,
+            icon: match model.icon {
+                SourceIcon::Camera => Icon::Camera,
+                _ => Icon::Drive,
+            },
             title: model.title.clone(),
             body: model.body.clone(),
             tone: NoticeTone::Warning,
         },
-        vec![
-            (
-                "Not now".to_owned(),
-                Message::Select(SelectMessage::DismissCard),
-            ),
-            (
-                "Browse".to_owned(),
-                Message::Select(SelectMessage::Read(model.browse.clone())),
-            ),
-        ],
+        buttons,
     )
 }
 

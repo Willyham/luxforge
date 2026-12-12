@@ -1590,3 +1590,6 @@ fn copy_settings_the_open_photographs_refusal_stops_only_a_single_photo_paste() 
 #[cfg(target_os = "macos")]
 #[path = "develop_copy_tests.rs"]
 mod copying;
+
+#[path = "connected_camera_tests.rs"]
+mod connected_camera;

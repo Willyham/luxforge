@@ -298,7 +298,13 @@ impl Editor {
                         // Another client's layout change, or a gap, reads the layout again: the
                         // workspace's, and an open Settings › Modules tab's.
                         let layout = self.module_layout_changed_elsewhere(sync.module_layout);
-                        let flags = Task::batch([flags, updates, agents, layout]);
+                        // A device connected, locked, unlocked or gone: Select's sources again.
+                        let devices = if sync.index_watch {
+                            self.select_index_watched()
+                        } else {
+                            Task::none()
+                        };
+                        let flags = Task::batch([flags, updates, agents, layout, devices]);
                         self.develop_photos_moved(&sync.moved);
                         let strip = match sync.library {
                             Some(sequence) => self.develop_library_changed(sequence),

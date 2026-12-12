@@ -225,6 +225,8 @@ pub struct Launch {
     cut_download: Option<String>,
     /// The machine memory model minimums are held against, in place of this machine's.
     machine_memory: Option<u64>,
+    /// A device fixture whose scripted cameras and phones stand in for the platform's.
+    evidence_devices: Option<PathBuf>,
     sources: Vec<PathBuf>,
     script: Option<(Value, ScriptFile)>,
     window: Option<[String; 2]>,
@@ -261,6 +263,7 @@ impl Launch {
             paced_downloads: false,
             cut_download: None,
             machine_memory: None,
+            evidence_devices: None,
             sources: Vec::new(),
             script: None,
             window: None,
@@ -405,6 +408,14 @@ impl Launch {
     /// captured. Passed beside `--evidence-dir`.
     pub fn machine_memory(mut self, bytes: u64) -> Self {
         self.machine_memory = Some(bytes);
+        self
+    }
+
+    /// Serve the scripted cameras and phones the JSON `fixture` names in place of the platform's
+    /// device port, with `sources.devices` on, for this evidence run only. Passed beside
+    /// `--evidence-dir`.
+    pub fn evidence_devices(mut self, fixture: &Path) -> Self {
+        self.evidence_devices = Some(fixture.into());
         self
     }
 
@@ -575,6 +586,9 @@ impl Launch {
                     }
                     if let Some(bytes) = self.machine_memory {
                         args.extend(["--evidence-machine-memory".into(), bytes.to_string().into()]);
+                    }
+                    if let Some(fixture) = &self.evidence_devices {
+                        args.extend(["--evidence-devices".into(), fixture.into()]);
                     }
                 }
                 Flag::GpuIdentity => {

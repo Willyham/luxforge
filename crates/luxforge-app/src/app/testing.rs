@@ -515,6 +515,8 @@ pub(crate) fn scripted_evidence(steps: &str) -> Evidence {
         sync: crate::app::evidence::CaptureSync::default(),
         recorded: Default::default(),
         gpu_identity: None,
+        devices: None,
+        device_wait: None,
     }
 }
 

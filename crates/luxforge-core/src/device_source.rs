@@ -76,7 +76,7 @@ pub(crate) fn forward(
 }
 
 /// Whether this platform has a device backend, as `device.list` answers it while no port runs.
-pub(crate) const PLATFORM_SUPPORTED: bool = cfg!(target_os = "macos");
+pub const PLATFORM_SUPPORTED: bool = cfg!(target_os = "macos");
 
 /// How often a reader waiting on a device looks at its cancel.
 const CANCEL_POLL: Duration = Duration::from_millis(50);

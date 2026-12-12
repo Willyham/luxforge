@@ -438,6 +438,7 @@ fn nothing_new() -> tasks::SyncResult {
         updates: false,
         sessions: false,
         module_layout: false,
+        index_watch: false,
         own: Vec::new(),
         moved: Default::default(),
     }

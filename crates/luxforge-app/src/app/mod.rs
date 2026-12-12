@@ -216,6 +216,7 @@ pub(crate) mod residency;
 #[cfg(test)]
 mod residency_tests;
 // Consumed by the usage statistics supervisor, which a later task adds.
+pub(crate) mod device_fixture;
 mod external_modules;
 #[cfg(test)]
 mod external_modules_tests;
@@ -868,6 +869,16 @@ impl Editor {
             move_question: state::move_to_applications::MoveQuestion::new(asker),
             introduction: state::select_introduction::Introduction::new(config.introduces),
         };
+        // Select asks for cameras and phones only while the launch's `sources.devices` flag is on
+        // and something serves them: the platform's backend, or an evidence run's scripted port.
+        editor.select.devices = config
+            .launch_flags
+            .toggle(luxforge_core::flags::SOURCES_DEVICES)
+            && (luxforge_core::device_source::PLATFORM_SUPPORTED
+                || config.evidence_devices.is_some());
+        if let Some(evidence) = &mut editor.evidence {
+            evidence.devices = config.evidence_devices.clone();
+        }
         // The workers wake the event loop through one channel instead of a poll. The closure is
         // installed once and stays valid for the life of the process; the subscription that carries
         // its signals comes and goes with the queues' business.

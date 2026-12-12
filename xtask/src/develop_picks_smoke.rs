@@ -167,7 +167,12 @@ pub fn plan(expected: &Value) -> Result<Plan> {
 }
 
 /// One request through the runner's own client.
-fn ask(owner: &OwnerHandle, client: ClientId, method: &str, params: Value) -> Result<Value> {
+pub(crate) fn ask(
+    owner: &OwnerHandle,
+    client: ClientId,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
     let response = owner
         .call(
             client,
@@ -186,7 +191,7 @@ fn ask(owner: &OwnerHandle, client: ClientId, method: &str, params: Value) -> Re
 }
 
 /// Read a job until it ends.
-fn settle(owner: &OwnerHandle, client: ClientId, job: &Value) -> Result<Value> {
+pub(crate) fn settle(owner: &OwnerHandle, client: ClientId, job: &Value) -> Result<Value> {
     let started = std::time::Instant::now();
     loop {
         let read = ask(owner, client, "job.read", json!({ "job_id": job }))?;
@@ -210,7 +215,7 @@ fn with_owner<T>(
 }
 
 /// `body` through an owner of the runner's own over `catalog` on `host`.
-fn with_host<T>(
+pub(crate) fn with_host<T>(
     catalog: &Path,
     host: luxforge_core::HostConfig,
     body: impl FnOnce(&OwnerHandle, ClientId) -> Result<T>,
@@ -228,7 +233,7 @@ fn with_host<T>(
     outcome
 }
 
-fn mutation(id: &str) -> Value {
+pub(crate) fn mutation(id: &str) -> Value {
     json!({"request_id": format!("setup-{id}"), "actor": "setup"})
 }
 
@@ -247,7 +252,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result {
 }
 
 /// The SHA-256 of the file at `path`, as the catalog's fingerprints are written.
-fn sha(path: &Path) -> Result<String> {
+pub(crate) fn sha(path: &Path) -> Result<String> {
     use sha2::Digest;
     Ok(format!("{:x}", sha2::Sha256::digest(fs::read(path)?)))
 }
@@ -266,7 +271,7 @@ fn card_files(rows: &[Value]) -> Result<Value> {
 }
 
 /// Every file under `dir`, by path, with its length and SHA-256; none when it does not exist.
-fn listing(dir: &Path) -> Result<Value> {
+pub(crate) fn listing(dir: &Path) -> Result<Value> {
     let mut files = serde_json::Map::new();
     let mut folders = vec![dir.to_path_buf()];
     while let Some(folder) = folders.pop() {

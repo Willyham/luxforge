@@ -357,7 +357,7 @@ fn filmstrip_holds_what_the_develop_answered_until_its_folder_is_read() {
             },
         ]
     );
-    assert_eq!(developed_sentence(&report), "Developed 2");
+    assert_eq!(developed_sentence(&report, |_| None), "Developed 2");
     let failed = DevelopReport {
         failed: vec![ItemFailure {
             path: "/Volumes/CARD/DCIM/DSC_0003.JPG".into(),
@@ -368,7 +368,7 @@ fn filmstrip_holds_what_the_develop_answered_until_its_folder_is_read() {
         ..report.clone()
     };
     assert_eq!(
-        developed_sentence(&failed),
+        developed_sentence(&failed, |_| None),
         "Developed 2 \u{b7} 1 could not be developed \u{b7} DSC_0003.JPG: the volume CARD is not \
          connected"
     );
@@ -377,8 +377,52 @@ fn filmstrip_holds_what_the_develop_answered_until_its_folder_is_read() {
         ..failed
     };
     assert_eq!(
-        developed_sentence(&nothing),
+        developed_sentence(&nothing, |_| None),
         "Could not develop the picks \u{b7} DSC_0003.JPG: the volume CARD is not connected"
+    );
+}
+
+/// A camera disconnected while its picks were copied: the picks it could not give are said once,
+/// by the camera's name, as not copied and still picked.
+#[test]
+fn connected_camera_disconnect_mid_copy_says_the_picks_stay_picked() {
+    let camera = DeviceKey::parse(&"ab".repeat(16)).unwrap();
+    let gone = |name: &str| ItemFailure {
+        path: FilePlace::Device(
+            luxforge_core::catalog_types::DeviceLocator::new(
+                camera,
+                &format!("DCIM/100_FUJI/{name}"),
+            )
+            .unwrap(),
+        ),
+        asset_id: None,
+        code: "source-unavailable".into(),
+        message: "X100VI was disconnected".into(),
+    };
+    let a = AssetId::new();
+    let report = DevelopReport {
+        developed: vec![developed("DSCF0001.JPG", &a, None)],
+        failed: vec![
+            gone("DSCF0002.JPG"),
+            gone("DSCF0003.JPG"),
+            gone("DSCF0004.JPG"),
+        ],
+        changes: vec![LibraryChangeSeq(4)],
+    };
+    let named = |device: DeviceKey| (device == camera).then(|| "X100VI".to_owned());
+    assert_eq!(
+        developed_sentence(&report, named),
+        "Developed 1 \u{b7} X100VI was disconnected; 3 photographs were not copied and are still \
+         picked"
+    );
+    let none = DevelopReport {
+        developed: vec![],
+        failed: vec![gone("DSCF0002.JPG")],
+        ..report
+    };
+    assert_eq!(
+        developed_sentence(&none, named),
+        "X100VI was disconnected; 1 photograph was not copied and is still picked"
     );
 }
 
