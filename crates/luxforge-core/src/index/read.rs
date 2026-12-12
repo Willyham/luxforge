@@ -7,7 +7,9 @@
 //! A connected device's file ([`DeviceTask`]) is read the same way through the device port's ranged
 //! reads ([`crate::device_source::DeviceFileReader`]), its signature the one its listing gave. A read
 //! that fails because the device left or locked is the device's state, not the file's: it answers
-//! [`HeaderOutcome::Unavailable`] and the row stays pending.
+//! [`HeaderOutcome::Unavailable`] and the row stays pending. A device whose queue stays full past
+//! the read's bound is busy, not the file unreadable: the row stays pending for a later listing
+//! ([`HeaderOutcome::Deferred`]).
 use crate::{
     SourceTag,
     catalog_types::{
@@ -17,7 +19,7 @@ use crate::{
     export::metadata::header::{Container, PositionalRead, read_header},
 };
 use luxforge_devices::{Device, DeviceError, Priority};
-use std::{fs::File, io::ErrorKind, path::PathBuf, sync::Arc};
+use std::{fs::File, io::ErrorKind, path::PathBuf, sync::Arc, time::Duration};
 
 /// One file whose header is to be read.
 #[derive(Clone, Debug)]
@@ -66,6 +68,9 @@ pub(crate) struct DeviceTask {
     pub seen_ms: i64,
     /// Whether its listing was withdrawn, which a read waiting on the device asks.
     pub cancelled: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Wait up to the given time before asking a busy device again, cancellably: whether the
+    /// listing was withdrawn meanwhile.
+    pub pause: Arc<dyn Fn(Duration) -> bool + Send + Sync>,
 }
 
 impl std::fmt::Debug for DeviceTask {
@@ -142,8 +147,8 @@ pub(crate) enum HeaderOutcome {
     /// The connected device the file is on left, locked or failed while it was read: its row stays
     /// as listed, and the listing ends `source-unavailable`.
     Unavailable(String),
-    /// The connected device answers no part reads: the header waits, its row pending, for a whole
-    /// file to be read, for this reason.
+    /// The connected device answers no part reads, or stayed busy: the header waits, its row
+    /// pending, for a whole file or a later listing to read it, for this reason.
     Deferred(String),
 }
 
@@ -166,26 +171,48 @@ pub(crate) fn read_file(task: &FileTask) -> HeaderOutcome {
     }
 }
 
+/// Why a device's header is left pending when its device stayed busy (its queue full) for as long
+/// as a read keeps asking: a later listing reads it.
+pub(crate) const DEVICE_BUSY: &str =
+    "the device stayed busy, so some headers wait for a later listing to read them";
+
 /// Read the header of `task`'s file on its device, through ranged reads at background priority.
+/// A device whose queue is full (`Busy`) is asked again after the task's cancellable pause, as the
+/// preview lane asks it, for at most 30 s; still busy then, the header is left pending for a later
+/// listing, never unreadable.
 pub(crate) fn read_device(task: &DeviceTask) -> HeaderOutcome {
+    read_device_with(task, |reader| reader)
+}
+
+/// [`read_device`], its reader shaped by `shape` (a test's shorter bound on a busy device).
+fn read_device_with(
+    task: &DeviceTask,
+    shape: impl FnOnce(DeviceFileReader) -> DeviceFileReader,
+) -> HeaderOutcome {
     let cancelled = task.cancelled.clone();
-    let mut reader = DeviceFileReader::new(
-        task.device.clone(),
-        task.locator.path.clone(),
-        Priority::Background,
-        move || cancelled(),
+    let paused = task.pause.clone();
+    let mut reader = shape(
+        DeviceFileReader::new(
+            task.device.clone(),
+            task.locator.path.clone(),
+            Priority::Background,
+            move || cancelled(),
+        )
+        .pausing_when_busy(move |pause| paused(pause)),
     );
     let header = header_of(&mut reader, task.signature.len);
-    if reader.failure() == Some(&DeviceError::NoPartReads) {
-        return HeaderOutcome::Deferred(super::lane::NO_PART_READS.into());
-    }
-    if let Some(failure) = reader.failure()
-        && (device_gone(failure) || *failure == DeviceError::Cancelled)
-    {
-        return HeaderOutcome::Unavailable(format!(
-            "{} could not be read: {failure}",
-            task.locator.name()
-        ));
+    match reader.failure() {
+        Some(DeviceError::NoPartReads) => {
+            return HeaderOutcome::Deferred(super::lane::NO_PART_READS.into());
+        }
+        Some(DeviceError::Busy) => return HeaderOutcome::Deferred(DEVICE_BUSY.into()),
+        Some(failure) if device_gone(failure) || *failure == DeviceError::Cancelled => {
+            return HeaderOutcome::Unavailable(format!(
+                "{} could not be read: {failure}",
+                task.locator.name()
+            ));
+        }
+        _ => {}
     }
     let header = header.unwrap_or_else(HeaderState::Unreadable);
     HeaderOutcome::Read(Box::new(task.record(header)))
@@ -277,5 +304,104 @@ mod tests {
             HeaderOutcome::Vanished(_)
         ));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A device whose queue is full (`Busy`) is asked again: a header read made while it is full
+    /// waits, cancellably, and reads the header once the queue drains; one still busy past its
+    /// bound leaves the header pending for a later listing, never unreadable.
+    #[test]
+    #[luxforge_test_macros::slow]
+    fn device_source_a_busy_device_is_asked_again_and_left_pending_never_unreadable() {
+        use crate::catalog_types::DeviceKey;
+        use luxforge_devices::{
+            DevicePort, QUEUE_CAPACITY,
+            scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile},
+        };
+        use luxforge_testbase::Gate;
+        use std::sync::{
+            atomic::{AtomicUsize, Ordering},
+            mpsc::sync_channel,
+        };
+
+        let (events, _events) = sync_channel(64);
+        let port = ScriptedDevices::new(events);
+        let gate = Arc::new(Gate::new());
+        gate.shut();
+        let held = gate.clone();
+        let jpeg = std::fs::read(luxforge_testbase::paths::jpeg()).unwrap();
+        let id = port.connect(
+            ScriptedDevice::camera("X100VI")
+                .file(ScriptedFile::new("DCIM/hold.jpg", vec![0; 100]))
+                .hold_at("DCIM/hold.jpg", 0, move || held.pass())
+                .file(ScriptedFile::new("DCIM/a.jpg", jpeg.clone())),
+        );
+        let device = port.device(id).unwrap();
+        // The device's thread is held serving one read; its queue is then filled.
+        let _holding = device
+            .read("DCIM/hold.jpg", 0, 1, Priority::Urgent)
+            .unwrap();
+        gate.wait_reached(1, "the held read");
+        let mut queued = Vec::new();
+        loop {
+            match device.read("DCIM/hold.jpg", 10, 1, Priority::Background) {
+                Ok(pending) => queued.push(pending),
+                Err(error) => {
+                    assert_eq!(error, DeviceError::Busy);
+                    break;
+                }
+            }
+        }
+        assert_eq!(queued.len(), QUEUE_CAPACITY);
+
+        let key = DeviceKey(id);
+        let control = Arc::new(crate::jobs::JobControl::new());
+        let pauses = Arc::new(AtomicUsize::new(0));
+        let pause = {
+            let (control, pauses) = (control.clone(), pauses.clone());
+            move |pause| {
+                pauses.fetch_add(1, Ordering::SeqCst);
+                control.wait_cancelled(pause)
+            }
+        };
+        let task = DeviceTask {
+            device: device.clone(),
+            locator: DeviceLocator::new(key, "DCIM/a.jpg").unwrap(),
+            kind: SourceTag::Jpeg,
+            volume_id: key.volume_id(),
+            signature: FileSignature {
+                len: jpeg.len() as u64,
+                modified_ns: 0,
+                identity: None,
+            },
+            born_ns: None,
+            seen_ms: 7,
+            cancelled: Arc::new(|| false),
+            pause: Arc::new(pause),
+        };
+        match read_device_with(&task, |reader| {
+            reader.busy_for_at_most(Duration::from_millis(60))
+        }) {
+            HeaderOutcome::Deferred(reason) => assert_eq!(reason, DEVICE_BUSY),
+            other => panic!("still busy, the header is pending: {other:?}"),
+        }
+
+        let before = pauses.load(Ordering::SeqCst);
+        assert!(before > 0, "the bounded read paused before it gave up");
+        let reading = {
+            let task = task.clone();
+            std::thread::spawn(move || read_device(&task))
+        };
+        luxforge_testbase::wait_for("the read to pause on the busy device", || {
+            (pauses.load(Ordering::SeqCst) > before).then_some(())
+        });
+        assert!(!reading.is_finished(), "the read waits on the busy device");
+        gate.open();
+        match reading.join().unwrap() {
+            HeaderOutcome::Read(record) => {
+                assert!(matches!(record.header, HeaderState::Ok(_)), "{record:?}");
+            }
+            other => panic!("the header is read once the queue drains: {other:?}"),
+        }
+        drop(queued);
     }
 }

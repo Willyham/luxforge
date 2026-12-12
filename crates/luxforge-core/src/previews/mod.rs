@@ -65,7 +65,7 @@ mod renders;
 mod spool;
 
 pub(crate) use device::{DeviceAccess, device_priority};
-pub(crate) use spool::Spool;
+pub(crate) use spool::{Spool, SpoolLease};
 
 #[allow(
     unused_imports,

@@ -100,6 +100,8 @@ pub struct DeviceFileReader {
     priority: Priority,
     cancelled: Box<dyn Fn() -> bool + Send>,
     pause: Option<Pause>,
+    /// How long a full queue is asked again before the read gives up with `Busy`.
+    give_up: Duration,
     failure: Option<DeviceError>,
 }
 
@@ -118,6 +120,7 @@ impl DeviceFileReader {
             priority,
             cancelled: Box::new(cancelled),
             pause: None,
+            give_up: BUSY_GIVE_UP,
             failure: None,
         }
     }
@@ -128,6 +131,13 @@ impl DeviceFileReader {
     /// fails at once.
     pub fn pausing_when_busy(mut self, pause: impl Fn(Duration) -> bool + Send + 'static) -> Self {
         self.pause = Some(Box::new(pause));
+        self
+    }
+
+    /// Give up asking a busy device after `give_up` rather than 30 s: a test's seam.
+    #[cfg(test)]
+    pub(crate) fn busy_for_at_most(mut self, give_up: Duration) -> Self {
+        self.give_up = give_up;
         self
     }
 
@@ -149,7 +159,7 @@ impl DeviceFileReader {
                 return Err(DeviceError::Cancelled);
             }
             match self.device.read(&self.path, at, length, self.priority) {
-                Err(DeviceError::Busy) if waited < BUSY_GIVE_UP => {
+                Err(DeviceError::Busy) if waited < self.give_up => {
                     let Some(wait) = &self.pause else {
                         return Err(DeviceError::Busy);
                     };

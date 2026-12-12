@@ -83,7 +83,12 @@ pub(in crate::api) fn pick_develop(
     if !copy_to_originals {
         uncovered(&plan, &volumes, use_copies, confirm_removable)?;
     }
-    let devices = readers(owner, &plan);
+    let mut devices = readers(owner, &plan);
+    if !devices.is_empty() {
+        // A device without part reads is read whole through the preview lane's spool.
+        let index_dir = owner.service.index()?.dir().to_path_buf();
+        devices.with_spool(owner.catalog.previews.spool(&index_dir));
+    }
     // The originals folder, when some pick may be copied into it.
     let copy_to = match copy_to_originals && plan.files.iter().any(|file| file.removable.is_some())
     {
@@ -217,7 +222,8 @@ fn planned(
 }
 
 /// The connected devices a Develop of `plan` reads, as the owner knows them now: each device its
-/// picks are on, by the port's handle when it is ready, else with why it cannot be read. A lookup
+/// picks are on, by the port's handle and whether it answers part reads when it is ready, else
+/// with why it cannot be read. A lookup
 /// in the port's registry; no device is asked anything.
 fn readers(owner: &Owner, plan: &Plan) -> DeviceReaders {
     let table = &owner.catalog.files.devices;
@@ -237,7 +243,7 @@ fn readers(owner: &Owner, plan: &Plan) -> DeviceReaders {
         }
         seen.push(key);
         match table.readable(key) {
-            Some((device, name, _)) => readers.ready(key, device, name),
+            Some((device, name, part_reads)) => readers.ready(key, device, name, part_reads),
             None => readers.unready(
                 key,
                 table

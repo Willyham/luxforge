@@ -96,8 +96,11 @@ impl Run<'_> {
         let mut hidden = 0_u32;
         let mut supported = 0_usize;
         let stop = (self.control.clone(), self.stop.clone());
+        let waiting = stop.clone();
         let cancelled: Arc<dyn Fn() -> bool + Send + Sync> =
             Arc::new(move || stop.0.is_cancelled() || stop.1.is_cancelled());
+        let pause: Arc<dyn Fn(std::time::Duration) -> bool + Send + Sync> =
+            Arc::new(move |pause| waiting.0.wait_cancelled(pause) || waiting.1.is_cancelled());
         for file in &files {
             if file.name.starts_with('.') {
                 continue;
@@ -121,6 +124,7 @@ impl Run<'_> {
                 born_ns,
                 seen_ms: self.stamp,
                 cancelled: cancelled.clone(),
+                pause: pause.clone(),
             };
             match known.get(&task.locator.path) {
                 Some(row) if row.signature == signature && row.born_ns == born_ns => {

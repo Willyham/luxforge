@@ -994,3 +994,183 @@ fn device_develop_cancelled_mid_copy_leaves_no_temporary_file() {
         "{read:?}"
     );
 }
+
+/// How many times the device was asked to download its file `name` whole.
+fn downloads(port: &ScriptedDevices, id: DeviceId, name: &str) -> usize {
+    let path = format!("{FOLDER}/{name}");
+    port.requests(id)
+        .into_iter()
+        .filter(|request| {
+            matches!(request, ScriptedRequest::Download { path: fetched } if *fetched == path)
+        })
+        .count()
+}
+
+/// That the device received nothing but listings and whole-file downloads.
+fn only_lists_and_downloads(port: &ScriptedDevices, id: DeviceId) {
+    for request in port.requests(id) {
+        match request {
+            ScriptedRequest::List | ScriptedRequest::Download { .. } => {}
+            other => panic!("the device was sent {other:?}"),
+        }
+    }
+}
+
+impl Rig {
+    /// The device spool's folder in the catalog's index folder.
+    fn spool(&self) -> PathBuf {
+        crate::index_dir(&self.dir.join("catalog.sqlite"))
+            .join("devices")
+            .join("spool")
+    }
+}
+
+/// A camera that answers no part reads is developed all the same, slower: each pick is fetched
+/// whole into the device spool and copied from there, byte for byte, named and dated as the
+/// camera's file, `copied_to` answering the copy; the device received nothing but listings and one
+/// download a file.
+#[test]
+#[slow]
+fn device_develop_a_device_without_part_reads_copies_whole_files_through_the_spool() {
+    let rig = Rig::new("whole", true);
+    let files = shots(&rig.dir.join("scratch"));
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files).without_part_reads());
+    let places: Vec<String> = files.iter().map(|file| place(id, file.name)).collect();
+    rig.pick(&places, "pick-whole");
+
+    let job = rig.developed("whole", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["failed"], json!([]), "{report}");
+    let originals = rig.originals();
+    let folders = [
+        originals.join("2026").join("2026-09-12"),
+        originals.join("2026").join("2026-09-12"),
+        originals.join("2026").join("2026-09-13"),
+        originals.join("Undated"),
+    ];
+    for (file, folder) in files.iter().zip(&folders) {
+        let copy = folder.join(file.name);
+        assert_eq!(
+            sha(&fs::read(&copy).unwrap()),
+            sha(&file.bytes),
+            "{}",
+            file.name
+        );
+        assert_eq!(
+            copy.metadata().unwrap().modified().unwrap(),
+            time(file.modified_s),
+            "{}",
+            file.name
+        );
+        let developed = row(report, file.name);
+        assert_eq!(developed["copied_to"], json!(copy));
+        assert_eq!(developed["outcome"], "created");
+        assert_eq!(downloads(&port, id, file.name), 1, "{}", file.name);
+    }
+    assert_eq!(listing(&originals).len(), files.len(), "the copies alone");
+    assert!(rig.picks().is_empty());
+    only_lists_and_downloads(&port, id);
+}
+
+/// A camera without part reads unplugged while a pick's file is fetched whole fails that pick and
+/// the next `source-unavailable`, keeping them picked, and leaves no partial file in the originals
+/// folder or the spool.
+#[test]
+#[slow]
+fn device_develop_a_disconnect_during_a_whole_file_fetch_fails_the_pick_and_leaves_nothing() {
+    let rig = Rig::new("whole-cut", true);
+    let mut files: Vec<File> = shots(&rig.dir.join("scratch"))
+        .into_iter()
+        .take(3)
+        .collect();
+    // Several download chunks long, cut in the middle.
+    padded(&mut files[1].bytes, 400_000);
+    let port = rig.port();
+    let cut = format!("{FOLDER}/{}", files[1].name);
+    let id = rig.connect(
+        &port,
+        camera(&files)
+            .without_part_reads()
+            .disconnect_at(&cut, 200_000),
+    );
+    let places: Vec<String> = files.iter().map(|file| place(id, file.name)).collect();
+    rig.pick(&places, "pick-whole-cut");
+
+    let job = rig.developed("whole-cut", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["developed"].as_array().unwrap().len(), 1, "{report}");
+    let first = row(report, files[0].name);
+    for file in &files[1..] {
+        let failure = failed(report, file.name);
+        assert_eq!(failure["code"], "source-unavailable", "{failure}");
+        assert!(
+            failure["message"].as_str().unwrap().contains(CAMERA),
+            "{failure}"
+        );
+    }
+    let copies: Vec<PathBuf> = listing(&rig.originals())
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(
+        copies,
+        [PathBuf::from(first["copied_to"].as_str().unwrap())],
+        "no partial file in the originals folder"
+    );
+    let spooled = listing(&rig.spool());
+    assert_eq!(
+        spooled.len(),
+        1,
+        "only the first file is spooled: {spooled:?}"
+    );
+    assert_eq!(spooled[0].1, sha(&files[0].bytes));
+    let mut remaining = places[1..].to_vec();
+    remaining.sort();
+    assert_eq!(rig.picks(), remaining);
+}
+
+/// A pick of a camera without part reads whose file the spool already holds is copied from it
+/// without asking the device anything.
+#[test]
+#[slow]
+fn device_develop_a_file_the_spool_holds_is_copied_without_a_device_request() {
+    let rig = Rig::new("whole-held", true);
+    let files: Vec<File> = shots(&rig.dir.join("scratch"))
+        .into_iter()
+        .take(1)
+        .collect();
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files).without_part_reads());
+    let places = vec![place(id, files[0].name)];
+    rig.pick(&places, "pick-held");
+    let job = rig.developed("held-first", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let copy = PathBuf::from(
+        row(&job["result"], files[0].name)["copied_to"]
+            .as_str()
+            .unwrap(),
+    );
+    let undone = rig.ok(
+        "library.undo",
+        json!({"mutation": Rig::mutation("undo-held")}),
+    );
+    assert_eq!(undone["outcome"], "applied", "{undone}");
+    assert_eq!(rig.picks(), places);
+
+    let asked = port.requests(id).len();
+    let job = rig.developed("held-again", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["failed"], json!([]), "{report}");
+    assert_eq!(row(report, files[0].name)["copied_to"], json!(copy));
+    assert_eq!(
+        port.requests(id).len(),
+        asked,
+        "the spooled file is read without asking the device"
+    );
+    assert_eq!(sha(&fs::read(&copy).unwrap()), sha(&files[0].bytes));
+    only_lists_and_downloads(&port, id);
+}
