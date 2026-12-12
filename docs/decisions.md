@@ -505,6 +505,17 @@ Choosing a catalog folder in Select changes what Develop holds, a parent folder 
 - **Years are real catalog folders**, selectable, renamable and movable; Select computes no separate year grouping.
 - **One Merge action** per kind: Merge HDR, and Merge panorama.
 
+## Connected cameras
+
+A camera on a cable speaks PTP and mounts no volume, so Select could not see it. The owner decided on 2026-12-12 ([design](design/connected-cameras.md)); implementation is not authorized:
+
+- **Browse in place, copy only the picks.** A connected camera is a Select source like a card. Develop N copies the picked files to disk, verifies them, and the catalog points at the copies.
+- **One originals folder**, set once in Settings (default `~/Pictures/Luxforge`), with a dated folder per capture day; Develop's confirmation shows it and does not ask.
+- **Cards too.** Develop from a card copies its picks by default, with leaving them on the card still offered. This answers the storage half of the catalog's P8 for picks; backup and portability stay open.
+- **Phones too.** iPhones and iPads are sources as cameras are.
+
+Nothing is ever written to, deleted from or commanded on a camera, phone or card, and a copy never replaces a file. macOS first, the dated layout, pairs copied together, a phone's original assets with only JPEG and DNG shown, and the off-by-default `sources.devices` flag are the design's recorded defaults.
+
 ## Corrections workspace
 
 The [Corrections workspace](design/corrections-workspace.md) design and its boards are the target for the offline Clone/Heal desktop workflow:

@@ -1,0 +1,155 @@
+# Connected cameras and copying on Develop
+
+Status: decided, not implemented and not authorized. The [task plan](../../tasks/library/connected-cameras.json) carries the work. This design covers two things that arrive together: a camera or phone connected by cable as a source in Select, and Develop copying picks from a camera or card to a folder on disk. It extends the [catalog](catalog.md), whose rules stand wherever this design does not say otherwise.
+
+## Why
+
+A camera connected by USB does not mount as a volume. It speaks PTP, a protocol that lists objects and hands over their bytes, and Select's sources are the mounted volumes with a `DCIM` folder. So a Fujifilm X100VI on a cable is invisible to Luxforge while the same card in a reader is a card. Most current cameras behave this way, and so does every phone ([benefit for all photographers](../decisions.md#owner-workflow-priorities)).
+
+A camera's files have no path, so the catalog cannot point at them as it points at a card's. That forces the storage question the catalog left open ([P8](catalog.md#proposals)): Develop copies the picks to disk. Once that exists, a card's picks should use it too, because a catalog that points at a card loses its originals when the card is formatted.
+
+## Decisions
+
+Made by the owner on 2026-12-12, recorded in [decisions](../decisions.md#connected-cameras):
+
+- **Browse in place, copy only the picks.** A connected camera is browsed, organized and picked from where it is, as a card is. Develop N copies the picked files to disk, verifies them, and the catalog points at the copies. Nothing else is copied.
+- **One originals folder.** Copies go to a folder set once in Settings (default `~/Pictures/Luxforge`), in a dated folder per capture day. Develop's confirmation shows where; it does not ask each time.
+- **Cards too.** Develop from a card copies its picks to the originals folder by default. Leaving them on the card, with the catalog pointing at it, stays available.
+- **Phones too.** Any device the platform reports as a camera is a source, iPhones and iPads included.
+
+Recorded defaults the owner can revise:
+
+- macOS first, through ImageCaptureCore. Linux and Windows answer that connected devices are not supported there; their backends are later work with no plan yet. Copying on Develop from a card works on every platform.
+- The dated layout is `<originals>/<YYYY>/<YYYY-MM-DD>/<file name>`, by the photograph's camera-local capture day, and `<originals>/Undated/<file name>` without one. It does not follow catalog folder names, which the person may rename.
+- A RAW file and the camera's JPEG beside it are copied together when the pair is picked; the catalog develops the RAW, as now.
+- A phone's files are read as the phone stores them, never as the platform's converted copies. Only JPEG and DNG are shown, since Luxforge reads no HEIC or video; the view says how many items it does not show.
+- Connected devices are behind the off-by-default `sources.devices` flag until they are qualified on the M4 with a real camera. Copying from a card is not flagged.
+- Files a camera writes while it is connected appear at the next refresh or reconnection, not live.
+
+## What the platform gives
+
+Read from the owner's X100VI over USB on the M4 with a read-only probe (2,194 objects, 112 GB), as the basis of the design below, not as a performance claim:
+
+| Question | Answer |
+| --- | --- |
+| Listing | The whole object list arrives within 0.1 s of the session opening, each file with its name, folder, length, file dates, pixel size, orientation, whether it is RAW, and a JPEG's link to its RAW. The device itself is reported about 2.7 s after browsing starts |
+| Reading part of a file | Works at any offset: 64 KB in 5–46 ms, 4 MB in about 150 ms, the last megabyte of an 86 MB file in 41 ms. About 28 MB/s sustained on that connection, so 3 s for a whole RAF |
+| Thumbnails | 7 KB in 6–9 ms a file |
+| Metadata | The platform's own metadata request fails for RAF and answers a JPEG's EXIF. Luxforge reads headers itself from the file's first bytes, as on disk |
+| Identity | The device has a persistent identifier and a serial number. A file has no fingerprint and no stable identity beyond its place, length and dates |
+| Writing | The device accepts deletes and PTP commands. Luxforge sends none |
+
+A camera that refuses part reads is handled ([reading](#reading-from-a-device)), since PTP makes them optional.
+
+## Behaviour
+
+### In Select
+
+- **The source.** The sources panel's **Cards** section becomes **Cameras and cards**. A connected device is a row named as the device names itself ("X100VI", "Anna's iPhone"), with how many photographs it holds once listed. Connecting one while Select is open shows the card notice ("X100VI connected", "Nothing is copied or changed", **Browse**, **Not now**).
+- **Browsing** is a card's: the same grid, grouping into days, cameras and moments, RAW+JPEG pairs, loupe, focus check, compare and picks. The grid draws at once from the listing, soft thumbnails first, and sharpens as previews are read.
+- **A locked phone** is a row that says so ("Unlock the iPhone and trust this Mac"), and becomes browsable when the platform reports it unlocked. Nothing is retried on a timer.
+- **Disconnecting** leaves the device's row out of the section. A view of it stays on screen from the index and its cached previews, marked offline as an unmounted volume's folder is; picks stay picked and Develop reports them offline. Reconnecting the same device reconciles by signature: unchanged files keep their rows, picks and previews.
+- **Nothing on the device changes.** Luxforge never deletes, renames, locks or writes anything on a camera, phone or card, and offers no "delete after copying".
+
+### Developing picks
+
+Develop N's confirmation gains one sentence per camera or card in the picks, in place of today's removable-media sentence:
+
+- For a camera: "18 photographs will be copied from X100VI to Pictures › Luxforge (1.4 GB)."
+- For a card: the same, with **Leave them on the card** beneath, which is today's behaviour (the catalog points at the card).
+- Picks whose bytes are already in an indexed folder still offer **Use the copies in indexed folders**, on by default, and those are not copied again.
+
+Develop then, for each such pick, copies the file, verifies the copy and develops the copy. The photograph's original is the copy; the camera or card is not referenced afterwards. A batch's progress counts copying ("Copying 3 of 18").
+
+- **The copy.** The file's bytes are streamed to a temporary file in the destination folder while their SHA-256 is computed, flushed to disk, read back and compared with that hash, given the source's modification time, then renamed into place without replacing anything. A copy that does not verify is deleted and the pick fails with `read-error` and stays picked. The fingerprint computed during the copy is the catalog's, so the file is hashed once.
+- **Names.** A file already at the destination with the same name and the same bytes is used as it is. One with the same name and other bytes is never overwritten: the copy takes the next free suffix (`DSCF0001-2.RAF`).
+- **Room.** Before the first copy the batch's bytes are compared with the destination volume's free space; too little refuses the Develop with `resource-limit`, naming both figures, and nothing is copied. An originals folder that cannot be created or written refuses it with `read-error`, the file-access refusal, naming the folder.
+- **Cancel and failure.** A cancelled or failed Develop keeps what it committed, as now. A partial temporary file is deleted; a completed copy whose batch did not commit stays on disk and the next Develop finds it by name and bytes.
+- **Undo.** Undoing a Develop sends its photographs back and picks the source files again, as now. The copies stay on disk: Luxforge deletes no photograph file. Developing again reuses them.
+- **In the catalog.** A camera's or card's file whose copy is a photograph in the catalog is marked "In the catalog" in the grid, matched by name, length and capture time without reading the device.
+- **Opening one file** from a card (Open, a drop, `--open`) still develops it where it is, since the person named that file.
+
+### Settings
+
+General gains **Copy photographs from cameras and cards to**, a folder chooser showing the current folder. It is the `originals_folder` preference: stored only when chosen, `~/Pictures/Luxforge` otherwise, taking effect at the next Develop. Changing it moves nothing.
+
+## Model
+
+### Devices
+
+A connected device is a volume of kind `device` to the index: its identifier is derived from the platform's persistent device identifier, its label is the device's name, it is removable and it has no mount point. A device file is named by a **device locator**, the device's identifier and the object's path on it (`DCIM/100_FUJI/DSCF0001.RAF`), and its signature is its length and file dates.
+
+- **A locator is never a path.** It is a distinct type from a filesystem path wherever the index, the preview lane and picks carry it, so no filesystem call can receive one. How the index stores it is the implementer's choice; the index's format marker rises.
+- **No catalog format change.** A pick on a device file is stored in the catalog's existing columns, in a form that cannot be read as an absolute path. Photographs never name a device, because Develop copies first. If the implementation finds a catalog change unavoidable, that is a consequential scope change and a plan update, not a routine choice.
+
+### Reading from a device
+
+A new crate, `luxforge-devices`, holds the platform binding behind one port, as `luxforge-watch` holds the watchers: it depends on no workspace crate and is the only place its FFI lives.
+
+| Port operation | Use |
+| --- | --- |
+| Devices now, and a notification when one connects, disconnects, locks or unlocks | The sources section and `device.list` |
+| List a device's files | The index lane's listing |
+| Read a range of a file | Headers, embedded previews |
+| A file's thumbnail | The grid's first stage |
+| Fetch a whole file to a path, reporting progress, cancellable | Copy on Develop, and the spool |
+
+- **One reader per device.** PTP serves one request at a time, so each device has one thread that owns its session and a bounded priority queue in the preview lane's order: the loupe's look-ahead, visible cells, headers, then the background. A request nobody wants any more leaves the queue; a running read is not interruptible below one range, so ranges are bounded (4 MiB).
+- **Never the UI or owner thread.** Every device call runs on the device's thread. The owner answers `device.list` from what the device threads last reported, as it answers the volume lists from the survey.
+- **Headers.** The index lane lists a device as one `index-refresh` job. It writes a row per supported file from the listing alone, then reads each header through ranged reads into the header reader the disk path uses, newest files first.
+- **Previews.** The grid's thumbnail stage is the device's thumbnail. The embedded stage and the loupe tier are extracted through ranged reads by the same extraction the disk path uses, over a reader that is a file or a device file. Tiers are cached by signature as a file's are, so a frame is read from the device once.
+- **The spool.** Work that needs the whole file as a path (the 100% check's development where the embedded preview is not full size, as on every Fujifilm; a RAW with no usable preview) fetches it into `<catalog>.index/devices/spool/`, bounded at 2 GiB with least-recently-used eviction and emptied when the lane starts. The spool is a cache: nothing in the catalog names it.
+- **A camera without part reads.** The port reports the capability. Without it, the grid still draws from thumbnails, and a header or larger preview fetches the whole file through the spool, visible frames first. It is slower and says so in the device's row ("reading whole files").
+- **Failure.** A device that disconnects, locks or errors mid-read fails that read with `source-unavailable`; a fetch leaves no partial file. The lanes treat the device as offline from the port's notification, not from a failed read.
+- **Testing seam.** The port has a scripted in-memory implementation (files, delays, a missing capability, a lock, a disconnect at a chosen byte) that the unit tier drives the index, preview and develop lanes with. Real hardware is a separate native check and is never a `quick` requirement.
+
+### macOS
+
+ImageCaptureCore, through pinned `objc2` bindings where they cover the calls and locally documented FFI otherwise. Devices are browsed locally connected only (no network cameras). Media is requested as original assets. The probe ran from an unsandboxed process without a permission prompt; the signed, notarized bundle's behaviour is checked in qualification.
+
+## API
+
+Added with the feature, through the command registry:
+
+| Method | Request | Answer |
+| --- | --- | --- |
+| `device.list` | — | `{supported, devices: [{device: {id, name, kind: camera or phone}, state: ready, listing, locked or unavailable, part_reads, files?, cameras, hidden?: {count}}]}`; `supported` is false where the platform has no backend |
+| `index.refresh` | adds `source: {kind: device, device_id}` | the `index-refresh` job, as a card's |
+| `browse.view` | adds the source `{kind: device, device_id}` | as a card's |
+| `pick.plan` | — | each event's `removable` entries gain `kind: card or device`, `bytes` and `copy_to` (the folders the copies would fill) |
+| `pick.develop` | adds `copy_to_originals?` | each developed entry gains `copied_to?`, the copy's path |
+| `preferences.read`, `preferences.set` | `originals_folder` | as any preference |
+
+`pick.develop` refuses picks on a device or removable volume up front (`conflict`, with the counts and bytes) unless `copy_to_originals` is set, `use_copies` covers them, or, for a card only, `confirm_removable` is set. Device picks have no `confirm_removable`. Previews and regions of device files are read through `preview.read` and `preview.region` by item, unchanged.
+
+## Performance
+
+Provisional targets for the M4 with the X100VI, measured after the feature is complete and recorded with their scope in [performance](../specs/performance.md); none is claimed until then:
+
+| Journey | Target |
+| --- | --- |
+| Pressing Browse on a listed device | The first screen of the grid within 1 s, drawn from the listing and thumbnails |
+| Sharp grid cells, headers and events for the whole device | Reported, per 1,000 files |
+| Stepping the loupe with the look-ahead warm | As a file's |
+| A cold loupe frame, a RAF and a JPEG | Reported |
+| Copying on Develop | Reported in MB/s beside the device's raw read rate |
+| A Develop drag while a device is being read | No worse than beside a card's preview backlog |
+
+The UI thread never waits on a device, device queues and the spool are bounded, and passed frames' reads are cancelled, as the [performance rules](../engineering/performance-rules.md) require.
+
+## Scope
+
+**In:** cameras and phones over USB on macOS as Select sources; listing, headers, previews, the loupe and focus check over the connection; picks; the originals folder and copying on Develop from devices and cards, verified; the API above; the flag.
+
+**Later, each by its own decision:** Linux and Windows backends; files appearing live while a camera shoots; tethered capture and camera control; network and wireless cameras; HEIC and video; copying everything from a device; a second copy as backup; renaming files on copy; deleting from a device.
+
+**Not in scope:** anything that writes to, deletes from or sends control commands to a camera, phone or card.
+
+## Acceptance
+
+- With the flag on, a connected X100VI appears in Select within seconds, browses with events, moments and RAW+JPEG pairs, steps in the loupe, checks focus at 100%, and Develop N copies the picks to the originals folder and opens Develop on the first copy. Unplugging at any point loses nothing and blocks nothing.
+- Every copy's bytes equal its source's by SHA-256, no existing file is ever replaced, and the device and card are byte-for-byte and listing-for-listing unchanged after every journey.
+- Develop from a card copies by default and still offers leaving the photographs on the card.
+- Every gesture is the request an independent JSON client sends, compared in tests.
+- The lanes pass their unit tests over the scripted device, including a device without part reads, a lock and a disconnect mid-read and mid-copy.
+- A missing device or phone leaves its native checks unrun and recorded as such, not passed.

@@ -57,6 +57,7 @@ S0 through M4 are accepted, and the [Develop workspace](docs/design/develop-work
 | Lightroom catalog import (planned) and slider alignment | [docs/design/lightroom-import.md](docs/design/lightroom-import.md), [docs/design/lightroom-alignment.md](docs/design/lightroom-alignment.md) |
 | History graph, named versions | [docs/design/versions-and-lineage.md](docs/design/versions-and-lineage.md) |
 | Browse, pick, develop: the Select workspace, events, moments, picks, the catalog, filmstrip, Locate | [docs/design/catalog.md](docs/design/catalog.md) |
+| Cameras and phones on a cable as sources, and copying picks on Develop (planned) | [docs/design/connected-cameras.md](docs/design/connected-cameras.md) |
 | Specs: history, crop and export, recovery, performance | [docs/specs](docs/specs) |
 | Ready-to-implement plans and tasks, minimum model, re-review before starting | [docs/plan.md#ready-to-implement](docs/plan.md#ready-to-implement) |
 | Task plans by area, and conventions | [tasks/README.md](tasks/README.md) |

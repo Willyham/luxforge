@@ -1,0 +1,591 @@
+{
+  "schema_version": "1.0",
+  "plan_id": "connected-cameras",
+  "title": "Connected cameras and copying on Develop",
+  "objective": "Make a camera or phone connected by cable a source in Select on macOS, browsed and picked from in place, and have Develop copy picks from a device or card to one originals folder, verified, with the catalog pointing at the copies, through the shared command service.",
+  "context_summary": "A camera on USB speaks PTP and mounts no volume, so Select, which lists mounted volumes with a DCIM folder, cannot see it. Owner decisions (2026-12-12): browse in place and copy only the picks on Develop; one originals folder set in Settings with a dated folder per capture day; the same copy for cards by default, with leaving them on the card still offered; phones as well as cameras. Recorded defaults in the design: macOS through ImageCaptureCore first with other platforms reporting unsupported, the dated layout, RAW+JPEG pairs copied together, a phone's original assets with only JPEG and DNG shown, the off-by-default sources.devices flag until qualified on the M4, and no live arrival of new files. Copying on Develop for cards (TASK-002, TASK-003) is independent of the device work and useful alone. The device work is tested over a scripted in-memory device; real hardware is the last task. Nothing is ever written to, deleted from or commanded on a device or card, no existing file is replaced, and no catalog format change is planned. Implementation is not authorized.",
+  "tasks": [
+    {
+      "id": "TASK-001",
+      "description": "Build the device port: a luxforge-devices crate with the macOS ImageCaptureCore backend, a scripted in-memory device and a read-only probe command.",
+      "status": "ready",
+      "dependencies": [],
+      "extra_context": [
+        "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
+        "Output consumed downstream: the port every later device task reads through, and its scripted implementation, which is how those tasks are tested without hardware.",
+        "The port: devices now with connect, disconnect, lock and unlock notifications; list a device's files (name, folder path, length, dates, pixel size, orientation, RAW flag, RAW+JPEG link where the platform gives one); read a range (at most 4 MiB a call); a file's thumbnail; fetch a whole file to a path with progress and cancellation, leaving no partial file; whether the device answers part reads. Each device has one thread that owns its session; no call blocks its caller's thread beyond a bounded channel.",
+        "The crate depends on no workspace crate and is the only place its FFI and unsafe code live, as luxforge-watch is; extend the repository check's rules for it. Pin objc2 bindings for ImageCaptureCore to the workspace's objc2 versions where they cover the calls; otherwise locally documented FFI. Local USB devices only; media requested as original assets; no delete, rename or PTP command is ever sent, and the crate exposes none.",
+        "Linux and Windows compile a backend that reports devices as unsupported.",
+        "The probe (an xtask command) opens a connected device read-only and writes a report: discovery and listing times, counts and bytes by kind, part reads at several offsets and sizes, thumbnail time, and the device's capabilities, with no file name, serial number or identifier in it. The owner's X100VI answered part reads at any offset at about 28 MB/s and thumbnails in under 10 ms; the platform's metadata request failed for RAF."
+      ],
+      "context_links": [
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The port's operations, threading, failure and testing seam.",
+          "locator": "Reading from a device"
+        },
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "What ImageCaptureCore answered for the X100VI.",
+          "locator": "What the platform gives"
+        },
+        {
+          "kind": "file",
+          "label": "Project invariants",
+          "target": "AGENTS.md",
+          "relevance": "Sacred originals, command parity, current shapes only, verification and performance rules."
+        },
+        {
+          "kind": "file",
+          "label": "Watcher crate",
+          "target": "crates/luxforge-watch/Cargo.toml",
+          "relevance": "The precedent for a platform FFI crate with no workspace dependency and its lint policy."
+        },
+        {
+          "kind": "file",
+          "label": "Watcher verification",
+          "target": "docs/engineering/watcher-verification.md",
+          "relevance": "The precedent for an injected source in the unit tier and a separate native gate."
+        }
+      ],
+      "acceptance_criteria": [
+        "The scripted device passes the port's contract tests: listing, ranged reads at boundaries, thumbnails, whole-file fetch with cancellation and no partial file, a missing part-read capability, a lock, and a disconnect at a chosen byte.",
+        "On the M4 with a camera connected, the probe lists it and reads ranges that equal the same ranges of the file read from its card in a reader; without a camera it reports that none is connected and exits unsuccessfully rather than passing.",
+        "The repository check enforces the crate's isolation; Linux and Windows builds report unsupported."
+      ],
+      "test_strategy": {
+        "approach": "mixed",
+        "steps": [
+          "Unit-test the port's contract over the scripted device.",
+          "Run the probe on the M4 against a connected camera and keep its report as evidence."
+        ],
+        "commands": [
+          "tools/cargo-cached test -p luxforge-devices",
+          "tools/cargo-cached xtask check-repository"
+        ],
+        "expected_results": [
+          "The contract tests pass; the probe's report is recorded with its scope, or the native run is recorded as not taken."
+        ]
+      }
+    },
+    {
+      "id": "TASK-002",
+      "description": "Add the originals folder and copying on Develop for picks on a card, in the core and its API.",
+      "status": "ready",
+      "dependencies": [],
+      "extra_context": [
+        "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
+        "Independent of the device work: it is delivered and tested on cards (disk images and scratch volumes) on every platform.",
+        "The originals_folder preference (stored only when chosen, default the Pictures folder's Luxforge folder). The dated layout, the copy (streamed with its SHA-256, flushed, read back and compared, the source's modification time kept, renamed without replacing), the name rule (same name and bytes reused, same name and other bytes suffixed), the free-space refusal, the unwritable-folder refusal, cancel and failure, undo and re-Develop reusing copies, and a RAW+JPEG pair copied together, all as the design states them.",
+        "pick.plan's removable entries gain kind, bytes and copy_to; pick.develop gains copy_to_originals and its developed entries copied_to. Picks on a removable volume are refused up front unless copy_to_originals, use_copies covering them, or confirm_removable is set; use_copies still wins for the picks it covers. The copy runs on the library lane's worker, one file at a time, cancellable between chunks, and the fingerprint computed during the copy is the catalog's so the file is hashed once.",
+        "The copy source is a reader, not only a path, so a later task can hand it a device file without changing the engine.",
+        "The grid's In the catalog mark for a card file whose copy is a photograph, by name, length and capture time, without a catalog format change.",
+        "Opening one file from a card still develops it in place."
+      ],
+      "context_links": [
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The copy's rules, names, room, cancel, undo and the mark.",
+          "locator": "Developing picks"
+        },
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The plan and develop additions and the refusal rule.",
+          "locator": "API"
+        },
+        {
+          "kind": "file",
+          "label": "Catalog design",
+          "target": "docs/design/catalog.md",
+          "relevance": "The Develop lane, batches, removable media and outcomes this extends.",
+          "locator": "Developing picks"
+        },
+        {
+          "kind": "file",
+          "label": "Preferences design",
+          "target": "docs/design/preferences.md",
+          "relevance": "How a preference is declared, defaulted, read and set."
+        },
+        {
+          "kind": "file",
+          "label": "Project invariants",
+          "target": "AGENTS.md",
+          "relevance": "Sacred originals, command parity, current shapes only, verification and performance rules."
+        }
+      ],
+      "acceptance_criteria": [
+        "A Develop of card picks with copy_to_originals leaves each copy byte-identical to its source by SHA-256 in the dated folder, the photograph's original naming the copy, and the card unchanged in bytes and listing.",
+        "An existing file is never replaced: the same bytes are reused and other bytes get a suffixed name; a copy that does not verify is deleted and its pick fails and stays picked.",
+        "Too little free space and an unwritable originals folder refuse the Develop before any copy; a cancel mid-copy leaves no temporary file.",
+        "Undoing the Develop keeps the copies and developing again reuses them without copying.",
+        "The originals_folder preference reads, sets and resets through preferences.read and preferences.set."
+      ],
+      "test_strategy": {
+        "approach": "integration",
+        "steps": [
+          "Owner tests over a removable scratch volume or disk image and generated files, comparing bytes, the catalog and the journal.",
+          "Inject a verification failure, a full destination and a cancel."
+        ],
+        "commands": [
+          "tools/cargo-cached test -p luxforge-core copy_on_develop",
+          "tools/cargo-cached test -p luxforge-core originals_folder"
+        ],
+        "expected_results": [
+          "Every acceptance check passes; the source volume's bytes and listing are compared before and after."
+        ]
+      }
+    },
+    {
+      "id": "TASK-003",
+      "description": "Show copying on Develop in the desktop: the confirmation's copy sentence and Leave them on the card, copy progress, and the Settings row.",
+      "status": "pending",
+      "dependencies": [
+        "TASK-002"
+      ],
+      "extra_context": [
+        "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
+        "Develop N's confirmation replaces the removable-media sentence with the copy sentence per card (count, destination and bytes from pick.plan) and Leave them on the card beneath it; Use the copies in indexed folders stays, on by default. Pressing Develop sends copy_to_originals unless the person chose to leave them, in which case confirm_removable as now.",
+        "Progress says Copying n of N while copying. General gains Copy photographs from cameras and cards to, a folder chooser over originals_folder.",
+        "Update the develop-picks smoke scenario for the copy default and keep one path that leaves the photographs on the card."
+      ],
+      "context_links": [
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The confirmation's wording and choices.",
+          "locator": "Developing picks"
+        },
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The General row.",
+          "locator": "Settings"
+        },
+        {
+          "kind": "file",
+          "label": "Catalog design",
+          "target": "docs/design/catalog.md",
+          "relevance": "Built in the desktop: the confirmation this changes.",
+          "locator": "Developing picks"
+        },
+        {
+          "kind": "file",
+          "label": "Development guide",
+          "target": "docs/engineering/development.md",
+          "relevance": "The develop-picks scenario this updates.",
+          "locator": "develop-picks"
+        }
+      ],
+      "acceptance_criteria": [
+        "The confirmation shows the destination and bytes pick.plan answers, and each choice sends exactly the request an independent JSON client sends for it.",
+        "The Settings row reads and writes originals_folder through the preference methods.",
+        "The develop-picks scenario passes with copies in its evidence directory's originals folder, never the person's."
+      ],
+      "test_strategy": {
+        "approach": "mixed",
+        "steps": [
+          "Desktop tests against a real owner compared with a second JSON client.",
+          "Run the rendered scenario in the background."
+        ],
+        "commands": [
+          "tools/cargo-cached test -p luxforge-app develop_copy",
+          "tools/cargo-cached xtask smoke --scenario develop-picks --output NEW_DIR"
+        ],
+        "expected_results": [
+          "The tests and the scenario pass; an automated run never writes to the person's Pictures folder or preferences."
+        ]
+      }
+    },
+    {
+      "id": "TASK-004",
+      "description": "Make a connected device an index source: the device locator, device volumes, device.list, listing and header reads over the port, reconciliation and offline.",
+      "status": "pending",
+      "dependencies": [
+        "TASK-001"
+      ],
+      "extra_context": [
+        "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
+        "The device locator is a type distinct from a filesystem path through the index, views and picks, so no filesystem call can receive one; the index's format marker rises. No catalog format change: a pick on a device file is stored in the existing columns in a form that cannot be an absolute path. If that proves impossible, stop this task with a plan update naming why; do not change the catalog format as a routine choice.",
+        "device.list answers from what the device threads last reported, never by calling a device on the owner. index.refresh and browse.view take the device source. A listing is one index-refresh job on the activity board, cancellable: rows from the listing alone first, then headers through ranged reads into the existing header reader, newest first; a device without part reads fetches through the spool the preview task adds, so here it lists and leaves headers pending with the reason.",
+        "Connect lists the device as a card's mount does; disconnect, lock and error mark it offline from the port's notification; reconnection reconciles by signature (locator, length, dates) so rows, picks and previews carry over. Supported kinds are the index's; a device's other items are counted in device.list's hidden count.",
+        "All of it behind the sources.devices flag, off by default: with it off device.list answers no devices and nothing starts a device thread."
+      ],
+      "context_links": [
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "Devices, the locator, the no-catalog-change rule and reading.",
+          "locator": "Model"
+        },
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "device.list and the source additions.",
+          "locator": "API"
+        },
+        {
+          "kind": "file",
+          "label": "Catalog design",
+          "target": "docs/design/catalog.md",
+          "relevance": "How cards, volumes and listings are built today.",
+          "locator": "Browsing the filesystem"
+        },
+        {
+          "kind": "file",
+          "label": "Catalog design",
+          "target": "docs/design/catalog.md",
+          "relevance": "The index lane, its jobs and what the owner may touch.",
+          "locator": "Architecture"
+        },
+        {
+          "kind": "file",
+          "label": "Index volumes",
+          "target": "crates/luxforge-core/src/index/volumes.rs",
+          "relevance": "Where cards and volumes are found today."
+        },
+        {
+          "kind": "file",
+          "label": "Header reads",
+          "target": "crates/luxforge-core/src/index/read.rs",
+          "relevance": "The header read that opens a path today."
+        },
+        {
+          "kind": "file",
+          "label": "Feature flags",
+          "target": "docs/design/settings-and-flags.md",
+          "relevance": "How a flag is declared."
+        }
+      ],
+      "acceptance_criteria": [
+        "Over the scripted device: a listing writes every supported file's row and then its header, equal to the same files indexed from disk; events, moments and RAW+JPEG pairs match the disk's.",
+        "A disconnect mid-listing ends the job with what it committed and the device offline; reconnecting reads no header of an unchanged file and keeps its picks.",
+        "A test proves a device locator cannot reach a filesystem open; the catalog's format marker is unchanged.",
+        "With the flag off no device is listed and no device thread exists."
+      ],
+      "test_strategy": {
+        "approach": "integration",
+        "steps": [
+          "Owner and lane tests over the scripted device and the same files on disk, comparing index rows and views.",
+          "Script a disconnect, a lock and a device without part reads."
+        ],
+        "commands": [
+          "tools/cargo-cached test -p luxforge-core device_source"
+        ],
+        "expected_results": [
+          "Every acceptance check passes over the scripted device."
+        ]
+      }
+    },
+    {
+      "id": "TASK-005",
+      "description": "Read previews from a device: the thumbnail stage, embedded and loupe tiers over ranged reads, the spool, the 100% region and the device read queue.",
+      "status": "pending",
+      "dependencies": [
+        "TASK-004"
+      ],
+      "extra_context": [
+        "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
+        "The extraction and header code read through one reader abstraction that is a file or a device file; luxforge-raw's embedded-preview listing and luxforge-jpeg's decodes stay unaware of devices. Tiers are cached by signature as a file's, so a frame is read from the device once.",
+        "One bounded priority queue per device in the lane's order (look-ahead, visible, headers, background); a request nobody wants leaves it; ranges are at most 4 MiB so a passed frame's read ends within one range.",
+        "The spool under the index directory, 2 GiB with least-recently-used eviction, emptied when the lane starts, never named by the catalog: the 100% check's development, a RAW with no usable preview, and every larger read of a device without part reads go through it.",
+        "A read that fails because the device left is source-unavailable and is tried again on reconnection, not remembered as a file failure."
+      ],
+      "context_links": [
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "Previews, the spool, the queue and failure.",
+          "locator": "Reading from a device"
+        },
+        {
+          "kind": "file",
+          "label": "Catalog design",
+          "target": "docs/design/catalog.md",
+          "relevance": "Tiers, validity, the development fallback and the region this extends.",
+          "locator": "The index and previews cache"
+        },
+        {
+          "kind": "file",
+          "label": "Catalog design",
+          "target": "docs/design/catalog.md",
+          "relevance": "The loupe's look-ahead and cancellation the queue must honour.",
+          "locator": "Browsing at speed"
+        },
+        {
+          "kind": "file",
+          "label": "Performance rules",
+          "target": "docs/engineering/performance-rules.md",
+          "relevance": "Bounded queues and memory, cancelling stale work, nothing on the UI or owner thread."
+        }
+      ],
+      "acceptance_criteria": [
+        "Over the scripted device every tier and the 100% region of a JPEG, a RAW with a full-size preview and a RAW without one equal the same file's from disk, byte for byte.",
+        "A held arrow over a slow scripted device leaves no read of a passed frame running beyond one range, and the queue and spool never exceed their bounds.",
+        "A device without part reads still draws thumbnails at once and serves visible frames through the spool; a disconnect mid-read fails only the reads that were waiting on it."
+      ],
+      "test_strategy": {
+        "approach": "integration",
+        "steps": [
+          "Lane tests over the scripted device with injected delays, comparing tiers with the disk path's.",
+          "Check bounds and cancellation under a held-arrow script."
+        ],
+        "commands": [
+          "tools/cargo-cached test -p luxforge-core device_previews"
+        ],
+        "expected_results": [
+          "Every acceptance check passes over the scripted device."
+        ]
+      }
+    },
+    {
+      "id": "TASK-006",
+      "description": "Develop picks from a device: copy through the port into the originals folder with the copy engine, the refusal rule, and the In the catalog mark.",
+      "status": "pending",
+      "dependencies": [
+        "TASK-002",
+        "TASK-004"
+      ],
+      "extra_context": [
+        "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
+        "The copy engine's source is the device's whole-file fetch; everything after the bytes arrive (verification, names, room, batches, undo) is the engine's and unchanged. pick.plan answers device entries with kind device; pick.develop refuses device picks without copy_to_originals or use_copies covering them, and never accepts confirm_removable for them.",
+        "A device that leaves mid-copy fails that pick with source-unavailable, keeps it picked, deletes the partial file and keeps the batch's committed photographs. Picks on a device that is not connected are the plan's offline count.",
+        "The In the catalog mark for device files, as for cards."
+      ],
+      "context_links": [
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The copy and its failure rules.",
+          "locator": "Developing picks"
+        },
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The refusal rule for device picks.",
+          "locator": "API"
+        },
+        {
+          "kind": "file",
+          "label": "Catalog design",
+          "target": "docs/design/catalog.md",
+          "relevance": "Batches, outcomes and offline picks.",
+          "locator": "Developing picks"
+        }
+      ],
+      "acceptance_criteria": [
+        "Over the scripted device a Develop's copies equal their sources by SHA-256, its photographs name the copies, and no request reached the device but listing and reads.",
+        "A disconnect at a chosen byte of the second file leaves the first developed, the second picked with no partial file, and a later Develop completes it.",
+        "confirm_removable alone is refused for device picks."
+      ],
+      "test_strategy": {
+        "approach": "integration",
+        "steps": [
+          "Owner tests over the scripted device, with a disconnect mid-copy and a retry."
+        ],
+        "commands": [
+          "tools/cargo-cached test -p luxforge-core device_develop"
+        ],
+        "expected_results": [
+          "Every acceptance check passes over the scripted device."
+        ]
+      }
+    },
+    {
+      "id": "TASK-007",
+      "description": "Show connected devices in Select: the Cameras and cards section, the connection notice, locked and whole-file states, hidden-item counts, and Develop's confirmation for a device.",
+      "status": "pending",
+      "dependencies": [
+        "TASK-003",
+        "TASK-005",
+        "TASK-006"
+      ],
+      "extra_context": [
+        "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
+        "The section lists device.list's devices beside the cards when the flag is on; with it off, or where the platform is unsupported, the section is the cards alone under its new heading. The notice, the locked row, the reading-whole-files note, the count of items not shown, the offline view after a disconnect, and the confirmation's camera sentence with no Leave them choice, as the design states them.",
+        "Reads follow device connection notifications through the owner's wake, as card mounts do; nothing polls. Every gesture sends the request an independent client sends.",
+        "A rendered connected-camera scenario over the scripted device, launched in the background: connect, browse, loupe, focus check, pick, Develop with copies, disconnect."
+      ],
+      "context_links": [
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The source row, notice, locked phone and disconnection.",
+          "locator": "In Select"
+        },
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The confirmation's sentences.",
+          "locator": "Developing picks"
+        },
+        {
+          "kind": "file",
+          "label": "Catalog design",
+          "target": "docs/design/catalog.md",
+          "relevance": "The sources panel and its sections.",
+          "locator": "Workspaces"
+        },
+        {
+          "kind": "file",
+          "label": "Select state",
+          "target": "crates/luxforge-app/src/state/select.rs",
+          "relevance": "Where the cards section and the card notice are derived."
+        },
+        {
+          "kind": "file",
+          "label": "Agent quickstart",
+          "target": "docs/engineering/agent-quickstart.md",
+          "relevance": "Background launches and rendered checks."
+        }
+      ],
+      "acceptance_criteria": [
+        "Desktop tests against a real owner over the scripted device compare each gesture's request and what the catalog holds after with a second JSON client's.",
+        "The rendered scenario passes with correlated state, logs and captures, and shows the device row, the grid, the loupe and the confirmation.",
+        "With the flag off the desktop asks for no device and shows none."
+      ],
+      "test_strategy": {
+        "approach": "mixed",
+        "steps": [
+          "Desktop tests over the scripted device.",
+          "Run the rendered scenario in the background."
+        ],
+        "commands": [
+          "tools/cargo-cached test -p luxforge-app connected_camera",
+          "tools/cargo-cached xtask smoke --scenario connected-camera --output NEW_DIR"
+        ],
+        "expected_results": [
+          "The tests and the scenario pass."
+        ]
+      }
+    },
+    {
+      "id": "TASK-008",
+      "description": "Qualify and measure on the M4 with real devices, turn the flag on by default, and bring the shared documents up to date.",
+      "status": "pending",
+      "dependencies": [
+        "TASK-007"
+      ],
+      "extra_context": [
+        "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
+        "External inputs: the owner's X100VI on a cable, and an iPhone for the phone rows. Each missing device leaves its checks recorded as not taken; neither blocks the other's, or the documents.",
+        "With the X100VI: the acceptance journey by hand request of the owner or through the live CLI against a background launch; the device's listing and a sample of files' SHA-256 through a card reader compared before and after, to show nothing on the card changed; the signed, notarized bundle seeing the device without an unexpected permission prompt, or the prompt and its entitlement recorded.",
+        "With an iPhone: locked then unlocked, original assets only, the hidden-item count, and a library of tens of thousands of items listing within the index's bounds.",
+        "Measure once, after fixes, on a quiet host: the design's performance table through catalog-measure with a device option, with scope and load. Record figures in the performance spec. Fix measured failures or record them as limits.",
+        "Turn sources.devices on by default only when the X100VI journey passes. Update the catalog design's sources, removable-media, scope and P8 and P14 rows, feature status, the user guide, the roadmap, the development guide and the task plans' README."
+      ],
+      "context_links": [
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The journey and the invariants to show on hardware.",
+          "locator": "Acceptance"
+        },
+        {
+          "kind": "file",
+          "label": "Connected cameras design",
+          "target": "docs/design/connected-cameras.md",
+          "relevance": "The provisional targets to measure.",
+          "locator": "Performance"
+        },
+        {
+          "kind": "file",
+          "label": "Performance spec",
+          "target": "docs/specs/performance.md",
+          "relevance": "Where measured figures and their scope are recorded."
+        },
+        {
+          "kind": "file",
+          "label": "Catalog design",
+          "target": "docs/design/catalog.md",
+          "relevance": "The sections and proposals this feature changes.",
+          "locator": "Proposals"
+        },
+        {
+          "kind": "file",
+          "label": "Feature status",
+          "target": "docs/features.md",
+          "relevance": "The row to bring current."
+        },
+        {
+          "kind": "file",
+          "label": "Project invariants",
+          "target": "AGENTS.md",
+          "relevance": "Sacred originals, command parity, current shapes only, verification and performance rules."
+        }
+      ],
+      "acceptance_criteria": [
+        "The X100VI journey passes on the M4 with its evidence, and the card is shown unchanged; or it is recorded as not taken and the flag stays off.",
+        "Phone checks are passed or recorded as not taken, by name.",
+        "Figures and their scope are in the performance spec; unmeasured rows are named.",
+        "The shared documents describe the delivered behaviour and what remains."
+      ],
+      "test_strategy": {
+        "approach": "mixed",
+        "steps": [
+          "Run the journeys on real devices and keep correlated evidence.",
+          "Measure behind the host lock, then update the documents."
+        ],
+        "commands": [
+          "tools/cargo-cached xtask verify --tier rendered --output NEW_DIR",
+          "tools/cargo-cached xtask check-repository"
+        ],
+        "expected_results": [
+          "Every stated acceptance check passes with its recorded scope; skipped checks are not passes."
+        ]
+      }
+    }
+  ],
+  "execution_waves": [
+    {
+      "wave": 1,
+      "task_ids": [
+        "TASK-001",
+        "TASK-002"
+      ]
+    },
+    {
+      "wave": 2,
+      "task_ids": [
+        "TASK-003",
+        "TASK-004"
+      ]
+    },
+    {
+      "wave": 3,
+      "task_ids": [
+        "TASK-005",
+        "TASK-006"
+      ]
+    },
+    {
+      "wave": 4,
+      "task_ids": [
+        "TASK-007"
+      ]
+    },
+    {
+      "wave": 5,
+      "task_ids": [
+        "TASK-008"
+      ]
+    }
+  ]
+}
