@@ -283,8 +283,8 @@ fn device_develop_copies_verified_picks_and_asks_the_device_only_to_read_them() 
     }
     assert!(harness.picks().is_empty());
 
-    // The camera's files are shown as in the catalog, each as its copy's photograph, read from
-    // the index alone.
+    // The camera's files are shown as in the catalog, each as its copy's photograph, matched in
+    // the index.
     devices.clear_requests();
     let view = harness.ok(
         "browse.view",
@@ -302,7 +302,15 @@ fn device_develop_copies_verified_picks_and_asks_the_device_only_to_read_them() 
             assert_eq!(row["developed_as"], developed["asset_id"], "{row}");
         }
     }
-    assert_eq!(devices.requests(), []);
+    // The mark asked the device for nothing: the view's own previews are all it was asked for.
+    let asked = devices.requests();
+    assert!(
+        asked.iter().all(|(_, request)| matches!(
+            request,
+            ScriptedRequest::Thumbnail { .. } | ScriptedRequest::Read { .. }
+        )),
+        "{asked:?}"
+    );
 
     // Undone, the device's files are picked again and the copies stay; developed again, the
     // copies are found by name and bytes and nothing is written.

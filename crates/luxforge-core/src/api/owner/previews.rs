@@ -64,6 +64,7 @@ use crate::{
         PreviewState, PreviewTier, SHARED_PREVIEW_BUDGET_BYTES, ViewItem, api::PreviewRead,
         jobs::PREVIEW_EXTRACT,
     },
+    device_reads::DeviceReads,
     jobs::{CatalogOpened, JobControl, JobKind, Jobs, Output},
     previews::{
         self, CameraSource, Failures, Outcome, Post, Queue, RegionDone, RenderDone, Store, Task,
@@ -125,6 +126,9 @@ pub(super) struct PreviewsLane {
     developing: BTreeSet<ClientId>,
     regions: regions::Regions,
     renders: renders::Renders,
+    /// The connected devices' read queues and spool, once a task was handed out while connected
+    /// devices were on: what a device file's task reads through, and what a cancel wakes.
+    devices: Option<Arc<DeviceReads>>,
     #[cfg(test)]
     develop: Option<previews::DevelopHook>,
     #[cfg(test)]
@@ -271,6 +275,9 @@ pub(super) enum PreviewsMessage {
     /// Answer the tasks handed out so far, in order.
     #[cfg(test)]
     Dispatched(std::sync::mpsc::SyncSender<Vec<TaskKey>>),
+    /// Answer the connected devices' read queues and spool, while connected devices are on.
+    #[cfg(test)]
+    DeviceReads(std::sync::mpsc::SyncSender<Option<Arc<DeviceReads>>>),
     /// Call [`want_view_items`] for this client, as `browse.view` does.
     #[cfg(test)]
     WantView {
@@ -333,6 +340,7 @@ impl PreviewsLane {
             developing: BTreeSet::new(),
             regions: regions::Regions::default(),
             renders: renders::Renders::default(),
+            devices: None,
             #[cfg(test)]
             develop: None,
             #[cfg(test)]
@@ -420,6 +428,9 @@ impl PreviewsLane {
     pub(super) fn shutdown(self) {
         for wanted in self.tasks.values() {
             wanted.control.cancel("the catalog owner stopped");
+        }
+        if let Some(devices) = &self.devices {
+            devices.wake();
         }
         self.regions.shutdown();
         self.renders.shutdown();
@@ -550,6 +561,10 @@ impl PreviewsLane {
         if wanted.running {
             wanted.control.cancel(UNWANTED);
             region::wake_development_waiters();
+            // A read of a connected device that waits, or runs, for this task is let go.
+            if let Some(devices) = &self.devices {
+                devices.wake();
+            }
         } else {
             self.queue.remove(&key);
             self.tasks.remove(&key);
@@ -970,7 +985,15 @@ fn want_camera(
 
 /// Hand the highest-priority tasks to the idle workers.
 fn dispatch(owner: &mut Owner) {
+    if owner.catalog.previews.workers.is_none() {
+        return;
+    }
+    // None while connected devices are off: a device file's task then ends `source-unavailable`.
+    let devices = super::files::device_reads(owner);
     let lane = &mut owner.catalog.previews;
+    if devices.is_some() {
+        lane.devices.clone_from(&devices);
+    }
     let Some(workers) = lane.workers.as_mut() else {
         return;
     };
@@ -997,6 +1020,8 @@ fn dispatch(owner: &mut Owner) {
             control: wanted.control.clone(),
             budget: lane.budget,
             develops: wanted.priority >= PreviewPriority::Visible,
+            priority: wanted.priority,
+            devices: devices.clone(),
             camera: wanted.camera.clone(),
             #[cfg(test)]
             develop: lane.develop.clone(),
@@ -1054,6 +1079,10 @@ pub(super) fn handle(owner: &mut Owner, message: PreviewsMessage) {
         #[cfg(test)]
         PreviewsMessage::Dispatched(reply) => {
             let _ = reply.send(owner.catalog.previews.dispatched.clone());
+        }
+        #[cfg(test)]
+        PreviewsMessage::DeviceReads(reply) => {
+            let _ = reply.send(super::files::device_reads(owner));
         }
         #[cfg(test)]
         PreviewsMessage::WantView {
@@ -1385,6 +1414,13 @@ impl OwnerHandle {
     /// Set the loupe and large tiers' byte budget.
     pub(crate) fn preview_budget(&self, bytes: u64) {
         self.previews(PreviewsMessage::Budget(bytes));
+    }
+
+    /// The connected devices' read queues and spool, while connected devices are on.
+    pub(crate) fn device_reads(&self) -> Option<Arc<DeviceReads>> {
+        let (reply, answer) = std::sync::mpsc::sync_channel(1);
+        self.previews(PreviewsMessage::DeviceReads(reply));
+        answer.recv().expect("the owner answered")
     }
 
     /// Every preview task handed to the extraction workers so far, in order.

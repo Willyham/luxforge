@@ -22,6 +22,7 @@ use std::{
     thread::JoinHandle,
 };
 
+mod device_previews;
 mod device_source;
 mod watching;
 

@@ -1034,6 +1034,10 @@ const SOURCE_RULES: &[SourceRule] = &[
             "crates/luxforge-core/src/latest.rs",
             "crates/luxforge-core/src/tiles/reference.rs",
             "crates/luxforge-core/src/previews/region.rs",
+            // A connected device's read queue, whose callers wait their turn at the port, and the
+            // spool for device files, whose callers wait for room or for another's fill.
+            "crates/luxforge-core/src/device_reads/queue.rs",
+            "crates/luxforge-core/src/device_reads/spool.rs",
             // Production cancellation/completion waits for active DNS and resource-lock work.
             "crates/luxforge-core/src/jobs.rs",
             // Production RGBA handoff backpressure, not a test gate; keeps the overlay byte bound.

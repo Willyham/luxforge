@@ -31,6 +31,7 @@ use super::{
 use crate::{
     Cancel, Error, ErrorKind, ProxyBounds, ProxyPlan, Raster, SourceImage, SourceTag,
     catalog_types::{EmbeddedFormat, FileRecord, FileSignature, HeaderState, PreviewOrigin},
+    device_reads::{FileBytes, ReadFailure},
     export::metadata::jpeg_orientation,
     jobs::JobControl,
     source::{JPEG_LIMITS, raw_error, upright_position},
@@ -77,14 +78,15 @@ pub(crate) type Develop<'a> =
 pub(crate) const DEVELOP: Develop<'static> = &region::developed_preview;
 
 /// The seam for a RAW with no usable preview, which the lane's worker calls for a visible or
-/// look-ahead task, with the tier's long edge (`side`) and why the file's own images would not
-/// do: the frame developed neutrally by `develop` (one RAW at a time, off the editor's source
+/// look-ahead task, with the file's path (the file itself, or a device file's spooled copy), the
+/// tier's long edge (`side`) and why the file's own images would not do: the frame developed neutrally by `develop` (one RAW at a time, off the editor's source
 /// cache; the development stays kept for the file's 100% regions), fitted within `side` and
 /// encoded as the tier, upright, origin [`PreviewOrigin::Developed`]. A camera Luxforge cannot
 /// develop fails `unsupported-input` naming why, which the lane remembers for the file's
 /// signature; every other failure keeps its own kind.
 pub(crate) fn develop_instead(
     record: &FileRecord,
+    path: &Path,
     side: u32,
     why: &str,
     control: &JobControl,
@@ -97,23 +99,19 @@ pub(crate) fn develop_instead(
             record.name
         )));
     }
-    let developed = develop(
-        record.path.on_disk()?,
-        &record.signature,
-        side,
-        control.render_cancel(),
-    )
-    .map_err(|error| match error.kind {
-        ErrorKind::Cancelled => control.cancelled_error(),
-        ErrorKind::SourceUnavailable => error,
-        kind => Error::new(
-            kind,
-            format!(
-                "{} has no usable preview ({why}) and cannot be developed: {}",
-                record.name, error.detail
+    let developed = develop(path, &record.signature, side, control.render_cancel()).map_err(
+        |error| match error.kind {
+            ErrorKind::Cancelled => control.cancelled_error(),
+            ErrorKind::SourceUnavailable => error,
+            kind => Error::new(
+                kind,
+                format!(
+                    "{} has no usable preview ({why}) and cannot be developed: {}",
+                    record.name, error.detail
+                ),
             ),
-        ),
-    })?;
+        },
+    )?;
     control.checkpoint()?;
     let mut jpeg = Vec::new();
     luxforge_jpeg::encode(
@@ -139,16 +137,17 @@ pub(crate) fn develop_instead(
     })
 }
 
-/// The images one file offers one task, opened once: the file, and for a RAW its listing.
+/// The images one file offers one task, opened once: the file's bytes — a file on disk, or one on
+/// a connected device read by ranges — and for a RAW its listing.
 pub(crate) enum FileImages {
     Jpeg {
-        file: File,
+        file: FileBytes,
         /// Where the index says the EXIF thumbnail is, and the orientation the header records.
         thumbnail: Option<crate::catalog_types::EmbeddedImage>,
         orientation: u8,
     },
     Raw {
-        previews: EmbeddedPreviews<File>,
+        previews: EmbeddedPreviews<FileBytes>,
         /// The listing's images in the order a tier tries them.
         candidates: Vec<EmbeddedPreview>,
         /// The smallest extractable image, when the file carries another.
@@ -163,10 +162,30 @@ impl FileImages {
     /// Open `record`'s file. A file that cannot be opened — gone, or on an unmounted volume — is
     /// `source-unavailable`; a RAW LibRaw cannot identify is `invalid-input`.
     pub(crate) fn open(record: &FileRecord, control: &JobControl) -> Result<Self, Error> {
+        // A device file has no path to open: it is refused here, before any file system call,
+        // and is read through its device instead ([`Self::open_from`]).
+        Self::open_at(record, record.path.on_disk()?, control)
+    }
+
+    /// [`Self::open`] for the file at `path`: `record`'s own, or a device file's spooled copy.
+    pub(crate) fn open_at(
+        record: &FileRecord,
+        path: &Path,
+        control: &JobControl,
+    ) -> Result<Self, Error> {
         control.checkpoint()?;
-        // A device file has no path to open: it is refused here, before any file system call.
-        let file = File::open(record.path.on_disk()?)
-            .map_err(|error| unavailable(record, error.kind()))?;
+        let file = File::open(path).map_err(|error| unavailable(record, error.kind()))?;
+        Self::open_from(record, FileBytes::Disk(file), control)
+    }
+
+    /// The images of `record`'s file read through `file`. A device that fails a read is the
+    /// file unavailable, as a file that is gone is.
+    pub(crate) fn open_from(
+        record: &FileRecord,
+        file: FileBytes,
+        control: &JobControl,
+    ) -> Result<Self, Error> {
+        control.checkpoint()?;
         match record.kind {
             // The index lists files, never a derived photograph, whose camera-preview task ends
             // before it opens anything (`camera.rs`).
@@ -315,15 +334,26 @@ impl FileImages {
     ) -> Result<Found, Error> {
         match self {
             Self::Jpeg { file, .. } => {
-                let bytes = crate::read_bounded_file(file).map_err(|error| {
-                    if error.kind == ErrorKind::FileAccess {
+                // The whole file, within the limit an original of its kind has.
+                let read = match file {
+                    FileBytes::Disk(file) => {
+                        crate::read_bounded_file(file).map_err(ReadFailure::File)
+                    }
+                    FileBytes::Device(source) => source.read_all(),
+                };
+                let bytes = read.map_err(|failure| match failure {
+                    ReadFailure::File(error) if error.kind == ErrorKind::FileAccess => {
                         Error::source_unavailable(format!(
                             "{} cannot be read: {}",
                             record.path, error.detail
                         ))
-                    } else {
-                        error
                     }
+                    ReadFailure::File(error) => error,
+                    ReadFailure::Device(_) if control.is_cancelled() => control.cancelled_error(),
+                    ReadFailure::Device(error) => Error::source_unavailable(format!(
+                        "{} cannot be read: {error}",
+                        record.path
+                    )),
                 })?;
                 let orientation = jpeg_orientation(&bytes);
                 decode_jpeg(&bytes, side, control)
@@ -377,6 +407,29 @@ impl FileImages {
     }
 }
 
+/// The thumbnail stage of a device file's grid tier from the thumbnail its device keeps of it, an
+/// encoded picture: fitted within [`FILE_GRID_SIDE`], turned upright by `orientation`, origin
+/// `exif-thumbnail`. One that does not decode is no stage, not a failure; a cancellation stops the
+/// task.
+pub(crate) fn device_thumbnail(
+    jpeg: &[u8],
+    orientation: u8,
+    control: &JobControl,
+) -> Result<Option<Made>, Error> {
+    match decode_jpeg(jpeg, FILE_GRID_SIDE, control).and_then(|pixels| {
+        finish(
+            pixels,
+            FILE_GRID_SIDE,
+            orientation,
+            PreviewOrigin::ExifThumbnail,
+            control,
+        )
+    }) {
+        Ok(made) => Ok(Some(made)),
+        Err(error) => stop_on(error).map(|()| None),
+    }
+}
+
 /// Stop the task on what reading the file or the task's control says — the file gone or changed,
 /// a cancellation — and go on past anything else, which only says this image is not usable.
 fn stop_on(error: Error) -> Result<(), Error> {
@@ -417,6 +470,8 @@ fn unavailable(record: &FileRecord, kind: std::io::ErrorKind) -> Error {
 fn raw_failure(record: &FileRecord, error: RawError, control: &JobControl) -> Error {
     match error {
         RawError::Cancelled => control.cancelled_error(),
+        // A device read stopped by the task's cancellation reports as a failed read.
+        RawError::Io { .. } if control.is_cancelled() => control.cancelled_error(),
         RawError::Io { .. } => {
             Error::source_unavailable(format!("{} cannot be read: {error}", record.path))
         }
@@ -425,7 +480,7 @@ fn raw_failure(record: &FileRecord, error: RawError, control: &JobControl) -> Er
 }
 
 /// Fill `buf` from `offset` of `file`.
-fn read_exact_at(file: &File, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
+fn read_exact_at(file: &FileBytes, offset: u64, buf: &mut [u8]) -> std::io::Result<()> {
     let mut filled = 0;
     while filled < buf.len() {
         match RandomAccess::read_at(file, offset + filled as u64, &mut buf[filled..])? {
