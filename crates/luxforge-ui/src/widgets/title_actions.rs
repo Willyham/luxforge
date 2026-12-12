@@ -74,6 +74,9 @@ pub enum DevelopButtonModel {
     Ready { picks: usize },
     /// Developing: `Developing 7 of 18` on the Control surface with a bar filled `done / total`.
     Busy { done: usize, total: usize },
+    /// Copying picks into the originals folder as a Develop brings them in: `Copying 3 of 18`,
+    /// drawn as [`Self::Busy`] is, its bar filled `done / total` of the copies.
+    Copying { done: usize, total: usize },
 }
 
 /// Renders Develop N. `on_press` is sent while it is ready with picks, and while it is busy (to
@@ -111,27 +114,29 @@ pub fn develop_button<'a, M: Clone + 'a>(
         .on_press_maybe(on_press),
         // The busy button is at least [`theme::DEVELOP_BUSY_MIN_WIDTH`] wide, its content at the
         // left: a zero-height strut under the line sets the floor.
-        DevelopButtonModel::Busy { done, total } => button(column![
-            Row::new()
-                .push(label(Token::Text))
-                .push(
-                    container(work_bar(
-                        develop_fraction(done, total),
-                        theme::WORK_BAR_HEIGHT,
+        DevelopButtonModel::Busy { done, total } | DevelopButtonModel::Copying { done, total } => {
+            button(column![
+                Row::new()
+                    .push(label(Token::Text))
+                    .push(
+                        container(work_bar(
+                            develop_fraction(done, total),
+                            theme::WORK_BAR_HEIGHT,
+                        ))
+                        .width(Length::Fixed(theme::DEVELOP_BUSY_BAR_WIDTH)),
+                    )
+                    .spacing(theme::DEVELOP_BUSY_SPACING)
+                    .align_y(Alignment::Center)
+                    .height(Length::Fixed(theme::DEVELOP_HEIGHT)),
+                Space::new()
+                    .width(Length::Fixed(
+                        theme::DEVELOP_BUSY_MIN_WIDTH - 2.0 * theme::DEVELOP_PADDING
                     ))
-                    .width(Length::Fixed(theme::DEVELOP_BUSY_BAR_WIDTH)),
-                )
-                .spacing(theme::DEVELOP_BUSY_SPACING)
-                .align_y(Alignment::Center)
-                .height(Length::Fixed(theme::DEVELOP_HEIGHT)),
-            Space::new()
-                .width(Length::Fixed(
-                    theme::DEVELOP_BUSY_MIN_WIDTH - 2.0 * theme::DEVELOP_PADDING
-                ))
-                .height(Length::Fixed(0.0)),
-        ])
-        .style(theme::develop_busy)
-        .on_press_maybe(on_press),
+                    .height(Length::Fixed(0.0)),
+            ])
+            .style(theme::develop_busy)
+            .on_press_maybe(on_press)
+        }
     };
     control
         .padding([0.0, theme::DEVELOP_PADDING])
@@ -149,6 +154,9 @@ pub(crate) fn develop_label(model: &DevelopButtonModel) -> String {
             group_digits(done),
             group_digits(total)
         ),
+        DevelopButtonModel::Copying { done, total } => {
+            format!("Copying {} of {}", group_digits(done), group_digits(total))
+        }
     }
 }
 
@@ -206,6 +214,10 @@ mod tests {
         assert_eq!(
             develop_label(&DevelopButtonModel::Busy { done: 7, total: 18 }),
             "Developing 7 of 18"
+        );
+        assert_eq!(
+            develop_label(&DevelopButtonModel::Copying { done: 3, total: 18 }),
+            "Copying 3 of 18"
         );
     }
 

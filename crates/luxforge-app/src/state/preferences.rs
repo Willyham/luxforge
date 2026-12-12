@@ -128,13 +128,17 @@ preferences! {
     /// Where Develop was left: the Develop folder and the photograph open there, with their
     /// catalog's identity, which a launch over that catalog opens again; `None` before any.
     develop_last: Option<DevelopLastPreference>,
+    /// The folder a Develop copies picks from cameras and cards into, as `preferences.read`
+    /// answers it: the person's choice, else the Pictures folder's Luxforge folder, or `None` when
+    /// the host knows neither. A change of `Some(None)` resets it to the default.
+    originals_folder: Option<PathBuf>,
 }
 
 /// The fields whose change `preferences.set` announces in the event log: the ones a General row
 /// shows, the theme the Appearance tab chooses and whether it follows Omarchy's, the Updates
 /// group's two switches and the move question's Don't ask again. The rest are the desktop's own
 /// bookkeeping and announce nothing.
-pub(crate) const ANNOUNCED: [&str; 12] = [
+pub(crate) const ANNOUNCED: [&str; 13] = [
     "auto_collapse_history",
     "auto_lens_profile",
     "raw_look",
@@ -142,6 +146,7 @@ pub(crate) const ANNOUNCED: [&str; 12] = [
     "canvas_background",
     "interface_size",
     "catalog",
+    "originals_folder",
     "theme",
     "theme_follows_omarchy",
     "update_checks",
@@ -182,6 +187,10 @@ pub(crate) struct PreferenceWriter {
     /// The catalog this launch opened and why, which the Catalog row shows beside the stored
     /// location.
     pub(crate) catalog: LaunchCatalog,
+    /// The originals folder the core uses when the person chose none — the Pictures folder's
+    /// Luxforge folder, as the launch gave the core its Pictures folder — or `None` when it has
+    /// none. The originals row offers Use Default only while another folder is shown.
+    pub(crate) originals_default: Option<PathBuf>,
     /// The one `preferences.read` in flight for another client's change, and one more wanted
     /// behind it when a further change arrived meanwhile.
     pub(crate) reading: Coalesce<()>,
@@ -339,6 +348,7 @@ pub(crate) enum GeneralPreference {
     CanvasBackground,
     InterfaceSize,
     Catalog,
+    OriginalsFolder,
 }
 
 /// What a General row's description says under Auto collapse history's title.
@@ -375,6 +385,14 @@ pub(crate) const CATALOG_DESCRIPTION: &str = "Luxforge opens the catalog in this
      one if there is none; the current catalog stays where it is.";
 
 pub(crate) use luxforge_core::preferences::CATALOG_FILE;
+
+/// What the originals folder row says under its title.
+pub(crate) const ORIGINALS_DESCRIPTION: &str = "Develop copies picks from a camera or card into a \
+     dated folder here, and the catalog uses the copies; the card is left as it is. Changing it \
+     moves nothing.";
+
+/// What the originals folder row shows when there is no folder to copy into.
+pub(crate) const ORIGINALS_NONE: &str = "No folder chosen";
 
 /// What took precedence over the stored catalog location for this launch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -474,7 +492,7 @@ impl LaunchCatalog {
 }
 
 impl GeneralPreference {
-    pub(crate) const ALL: [Self; 7] = [
+    pub(crate) const ALL: [Self; 8] = [
         Self::AutoCollapseHistory,
         Self::AutoLensProfile,
         Self::RawLook,
@@ -482,6 +500,7 @@ impl GeneralPreference {
         Self::CanvasBackground,
         Self::InterfaceSize,
         Self::Catalog,
+        Self::OriginalsFolder,
     ];
 
     /// The `preferences.set` field the row writes, which an evidence step and a frame's state use
@@ -495,6 +514,7 @@ impl GeneralPreference {
             Self::CanvasBackground => "canvas_background",
             Self::InterfaceSize => "interface_size",
             Self::Catalog => "catalog",
+            Self::OriginalsFolder => "originals_folder",
         }
     }
 
@@ -512,6 +532,7 @@ impl GeneralPreference {
             Self::CanvasBackground => "Canvas background",
             Self::InterfaceSize => "Interface size",
             Self::Catalog => "Catalog",
+            Self::OriginalsFolder => "Copy photographs from cameras and cards to",
         }
     }
 
@@ -524,11 +545,18 @@ impl GeneralPreference {
             Self::CanvasBackground => CANVAS_BACKGROUND_DESCRIPTION,
             Self::InterfaceSize => INTERFACE_SIZE_DESCRIPTION,
             Self::Catalog => CATALOG_DESCRIPTION,
+            Self::OriginalsFolder => ORIGINALS_DESCRIPTION,
         }
     }
 
-    /// The control the row draws for `preferences`, with the catalog this launch opened.
-    fn control(self, preferences: &Preferences, catalog: &LaunchCatalog) -> GeneralControl {
+    /// The control the row draws for `preferences`, with the catalog this launch opened and the
+    /// originals folder's default.
+    fn control(
+        self,
+        preferences: &Preferences,
+        catalog: &LaunchCatalog,
+        originals_default: Option<&Path>,
+    ) -> GeneralControl {
         match self {
             Self::AutoCollapseHistory => GeneralControl::Toggle(preferences.auto_collapse_history),
             Self::AutoLensProfile => GeneralControl::Toggle(preferences.auto_lens_profile),
@@ -578,6 +606,14 @@ impl GeneralPreference {
                 stored: preferences.catalog.clone(),
                 notes: catalog.notes(preferences.catalog.as_deref()),
             },
+            // A reset not yet answered holds no folder: the default is what it will answer.
+            Self::OriginalsFolder => GeneralControl::Originals {
+                folder: preferences
+                    .originals_folder
+                    .clone()
+                    .or_else(|| originals_default.map(Path::to_path_buf)),
+                default: originals_default.map(Path::to_path_buf),
+            },
         }
     }
 
@@ -617,6 +653,16 @@ impl GeneralPreference {
                 catalog: Some(None),
                 ..PreferenceChange::default()
             },
+            (Self::OriginalsFolder, GeneralValue::Folder(folder)) if folder.is_absolute() => {
+                PreferenceChange {
+                    originals_folder: Some(Some(folder)),
+                    ..PreferenceChange::default()
+                }
+            }
+            (Self::OriginalsFolder, GeneralValue::UseDefault) => PreferenceChange {
+                originals_folder: Some(None),
+                ..PreferenceChange::default()
+            },
             _ => return None,
         };
         Some(change)
@@ -640,6 +686,12 @@ pub(crate) enum GeneralControl {
         path: PathBuf,
         stored: Option<PathBuf>,
         notes: Vec<String>,
+    },
+    /// The originals folder: the folder copies go into, or none, and the default it returns to,
+    /// which Use Default offers while another folder is shown.
+    Originals {
+        folder: Option<PathBuf>,
+        default: Option<PathBuf>,
     },
 }
 
@@ -675,6 +727,24 @@ impl GeneralControl {
                 }
                 _ => None,
             },
+            Self::Originals { .. } => match value {
+                Value::Null => Some(GeneralValue::UseDefault),
+                Value::String(path) => {
+                    let path = Path::new(path);
+                    path.is_absolute()
+                        .then(|| GeneralValue::Folder(path.to_path_buf()))
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// Whether the control offers Use Default: it shows a folder other than the default.
+    pub(crate) fn offers_default(&self) -> bool {
+        match self {
+            Self::Catalog { stored, .. } => stored.is_some(),
+            Self::Originals { folder, default } => folder.is_some() && folder != default,
+            _ => false,
         }
     }
 
@@ -689,6 +759,10 @@ impl GeneralControl {
                 stored.as_deref() == Some(folder.join(CATALOG_FILE).as_path())
             }
             (Self::Catalog { stored, .. }, GeneralValue::UseDefault) => stored.is_none(),
+            (Self::Originals { folder, .. }, GeneralValue::Folder(chosen)) => {
+                folder.as_ref() == Some(&chosen)
+            }
+            (Self::Originals { .. }, GeneralValue::UseDefault) => !self.offers_default(),
             _ => false,
         }
     }
@@ -705,6 +779,9 @@ impl GeneralControl {
             Self::Catalog { stored, .. } => stored
                 .as_deref()
                 .map_or(Value::Null, |path| Value::from(path.to_string_lossy())),
+            Self::Originals { folder, .. } => folder
+                .as_deref()
+                .map_or(Value::Null, |path| Value::from(path.to_string_lossy())),
         }
     }
 }
@@ -717,7 +794,8 @@ pub(crate) enum GeneralValue {
     Choice(usize),
     /// Choose Folder…: open the native folder dialog, which answers with [`Self::Folder`].
     ChooseFolder,
-    /// A folder chosen for the catalog, which stores `<folder>/catalog.sqlite`.
+    /// A folder chosen: for the catalog, which stores `<folder>/catalog.sqlite`, or the originals
+    /// folder itself.
     Folder(PathBuf),
     /// Use Default: remove the stored location.
     UseDefault,
@@ -741,7 +819,11 @@ pub(crate) fn general_rows(writer: &PreferenceWriter) -> Vec<GeneralRow> {
         .into_iter()
         .map(|preference| GeneralRow {
             preference,
-            control: preference.control(&preferences, &writer.catalog),
+            control: preference.control(
+                &preferences,
+                &writer.catalog,
+                writer.originals_default.as_deref(),
+            ),
             saving: writer.saving(preference.field()),
         })
         .collect()
@@ -776,7 +858,8 @@ mod tests {
             "update_install_automatically": false,
             "update_ask_to_move": true,
             "select_introduction_seen": false,
-            "develop_last": null
+            "develop_last": null,
+            "originals_folder": null
         }))
         .unwrap()
     }
@@ -895,7 +978,8 @@ mod tests {
                 "mask_overlay_colour",
                 "canvas_background",
                 "interface_size",
-                "catalog"
+                "catalog",
+                "originals_folder"
             ]
         );
         assert_eq!(rows[0].preference.title(), "Auto collapse history");

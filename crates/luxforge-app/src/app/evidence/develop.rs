@@ -95,6 +95,20 @@ impl Editor {
                 self.capture_next_frame();
                 task
             }
+            DevelopStep::Leave(leave) => {
+                let offered = self
+                    .workspace
+                    .develop
+                    .confirm
+                    .as_ref()
+                    .is_some_and(|confirm| confirm.leave.is_some());
+                if !offered {
+                    return self.fail_step("the confirmation offers no Leave them on the card");
+                }
+                let task = self.update(develop(DevelopMessage::Leave(leave)));
+                self.capture_next_frame();
+                task
+            }
             DevelopStep::Confirm => {
                 if self.develop.state.confirm.is_none() {
                     return self.fail_step("the confirmation is not open");

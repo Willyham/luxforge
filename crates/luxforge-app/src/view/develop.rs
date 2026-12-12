@@ -49,6 +49,9 @@ fn develop(message: DevelopMessage) -> Message {
 /// Develop N for `picks` picks: busy with the Develop's progress while one runs, and otherwise
 /// ready, opening the confirmation or, while it is open, closing it.
 pub(crate) fn develop_n<'a>(picks: u32, model: &DevelopModel) -> Element<'a, Message> {
+    if let Some((done, total)) = model.copying {
+        return develop_button(&DevelopButtonModel::Copying { done, total }, None);
+    }
     if let Some((done, total)) = model.busy {
         return develop_button(&DevelopButtonModel::Busy { done, total }, None);
     }
@@ -93,7 +96,7 @@ pub(crate) fn confirmation(model: &ConfirmModel) -> Element<'_, Message> {
     for (index, event) in model.events.iter().enumerate() {
         body = body.push(event_row(index, event));
     }
-    if !model.notes.is_empty() || model.copies.is_some() {
+    if !model.notes.is_empty() || model.copies.is_some() || model.leave.is_some() {
         let mut notes = Column::new().spacing(6.0).push(rule());
         for note in &model.notes {
             notes = notes.push(
@@ -102,6 +105,17 @@ pub(crate) fn confirmation(model: &ConfirmModel) -> Element<'_, Message> {
                     .style(theme::ink(Token::TextSecondary))
                     .width(Length::Fill),
             );
+        }
+        if let Some(leave) = model.leave {
+            notes = notes.push(compact_toggle(
+                &ToggleModel {
+                    label: model.leave_label.clone(),
+                    on: leave,
+                    enabled: true,
+                },
+                None,
+                |leave| develop(DevelopMessage::Leave(leave)),
+            ));
         }
         if let Some(used) = model.copies {
             notes = notes.push(compact_toggle(
@@ -120,7 +134,7 @@ pub(crate) fn confirmation(model: &ConfirmModel) -> Element<'_, Message> {
         Some(reason) => text(reason.clone())
             .size(theme::SIZE_CAPTION)
             .color(theme::CLIPPING_HIGHLIGHT),
-        None => text("The files stay where they are.")
+        None => text(model.footnote.clone())
             .size(theme::SIZE_CAPTION)
             .style(theme::ink(Token::TextTertiary)),
     };
@@ -343,15 +357,23 @@ mod tests {
             heading: "Into catalog folders".into(),
             events: vec![event(true, false), event(false, true)],
             notes: vec!["12 picks are on NIKON Z 8.".into()],
+            leave: Some(false),
+            leave_label: "Leave them on the card".into(),
             copies: Some(true),
+            footnote: "Nothing on the card changes.".into(),
             refusal: Some("Name the place".into()),
         };
         let _ = confirmation(&model);
-        for busy in [None, Some((7, 18))] {
+        for (busy, copying) in [
+            (None, None),
+            (Some((7, 18)), None),
+            (Some((7, 18)), Some((3, 18))),
+        ] {
             let _ = develop_n(
                 18,
                 &DevelopModel {
                     busy,
+                    copying,
                     confirm: Some(model.clone()),
                     ..DevelopModel::default()
                 },

@@ -900,6 +900,13 @@ impl Editor {
         // The Catalog row shows the catalog this launch opened, and a stored location whose folder
         // was missing says so here too.
         editor.preferences.catalog = config.launch_catalog.take().unwrap_or_default();
+        // The originals folder's default, as the launch gave the core its Pictures folder: none
+        // for an evidence run, which never copies into the person's Pictures folder.
+        editor.preferences.originals_default = match editor.evidence {
+            Some(_) => None,
+            None => luxforge_core::capabilities::host::user_pictures_dir()
+                .map(|pictures| pictures.join("Luxforge")),
+        };
         if let Some(note) = editor.preferences.catalog.missing_note() {
             editor.status.text = note;
         }

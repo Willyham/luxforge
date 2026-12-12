@@ -4,10 +4,12 @@
 //! - **Develop N.** The title bar's Develop N or `Cmd+Return`, over a view of files with picks,
 //!   reads `pick.plan` of the picks in view and `folder.list` in one owner task, and opens the
 //!   confirmation under the button: each event's catalog folder, as the plan proposes it, its name
-//!   selected for typing, or an existing one, and what happens to picks on a card. Escape closes it
-//!   and nothing is sent. Develop (Return) sends one `pick.develop {into, mutation, use_copies?,
-//!   confirm_removable?}`, the request an agent sends for the same choice, of the picks in view. Its
-//!   job progresses on the activity board; its end is heard through the owner's own answer that the
+//!   selected for typing, or an existing one, and what happens to picks on a card or camera: copied
+//!   into the originals folder by default, or, with Leave them on the card, developed where they
+//!   are. Escape closes it and nothing is sent. Develop (Return) sends one `pick.develop {into,
+//!   mutation, use_copies?, copy_to_originals?, confirm_removable?}`, the request an agent sends for
+//!   the same choice, of the picks in view. Its job progresses on the activity board, Develop N
+//!   reading "Copying k of n" while the job's phase is copying; its end is heard through the owner's own answer that the
 //!   job ended ([`OwnerHandle::wait_source`], which answers for the library lane's jobs too), never
 //!   a timer, and its record read with `job.read`. Then Develop opens on the first photograph it
 //!   developed, and the deepest catalog folder holding every folder its choices named
@@ -493,6 +495,11 @@ impl Editor {
                     confirm.use_copies = used;
                 }
             }
+            DevelopMessage::Leave(leave) => {
+                if let Some(confirm) = &mut self.develop.state.confirm {
+                    confirm.leave = leave && confirm.leave_offered();
+                }
+            }
             DevelopMessage::Confirm => return self.develop_confirm(),
             DevelopMessage::Cancel => {
                 if self.develop.state.confirm.take().is_some() || self.develop.state.planning {
@@ -754,12 +761,8 @@ impl Editor {
                 return Task::none();
             }
             _ => {
-                let reason = record["error"]["message"]
-                    .as_str()
-                    .unwrap_or("the job failed");
-                self.status.text = format!(
-                    "Develop failed: {reason} \u{b7} what it committed stays in the catalog"
-                );
+                self.status.text =
+                    state::develop::failed_sentence(&record, self.select.state.home.as_deref());
                 return Task::none();
             }
         }
@@ -1613,6 +1616,7 @@ impl Editor {
                     "days": choice.days,
                 })).collect::<Vec<_>>(),
                 "use_copies": confirmation.use_copies,
+                "leave": confirmation.leave,
                 "menu": confirmation.menu,
                 "params": develop_params(confirmation, &luxforge_core::MutationRequest {
                     request_id: "shown".into(),
@@ -1631,7 +1635,10 @@ impl Editor {
                         "menu": row.menu.as_ref().map(|menu| menu.iter().map(|(_, label)| label).collect::<Vec<_>>()),
                     })).collect::<Vec<_>>(),
                     "notes": confirm.notes,
+                    "leave": confirm.leave,
+                    "leave_label": confirm.leave_label,
                     "copies": confirm.copies,
+                    "footnote": confirm.footnote,
                     "refusal": confirm.refusal,
                 })),
             })
@@ -1662,6 +1669,7 @@ impl Editor {
             "confirm": confirm,
             "developing": state.developing.as_ref().map(|developing| json!({"job": developing.job, "total": developing.total})),
             "busy": model.busy,
+            "copying": model.copying,
             "last": {
                 "request": self.develop.last.request,
                 "answer": self.develop.last.answer,

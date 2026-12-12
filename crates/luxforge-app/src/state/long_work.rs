@@ -29,7 +29,9 @@ use crate::state::select::{Shown, shown_path, thousands};
 use luxforge_core::{
     ActivitySnapshot,
     activity::{ActiveActivity, ActivityEntry, Outcome, RecentActivity},
-    catalog_types::jobs::{BATCH_EXPORT, BATCH_SETTINGS, CatalogJob, INDEX_REFRESH, catalog_job},
+    catalog_types::jobs::{
+        BATCH_EXPORT, BATCH_SETTINGS, CatalogJob, DEVELOP_PICKS, INDEX_REFRESH, catalog_job,
+    },
 };
 use serde_json::Value;
 use std::{collections::VecDeque, path::Path};
@@ -192,7 +194,7 @@ pub(crate) fn model(
         .collect();
     let busiest = shown.first().map(|job| BusiestJob {
         job_id: job.entry.job_id.clone().unwrap_or_default(),
-        label: work_label(&job.entry, home),
+        label: copying_label(&job.entry).unwrap_or_else(|| work_label(&job.entry, home)),
         fraction: fraction(&job.entry),
         jobs: u32::try_from(shown.len()).unwrap_or(u32::MAX),
     });
@@ -243,6 +245,15 @@ pub(crate) fn work_info(job: &ActiveActivity, rates: &Rates) -> Option<WorkInfo>
         count: count(&job.entry),
         estimate: rates.remaining_ms(job.entry.id).map(format_remaining),
     })
+}
+
+/// What the status bar says of a Develop while it copies picks into the originals folder: the
+/// job's own words, "Copying 3 of 18".
+fn copying_label(entry: &ActivityEntry) -> Option<String> {
+    (entry.kind == DEVELOP_PICKS.activity
+        && entry.phase.as_deref() == Some(crate::state::develop::COPYING_PHASE))
+    .then(|| count(entry))
+    .flatten()
 }
 
 /// The work's own count, as it words it.
