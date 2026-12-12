@@ -17,6 +17,7 @@ pub mod catalog_types;
 /// linear algebra and the Planckian locus, shared by every renderer and colour module.
 pub mod colour;
 mod cpu_proxy;
+mod device_reads;
 mod draft;
 mod editor;
 mod error;

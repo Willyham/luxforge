@@ -21,6 +21,7 @@ use crate::{
         ConnectedDevice, ConnectedKind, DeviceEntry, DeviceList, DeviceState, HiddenItems,
         IndexSource, JobStarted, Volume, VolumeId, device_volume,
     },
+    device_reads::DeviceReads,
     editor::now_ms,
     index::{
         database,
@@ -29,7 +30,10 @@ use crate::{
 };
 use luxforge_devices::{DeviceInfo, DeviceKind};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 /// The bodies `device.list` names for one device.
 const MAX_DEVICE_CAMERAS: usize = 16;
@@ -47,6 +51,8 @@ pub(super) struct Connected {
     failed: HashSet<VolumeId>,
     /// The calls waiting for the first report.
     pub(super) waiting: Vec<OwnerCall>,
+    /// The devices' read queues and spool, made when first wanted while the flag is on.
+    reads: Option<Arc<DeviceReads>>,
 }
 
 impl Connected {
@@ -78,18 +84,31 @@ impl Connected {
     }
 }
 
-/// Follow the connected devices when the flag is on, handing the lane the port once: whether the
-/// flag is on.
-pub(super) fn follow(owner: &mut Owner) -> bool {
+/// The connected devices' read queues and spool, which the index lane and the preview lane's
+/// workers read device files through: none while the flag is off, so the host's port is not asked
+/// for. Making them asks the port for nothing and touches no file.
+pub(in crate::api::owner) fn reads(owner: &mut Owner) -> Option<Arc<DeviceReads>> {
     if !owner.host.devices_on() {
-        return false;
+        return None;
     }
+    if owner.catalog.files.devices.reads.is_none() {
+        let reads = DeviceReads::new(owner.host.device_port(), owner.service.index_dir());
+        owner.catalog.files.devices.reads = Some(reads);
+    }
+    owner.catalog.files.devices.reads.clone()
+}
+
+/// Follow the connected devices when the flag is on, handing the lane their read queues once:
+/// whether the flag is on.
+pub(super) fn follow(owner: &mut Owner) -> bool {
+    let Some(reads) = reads(owner) else {
+        return false;
+    };
     if !owner.catalog.files.devices.asked {
         owner.catalog.files.devices.asked = true;
-        let port = owner.host.device_port();
         // Ahead of the listings that wait: it is a moment's work, and calls wait for it.
         owner.catalog.files.waiting.push_front(Queued {
-            task: Task::Devices(port),
+            task: Task::Devices(reads),
             origin: unrequested(),
         });
         super::dispatch(owner);

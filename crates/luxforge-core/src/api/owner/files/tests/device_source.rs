@@ -31,15 +31,15 @@ use std::{
 };
 
 /// A catalog in a scratch directory whose host has `port` for its connected devices.
-struct Fixture {
-    dir: PathBuf,
+pub(super) struct Fixture {
+    pub(super) dir: PathBuf,
     catalog: PathBuf,
     owner: Option<(OwnerHandle, JoinHandle<()>)>,
-    client: ClientId,
+    pub(super) client: ClientId,
 }
 
 impl Fixture {
-    fn new(name: &str, port: Arc<dyn DevicePort>) -> Self {
+    pub(super) fn new(name: &str, port: Arc<dyn DevicePort>) -> Self {
         let dir = luxforge_testbase::paths::temp_dir(&format!("device-source-{name}"))
             .canonicalize()
             .unwrap();
@@ -63,21 +63,21 @@ impl Fixture {
         }
     }
 
-    fn owner(&self) -> &OwnerHandle {
+    pub(super) fn owner(&self) -> &OwnerHandle {
         &self.owner.as_ref().unwrap().0
     }
 
-    fn ok(&self, method: &str, params: Value) -> Value {
+    pub(super) fn ok(&self, method: &str, params: Value) -> Value {
         ok(self.owner(), self.client, method, params)
     }
 
     /// Turn connected devices on.
-    fn turn_on(&self) {
+    pub(super) fn turn_on(&self) {
         self.ok("flags.set", json!({"flag": SOURCES_DEVICES, "value": true}));
     }
 
     /// `device.list`'s entry for the device `id`, once `ready` holds of it.
-    fn device(&self, id: &str, what: &str, ready: impl Fn(&Value) -> bool) -> Value {
+    pub(super) fn device(&self, id: &str, what: &str, ready: impl Fn(&Value) -> bool) -> Value {
         wait_for(what, || {
             let list = self.ok("device.list", json!({}));
             list["devices"]
@@ -90,14 +90,14 @@ impl Fixture {
     }
 
     /// The device `id` once nothing lists it: connected, unlocked and listed.
-    fn listed(&self, id: &str) -> Value {
+    pub(super) fn listed(&self, id: &str) -> Value {
         self.device(id, "the device to be listed", |entry| {
             entry["state"] == "ready"
         })
     }
 
     /// Every row of the index, in name order.
-    fn records(&self) -> Vec<(FileId, FileRecord)> {
+    pub(super) fn records(&self) -> Vec<(FileId, FileRecord)> {
         let connection = database::connect_at(&crate::index::index_dir(&self.catalog)).unwrap();
         let ids: Vec<i64> = connection
             .prepare("SELECT id FROM files ORDER BY name, path")
@@ -208,7 +208,7 @@ const UNLISTED: [&str; 3] = [
     ".Trashes/DSC_0009.JPG",
 ];
 
-fn ago(seconds: u64) -> SystemTime {
+pub(super) fn ago(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000 - seconds)
 }
 
@@ -225,7 +225,7 @@ fn camera(name: &str) -> ScriptedDevice {
 }
 
 /// The identity `device.list` gives the scripted device `id`.
-fn volume(id: &DeviceId) -> String {
+pub(super) fn volume(id: &DeviceId) -> String {
     device_volume(id.as_str()).to_string()
 }
 
@@ -440,14 +440,25 @@ fn device_source_reconnecting_reads_no_unchanged_header_and_keeps_picks() {
     let (summary, _) = fixture.view(source.clone());
     assert_eq!(summary["count"], summary["unavailable"], "{summary}");
 
-    // Connected again: only the headers that were never read are read.
+    // Connected again: only the headers that were never read are read. The view open on the
+    // device asks for its cells' previews too, which read the device in their own right, so
+    // the listing's own report says what it read.
     devices.clear_requests();
+    gate.shut();
     devices.connect(camera("Z 6"));
+    fixture.device(&device_id, "the device's listing to start again", |entry| {
+        entry["state"] == "listing"
+    });
+    let joined = fixture.ok("index.refresh", json!({"source": source}));
+    assert_eq!(joined["deduplicated"], true, "{joined}");
+    gate.open();
+    let job = finished(fixture.owner(), fixture.client, &joined["job_id"]);
+    assert_eq!(job["status"], "ready", "{job}");
+    assert_eq!(job["result"]["headers_read"], unread.len(), "{job}");
     fixture.listed(&device_id);
     assert_eq!(fixture.offline(&device_id), Some(false));
-    let mut read = read_paths(&devices.requests());
-    read.sort();
-    assert_eq!(read, unread);
+    let read = read_paths(&devices.requests());
+    assert!(unread.iter().all(|path| read.contains(path)), "{read:?}");
     let complete = fixture.records();
     assert_eq!(
         complete.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
@@ -543,25 +554,40 @@ fn device_source_locator_never_reaches_a_filesystem_open() {
         crate::ErrorKind::SourceUnavailable
     );
 
-    // What opens files is refused the device file before any open.
+    // The preview lane reads a device file through its device, never as a path: no file is at
+    // a locator's stored form, so a preview made is one the device's bytes made. The camera's
+    // own JPEGs here are headers without a picture, so the plain one is read.
+    let (plain, plain_record) = records
+        .iter()
+        .find(|(_, record)| record.name == "plain.jpg")
+        .unwrap();
     devices.clear_requests();
     let preview = fixture.ok(
         "preview.read",
-        json!({"item": {"kind": "file", "file_id": file.0}, "tier": "loupe"}),
+        json!({"item": {"kind": "file", "file_id": plain.0}, "tier": "loupe"}),
     );
     let job = finished(fixture.owner(), fixture.client, &preview["job_id"]);
-    assert_eq!(job["status"], "failed", "{job}");
-    assert_eq!(job["error"]["code"], "source-unavailable", "{job}");
-    let (code, message) = refused(
-        fixture.owner(),
-        fixture.client,
+    assert_eq!(job["status"], "ready", "{job}");
+    let region = fixture.ok(
         "preview.region",
         json!({
-            "item": {"kind": "file", "file_id": file.0},
+            "item": {"kind": "file", "file_id": plain.0},
             "rect": {"x": 0, "y": 0, "width": 16, "height": 16},
         }),
     );
-    assert_eq!(code, "source-unavailable", "{message}");
+    let job = finished(fixture.owner(), fixture.client, &region["job_id"]);
+    assert_eq!(job["status"], "ready", "{job}");
+    let object = plain_record.path.device().unwrap().object();
+    let requests = devices.requests();
+    assert!(!requests.is_empty());
+    assert!(
+        requests.iter().all(|(_, request)| matches!(
+            request,
+            ScriptedRequest::Read { path, .. } if path == object
+        )),
+        "{requests:?}"
+    );
+    devices.clear_requests();
 
     // A pick on it lives in the catalog's own columns, by its locator; Develop refuses it whole.
     fixture.ok(
@@ -588,7 +614,7 @@ fn device_source_locator_never_reaches_a_filesystem_open() {
         json!({"targets": {"kind": "files", "file_ids": [file.0]}}),
     );
     assert_eq!(code, "not-ready", "{message}");
-    // Nothing above asked the device for anything either.
+    // Neither the pick nor its plan asked the device for anything.
     assert_eq!(devices.requests(), []);
 
     // The catalog, once its owner has let it go.

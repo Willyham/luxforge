@@ -158,7 +158,7 @@ pub(crate) enum Work {
     Watch(Vec<RootPlan>),
     /// Follow the connected devices of this port from now on, and report them. The owner sends it
     /// once, and only while connected devices are turned on.
-    Devices(Arc<dyn luxforge_devices::DevicePort>),
+    Devices(Arc<crate::device_reads::DeviceReads>),
 }
 
 /// An `index.refresh` job as the lane runs it.
@@ -587,7 +587,7 @@ impl Coordinator {
                     devices,
                     ..
                 } = self;
-                let port = devices.as_ref().map(|devices| devices.port.clone());
+                let reads = devices.as_ref().map(|devices| devices.reads.clone());
                 let (result, revision) = match open(config, connection) {
                     Ok(connection) => {
                         let mut run = Run::new(
@@ -608,7 +608,7 @@ impl Coordinator {
                                 &refresh.roots,
                                 &mounts,
                                 refresh.strict,
-                                refresh.device.as_ref().map(|plan| (plan, port.as_ref())),
+                                refresh.device.as_ref().map(|plan| (plan, reads.as_ref())),
                             )
                         }))
                         .unwrap_or_else(|_| {
@@ -654,9 +654,9 @@ impl Coordinator {
                 }
                 (self.config.post)(LaneEvent::Watched);
             }
-            Work::Devices(port) => {
+            Work::Devices(reads) => {
                 if self.devices.is_none() {
-                    self.devices = Devices::watch(port, self.wake.clone()).ok();
+                    self.devices = Devices::watch(reads, self.wake.clone()).ok();
                     // The first report is owed as soon as the port is followed, before the owner
                     // hears the work ended: it tells a port that reported from one that could
                     // not be followed.
@@ -1178,7 +1178,7 @@ impl Run<'_> {
         roots: &[RootPlan],
         mounts: &[PlatformMount],
         strict: bool,
-        device: Option<(&DevicePlan, Option<&Arc<dyn luxforge_devices::DevicePort>>)>,
+        device: Option<(&DevicePlan, Option<&Arc<crate::device_reads::DeviceReads>>)>,
     ) -> Result<IndexReport, Error> {
         let mut outcome = Ok(());
         for root in roots {
@@ -1187,9 +1187,9 @@ impl Run<'_> {
                 break;
             }
         }
-        if let (Ok(()), Some((plan, port))) = (&outcome, device) {
-            outcome = match port {
-                Some(port) => self.device(plan, port),
+        if let (Ok(()), Some((plan, reads))) = (&outcome, device) {
+            outcome = match reads {
+                Some(reads) => self.device(plan, reads),
                 None => Err(Error::not_ready("connected devices are not followed")),
             };
         }

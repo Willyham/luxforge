@@ -247,18 +247,6 @@ pub struct IndexReport {
     /// The connected device listed, when the job lists one; `roots` then names no folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<VolumeId>,
-    /// Files listed whose headers were not read and stay pending, and why: a device that does
-    /// not read parts of files.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub headers_pending: Option<HeadersPending>,
-}
-
-/// Headers a listing left unread ([`IndexReport::headers_pending`]).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct HeadersPending {
-    pub count: u32,
-    pub reason: String,
 }
 
 /// What `index.refresh` lists again: one indexed folder, a card, any folder being browsed, every
