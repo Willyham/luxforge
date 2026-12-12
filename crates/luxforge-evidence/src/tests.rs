@@ -1428,6 +1428,38 @@ fn every_select_step_round_trips_and_a_malformed_one_is_refused() {
 }
 
 #[test]
+fn connected_camera_steps_round_trip_and_a_nameless_device_is_refused() {
+    let steps = round_trip(json!([
+        {"select": {"device": {"connect": "X100VI"}}},
+        {"select": {"device": {"disconnect": "X100VI"}}},
+        {"select": {"notice": "browse"}},
+        {"select": {"notice": "not_now"}},
+    ]));
+    assert_eq!(
+        steps[0],
+        Step::Select(SelectStep::Device(DeviceStep::Connect("X100VI".into())))
+    );
+    assert_eq!(
+        steps[1],
+        Step::Select(SelectStep::Device(DeviceStep::Disconnect("X100VI".into())))
+    );
+    assert_eq!(steps[2], Step::Select(SelectStep::Notice(NoticeChoice::Browse)));
+    assert_eq!(steps[3], Step::Select(SelectStep::Notice(NoticeChoice::NotNow)));
+    refused(
+        json!([{"select": {"device": {"connect": " "}}}]),
+        "select device name",
+    );
+    refused(
+        json!([{"select": {"notice": "later"}}]),
+        "unknown variant `later`",
+    );
+    refused(
+        json!([{"select": {"device": {"unlock": "iPhone"}}}]),
+        "unknown variant `unlock`",
+    );
+}
+
+#[test]
 fn loupe_steps_round_trip_and_bound_their_presses() {
     let steps = round_trip(json!([
         {"loupe": {"arrows": {"direction": "right", "count": 1}}},

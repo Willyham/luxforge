@@ -203,6 +203,8 @@ pub(crate) fn run(mut config: Config, size: (f32, f32)) -> Result<(), String> {
     };
     // An evidence launch's scripted update port, in place of the platform's (`--update-fixture`).
     let host = super::update_fixture::installed(config.update_fixture.as_ref(), host);
+    // An evidence launch's scripted cameras, in place of the platform's (`--evidence-devices`).
+    let host = super::device_fixture::installed(config.evidence_devices.as_ref(), host);
     // The notice and the Privacy tab exist exactly where the host can act on them.
     config.usage_eligible = host.usage_consent.eligibility().is_eligible();
     // The process's statistics supervisor, for an eligible launch only, registered before the

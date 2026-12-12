@@ -3,8 +3,8 @@ use crate::state::select::{QueryChange, ReadSource, SelectMenu, SelectPanel, Sho
 use luxforge_core::{
     ClientSession,
     catalog_types::{
-        Cards, CatalogCounts, DiskFolders, Facets, IndexFolders, LibraryChange, ViewRows,
-        ViewSource, ViewSummary, Volumes,
+        CatalogCounts, DiskFolders, Facets, LibraryChange, ViewRows,
+        ViewSource, ViewSummary,
     },
 };
 use luxforge_ui::{GridContext, GridPress};
@@ -50,9 +50,10 @@ pub(crate) enum SelectMessage {
         path: PathBuf,
         result: Result<DiskFolders, String>,
     },
-    /// `card.list`, `volume.list` and `index.folders` answered, read each time Select is shown,
+    /// `card.list`, `volume.list` and `index.folders` answered, and `device.list` with them while
+    /// connected devices are on, read each time Select is shown, when the connected devices change,
     /// after a change of the indexed folders and when a listing begins or ends.
-    Disks(Result<Box<(Cards, Volumes, IndexFolders)>, String>),
+    Disks(Result<Box<crate::app::select::Disks>, String>),
     /// Add a folder…: the title bar's button, `Cmd+O` or On disk's `+` — the native folder dialog.
     AddFolder,
     /// The folder the dialog chose, or none when it was dismissed: `index.add-folder` of it.

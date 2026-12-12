@@ -190,6 +190,11 @@ pub(crate) struct Evidence {
     /// The GPU identity hook, for a run launched with `--evidence-gpu-identity`: the photograph at
     /// Fit is drawn through the GPU stage, and a capture waits for that draw.
     pub(crate) gpu_identity: Option<super::gpu_identity::GpuIdentity>,
+    /// The run's scripted cameras, for a run launched with `--evidence-devices`.
+    pub(crate) devices: Option<super::device_fixture::DeviceFixture>,
+    /// A running `device` step: the camera's name and whether the sources panel is to list it
+    /// (connected) or to have let it go.
+    pub(crate) device_wait: Option<(String, bool)>,
 }
 
 /// What only a captured frame's state reports, kept by the evidence driver from the outcomes the
@@ -299,6 +304,8 @@ impl Evidence {
             sync: CaptureSync::default(),
             recorded: Recorded::default(),
             gpu_identity: None,
+            devices: None,
+            device_wait: None,
         }
     }
 }
@@ -7208,6 +7215,8 @@ mod tests {
             sync: CaptureSync::default(),
             recorded: Recorded::default(),
             gpu_identity: None,
+            devices: None,
+            device_wait: None,
         });
         editor.activity.requested = 1;
 

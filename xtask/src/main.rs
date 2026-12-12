@@ -20,6 +20,7 @@ mod curve_smoke;
 mod detail_grid_performance;
 mod detail_performance;
 mod detail_smoke;
+mod connected_camera_smoke;
 mod develop_picks_smoke;
 mod device_probe;
 mod diagnostics;

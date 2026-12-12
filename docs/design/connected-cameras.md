@@ -51,6 +51,15 @@ A camera that refuses part reads is handled ([reading](#reading-from-a-device)),
 - **Disconnecting** leaves the device's row out of the section. A view of it stays on screen from the index and its cached previews, marked offline as an unmounted volume's folder is; picks stay picked and Develop reports them offline. Reconnecting the same device reconciles by signature: unchanged files keep their rows, picks and previews.
 - **Nothing on the device changes.** Luxforge never deletes, renames, locks or writes anything on a camera, phone or card, and offers no "delete after copying".
 
+The desktop's Select is implemented over `device.list` and verified against a real owner over the scripted port (`tools/cargo-cached test -p luxforge-app connected_camera`) and by the rendered `connected-camera` scenario:
+
+- **The rows.** Devices are listed above the cards under **Cameras and cards**. A row's second line says `listing…` while the device is listed, `unavailable` when its last listing failed, and `reading whole files` for a device without part reads; its count is the photographs the listing found. A locked phone's row is dimmed, does nothing when pressed and carries the unlock sentence beneath it, naming the device ("Unlock the iPhone and trust this Mac", "this computer" elsewhere than macOS).
+- **The view.** A row and the notice's Browse send `index.refresh` and then `browse.view` of `{kind: device, device_id}`, as an independent client does. The title names the device and says how many items it holds that Luxforge does not show ("4 photographs · 1 item not shown"), or `offline` once the device has left.
+- **The notice** is offered for a device that becomes browsable while Select is shown: connected, or unlocked. A device already connected when Select first reads its sources gets a row and no notice, and a locked phone gets none until it is unlocked. Its body says the count once listed ("4 photographs. Nothing is copied or changed.").
+- **Following.** The desktop never polls. The owner records a `device-watch` event when what `device.list` names changes (a device connected, taken away, locked or unlocked); the desktop's event sync sees it and reads the sources again while Select is shown, and a listing's begin and end reach it as a card's do. A device that leaves makes the view of it stale, so it is evaluated again and drawn offline.
+- **The flag.** With `sources.devices` off, or where the platform has no backend, the section holds the cards alone under the same heading and the desktop sends no `device.list`. Turning the flag on or off while Select is shown reads the sources again.
+- **Evidence runs.** `--evidence-devices DIR`, accepted only beside `--evidence-dir`, stands scripted cameras in for the platform's devices: each subfolder of `DIR` is a camera named by it, holding that folder's files. The evidence script's `{"select": {"device": {"connect": NAME}}}` and `{"disconnect": NAME}` steps plug one in and take it away, and `{"select": {"notice": "browse"}}` or `"not_now"` presses the notice's buttons. The flag is still turned on through Settings, as a person turns it on.
+
 ### Developing picks
 
 Develop N's confirmation gains one sentence per camera or card in the picks, in place of today's removable-media sentence:
@@ -93,7 +102,7 @@ A connected device is a volume of kind `device` to the index: its identifier is 
 
 ### A device in the index
 
-Implemented in the core and verified over the scripted port; previews, Develop and the desktop do not read a device yet.
+Implemented in the core and verified over the scripted port; previews do not read a device yet.
 
 - **Identity.** A device's volume identifier is `volume-ptp` followed by the first 16 bytes, in hex, of the SHA-256 of the platform's persistent device identifier. It is the `id` `device.list` gives and the `device_id` `index.refresh` and `browse.view` take. The platform's identifier, which may carry a serial number, is neither stored nor shown.
 - **The locator** (`DeviceLocator`, `catalog_types/locator.rs`) is the device's volume and the object's path. Where a file is (`FileLocation`) is a path on disk or a device locator, and only the first yields a path: a file's row, a view's row and a pick carry a `FileLocation`, and everything that opens, stats or copies asks it for its path, which a device file refuses with `source-unavailable` before any filesystem call. The preview lane, the 100% region, a merge and a Develop plan refuse a device file that way; a Develop plan answers `not-ready`.

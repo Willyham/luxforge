@@ -24,6 +24,9 @@ luxforge-ui = { path = "../luxforge-ui" }
 luxforge-input = { path = "../luxforge-input" }
 luxforge-install = { path = "../luxforge-install" }
 luxforge-process = { path = "../luxforge-process" }
+# The scripted cameras an evidence launch stands in for the platform's connected devices with
+# (`--evidence-devices`), and the desktop's tests over them.
+luxforge-devices = { path = "../luxforge-devices" }
 # External modules' GPU programs: the launch's registry, and the probe the GPU tile worker runs.
 luxforge-wasm = { path = "../luxforge-wasm" }
 iced.workspace = true

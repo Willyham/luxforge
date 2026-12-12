@@ -2376,6 +2376,7 @@ dependencies = [
  "image",
  "luxforge-cli",
  "luxforge-core",
+ "luxforge-devices",
  "luxforge-diffusion",
  "luxforge-evidence",
  "luxforge-gpu",

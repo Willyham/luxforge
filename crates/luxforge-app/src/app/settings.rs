@@ -272,7 +272,8 @@ impl Editor {
             }
         }
         self.remove_follow_flags();
-        Task::none()
+        // Connected devices turned on or off: Select's sources are read again.
+        self.select_follow_flags()
     }
 
     /// Read the flags alone, off the update loop: what a live flag gates outside the sheet (the

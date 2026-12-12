@@ -240,8 +240,9 @@ fn opened_with(
 /// Answer the cards, volumes and indexed folders and the catalog's counts the editor has asked
 /// for, as their tasks would.
 pub(super) fn answer_reads(editor: &mut Editor) {
-    if editor.select.disks.in_flight() {
-        let disks = disks_now(&editor.owner, editor.client);
+    // A read offered while one is in flight starts when that one answers: each is answered.
+    while editor.select.disks.in_flight() {
+        let disks = disks_now(&editor.owner, editor.client, editor.select.devices_asked);
         let _ = editor.update(Message::Select(SelectMessage::Disks(disks)));
     }
     if editor.select.counts.in_flight() {

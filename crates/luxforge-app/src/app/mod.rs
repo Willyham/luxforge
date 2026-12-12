@@ -39,6 +39,8 @@ pub(crate) mod compare_after;
 pub(crate) mod controls;
 #[cfg(test)]
 mod controls_tests;
+#[cfg(test)]
+mod connected_camera_tests;
 pub(crate) mod cpu_proxy;
 #[cfg(test)]
 mod cpu_proxy_tests;
@@ -265,6 +267,7 @@ pub(crate) mod unsupported_catalog;
 #[cfg(test)]
 mod unsupported_catalog_tests;
 pub(crate) mod update;
+pub(crate) mod device_fixture;
 pub(crate) mod update_fixture;
 pub(crate) mod update_port;
 #[cfg(test)]
@@ -773,6 +776,7 @@ impl Editor {
             let queue = std::mem::take(&mut config.files);
             let mut evidence = Evidence::new(dir, queue, std::mem::take(&mut config.script));
             evidence.gpu_identity = config.gpu_identity.then(Default::default);
+            evidence.devices = config.evidence_devices.take();
             evidence
         });
         let visibility = visibility::WindowVisibility::new(config.hidden, evidence.is_some());

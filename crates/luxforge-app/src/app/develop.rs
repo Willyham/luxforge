@@ -132,7 +132,7 @@ pub(crate) struct SwitchTiming {
 pub(crate) struct Develop {
     pub(crate) state: state::develop::DevelopState,
     /// The newest confirmation's number: a `pick.plan` answered for another is dropped.
-    plan_serial: u64,
+    pub(crate) plan_serial: u64,
     /// The newest read of the Develop folder's number: an answer for an older one is dropped.
     pub(crate) strip_serial: u64,
     /// The library change the strip was read at: a later one reads it again.

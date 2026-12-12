@@ -481,6 +481,10 @@ fn device_source_reconnecting_reads_no_unchanged_header_and_keeps_picks() {
     wait_for("the device to go offline again", || {
         (fixture.offline(&device_id) == Some(true)).then_some(())
     });
+    // The lane marks the index before it tells the owner, whose list is what is waited on next.
+    wait_for("the owner to hear that the device left", || {
+        (fixture.ok("device.list", json!({}))["devices"] == json!([])).then_some(())
+    });
     devices.clear_requests();
     devices.connect(camera("Z 6"));
     fixture.listed(&device_id);
@@ -690,4 +694,40 @@ fn device_source_flag_off_lists_no_device_and_starts_no_device_thread() {
     assert_eq!(entry["files"], shots().len(), "{entry}");
     assert!(port.asked.load(Ordering::SeqCst) > 0);
     assert_eq!(port.opened.load(Ordering::SeqCst), 1);
+}
+
+/// A change to the connected devices is an event of its own, so a client following the events
+/// reads `device.list` again for a device no listing and no index change announces: a locked
+/// phone connected, and taken away before it was ever listed.
+#[test]
+fn device_source_changes_to_the_connected_devices_are_events() {
+    let devices = ScriptedDevices::new();
+    let fixture = Fixture::new("events", devices.port());
+    fixture.turn_on();
+    assert_eq!(fixture.ok("device.list", json!({}))["devices"], json!([]));
+    let announced = |after: u64| -> u64 {
+        wait_for("an event for the connected devices", || {
+            let events = fixture.ok("events.since", json!({"after": after}));
+            events["events"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .rev()
+                .find(|event| event["method"] == crate::catalog_types::DEVICES_EVENT)
+                .map(|event| event["sequence"].as_u64().unwrap())
+        })
+    };
+
+    let id = devices.connect(ScriptedDevice::phone("iPhone").locked());
+    let connected = announced(0);
+    let entry = fixture.device(&volume(&id), "the locked phone", |entry| {
+        entry["state"] == "locked"
+    });
+    assert_eq!(entry["device"]["kind"], "phone", "{entry}");
+
+    devices.disconnect(&id);
+    announced(connected);
+    assert_eq!(fixture.ok("device.list", json!({}))["devices"], json!([]));
+    // A locked phone was never asked for anything.
+    assert_eq!(devices.requests(), []);
 }

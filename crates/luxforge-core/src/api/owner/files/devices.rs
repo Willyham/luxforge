@@ -163,8 +163,27 @@ pub(super) fn reported(owner: &mut Owner, now: DevicesNow) {
     devices
         .failed
         .retain(|id| connected.iter().any(|(ready, _)| ready == id));
+    // What `device.list` answers changed: clients following the events read it again. The first
+    // report changes it only when it names a device.
+    let named = |report: &DevicesNow| -> Vec<(VolumeId, bool)> {
+        report
+            .devices
+            .iter()
+            .map(|device| (device_volume(device.id.as_str()), device.locked))
+            .collect()
+    };
+    let changed = match &devices.now {
+        Some(before) => named(before) != named(&now),
+        None => !now.devices.is_empty(),
+    };
     devices.now = Some(now);
     let waiting = std::mem::take(&mut devices.waiting);
+    if changed && owner.host.devices_on() {
+        crate::api::announce_once(
+            &mut owner.announced,
+            &Origin::new(crate::catalog_types::DEVICES_EVENT, ""),
+        );
+    }
     if owner.host.devices_on() {
         for (id, device) in connected {
             if !before.contains(&id) {

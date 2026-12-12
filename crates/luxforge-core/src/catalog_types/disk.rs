@@ -101,6 +101,12 @@ pub struct DeviceEntry {
     pub hidden: Option<HiddenItems>,
 }
 
+/// The method the event is recorded under when the connected devices change — one connected,
+/// taken away, locked or unlocked — so a client following `events.since` reads `device.list`
+/// again whether or not the index changed or a listing started (a locked phone connected, a
+/// device never listed taken away). Its request id is empty.
+pub const DEVICES_EVENT: &str = "device-watch";
+
 /// What `device.list` answers. `supported` is false where the platform has no backend for
 /// connected devices, and while they are turned off.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
