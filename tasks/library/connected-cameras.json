@@ -209,7 +209,7 @@
     {
       "id": "TASK-004",
       "description": "Make a connected device an index source: the device locator, device volumes, device.list, listing and header reads over the port, reconciliation and offline.",
-      "status": "in_progress",
+      "status": "completed",
       "dependencies": [
         "TASK-001"
       ],
@@ -291,7 +291,7 @@
     {
       "id": "TASK-005",
       "description": "Read previews from a device: the thumbnail stage, embedded and loupe tiers over ranged reads, the spool, the 100% region and the device read queue.",
-      "status": "pending",
+      "status": "in_progress",
       "dependencies": [
         "TASK-004"
       ],
@@ -353,7 +353,7 @@
     {
       "id": "TASK-006",
       "description": "Develop picks from a device: copy through the port into the originals folder with the copy engine, the refusal rule, and the In the catalog mark.",
-      "status": "pending",
+      "status": "in_progress",
       "dependencies": [
         "TASK-002",
         "TASK-004"
