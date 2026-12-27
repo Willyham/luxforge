@@ -507,6 +507,13 @@ impl Step {
             Self::Device(DeviceStep::Connect(name) | DeviceStep::Disconnect(name)) => {
                 text(name, "device name")
             }
+            Self::Device(DeviceStep::CopyAll(folder)) => {
+                if folder.is_absolute() {
+                    Ok(())
+                } else {
+                    Err("device copy_all takes an absolute folder".into())
+                }
+            }
             Self::Preference(fields) => {
                 if fields.is_empty() {
                     return Err("preference needs at least one field".into());
@@ -1776,13 +1783,16 @@ impl UsageStep {
 /// A scripted device of an `--evidence-devices` run, by the name its fixture gives it:
 /// `{"device": {"connect": "X100VI"}}` plugs it in and is captured once Select's Cameras and
 /// cards lists it, counted, and, while Select is shown, the connection notice offers it;
-/// `{"device": {"disconnect": "X100VI"}}` unplugs it and is captured once its row has left.
+/// `{"device": {"disconnect": "X100VI"}}` unplugs it and is captured once its row has left;
+/// `{"device": {"copy_all": "/absolute/folder"}}` chooses that folder for the title bar's Copy all
+/// to folder…, in place of the native dialog, and is captured once its notice says what it came to.
 /// Each frame records the owner's own `device.list` and every call each scripted device served.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum DeviceStep {
     Connect(String),
     Disconnect(String),
+    CopyAll(std::path::PathBuf),
 }
 
 /// One step on automatic updates, spelled `{"update": "offer"}`, `{"update": "check"}` or

@@ -31,9 +31,11 @@
 //!   thread, and the volumes, cards and offline folders are learned by its survey thread, while the
 //!   call waits parked on the owner (`queries.rs`). The lane opens the index itself.
 //!
-//! One file per family of methods beside this one: `folders.rs` (`index.add-folder`,
+//! One file per family of methods beside this one: `devices.rs` (`device.list`), `device_sync.rs`
+//! (`device.sync`), `folders.rs` (`index.add-folder`,
 //! `index.remove-folder`, `index.folders`, `index.refresh`), `volumes.rs` (`volume.list`,
 //! `card.list`, `disk.folders`), and `queries.rs`, the calls parked on the lane's threads.
+mod device_sync;
 mod devices;
 mod folders;
 mod queries;
@@ -41,6 +43,7 @@ mod queries;
 mod tests;
 mod volumes;
 
+pub(in crate::api) use device_sync::device_sync;
 pub(in crate::api) use devices::device_list;
 pub(in crate::api) use folders::{
     index_add_folder, index_folders, index_refresh, index_remove_folder,
@@ -54,7 +57,7 @@ use crate::{
     activity::{ActivityBoard, ActivitySpec},
     api::{Origin, announce_once},
     catalog_types::{
-        DeviceKey, IndexReport, IndexSource, JobStarted, RootKind, jobs::INDEX_REFRESH,
+        DeviceKey, IndexReport, IndexSource, JobStarted, RootKind, SyncReport, jobs::INDEX_REFRESH,
     },
     editor::folder_rows,
     index::{
@@ -109,6 +112,8 @@ pub(super) struct FilesLane {
     notified: bool,
     /// The host's device port and what its notifications last said (`devices.rs`).
     pub(super) devices: devices::DeviceTable,
+    /// The `device.sync` jobs running, at most one per device (`device_sync.rs`).
+    syncs: Vec<device_sync::Running>,
     #[cfg(any(test, feature = "test-holds"))]
     hold: Option<crate::index::lane::Hold>,
     #[cfg(test)]
@@ -157,6 +162,11 @@ pub(super) enum FilesMessage {
     Lane(LaneEvent),
     /// The device port reported a change to the connected devices.
     Device(luxforge_devices::DeviceEvent),
+    /// A `device.sync` job's thread ended with this.
+    Synced {
+        job_id: JobId,
+        result: Result<SyncReport, Error>,
+    },
     /// The query thread answered the running call's question.
     Answered(Resume),
     /// The survey thread learned something.
@@ -205,6 +215,7 @@ impl FilesLane {
             watching: HashMap::new(),
             notified: false,
             devices: devices::DeviceTable::default(),
+            syncs: Vec::new(),
             #[cfg(any(test, feature = "test-holds"))]
             hold: None,
             #[cfg(test)]
@@ -235,6 +246,9 @@ impl FilesLane {
     /// thread still reading a volume, which is not waited for. The owner's channel is closed by
     /// then, so nothing the lane posts can block it.
     pub(super) fn shutdown(mut self) {
+        for sync in self.syncs.drain(..) {
+            sync.stop();
+        }
         self.devices.shutdown();
         self.stop_threads();
         if let Some(control) = self.running.and_then(|running| running.control) {
@@ -732,6 +746,7 @@ pub(super) fn handle(owner: &mut Owner, message: FilesMessage) {
         }
         FilesMessage::Lane(LaneEvent::Volume(event)) => queries::volume(owner, event),
         FilesMessage::Device(event) => devices::event(owner, event),
+        FilesMessage::Synced { job_id, result } => device_sync::synced(owner, &job_id, result),
         FilesMessage::Answered(resume) => queries::answered(owner, resume),
         FilesMessage::Surveyed(post) => queries::surveyed(owner, *post),
         #[cfg(test)]

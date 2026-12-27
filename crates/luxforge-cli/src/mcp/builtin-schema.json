@@ -3548,6 +3548,41 @@
       "read_only": true,
       "required": []
     },
+    "device.sync": {
+      "mutates": false,
+      "notes": "copies every file off the connected device device_id (an id of device.list) into folder as a device-sync job, answering {job_id, status, deduplicated} at once: photographs, videos and every other file the device's own listing reports but names starting with a dot, each at the device's own place under the folder (<folder>/DCIM/100_FUJI/DSCF0001.RAF); nothing is added to the catalog or the index, no pick changes, the device need not have been browsed, and nothing is written to, deleted from or changed on it; a file already there with the same length is skipped without reading the device, and anything else already there is a conflict, left as it is; each copy goes to a hidden temporary file in its folder, is flushed, given the device's date, read back and compared by SHA-256 with the bytes the device sent (a device without part reads fetches whole files, held to the listed length alone), and renamed without replacing anything; read at background priority in ranges of at most 4 MiB; the result is {device_id, folder, files, copied, skipped, not_copied, conflict_count, conflicts: [path], failed_count, failed: [{path, error}], bytes, stopped?}: files counts every file, not_copied those neither copied nor skipped, conflicts and failed name the first 100 of each by their paths on the device, and stopped says why the copy ended early (the device disconnected or locked, or the folder's volume filled up or went away), the job then ending ready with what it copied; validation for a relative folder; not-ready while the sources.devices flag is off; source-unavailable for a device not connected or locked; read-error for a folder that cannot be made or written; resource-limit, failing the job with nothing copied, when what is to be copied does not fit the folder's volume (data copy_bytes, available_bytes, folder); one job per device: the same folder answers the job already running, another folder is conflict (data job_id, folder); the job waits for a device still completing its listing; its progress is a fraction by bytes and \"Copying N of M\"; job.cancel stops at the next range, deleting its temporary file and keeping every copy put in place; the job records one event as it ends, however it ends, naming its job_id",
+      "optional": {},
+      "parameters": [
+        {
+          "default": null,
+          "kind": "string",
+          "max_length": 32,
+          "name": "device_id",
+          "notes": "a connected device's id, as device.list answers it",
+          "precision": null,
+          "required": true,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "text",
+          "max_bytes": 4096,
+          "name": "folder",
+          "notes": "an absolute folder, made when it is not there, the device's own folders are mirrored under",
+          "precision": null,
+          "required": true,
+          "step": null,
+          "unit": null
+        }
+      ],
+      "read_only": false,
+      "required": [
+        "device_id",
+        "folder"
+      ],
+      "reversible": false
+    },
     "disk.folders": {
       "mutates": false,
       "notes": "{path, folders: [{name, path}], truncated}: the immediate subfolders of an absolute folder in name order, without hidden and system folders, packages, other applications' caches and Luxforge's own directories, following no link; at most 2,000 folders from 50,000 entries, truncated past them; validation for a file, a package or a cache; read on the index lane's query thread, resource-limit when 16 calls already wait for it",

@@ -122,6 +122,8 @@ pub enum JobKind {
     // preview or library lane that runs it.
     /// Listing a card or folder and reading its headers.
     IndexRefresh,
+    /// Copying everything off a connected device into a folder, on a thread of its own.
+    DeviceSync,
     /// Extracting a file's embedded previews into the grid and loupe tiers.
     PreviewExtract,
     /// A 100% region.
@@ -186,6 +188,7 @@ impl JobKind {
             Self::Install | Self::Remove | Self::Task | Self::Load => Family::Capability,
             Self::Export => Family::Export,
             Self::IndexRefresh
+            | Self::DeviceSync
             | Self::PreviewExtract
             | Self::PreviewRegion
             | Self::PreviewRender
@@ -212,6 +215,7 @@ impl JobKind {
             }
             // The index, preview, library and merge lanes run their own workers.
             Self::IndexRefresh
+            | Self::DeviceSync
             | Self::PreviewExtract
             | Self::PreviewRegion
             | Self::PreviewRender

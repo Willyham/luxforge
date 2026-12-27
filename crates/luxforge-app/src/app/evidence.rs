@@ -317,6 +317,8 @@ pub(crate) enum DeviceWait {
     Listed(luxforge_core::catalog_types::DeviceKey),
     /// The device's row has left.
     Gone(luxforge_core::catalog_types::DeviceKey),
+    /// Copying everything off the shown device has ended, and its notice says what it came to.
+    Copied,
 }
 
 /// A native idle check in progress ([`luxforge_evidence::IdleStep`]): the settle, then the

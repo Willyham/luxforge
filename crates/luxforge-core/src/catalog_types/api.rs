@@ -48,6 +48,14 @@ host_params! {
 }
 
 host_params! {
+    /// `device.sync`.
+    pub(crate) struct DeviceSyncParams {
+        device_id: super::DeviceKey = string(32).notes("a connected device's id, as device.list answers it"),
+        folder: PathBuf = path().notes("an absolute folder, made when it is not there, the device's own folders are mirrored under"),
+    }
+}
+
+host_params! {
     /// `disk.folders`.
     pub(crate) struct DiskFoldersParams {
         path: PathBuf = path().notes("an absolute folder, such as a volume's mount point from volume.list"),
@@ -590,6 +598,13 @@ mod contract_table {
             &[ResourceLimit, CatalogError],
             "cameras and phones connected by cable",
         ),
+        method::<DeviceSyncParams>(
+            "device.sync",
+            "SyncReport",
+            &[Validation, NotReady, SourceUnavailable, FileAccess, ResourceLimit, Conflict, Cancelled],
+            "copies every file off a connected device into a folder, in the device's own folders, skipping what is there already and replacing nothing; the catalog and the index are not touched",
+        )
+        .starts(&jobs::DEVICE_SYNC),
         method::<IndexRefresh>(
             "index.refresh",
             "IndexReport",

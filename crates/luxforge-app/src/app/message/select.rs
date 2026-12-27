@@ -4,10 +4,12 @@ use crate::state::select::{QueryChange, ReadSource, SelectMenu, SelectPanel, Sho
 use luxforge_core::{
     ClientSession,
     catalog_types::{
-        CatalogCounts, DiskFolders, Facets, LibraryChange, ViewRows, ViewSource, ViewSummary,
+        CatalogCounts, DeviceKey, DiskFolders, Facets, LibraryChange, ViewRows, ViewSource,
+        ViewSummary,
     },
 };
 use luxforge_ui::{GridContext, GridPress};
+use serde_json::Value;
 use std::path::PathBuf;
 
 /// An arrow key's direction in the grid.
@@ -78,6 +80,29 @@ pub(crate) enum SelectMessage {
     AskForget(Option<PathBuf>),
     /// The confirmation's Remove: `index.remove-folder` of the folder it names.
     Forget,
+    /// Copy all to folder… of a connected device: the native folder dialog.
+    CopyAll {
+        device_id: DeviceKey,
+        name: String,
+    },
+    /// The folder the dialog chose, or none when it was dismissed: `device.sync` into it.
+    CopyAllPicked {
+        device_id: DeviceKey,
+        name: String,
+        folder: Option<PathBuf>,
+    },
+    /// `device.sync` answered with its job, or refused.
+    CopyAllStarted {
+        device_id: DeviceKey,
+        result: Result<String, String>,
+    },
+    /// The copy's job ended: its `job.wait` record.
+    CopyAllEnded {
+        job: String,
+        result: Result<Value, String>,
+    },
+    /// What a copy came to, put away.
+    DismissCopied,
     /// The notice of a connected card put away without browsing it.
     DismissCard,
     /// A pick toast's time is up: it goes, unless a newer one, by its number, has replaced it.

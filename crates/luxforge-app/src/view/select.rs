@@ -11,8 +11,8 @@ use crate::{
     app::{
         loupe::LoupeImages,
         message::{
-            Message, loupe::LoupeMessage, select::SelectMessage, select_merge::MergeMessage,
-            settings::SettingsMessage, view::ViewMessage,
+            Message, long_work::LongWorkMessage, loupe::LoupeMessage, select::SelectMessage,
+            select_merge::MergeMessage, settings::SettingsMessage, view::ViewMessage,
         },
         select_previews::GridImages,
     },
@@ -26,10 +26,11 @@ use crate::{
         select::{
             Availability, CELL_WIDTH_MAX, CELL_WIDTH_MIN, CELL_WIDTH_STEP, CardNotice, ChipModel,
             Count, Dot, FilterBarModel, ForgetSheet, GridContent, InfoModel, ItemInfo, MenuChoice,
-            PAIR_NOTE, PickBand, PickFilter, PickToast, QueryChange, RowCache, RowChoice,
-            SelectMenu, SelectModel, SelectPanel, SelectStatus, SelectTitle, SelectionModel, Shown,
-            SourceIcon, SourcePress, SourceRow, SourcesModel, StripModel,
+            PAIR_NOTE, PickBand, PickFilter, PickToast, QueryChange, ReadSource, RowCache,
+            RowChoice, SelectMenu, SelectModel, SelectPanel, SelectStatus, SelectTitle,
+            SelectionModel, Shown, SourceIcon, SourcePress, SourceRow, SourcesModel, StripModel,
         },
+        select_copy_all::{COPY_ALL, CopiedNotice, CopyAllModel},
         select_merge,
     },
     view::state_panel,
@@ -123,12 +124,17 @@ pub(crate) fn screen<'a>(model: &'a Workspace, grid: Grid<'a>) -> Element<'a, Me
     .style(theme::title_bar_surface);
     let mut middle = row![].height(Length::Fill);
     let mut centre = centre(select, grid, &model.long_work, &model.copy_settings);
-    // Over the centre: a connected card's notice at its top, and Remove from indexed folders…'s
+    // Over the centre: what copying a device came to, or a connected card's notice, at its top, and
+    // Remove from indexed folders…'s
     // confirmation.
-    if let Some(notice) = &select.card_notice {
+    let notice = match (&select.copied, &select.card_notice) {
+        (Some(copied), _) => Some(copied_notice(copied)),
+        (None, notice) => notice.as_ref().map(card_notice),
+    };
+    if let Some(notice) = notice {
         centre = stack![
             centre,
-            container(card_notice(notice))
+            container(notice)
                 .center_x(Length::Fill)
                 .padding(Padding::default().top(theme::SPACING * 2.0)),
         ]
@@ -264,7 +270,8 @@ pub(crate) fn screen<'a>(model: &'a Workspace, grid: Grid<'a>) -> Element<'a, Me
 
 // -- Title bar -------------------------------------------------------------------------------------
 
-/// The switch, the view's name and summary; Add a folder…, Undo and Redo of library changes, the
+/// The switch, the view's name and summary; Copy all to folder… while a connected device is shown,
+/// Add a folder…, Undo and Redo of library changes, the
 /// ? that shows the Select introduction again, Develop N, the two panel toggles and Settings.
 fn title_bar<'a>(
     model: &'a SelectTitle,
@@ -304,6 +311,12 @@ fn title_bar<'a>(
         ADD_FOLDER_TOOLTIP.into(),
         tooltip::Position::Bottom,
     );
+    let mut leading = row![]
+        .spacing(theme::TITLE_ACTION_SPACING)
+        .align_y(Alignment::Center);
+    if let Some(copy) = &model.copy_all {
+        leading = leading.push(copy_all(copy));
+    }
     let library = |icon, tooltip: &str, message: SelectMessage| {
         title_bar_icon_button(
             &IconButtonModel {
@@ -332,7 +345,7 @@ fn title_bar<'a>(
         tooltip::Position::Bottom,
     );
     let actions = row![
-        add_folder,
+        leading.push(add_folder),
         crate::view::copy_settings::buttons(copying),
         library(
             Icon::Undo,
@@ -396,6 +409,66 @@ fn title_bar<'a>(
             .into()
     } else {
         bar.into()
+    }
+}
+
+/// Copy all to folder… of the device shown; while a copy runs, how far it is, and Cancel.
+fn copy_all(model: &CopyAllModel) -> Element<'_, Message> {
+    let button = |label: &str, icon, enabled, message| {
+        labelled_button(
+            &LabelledButtonModel {
+                label: label.to_owned(),
+                icon,
+                key_hint: None,
+                tone: ButtonTone::Control,
+                size: ButtonSize::Regular,
+                fill: false,
+                enabled,
+            },
+            message,
+        )
+    };
+    match model {
+        CopyAllModel::Offer { device_id, name } => with_tooltip(
+            button(
+                COPY_ALL,
+                Some(Icon::Camera),
+                true,
+                Some(Message::Select(SelectMessage::CopyAll {
+                    device_id: *device_id,
+                    name: name.clone(),
+                })),
+            ),
+            format!(
+                "Copy every photograph and video on {name} to a folder, without adding them to \
+                 the catalog"
+            ),
+            tooltip::Position::Bottom,
+        ),
+        CopyAllModel::Running {
+            label,
+            tooltip: whole,
+            job,
+        } => row![
+            with_tooltip(
+                text(label.clone())
+                    .size(theme::SIZE_IDENTITY)
+                    .style(theme::ink(Token::TextIdentity))
+                    .wrapping(text::Wrapping::None),
+                whole.clone(),
+                tooltip::Position::Bottom,
+            ),
+            button(
+                "Cancel",
+                None,
+                job.is_some(),
+                job.clone()
+                    .map(|job_id| Message::LongWork(LongWorkMessage::Cancel { job_id })),
+            ),
+        ]
+        .spacing(theme::TITLE_ACTION_SPACING)
+        .align_y(Alignment::Center)
+        .into(),
     }
 }
 
@@ -611,13 +684,42 @@ fn forget_sheet(model: &ForgetSheet) -> Element<'_, Message> {
     .into()
 }
 
+/// What copying everything off a device came to, until it is dismissed.
+fn copied_notice(model: &CopiedNotice) -> Element<'_, Message> {
+    notice_card(
+        &NoticeCardModel {
+            icon: Icon::Folder,
+            title: model.title.clone(),
+            body: model.body.clone(),
+            tone: if model.error {
+                NoticeTone::Error
+            } else {
+                NoticeTone::Neutral
+            },
+        },
+        vec![(
+            "Dismiss".to_owned(),
+            Message::Select(SelectMessage::DismissCopied),
+        )],
+    )
+}
+
 /// A connected card's or device's notice: what its listing found, with Not now and, while it can
-/// be read, Browse.
+/// be read, Browse, and for a device Copy all to folder….
 fn card_notice(model: &CardNotice) -> Element<'_, Message> {
     let mut buttons = vec![(
         "Not now".to_owned(),
         Message::Select(SelectMessage::DismissCard),
     )];
+    if let Some(ReadSource::Device { device_id, name }) = &model.browse {
+        buttons.push((
+            COPY_ALL.to_owned(),
+            Message::Select(SelectMessage::CopyAll {
+                device_id: *device_id,
+                name: name.clone(),
+            }),
+        ));
+    }
     if let Some(browse) = &model.browse {
         buttons.push((
             "Browse".to_owned(),

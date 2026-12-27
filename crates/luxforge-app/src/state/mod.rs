@@ -33,6 +33,7 @@ pub(crate) mod query_choice;
 pub(crate) mod remove;
 pub(crate) mod select;
 pub(crate) mod select_catalog;
+pub(crate) mod select_copy_all;
 pub(crate) mod select_introduction;
 pub(crate) mod select_merge;
 pub(crate) mod select_missing;

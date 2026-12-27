@@ -18,6 +18,7 @@ use crate::app::{
 use crate::state::select::{
     Block, MomentAction, PickFilter, QueryChange, SelectMenu, Shown, SourcePress,
 };
+use crate::state::select_copy_all::CopyAllModel;
 use iced::Task;
 use luxforge_core::{
     MutationRequest,
@@ -198,7 +199,8 @@ impl Editor {
         self.await_select(task)
     }
 
-    /// Connect or disconnect one of the run's scripted devices, and wait for Select's sources to
+    /// Connect or disconnect one of the run's scripted devices, or copy everything off the one
+    /// shown, and wait for Select's sources to
     /// say so: a connected device listed and counted, a disconnected one's row gone. The owner
     /// wakes the desktop for the change through its event sync, as it does for a real device.
     pub(super) fn device_step(&mut self, step: DeviceStep) -> Task<Message> {
@@ -214,6 +216,26 @@ impl Editor {
             return self.fail_step("the desktop does not ask for devices");
         }
         let changed = match &step {
+            DeviceStep::CopyAll(folder) => {
+                let Some(CopyAllModel::Offer { device_id, name }) =
+                    self.workspace.select.title.copy_all.clone()
+                else {
+                    return self.fail_step("the title bar offers no Copy all to folder\u{2026}");
+                };
+                // The button's press opens the native dialog, which a script cannot answer: this
+                // is its answer.
+                let task = self.update(Message::Select(SelectMessage::CopyAllPicked {
+                    device_id,
+                    name,
+                    folder: Some(folder.clone()),
+                }));
+                if let Some(evidence) = &mut self.evidence {
+                    evidence.device_wait = Some(DeviceWait::Copied);
+                }
+                self.select.evidence_after = None;
+                self.await_step(Settle::Select);
+                return task;
+            }
             DeviceStep::Connect(name) => fixture
                 .connect(name)
                 .map(|id| DeviceWait::Listed(DeviceKey(id))),
@@ -242,6 +264,7 @@ impl Editor {
             DeviceWait::Listed(id) => state.connected_device(id).is_some_and(|device| {
                 device.state == ConnectedState::Ready && device.files.is_some()
             }),
+            DeviceWait::Copied => state.copying.is_empty() && state.copied.is_some(),
             DeviceWait::Gone(id) => state.devices.is_some() && state.connected_device(id).is_none(),
         }
     }

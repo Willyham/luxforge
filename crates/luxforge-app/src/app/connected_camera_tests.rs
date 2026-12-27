@@ -546,3 +546,81 @@ fn connected_camera_develop_copies_picks_without_a_leave_choice() {
     }
     finish(devices.scene);
 }
+
+/// Copy all to folder… is offered while the camera is shown and by its notice, and sends
+/// `device.sync` for the folder chosen: the title bar says it copies, the folder then holds the
+/// camera's layout, the notice says how many, and nothing is in the catalog.
+#[test]
+fn connected_camera_copies_everything_to_a_chosen_folder() {
+    use crate::app::select_copy_all::copy_all_now;
+    use crate::state::select_copy_all::CopyAllModel;
+    let mut devices = devices_scene("copy-all", true);
+    let id = connect(&mut devices);
+    let key = DeviceKey(id);
+    let folder = devices.scene.dir.join("Backup");
+    let editor = &mut devices.scene.editor;
+    assert_eq!(editor.workspace.select.title.copy_all, None);
+    let source = ReadSource::Device {
+        device_id: key,
+        name: CAMERA.into(),
+    };
+    browse(editor, source);
+    assert_eq!(
+        editor.workspace.select.title.copy_all,
+        Some(CopyAllModel::Offer {
+            device_id: key,
+            name: CAMERA.into()
+        })
+    );
+
+    // Dismissing the dialog starts nothing.
+    let picked = |folder| {
+        Message::Select(SelectMessage::CopyAllPicked {
+            device_id: key,
+            name: CAMERA.into(),
+            folder,
+        })
+    };
+    let _ = editor.update(picked(None));
+    assert!(editor.select.state.copying.is_empty());
+
+    let _ = editor.update(picked(Some(folder.clone())));
+    let started = copy_all_now(&editor.owner, editor.client, key, &folder);
+    let job = started.clone().unwrap();
+    let _ = editor.update(Message::Select(SelectMessage::CopyAllStarted {
+        device_id: key,
+        result: started,
+    }));
+    assert!(
+        matches!(
+            &editor.workspace.select.title.copy_all,
+            Some(CopyAllModel::Running { label, job: Some(running), .. })
+                if label.starts_with("Copying") && label.ends_with(" to Backup") && *running == job
+        ),
+        "{:?}",
+        editor.workspace.select.title.copy_all
+    );
+    let record = wait_job(editor, &job);
+    let _ = editor.update(Message::Select(SelectMessage::CopyAllEnded {
+        job,
+        result: Ok(record),
+    }));
+    let notice = editor.workspace.select.copied.clone().expect("the notice");
+    assert_eq!(notice.title, "5 files copied to Backup");
+    assert!(!notice.error);
+    assert!(matches!(
+        editor.workspace.select.title.copy_all,
+        Some(CopyAllModel::Offer { .. })
+    ));
+    assert_eq!(
+        fs::read(folder.join(FOLDER).join("DSCF0001.JPG")).unwrap(),
+        fs::read(fixture("s0/orientation-1.jpg")).unwrap()
+    );
+    assert!(folder.join(FOLDER).join("DSCF0005.MOV").is_file());
+    let counts = devices.scene.client.ok("catalog.info", json!({}))["counts"].clone();
+    assert_eq!(counts["photographs"], 0, "{counts}");
+    let editor = &mut devices.scene.editor;
+    let _ = editor.update(Message::Select(SelectMessage::DismissCopied));
+    assert_eq!(editor.workspace.select.copied, None);
+    finish(devices.scene);
+}

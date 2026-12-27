@@ -30,7 +30,8 @@ use luxforge_core::{
     ActivitySnapshot,
     activity::{ActiveActivity, ActivityEntry, Outcome, RecentActivity},
     catalog_types::jobs::{
-        BATCH_EXPORT, BATCH_SETTINGS, CatalogJob, DEVELOP_PICKS, INDEX_REFRESH, catalog_job,
+        BATCH_EXPORT, BATCH_SETTINGS, CatalogJob, DEVELOP_PICKS, DEVICE_SYNC, INDEX_REFRESH,
+        catalog_job,
     },
 };
 use serde_json::Value;
@@ -247,13 +248,16 @@ pub(crate) fn work_info(job: &ActiveActivity, rates: &Rates) -> Option<WorkInfo>
     })
 }
 
-/// What the status bar says of a Develop while it copies picks into the originals folder: the
-/// job's own words, "Copying 3 of 18".
+/// What the status bar says of a Develop while it copies picks into the originals folder, and of a
+/// device copied to a folder: the job's own words, "Copying 3 of 18".
 fn copying_label(entry: &ActivityEntry) -> Option<String> {
-    (entry.kind == DEVELOP_PICKS.activity
-        && entry.phase.as_deref() == Some(crate::state::develop::COPYING_PHASE))
-    .then(|| count(entry))
-    .flatten()
+    let copying = match entry.phase.as_deref() {
+        Some(crate::state::develop::COPYING_PHASE) => {
+            entry.kind == DEVELOP_PICKS.activity || entry.kind == DEVICE_SYNC.activity
+        }
+        _ => false,
+    };
+    copying.then(|| count(entry)).flatten()
 }
 
 /// The work's own count, as it words it.
@@ -332,6 +336,12 @@ pub(crate) fn finished_sentence(
             None => format!("{what} failed"),
         },
         Outcome::Completed => {
+            if entry.kind == DEVICE_SYNC.activity
+                && let Some(report) =
+                    record.and_then(|record| serde_json::from_value(record["result"].clone()).ok())
+            {
+                return Some(super::select_copy_all::copied_sentence(&report));
+            }
             let indexed = record
                 .and_then(|record| record["result"]["files"].as_u64())
                 .filter(|_| entry.kind == INDEX_REFRESH.activity);
@@ -376,6 +386,7 @@ fn past_tense(entry: &ActivityEntry, home: Option<&Path>) -> String {
         "source.locate" => "Verified original",
         "batch.apply-settings" => "Applied settings",
         "batch.export" => "Exported",
+        "device.sync" => "Copied from device",
         "merge.hdr" => "Merged HDR",
         _ => job.label,
     });

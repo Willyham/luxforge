@@ -253,6 +253,43 @@ pub struct IndexReport {
     pub headers_pending: Option<String>,
 }
 
+/// A `device.sync` job's result: what copying everything off a device into `folder` came to. Every
+/// file is counted once: copied, skipped, or not copied (`not_copied`: the conflicts, the failures
+/// and what `stopped` left).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncReport {
+    pub device_id: DeviceKey,
+    pub folder: PathBuf,
+    /// The files the device's listing reported, but names starting with `.`.
+    pub files: u32,
+    pub copied: u32,
+    /// Files already at their place with the device file's length.
+    pub skipped: u32,
+    pub not_copied: u32,
+    /// Files whose place holds something else, left as it is, and the first of their paths on the
+    /// device.
+    pub conflict_count: u32,
+    pub conflicts: Vec<String>,
+    /// Files that could not be copied, and the first of them with why.
+    pub failed_count: u32,
+    pub failed: Vec<SyncFailure>,
+    /// The bytes copied.
+    pub bytes: u64,
+    /// Why the copy ended before every file was reached, when it did: the device was disconnected
+    /// or locked, or the folder's volume filled up or went away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+}
+
+/// One file `device.sync` could not copy: its path on the device, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncFailure {
+    pub path: String,
+    pub error: String,
+}
+
 /// What `index.refresh` lists again: one indexed folder, a card, any folder being browsed, every
 /// indexed folder, or a connected camera or phone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

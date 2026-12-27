@@ -23,7 +23,9 @@
 //! - **Room** ([`preflight`]): before the first copy, the originals folder is made and written to,
 //!   and the bytes to copy are held to its volume's free space.
 //!
-//! Nothing here writes, renames or deletes anything but files it made in the originals folder.
+//! Nothing here writes, renames or deletes anything but files it made in the folder copied to.
+//! Copying everything off a connected device (`device_sync.rs`) writes its files through the same
+//! [`Partial`], [`preflight_folder`] and verification.
 use super::read::CopySource;
 use crate::{
     Error,
@@ -65,13 +67,25 @@ pub(crate) fn dated_folder(originals: &Path, day: Option<LocalDay>) -> PathBuf {
 }
 
 /// Make the originals folder and prove it can be written, then hold `bytes` to its volume's free
-/// space (`available`, when a test says it, else the volume's own): the file-access refusal
-/// (`read-error`) naming the folder when it cannot be made or written, `resource-limit` naming
-/// both figures when the bytes do not fit. Writes nothing but a probe it deletes.
+/// space: [`preflight_folder`] of it.
 pub(crate) fn preflight(originals: &Path, bytes: u64, available: Option<u64>) -> Result<(), Error> {
+    preflight_folder("the originals folder", originals, bytes, available)
+}
+
+/// Make the folder copies go to and prove it can be written, then hold `bytes` to its volume's free
+/// space (`available`, when a test says it, else the volume's own): the file-access refusal
+/// (`read-error`) naming the folder, called `role`, when it cannot be made or written,
+/// `resource-limit` naming both figures when the bytes do not fit. Writes nothing but a probe it
+/// deletes.
+pub(crate) fn preflight_folder(
+    role: &str,
+    originals: &Path,
+    bytes: u64,
+    available: Option<u64>,
+) -> Result<(), Error> {
     let unwritable = |what: &str, error: std::io::Error| {
         Error::file_access(format!(
-            "the originals folder {} cannot be {what}: {}",
+            "{role} {} cannot be {what}: {}",
             originals.display(),
             error.kind()
         ))
@@ -168,6 +182,119 @@ impl Drop for Partial {
     }
 }
 
+impl Partial {
+    /// Name a hidden temporary file in `folder` for the copy to be called `name`, making the folder
+    /// when it is not there. Nothing is at that name yet; whatever is written there is deleted
+    /// unless it is placed.
+    pub(crate) fn reserve(folder: &Path, name: &OsStr) -> Result<Self, Error> {
+        fs::create_dir_all(folder).map_err(|error| {
+            Error::file_access(format!(
+                "cannot make the folder {} for {}: {}",
+                folder.display(),
+                Path::new(name).display(),
+                error.kind()
+            ))
+            .with_data(json!({"folder": folder}))
+        })?;
+        Ok(Self {
+            temp: folder.join(format!(
+                ".{}.{}.{PARTIAL}",
+                Path::new(name).display(),
+                uuid::Uuid::new_v4().simple()
+            )),
+            folder: folder.to_path_buf(),
+            name: name.to_os_string(),
+            placed: false,
+        })
+    }
+
+    /// The temporary file's path.
+    pub(crate) fn temp(&self) -> &Path {
+        &self.temp
+    }
+
+    /// Create the temporary file, to be written.
+    pub(crate) fn create(&self) -> Result<File, Error> {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&self.temp)
+            .map_err(|error| {
+                Error::file_access(format!(
+                    "cannot write in {}: {}",
+                    self.folder.display(),
+                    error.kind()
+                ))
+                .with_data(json!({"folder": self.folder}))
+            })
+    }
+
+    /// A failure to write the copy.
+    pub(crate) fn failed(&self, error: std::io::Error) -> Error {
+        file_error(
+            format!(
+                "cannot copy {} to {}",
+                Path::new(&self.name).display(),
+                self.folder.display()
+            ),
+            error.kind(),
+        )
+    }
+
+    /// Flush the written `file` to disk and give it `modified`, when the source has one.
+    pub(crate) fn settle(&self, file: File, modified: Option<SystemTime>) -> Result<(), Error> {
+        flush(&file).map_err(|error| self.failed(error))?;
+        if let Some(modified) = modified {
+            file.set_times(FileTimes::new().set_modified(modified))
+                .map_err(|error| self.failed(error))?;
+        }
+        Ok(())
+    }
+
+    /// Read the temporary file back and hold its SHA-256 to `fingerprint`, its source's.
+    pub(crate) fn verify(&self, fingerprint: &str, control: &JobControl) -> Result<(), Error> {
+        if digest(&self.temp, control)? == fingerprint {
+            return Ok(());
+        }
+        Err(Error::file_access(format!(
+            "the copy of {} to {} did not verify: its bytes differ from the source's",
+            Path::new(&self.name).display(),
+            self.folder.display()
+        ))
+        .with_data(json!({"folder": self.folder})))
+    }
+
+    /// Rename the copy to `name` in its folder, never replacing anything: `false`, leaving it
+    /// temporary, when the name is taken.
+    fn rename(&mut self, name: &OsStr) -> Result<bool, Error> {
+        let to = self.folder.join(name);
+        match luxforge_process::disk::rename_no_replace(&self.temp, &to) {
+            Ok(()) => {
+                self.placed = true;
+                sync_dir(&self.folder).map_err(|error| {
+                    file_error(
+                        format!("cannot flush {}", self.folder.display()),
+                        error.kind(),
+                    )
+                })?;
+                Ok(true)
+            }
+            Err(error) if error.kind() == IoErrorKind::AlreadyExists => Ok(false),
+            Err(error) => Err(file_error(
+                format!("cannot put the copy {} in place", to.display()),
+                error.kind(),
+            )),
+        }
+    }
+
+    /// Put the copy in place under its own name alone: `false`, deleting the temporary file, when
+    /// something is there already.
+    pub(crate) fn place_exactly(mut self) -> Result<bool, Error> {
+        let name = self.name.clone();
+        self.rename(&name)
+    }
+}
+
 impl Staged {
     /// Put the copy in place and answer its path: an existing file as it is; a temporary file
     /// renamed, never replacing anything, to its name or the first suffix free when it is renamed.
@@ -177,25 +304,9 @@ impl Staged {
             Self::Written(partial) => partial,
         };
         for suffix in 1..=MAX_SUFFIX {
-            let to = partial.folder.join(suffixed(&partial.name, suffix));
-            match luxforge_process::disk::rename_no_replace(&partial.temp, &to) {
-                Ok(()) => {
-                    partial.placed = true;
-                    sync_dir(&partial.folder).map_err(|error| {
-                        file_error(
-                            format!("cannot flush {}", partial.folder.display()),
-                            error.kind(),
-                        )
-                    })?;
-                    return Ok(to);
-                }
-                Err(error) if error.kind() == IoErrorKind::AlreadyExists => {}
-                Err(error) => {
-                    return Err(file_error(
-                        format!("cannot put the copy {} in place", to.display()),
-                        error.kind(),
-                    ));
-                }
+            let name = suffixed(&partial.name, suffix);
+            if partial.rename(&name)? {
+                return Ok(partial.folder.join(name));
             }
         }
         Err(no_free_name(&partial.folder, &partial.name))
@@ -238,15 +349,8 @@ pub(crate) fn stage(
     control: &JobControl,
     pause: &dyn Fn(Phase),
 ) -> Result<Staged, Error> {
-    let shown = Path::new(source.name).display().to_string();
-    fs::create_dir_all(folder).map_err(|error| {
-        Error::file_access(format!(
-            "cannot make the folder {} for {shown}: {}",
-            folder.display(),
-            error.kind()
-        ))
-        .with_data(json!({"folder": folder}))
-    })?;
+    // Whatever is written at its temporary name is deleted unless it is placed.
+    let partial = Partial::reserve(folder, source.name)?;
     let len = source.bytes.len() as u64;
     for suffix in 1..=MAX_SUFFIX {
         control.checkpoint()?;
@@ -267,54 +371,17 @@ pub(crate) fn stage(
             Ok(_) => {}
         }
     }
-    let temp = folder.join(format!(
-        ".{}.{}.{PARTIAL}",
-        Path::new(source.name).display(),
-        uuid::Uuid::new_v4().simple()
-    ));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .map_err(|error| {
-            Error::file_access(format!(
-                "cannot write in {}: {}",
-                folder.display(),
-                error.kind()
-            ))
-            .with_data(json!({"folder": folder}))
-        })?;
-    // From here the temporary file is deleted unless it is placed.
-    let partial = Partial {
-        temp,
-        folder: folder.to_path_buf(),
-        name: source.name.to_os_string(),
-        placed: false,
-    };
-    let failed = |error: std::io::Error| {
-        file_error(
-            format!("cannot copy {shown} to {}", folder.display()),
-            error.kind(),
-        )
-    };
+    let mut file = partial.create()?;
     for chunk in source.bytes.chunks(CHUNK) {
         pause(Phase::Copying);
         control.checkpoint()?;
-        file.write_all(chunk).map_err(failed)?;
+        file.write_all(chunk)
+            .map_err(|error| partial.failed(error))?;
     }
-    flush(&file).map_err(failed)?;
-    file.set_times(FileTimes::new().set_modified(source.modified))
-        .map_err(failed)?;
-    drop(file);
+    partial.settle(file, Some(source.modified))?;
     pause(Phase::Copied);
     control.checkpoint()?;
-    if digest(&partial.temp, control)? != source.fingerprint {
-        return Err(Error::file_access(format!(
-            "the copy of {shown} to {} did not verify: its bytes differ from the source's",
-            folder.display()
-        ))
-        .with_data(json!({"folder": folder})));
-    }
+    partial.verify(source.fingerprint, control)?;
     Ok(Staged::Written(partial))
 }
 

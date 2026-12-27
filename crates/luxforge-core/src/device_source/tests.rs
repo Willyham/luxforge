@@ -29,6 +29,8 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+mod sync;
+
 const FOLDER: &str = "DCIM/100TEST";
 
 /// One file of the scripted camera and of its copy on disk: its name, bytes and modification

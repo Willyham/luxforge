@@ -58,6 +58,7 @@ const CHANGES_WITHOUT_ENVELOPE: &[&str] = &[
     "stack.set-expanded",
     "browse.view",
     "browse.select",
+    "device.sync",
 ];
 
 fn registries() -> [(&'static str, ModuleRegistry); 2] {

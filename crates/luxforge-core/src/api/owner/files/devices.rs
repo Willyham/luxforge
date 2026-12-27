@@ -300,6 +300,40 @@ pub(super) fn listed(owner: &mut Owner, key: DeviceKey, report: &IndexReport) {
         .insert(key, (Some(report.files), report.hidden));
 }
 
+/// The port's handle on the connected device `key`, its name and whether it answers part reads, for
+/// work that may wait for its listing to complete: `not-ready` when this launch reaches no devices,
+/// `source-unavailable` when it is not connected or is locked.
+pub(super) fn reachable(
+    owner: &Owner,
+    key: DeviceKey,
+) -> Result<(Device, String, Option<bool>), Error> {
+    let table = &owner.catalog.files.devices;
+    let Some(port) = &table.port else {
+        return Err(Error::not_ready(if owner.host.device_starter().is_some() {
+            "connected devices could not be reached"
+        } else {
+            "connected devices are off for this launch: turn on the sources.devices flag and \
+             start again"
+        }));
+    };
+    let Some(entry) = table.entry(key) else {
+        return Err(Error::source_unavailable(format!(
+            "{} is not connected",
+            table.name(key)
+        )));
+    };
+    let name = entry.status.info.name.clone();
+    if entry.status.state == DeviceState::Locked {
+        return Err(Error::source_unavailable(format!(
+            "{name} is locked: unlock it, or trust this computer on it"
+        )));
+    }
+    let device = port
+        .device(key.0)
+        .ok_or_else(|| Error::source_unavailable(format!("{name} is not ready to be read")))?;
+    Ok((device, name, entry.status.part_reads))
+}
+
 /// `index.refresh` of `{kind: device, device_id}`: the device must be connected and readable.
 pub(super) fn refresh(
     owner: &mut Owner,

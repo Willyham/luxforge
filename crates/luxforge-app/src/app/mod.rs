@@ -227,6 +227,7 @@ mod module_settings;
 mod module_settings_tests;
 pub(crate) mod select;
 pub(crate) mod select_catalog;
+pub(crate) mod select_copy_all;
 #[cfg(test)]
 mod select_folders_tests;
 pub(crate) mod select_introduction;

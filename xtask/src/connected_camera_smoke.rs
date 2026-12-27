@@ -21,7 +21,9 @@
 //! check; back to the grid and the first frame picked; the second frame clicked and picked;
 //! Develop N's confirmation, saying the camera's sentence with no Leave choice; Develop, whose
 //! copies in the run's originals folder are byte for byte the scripted files and which the
-//! catalog names; `G` back to Select; and the camera disconnected, its row gone, the view still
+//! catalog names; `G` back to Select; Copy all to folder…, its folder `generated/Backup` given by
+//! the step in place of the native dialog, and its notice, every file and video there in the
+//! camera's layout and the catalog unchanged; and the camera disconnected, its row gone, the view still
 //! the camera's, its status line saying the camera is disconnected. Every settled Select frame
 //! records the owner's own `device.list` and the calls the scripted camera served: only listings,
 //! ranged reads and thumbnails.
@@ -55,7 +57,7 @@ pub const NOTE: &str = "The run first generates real JPEGs with `cargo xtask gen
     `--catalog` and `--evidence-devices generated/devices.json`, which serves the scripted \
     camera in place of the platform's devices and turns `sources.devices` on for that launch; \
     after the run it reads the catalog the editor left and the originals folder \
-    (`connected-camera-after.json`).";
+    and `generated/Backup`, where the run copies everything (`connected-camera-after.json`).";
 pub const GENERATED: &str = "generated";
 pub const EXPECTED: &str = "connected-camera-expected.json";
 pub const AFTER: &str = "connected-camera-after.json";
@@ -73,6 +75,8 @@ const HIDDEN: usize = 2;
 const PICKS: usize = 2;
 /// The originals folder the run chooses, inside its own `generated` folder: never the person's.
 const ORIGINALS: &str = "originals";
+/// The folder everything on the camera is copied to, inside its own `generated` folder.
+const COPIES: &str = "Backup";
 
 /// The scripted camera's files: each file's place on the camera and where its bytes come from,
 /// or none for a video of `length` zero bytes.
@@ -282,12 +286,13 @@ fn make(generated: &Path) -> Result<Value> {
     }
     answers["device_id"] = json!(camera_id());
     answers["originals"] = json!(originals);
+    answers["copies"] = json!(generated.canonicalize()?.join(COPIES));
     answers["sums"] = Value::Object(sums);
     Ok(answers)
 }
 
 /// What the catalog the editor left says: where each photograph points, and every file in the
-/// originals folder.
+/// originals folder and in the folder everything was copied to.
 fn after(generated: &Path, expected: &Value) -> Result<Value> {
     let catalog = generated.join(generate_catalog::CATALOG);
     with_host(
@@ -325,9 +330,11 @@ fn after(generated: &Path, expected: &Value) -> Result<Value> {
             let originals = expected["originals"]
                 .as_str()
                 .ok_or("no originals folder")?;
+            let copies = expected["copies"].as_str().ok_or("no copies folder")?;
             Ok(json!({
                 "photographs": photographs,
                 "originals": listing(Path::new(originals))?,
+                "copies": listing(Path::new(copies))?,
             }))
         },
     )
@@ -338,6 +345,9 @@ pub fn plan(expected: &Value) -> Result<Plan> {
     let originals = expected["originals"]
         .as_str()
         .ok_or("The expected answers name no originals folder")?;
+    let copies = expected["copies"]
+        .as_str()
+        .ok_or("The expected answers name no folder for the copies")?;
     let select = |name: &str, step: SelectStep| Step::new(name, script::Step::Select(step));
     let develop = |name: &str, step: DevelopStep| Step::new(name, script::Step::Develop(step));
     let device = |name: &str, step: DeviceStep| Step::new(name, script::Step::Device(step));
@@ -370,6 +380,7 @@ pub fn plan(expected: &Value) -> Result<Plan> {
         develop("confirm", DevelopStep::Picks),
         develop("developed", DevelopStep::Confirm),
         key("select", "g"),
+        device("copied", DeviceStep::CopyAll(copies.into())),
         device("disconnected", DeviceStep::Disconnect(CAMERA.into())),
     ]))
 }
@@ -524,6 +535,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 .as_str()
                 .is_some_and(|summary| summary.contains(&hidden))
             && state["card_notice"].is_null()
+            && state["title"]["copy_all"] == json!({"offer": id})
             && camera_row(browsed).is_some_and(|row| row["selected"] == true),
         format!("browsed: Select shows {state}"),
     )?;
@@ -617,6 +629,31 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         json!({"developed": list}),
     );
 
+    // Copy all to folder…: every file, the videos too, in the camera's own folders, byte for byte;
+    // the catalog still holds only the picks.
+    let copied = launch.at("copied")?;
+    let notice = &select(copied)["copied"];
+    let copies = expected["copies"].as_str().unwrap_or_default();
+    let held = after["copies"].as_object().ok_or("no copies listed")?;
+    let sums = expected["sums"].as_object().ok_or("no sums")?;
+    ensure(
+        notice["title"] == format!("{} files copied to {COPIES}", FILES + HIDDEN)
+            && notice["error"] == false
+            && select(copied)["title"]["copy_all"] == json!({"offer": id})
+            && held.len() == FILES + HIDDEN
+            && sums.iter().all(|(path, sum)| {
+                held.get(&format!("{copies}/{path}"))
+                    .is_some_and(|file| file["sha"] == *sum)
+            })
+            && after["photographs"].as_array().map(Vec::len) == Some(PICKS),
+        format!("copied: the notice is {notice}; the folder holds {held:?}"),
+    )?;
+    checks.note(
+        copied,
+        "copied: everything on the camera in the chosen folder, and the notice saying so",
+        json!({"notice": notice, "files": held.len()}),
+    );
+
     // Disconnected: the row leaves, the view stays, the status line says so; the camera served
     // only listings, reads and thumbnails.
     let disconnected = launch.at("disconnected")?;
@@ -653,10 +690,13 @@ mod tests {
 
     #[test]
     fn the_connected_camera_plan_is_well_formed() {
-        let expected = json!({"originals": "/tmp/run/generated/originals"});
+        let expected = json!({
+            "originals": "/tmp/run/generated/originals",
+            "copies": "/tmp/run/generated/Backup",
+        });
         let plan = plan(&expected).unwrap();
         plan.validate().unwrap();
-        assert_eq!(plan.len(), 15);
+        assert_eq!(plan.len(), 16);
         assert!(plan.scripted());
     }
 }

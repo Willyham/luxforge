@@ -61,6 +61,7 @@ use crate::state::select::{
     self as model, Block, Connected, GridContent, LibraryGesture, ReadSource, RowsRequest,
     SelectGesture, SelectPanel, SelectState, SelectionModel, Shown,
 };
+use crate::state::select_copy_all::CopyAllModel;
 use iced::{Size, Task};
 use luxforge_core::{
     ClientId, ClientSession, OwnerHandle,
@@ -721,6 +722,24 @@ impl Editor {
                 let params = model::folder_params(&path, &request());
                 return self.library_now(LibraryGesture::RemoveFolder, params);
             }
+            SelectMessage::CopyAll { device_id, name } => {
+                return self.choose_copy_folder(device_id, name);
+            }
+            SelectMessage::CopyAllPicked {
+                device_id,
+                name,
+                folder,
+            } => {
+                self.view_state.picker_open = false;
+                if let Some(folder) = folder {
+                    return self.copy_all(device_id, name, folder);
+                }
+            }
+            SelectMessage::CopyAllStarted { device_id, result } => {
+                self.copy_all_started(device_id, result);
+            }
+            SelectMessage::CopyAllEnded { job, result } => self.copy_all_ended(&job, result),
+            SelectMessage::DismissCopied => self.select.state.copied = None,
             SelectMessage::DismissCard => self.select.state.card_notice = None,
             SelectMessage::PickToastExpired(number) => {
                 let state = &mut self.select.state;
@@ -2358,6 +2377,10 @@ impl Editor {
                 "name": model.title.name,
                 "summary": model.title.summary,
                 "picks": model.title.picks,
+                "copy_all": model.title.copy_all.as_ref().map(|copy| match copy {
+                    CopyAllModel::Offer { device_id, .. } => json!({"offer": device_id}),
+                    CopyAllModel::Running { label, job, .. } => json!({"running": label, "job": job}),
+                }),
             },
             "status_line": model.status.line,
             "note": model.note,
@@ -2375,6 +2398,11 @@ impl Editor {
                 "title": notice.title,
                 "body": notice.body,
                 "browse": notice.browse.is_some(),
+            })),
+            "copied": model.copied.as_ref().map(|notice| json!({
+                "title": notice.title,
+                "body": notice.body,
+                "error": notice.error,
             })),
             // Whether the desktop asks for devices, and `device.list` as it last answered.
             "devices": json!({

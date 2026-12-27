@@ -1,6 +1,6 @@
 # Connected cameras and copying on Develop
 
-Status: decided and authorized; implementation in progress. The [task plan](../../tasks/library/connected-cameras.json) carries the work. This design covers two things that arrive together: a camera or phone connected by cable as a source in Select, and Develop copying picks from a camera or card to a folder on disk. It extends the [catalog](catalog.md), whose rules stand wherever this design does not say otherwise.
+Status: decided and authorized; implementation in progress. The [task plan](../../tasks/library/connected-cameras.json) carries the work. This design covers a camera or phone connected by cable as a source in Select, Develop copying picks from a camera or card to a folder on disk, and copying everything on a camera to a folder without the catalog. It extends the [catalog](catalog.md), whose rules stand wherever this design does not say otherwise.
 
 ## Why
 
@@ -12,7 +12,8 @@ A camera's files have no path, so the catalog cannot point at them as it points 
 
 Made by the owner on 2026-12-12, recorded in [decisions](../decisions.md#connected-cameras):
 
-- **Browse in place, copy only the picks.** A connected camera is browsed, organized and picked from where it is, as a card is. Develop N copies the picked files to disk, verifies them, and the catalog points at the copies. Nothing else is copied.
+- **Browse in place, copy only the picks.** A connected camera is browsed, organized and picked from where it is, as a card is. Develop N copies the picked files to disk, verifies them, and the catalog points at the copies. Develop copies nothing else.
+- **Everything, when asked.** Copy all to folder… copies every file on the camera into a folder chosen each time, in the camera's own layout, without adding anything to the catalog.
 - **One originals folder.** Copies go to a folder set once in Settings (default `~/Pictures/Luxforge`), in a dated folder per capture day. Develop's confirmation shows where; it does not ask each time.
 - **Cards too.** Develop from a card copies its picks to the originals folder by default. Leaving them on the card, with the catalog pointing at it, stays available.
 - **Phones too.** Any device the platform reports as a camera is a source, iPhones and iPads included.
@@ -45,7 +46,7 @@ A camera that refuses part reads is handled ([reading](#reading-from-a-device)),
 
 ### In Select
 
-- **The source.** The sources panel's **Cards** section becomes **Cameras and cards**. A connected device is a row named as the device names itself ("X100VI", "Anna's iPhone"), with how many photographs it holds once listed. Connecting one while Select is open shows the card notice ("X100VI connected", "Nothing is copied or changed", **Browse**, **Not now**).
+- **The source.** The sources panel's **Cards** section becomes **Cameras and cards**. A connected device is a row named as the device names itself ("X100VI", "Anna's iPhone"), with how many photographs it holds once listed. Connecting one while Select is open shows the card notice ("X100VI connected", "Nothing is copied or changed", **Not now**, **Copy all to folder…**, **Browse**).
 - **Browsing** is a card's: the same grid, grouping into days, cameras and moments, RAW+JPEG pairs, loupe, focus check, compare and picks. The grid draws at once from the listing, soft thumbnails first, and sharpens as previews are read.
 - **A locked phone** is a row that says so ("Unlock Anna's iPhone and trust this Mac"; a locked camera "X100VI is locked"), cannot be pressed, and becomes browsable when the platform reports it unlocked. Nothing is retried on a timer.
 - **Disconnecting** leaves the device's row out of the section. A view of it stays on screen from the index and its cached previews, marked offline as an unmounted volume's folder is, and its status line begins "X100VI disconnected"; picks stay picked and Develop reports them offline. Reconnecting the same device reconciles by signature: unchanged files keep their rows, picks and previews.
@@ -89,6 +90,20 @@ Develop then, for each such pick, copies the file, verifies the copy and develop
 - **Undo.** Undoing a Develop sends its photographs back and picks the source files again, as now: a camera's file is picked again by its locator. The copies stay on disk: Luxforge deletes no photograph file. Developing again reuses them; since reuse is by name and bytes, a camera's file is read again to fingerprint it, and nothing is written. Sending back a photograph copied from a camera picks its copy on disk, as any photograph's file.
 - **In the catalog.** A card's or a camera's file whose copy is a photograph in the catalog is marked "In the catalog" in the grid: a file under one of the index's card or device roots that no photograph names is matched to a photograph not in Removed with its file name (ignoring case), its length and its capture instant (or both undated), from columns the catalog already has, in one statement over the distinct names a view reads. A copy that took a suffix does not match.
 - **Opening one file** from a card (Open, a drop, `--open`) still develops it where it is, since the person named that file.
+
+### Copying everything to a folder
+
+**Copy all to folder…** copies everything on a connected camera or phone into a folder on disk and adds nothing to the catalog. It is in Select's title bar while the device is the source shown and can be read, and in its connection notice. It opens the native folder dialog, then sends `device.sync`, the request any client sends. The device need not have been browsed: the job waits for its listing.
+
+- **What.** Every file the device's own listing reports, photographs, videos and other files alike, but names starting with a dot. Items the grid does not show are copied too.
+- **Where.** The folder chosen each time, never the originals folder unless it is chosen. Each file keeps the device's own place under it: `<folder>/DCIM/100_FUJI/DSCF0001.RAF`. A listed path that would leave the folder is refused.
+- **Again.** A file already at its place with the listed length is skipped without reading the device, so copying again brings only what is new, and carries on after a disconnect or a cancel. Anything else at that place is a conflict: it is left as it is and reported, and the rest carry on.
+- **The copy.** Ranges of at most 4 MiB at background priority, behind previews and headers, one held at a time, on a thread of the job's own. Each goes to a hidden temporary file in its folder, is flushed, given the device's modification time, read back, compared by SHA-256 with the bytes the device sent, and renamed without replacing anything, by Develop's copy engine. A device without part reads downloads each file whole straight to the temporary file; there is no stream to hash, so it is held to the listed length alone.
+- **Room.** The bytes to be copied are compared with the volume's free space before the first copy; too little fails the job with `resource-limit` and nothing is copied. A folder that cannot be made or written refuses the request.
+- **Ending early.** A disconnect, a lock, a full volume or a volume taken out ends the job `ready` with what it copied, `stopped` saying why and `not_copied` how many files were not. A cancel ends it `cancelled`. The copies already in place stay; no temporary file does.
+- **One per device.** The same folder answers the job already running; another folder is refused with `conflict`.
+- **The catalog.** No photograph, row of the index or pick changes, and nothing on the device does. A folder inside an indexed folder is indexed by its watcher as any files that appear there are.
+- **What it says.** While it runs the title bar shows "Copying 120 of 2,587 to Backup" with **Cancel** in place of the button, over any source when no other device is shown; the count is of the files that need copying. The status bar and the Performance section show it as other long-running work. Its end leaves a notice over the centre until it is dismissed: "2,587 files copied to Backup", with "12 already there · 3 not copied" when there are any, why it stopped, and the first conflict and the first failure by name.
 
 ### Settings
 
@@ -146,11 +161,14 @@ Added with the feature, through the command registry:
 | Method | Request | Answer |
 | --- | --- | --- |
 | `device.list` | — | `{supported, devices: [{device: {id, name, kind: camera or phone}, state: ready, listing, locked or unavailable, part_reads, files?, cameras, hidden?: {count}}]}`; `supported` is false where the platform has no backend |
+| `device.sync` | `device_id`, `folder` (absolute) | `{job_id, status, deduplicated}`; the `device-sync` job's result is `{device_id, folder, files, copied, skipped, not_copied, conflict_count, conflicts: [path], failed_count, failed: [{path, error}], bytes, stopped?}`, `conflicts` and `failed` naming the first 100 |
 | `index.refresh` | adds `source: {kind: device, device_id}` | the `index-refresh` job, as a card's |
 | `browse.view` | adds the source `{kind: device, device_id}` | as a card's |
 | `pick.plan` | — | each event's `removable` entries gain `kind: card or device`, `bytes` and `copy_to` (the folders the copies would fill) |
 | `pick.develop` | adds `copy_to_originals?` | each developed entry gains `copied_to?`, the copy's path |
 | `preferences.read`, `preferences.set` | `originals_folder` | as any preference |
+
+`device.sync` is refused with `validation` for a relative folder, `not-ready` while the flag is off, `source-unavailable` for a device not connected or locked, `read-error` for a folder that cannot be made or written, and `conflict` (`job_id`, `folder`) while that device is copied to another folder. Its progress is a fraction by bytes and "Copying 120 of 2,587", and `job.cancel` stops it at the next range.
 
 `pick.develop` refuses picks on a device or removable volume up front (`conflict`, with the counts and bytes) unless `copy_to_originals` is set, `use_copies` covers them, or, for a card only, `confirm_removable` is set. Device picks have no `confirm_removable`. Previews and regions of device files are read through `preview.read` and `preview.region` by item, unchanged.
 
@@ -171,9 +189,9 @@ The UI thread never waits on a device, device queues and the spool are bounded, 
 
 ## Scope
 
-**In:** cameras and phones over USB on macOS as Select sources; listing, headers, previews, the loupe and focus check over the connection; picks; the originals folder and copying on Develop from devices and cards, verified; the API above; the flag.
+**In:** cameras and phones over USB on macOS as Select sources; listing, headers, previews, the loupe and focus check over the connection; picks; the originals folder and copying on Develop from devices and cards, verified; copying everything on a device to a folder; the API above; the flag.
 
-**Later, each by its own decision:** Linux and Windows backends; files appearing live while a camera shoots; tethered capture and camera control; network and wireless cameras; HEIC and video; copying everything from a device; a second copy as backup; renaming files on copy; deleting from a device.
+**Later, each by its own decision:** Linux and Windows backends; files appearing live while a camera shoots; tethered capture and camera control; network and wireless cameras; HEIC and video as photographs; a second copy as backup; renaming files on copy; deleting from a device.
 
 **Not in scope:** anything that writes to, deletes from or sends control commands to a camera, phone or card.
 

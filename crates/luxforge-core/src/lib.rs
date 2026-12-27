@@ -18,6 +18,7 @@ pub mod catalog_types;
 pub mod colour;
 mod cpu_proxy;
 pub mod device_source;
+mod device_sync;
 mod draft;
 mod editor;
 mod error;

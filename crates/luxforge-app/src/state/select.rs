@@ -203,6 +203,10 @@ pub(crate) struct SelectState {
     /// Each device as the last answer that listed it described it, kept after it leaves, so a view
     /// of it still names it and says how many items it does not show.
     pub(crate) known_devices: BTreeMap<DeviceKey, ConnectedDevice>,
+    /// The copies of everything on a device this desktop asked for and has not heard the end of.
+    pub(crate) copying: BTreeMap<DeviceKey, super::select_copy_all::CopyAll>,
+    /// What the last of them came to, until it is dismissed or another begins.
+    pub(crate) copied: Option<super::select_copy_all::CopiedNotice>,
     /// What the last `P` that met a photograph already in the catalog says over the grid, with the
     /// number its timer clears it by, until [`PICK_TOAST_DURATION`] has passed.
     pub(crate) pick_toast: Option<(u64, PickToast)>,
@@ -248,6 +252,8 @@ impl Default for SelectState {
             devices: None,
             seen_devices: None,
             known_devices: BTreeMap::new(),
+            copying: BTreeMap::new(),
+            copied: None,
             pick_toast: None,
             pick_toasts: 0,
             merge: super::select_merge::SelectMerge::default(),
@@ -1865,6 +1871,8 @@ pub(crate) struct SelectTitle {
     pub(crate) picks: u32,
     pub(crate) sources_open: bool,
     pub(crate) info_open: bool,
+    /// Copy all to folder… of the device shown, or the copy that runs.
+    pub(crate) copy_all: Option<super::select_copy_all::CopyAllModel>,
     /// The window fills the screen, so the bar starts at its ordinary inset.
     pub(crate) fullscreen: bool,
 }
@@ -1907,6 +1915,8 @@ pub(crate) struct SelectModel {
     pub(crate) forget: Option<ForgetSheet>,
     /// The notice of a card connected while Luxforge ran, over the centre's top.
     pub(crate) card_notice: Option<CardNotice>,
+    /// What copying everything off a device came to, in the same place, ahead of that notice.
+    pub(crate) copied: Option<super::select_copy_all::CopiedNotice>,
     /// Why the last `P` picked nothing, over the centre's top for a moment.
     pub(crate) pick_toast: Option<PickToast>,
 }
@@ -1931,13 +1941,17 @@ pub(crate) struct CardNotice {
 
 /// The Select workspace's model, derived from the inputs.
 pub(crate) fn derive(inputs: &Inputs<'_>) -> SelectModel {
-    model(
+    let mut model = model(
         inputs.select,
         &inputs.session.browse,
         inputs.status,
         inputs.clients,
         inputs.view_state.fullscreen,
-    )
+    );
+    if model.shown == Shown::Select {
+        model.title.copy_all = super::select_copy_all::derive(inputs.select, inputs.long_work);
+    }
+    model
 }
 
 /// The model from its parts. With Develop shown nothing is derived.
@@ -1978,6 +1992,7 @@ pub(crate) fn model(
         forget: forget_sheet(state),
         merge: super::select_merge::derive(&state.merge),
         card_notice: card_notice(state),
+        copied: state.copied.clone(),
         pick_toast: state.pick_toast.as_ref().map(|(_, toast)| toast.clone()),
     };
     // The loupe says what it shows and whether its next frames are ready.
@@ -2255,7 +2270,7 @@ fn locked_words(device: &ConnectedDevice) -> String {
 }
 
 /// Reading a connected device, while it can be read: listed or being listed.
-fn device_read(device: &ConnectedDevice) -> Option<ReadSource> {
+pub(crate) fn device_read(device: &ConnectedDevice) -> Option<ReadSource> {
     matches!(
         device.state,
         ConnectedState::Ready | ConnectedState::Listing
@@ -3115,7 +3130,7 @@ pub(crate) fn shown_path(path: &Path, home: Option<&Path>) -> String {
     path.display().to_string()
 }
 
-fn file_name(path: &Path) -> String {
+pub(crate) fn file_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string())

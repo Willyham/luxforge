@@ -1173,6 +1173,9 @@ const SOURCE_RULES: &[SourceRule] = &[
             // The catalog owner's one forwarder of its device port's events into its channel,
             // started only while `sources.devices` is on (`docs/design/connected-cameras.md`).
             "crates/luxforge-core/src/device_source.rs",
+            // A `device.sync` job's thread, at most one per connected device, alive only while it
+            // copies and joined at its end; it waits on the device's bounded queue.
+            "crates/luxforge-core/src/api/owner/files/device_sync.rs",
             // The local model runtime's load watcher: one scoped thread, alive only while a model
             // loads, that cancels the load through ONNX Runtime when its job is cancelled.
             "crates/luxforge-onnx/src/cancel.rs",
