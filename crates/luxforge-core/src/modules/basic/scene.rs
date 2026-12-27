@@ -199,6 +199,12 @@ impl PointwiseColor for Scene {
         }
     }
 
+    /// Each channel is shifted by its own stops. Over a scene-referred input the unit is one
+    /// multiplication, which no table improves on.
+    fn channelwise(&self) -> bool {
+        !self.scene_referred
+    }
+
     fn is_finite(&self) -> bool {
         self.stops.iter().all(|s| s.is_finite() && s.abs() < 64.0)
     }

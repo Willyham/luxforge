@@ -30,7 +30,7 @@ out_c = S⁻¹(S(in_c) + stops_c)        stops_c = T_c(temperature) + N_c(tint) 
 
 On a RAW photo the input is already scene-referred: the development's linear planes, which the Look renders afterwards. There the unit applies the same stops as plain gains, `out_c = in_c × 2^stops_c`, as Lightroom's Exposure on a RAW file is a gain before its rendering; measured against Lightroom's exports with the Look kept, the scene shift there is about 1.4 times too strong. The registry tells the unit which: a source-stage layer (the RAW development) leading the stack makes every later layer's input scene-referred (`CompileStage::scene_referred`), and Auto tone's forward model compiles Basic the same way. The picker solves in plain stops over a RAW photo's patch. Exposure, Temperature and Tint need no [slider response](lightroom-alignment.md#basic-realigned): the measured unit is the alignment.
 
-The CPU unit evaluates in `f64` from the `f32` pixel and narrows once, within `1e-6 + 1e-6 × |reference|` of the reference; the WGSL program evaluates in `f32`, held to the CPU within the pointwise output limits. Its four uniform words are the channels' stops and whether the input is scene-referred.
+The CPU unit evaluates in `f64` from the `f32` pixel, or over a JPEG from each code of the pass's decode table ([architecture](architecture.md#rendering-and-limits)), and narrows once, within `1e-6 + 1e-6 × |reference|` of the reference; the WGSL program evaluates in `f32`, held to the CPU within the pointwise output limits. Its four uniform words are the channels' stops and whether the input is scene-referred.
 
 ## The neutral picker
 

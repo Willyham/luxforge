@@ -2,14 +2,17 @@
 
 use super::{
     ColorRun, Compiled, MaskedInput, PixelDomain, Raster, RenderContext, RowScratch, Segment,
-    SegmentRows, SpatialEntry, apply_units, bilinear, frame_mut, segment_pass, spatial,
-    spatial::fill_planes, spatial_entry, zeroed_frame,
+    SegmentRows, SpatialEntry, apply_units, bilinear, color_runs, frame_mut,
+    parallel::{RenderPass, pooled},
+    segment_pass, spatial,
+    spatial::fill_planes,
+    spatial_entry, zeroed_frame,
 };
 use crate::{
     Cancel, Error, SnapshotId, SourceImage,
     colour::srgb::{
-        Quantizer, Quantizer16, decode_pixel_in, decode_table, decode16_table, quantize_pixel,
-        quantizer, quantizer16,
+        Quantizer, Quantizer16, decode_table, decode16_table, quantize_pixel, quantizer,
+        quantizer16,
     },
     modules::{ExactGeometry, Parallelism, Region, Stage},
 };
@@ -138,6 +141,16 @@ fn decoded(rgb: [u16; 3]) -> [f32; 3] {
 #[inline]
 fn decoded_in(table: &[f32; 65536], rgb: [u16; 3]) -> [f32; 3] {
     rgb.map(|code| table[usize::from(code)])
+}
+
+/// [`decoded_in`] with a table for each channel ([`Decode::channels`]).
+#[inline]
+fn decoded_through([r, g, b]: [&[f32; 65536]; 3], rgb: [u16; 3]) -> [f32; 3] {
+    [
+        r[usize::from(rgb[0])],
+        g[usize::from(rgb[1])],
+        b[usize::from(rgb[2])],
+    ]
 }
 
 impl PixelDomain for Byte<'_> {
@@ -312,6 +325,85 @@ fn write_rows<T: Copy>(
     }
 }
 
+/// The tables one segment's pass decodes its codes through, one for each channel: the sRGB decode
+/// itself, or the decode followed by the first unit of the segment's colour run where that unit
+/// maps each channel alone ([`PointwiseColor::channelwise`](crate::PointwiseColor::channelwise)).
+/// The unit then runs once for each code instead of once for each pixel, on the value the pass
+/// would have handed it, so the decoded pixel is the unit's own output bit for bit.
+///
+/// The unit is folded only when the frame holds [`FOLD_PIXELS_PER_CODE`] pixels for each code, and
+/// only when every entry is finite: a unit that overflows at some code runs over the pixels, where
+/// it fails the render only if a pixel holds that code. A fold's own bound is its three tables,
+/// 3 KiB for a pass of bytes and 768 KiB for one of 16-bit codes, held for the pass.
+struct Decode<const CODES: usize> {
+    plain: &'static [f32; CODES],
+    folded: Option<[Box<[f32; CODES]>; 3]>,
+}
+
+/// The pixels a frame holds for each code before its pass folds a unit into the decode table, so
+/// that running the unit over the table costs at most a quarter of what it saves.
+const FOLD_PIXELS_PER_CODE: usize = 4;
+
+/// The codes a pooled fold hands one task.
+const FOLD_CHUNK: usize = 4096;
+
+impl<const CODES: usize> Decode<CODES> {
+    /// The tables of `segment`'s pass over frames whose codes are the multiples of `step`: 1, or
+    /// 257 for bytes read as 16-bit codes, whose tables hold no other entry.
+    fn new(segment: &Segment, plain: &'static [f32; CODES], step: usize) -> Self {
+        // The iterator gives a segment one run, so the tables' unit is the whole pass's first.
+        debug_assert!(color_runs(segment).count() <= 1);
+        let codes = CODES.div_ceil(step);
+        let pixels = segment.width as usize * segment.height as usize;
+        let unit = color_runs(segment)
+            .next()
+            .filter(|_| pixels >= FOLD_PIXELS_PER_CODE * codes)
+            .and_then(ColorRun::channelwise_first_unit);
+        let folded = unit.and_then(|unit| {
+            let mut values: Vec<[f32; 3]> = plain
+                .iter()
+                .step_by(step)
+                .map(|&value| [value; 3])
+                .collect();
+            // A unit over the 65,536 codes is a colour pass of its own, past the heavy threshold.
+            if pooled(RenderPass::HeavyColour, codes as u64) {
+                values
+                    .par_chunks_mut(FOLD_CHUNK)
+                    .for_each(|chunk| unit.apply_row(0, 0, chunk));
+            } else {
+                unit.apply_row(0, 0, &mut values);
+            }
+            let finite = values.as_flattened().iter().all(|value| value.is_finite());
+            finite.then(|| {
+                std::array::from_fn(|channel| {
+                    let mut table = vec![0.0; CODES].into_boxed_slice();
+                    for (slot, value) in table.iter_mut().step_by(step).zip(&values) {
+                        *slot = value[channel];
+                    }
+                    table.try_into().expect("one entry for every code")
+                })
+            })
+        });
+        Self { plain, folded }
+    }
+
+    /// Each channel's table, for a pass to take once for its rows rather than once a pixel.
+    fn channels(&self) -> [&[f32; CODES]; 3] {
+        match &self.folded {
+            Some([r, g, b]) => [r, g, b],
+            None => [self.plain; 3],
+        }
+    }
+
+    /// What of the segment's run is left for the pixels these tables decoded.
+    fn rest<'r>(&self, run: &ColorRun<'r>) -> ColorRun<'r> {
+        match self.folded {
+            Some(_) => run.after_first_unit(),
+            None => *run,
+        }
+    }
+}
+
 /// One byte segment's rows, held in the frame the pass writes: loaded through the segment's exact
 /// geometry from its input frame, or left where they are when that geometry is the identity and the
 /// pass writes over a frame this render already wrote. Each colour run decodes the rows it reaches,
@@ -322,6 +414,7 @@ struct ByteRows<'f> {
     geometry: ExactGeometry,
     width: usize,
     colours: bool,
+    decode: Decode<256>,
 }
 
 impl<'f> ByteRows<'f> {
@@ -331,6 +424,7 @@ impl<'f> ByteRows<'f> {
             geometry: segment.geometry,
             width: segment.width as usize,
             colours: segment.has_color,
+            decode: Decode::new(segment, decode_table(), 1),
         }
     }
 }
@@ -389,53 +483,32 @@ impl SegmentRows for ByteRows<'_> {
         snapshot: &mut [MaskedInput],
     ) -> Result<(), Error> {
         let row_bytes = self.width * 4;
-        colour_byte_rows(
-            run,
-            &mut chunk[rows.start * row_bytes..rows.end * row_bytes],
-            self.width,
-            y0 + rows.start as u32,
-            0,
-            linear,
-            snapshot,
-        )
+        let run = self.decode.rest(run);
+        let bytes = &mut chunk[rows.start * row_bytes..rows.end * row_bytes];
+        let y0 = y0 + rows.start as u32;
+        // The tables are taken once for the rows, not once per pixel.
+        let ([r, g, b], quantizer) = (self.decode.channels(), quantizer());
+        linear.clear();
+        linear.extend(bytes.chunks_exact(4).map(|pixel| {
+            [
+                r[usize::from(pixel[0])],
+                g[usize::from(pixel[1])],
+                b[usize::from(pixel[2])],
+            ]
+        }));
+        // Whole rows, so every unit is handed one row at a time.
+        for (offset, row) in linear.chunks_mut(self.width).enumerate() {
+            apply_units(&run, y0 + offset as u32, 0, row, snapshot)?;
+        }
+        for (pixel, value) in bytes.chunks_exact_mut(4).zip(linear.iter()) {
+            pixel[..3].copy_from_slice(&quantizer.pixel(*value));
+        }
+        Ok(())
     }
 
     fn store(&self, _: &mut Self::Scratch, _: &mut [u8]) -> Result<(), Error> {
         Ok(())
     }
-}
-
-/// One colour run over `bytes`, RGBA rows of `width` pixels whose first pixel is at column `x0` of
-/// row `y0` of the stage the run's segment produces: decoded through the sRGB table into `linear`,
-/// every row handed to the run's units at its own coordinates, and quantized back in place, alpha
-/// untouched. It is the byte domain's one row arithmetic, which a rendered chunk
-/// ([`ByteRows::run`]) and a pulled row ([`Byte::colour_row`]) share; `snapshot` is a masked
-/// operation's scratch for its own input and its coverage.
-fn colour_byte_rows(
-    run: &ColorRun<'_>,
-    bytes: &mut [u8],
-    width: usize,
-    y0: u32,
-    x0: u32,
-    linear: &mut Vec<[f32; 3]>,
-    snapshot: &mut [MaskedInput],
-) -> Result<(), Error> {
-    // The tables are taken once for the rows, not once per pixel.
-    let (table, quantizer) = (decode_table(), quantizer());
-    linear.clear();
-    linear.extend(
-        bytes
-            .chunks_exact(4)
-            .map(|pixel| decode_pixel_in(table, [pixel[0], pixel[1], pixel[2]])),
-    );
-    // Whole rows, so every unit is handed one row at a time.
-    for (offset, row) in linear.chunks_mut(width).enumerate() {
-        apply_units(run, y0 + offset as u32, x0, row, snapshot)?;
-    }
-    for (pixel, value) in bytes.chunks_exact_mut(4).zip(linear.iter()) {
-        pixel[..3].copy_from_slice(&quantizer.pixel(*value));
-    }
-    Ok(())
 }
 
 /// The whole frame of a stack compiled against a byte source: the byte path's half of
@@ -662,8 +735,11 @@ fn frames_with(
 trait SampleStore: Send + Sync {
     type Sample: Copy + Send + Sync;
     const SAMPLES: usize;
-    /// Every pixel of `samples`, appended to `rgb`.
-    fn load(samples: &[Self::Sample], rgb: &mut Vec<[f32; 3]>);
+    /// Every pixel of `samples`, a frame a pass writes over in place, decoded through `decode`'s
+    /// tables and appended to `rgb`. Only a wide frame is written over in floats.
+    fn load(_: &[Self::Sample], _: [&[f32; 65536]; 3], _: &mut Vec<[f32; 3]>) {
+        unreachable!("only a wide frame is coloured in place as floats")
+    }
     /// Every pixel of `rgb`, written over `samples`.
     fn store(samples: &mut [Self::Sample], rgb: &[[f32; 3]]);
 }
@@ -672,14 +748,6 @@ struct Narrow;
 impl SampleStore for Narrow {
     type Sample = u8;
     const SAMPLES: usize = 4;
-    fn load(samples: &[u8], rgb: &mut Vec<[f32; 3]>) {
-        let table = decode_table();
-        rgb.extend(
-            samples
-                .chunks_exact(4)
-                .map(|p| decode_pixel_in(table, [p[0], p[1], p[2]])),
-        );
-    }
     fn store(samples: &mut [u8], rgb: &[[f32; 3]]) {
         let quantizer = quantizer();
         for (p, rgb) in samples.chunks_exact_mut(4).zip(rgb) {
@@ -693,12 +761,11 @@ struct Wide;
 impl SampleStore for Wide {
     type Sample = u16;
     const SAMPLES: usize = 3;
-    fn load(samples: &[u16], rgb: &mut Vec<[f32; 3]>) {
-        let table = decode16_table();
+    fn load(samples: &[u16], decode: [&[f32; 65536]; 3], rgb: &mut Vec<[f32; 3]>) {
         rgb.extend(
             samples
                 .chunks_exact(3)
-                .map(|p| decoded_in(table, [p[0], p[1], p[2]])),
+                .map(|p| decoded_through(decode, [p[0], p[1], p[2]])),
         );
     }
     fn store(samples: &mut [u16], rgb: &[[f32; 3]]) {
@@ -716,13 +783,6 @@ pub(super) struct Half;
 impl SampleStore for Half {
     type Sample = u8;
     const SAMPLES: usize = super::boundary::BoundaryFormat::Half.texel_bytes();
-    fn load(samples: &[u8], rgb: &mut Vec<[f32; 3]>) {
-        rgb.extend(
-            samples
-                .chunks_exact(Self::SAMPLES)
-                .map(|p| super::boundary::read_texel(super::boundary::BoundaryFormat::Half, p)),
-        );
-    }
     fn store(samples: &mut [u8], rgb: &[[f32; 3]]) {
         for (p, rgb) in samples.chunks_exact_mut(Self::SAMPLES).zip(rgb) {
             super::boundary::write_texel(super::boundary::BoundaryFormat::Half, p, *rgb);
@@ -731,7 +791,9 @@ impl SampleStore for Half {
 }
 struct FloatRows<'a, S> {
     segment: &'a Segment,
+    /// The frame the geometry reads, or `None` for a pass in place over a wide frame.
     input: Option<(&'a ByteFrame, Stage)>,
+    decode: Decode<65536>,
     sample: std::marker::PhantomData<S>,
 }
 impl<'a, S> FloatRows<'a, S> {
@@ -739,6 +801,14 @@ impl<'a, S> FloatRows<'a, S> {
         Self {
             segment,
             input,
+            decode: Decode::new(
+                segment,
+                decode16_table(),
+                match input {
+                    Some((ByteFrame::Narrow(_), _)) => 257,
+                    _ => 1,
+                },
+            ),
             sample: std::marker::PhantomData,
         }
     }
@@ -759,19 +829,19 @@ impl<S: SampleStore> SegmentRows for FloatRows<'_, S> {
         chunk: &mut [S::Sample],
     ) -> Result<(), Error> {
         scratch.clear();
+        let decode = self.decode.channels();
         match self.input {
             Some((input, stage)) => {
                 let width = self.segment.width as usize;
-                let table = decode16_table();
                 scratch.extend((0..chunk.len() / S::SAMPLES).map(|offset| {
                     let (x, y) = self
                         .segment
                         .geometry
                         .unmap((offset % width) as u32, y0 + (offset / width) as u32);
-                    decoded_in(table, input.pixel(stage, x, y))
+                    decoded_through(decode, input.pixel(stage, x, y))
                 }));
             }
-            None => S::load(chunk, scratch),
+            None => S::load(chunk, decode, scratch),
         }
         Ok(())
     }
@@ -785,9 +855,10 @@ impl<S: SampleStore> SegmentRows for FloatRows<'_, S> {
         snapshot: &mut [MaskedInput],
     ) -> Result<(), Error> {
         let width = self.segment.width as usize;
+        let run = self.decode.rest(run);
         for row in rows {
             let pixels = &mut scratch[row * width..(row + 1) * width];
-            apply_units(run, y0 + row as u32, 0, pixels, snapshot)?;
+            apply_units(&run, y0 + row as u32, 0, pixels, snapshot)?;
         }
         Ok(())
     }
@@ -911,6 +982,7 @@ mod tests {
     use super::super::{Entry, RenderOptions, tests::gradient};
     use super::*;
     use crate::{BASIC_EFFECT, Layer, ModuleRegistry, PRESENCE_EFFECT, Recipe};
+    use luxforge_test_macros::slow;
     use serde_json::json;
     fn segment(spatial: bool, colour: bool) -> Segment {
         let mut segment = Segment::new(
@@ -978,6 +1050,81 @@ mod tests {
             .iter()
             .all(|w| !w.input && !w.output)
         );
+    }
+    /// Every way a byte segment decodes its codes gives the frame it gives without folding the
+    /// run's first unit into its tables, over every code of either width: Exposure and white
+    /// balance, whose channels shift by different stops, before a unit that mixes the channels.
+    #[test]
+    #[slow]
+    fn a_first_unit_folded_into_the_decode_tables_renders_the_same_frame() {
+        let stage = Stage {
+            width: 512,
+            height: 512,
+        };
+        let compiled = ModuleRegistry::builtin()
+            .compile(
+                stage.width,
+                stage.height,
+                &Recipe {
+                    layers: vec![Layer::new(
+                        BASIC_EFFECT,
+                        json!({"exposure":0.7,"temperature":30.0,"tint":-20.0,"vibrance":25.0}),
+                    )],
+                    ..Recipe::default()
+                },
+            )
+            .unwrap();
+        let [segment] = &compiled.segments[..] else {
+            panic!("one colour segment")
+        };
+        // A stride odd and coprime with 256 and 65,536 takes each channel through every code.
+        let code = |at: usize| (at * 40_503) as u16;
+        let samples = (stage.width * stage.height) as usize * 3;
+        let wide = ByteFrame::Wide(Arc::new((0..samples).map(code).collect()));
+        let bytes: Vec<u8> = (0..samples / 3)
+            .flat_map(|at| {
+                let [r, g, b] = [0, 1, 2].map(|channel| (code(at * 3 + channel) >> 8) as u8);
+                [r, g, b, 255]
+            })
+            .collect();
+        let narrow = ByteFrame::Narrow(Arc::new(bytes.clone()));
+        fn drawn<R: SegmentRows>(
+            rows: &R,
+            segment: &Segment,
+            mut frame: Vec<R::Sample>,
+        ) -> Vec<R::Sample> {
+            segment_pass(
+                rows,
+                segment,
+                &mut frame,
+                Region::whole(segment.stage()),
+                0..segment.height as usize,
+                &Cancel::never(),
+                RenderContext::new().scratch(),
+            )
+            .unwrap();
+            frame
+        }
+
+        let mut rows = ByteRows::new(segment, None);
+        assert!(rows.decode.folded.is_some());
+        let folded = drawn(&rows, segment, bytes.clone());
+        rows.decode.folded = None;
+        assert!(folded == drawn(&rows, segment, bytes), "bytes");
+        let ByteFrame::Wide(codes) = &wide else {
+            unreachable!()
+        };
+        for (what, input, start) in [
+            ("bytes to a wide frame", Some(&narrow), vec![0; samples]),
+            ("a wide frame", Some(&wide), vec![0; samples]),
+            ("a wide frame in place", None, codes.to_vec()),
+        ] {
+            let mut rows = FloatRows::<Wide>::new(segment, input.map(|frame| (frame, stage)));
+            assert!(rows.decode.folded.is_some(), "{what}");
+            let folded = drawn(&rows, segment, start.clone());
+            rows.decode.folded = None;
+            assert!(folded == drawn(&rows, segment, start), "{what}");
+        }
     }
     #[test]
     fn byte_wide_frame_len_is_checked_against_the_frame_limit() {
