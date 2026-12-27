@@ -19,8 +19,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 /// Where the pointer is over the photograph's region, in the window's logical pixels; `None` off it
-/// or over something drawn above it.
-pub type PointerCell = Rc<Cell<Option<Point>>>;
+/// or over something drawn above it. Plain numbers, so a host's model can hold it without Iced.
+pub type PointerCell = Rc<Cell<Option<(f32, f32)>>>;
 
 /// The logarithmic zoom of one wheel line: about a sixth more or less.
 const ZOOM_PER_LINE: f32 = 0.15;
@@ -184,7 +184,7 @@ impl<'a, M, F: Fn(PhotoGesture) -> M> Decoration<'a, M, Theme, Renderer> for Ges
     ) {
         let bounds = layout.bounds();
         if let Some(pointer) = &self.model.pointer {
-            pointer.set(cursor.position_over(bounds));
+            pointer.set(cursor.position_over(bounds).map(|at| (at.x, at.y)));
         }
         let state: &mut GestureState = tree.state.downcast_mut();
         let (gesture, taken) = self.before(state, event, bounds, cursor);

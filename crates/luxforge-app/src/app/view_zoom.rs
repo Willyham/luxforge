@@ -538,10 +538,7 @@ mod tests {
         assert_eq!((view.pan_x, view.pan_y), centred);
         assert_eq!(editor.view_state.local_pan, centred);
         // The next stop with the pointer 100 × 100 into the canvas keeps that pixel under it.
-        editor
-            .view_state
-            .pointer
-            .set(Some(Point::new(341.0, 144.0)));
+        editor.view_state.pointer.set(Some((341.0, 144.0)));
         editor.rederive();
         let _ = editor.update(Message::View(ViewMessage::ZoomStep(1)));
         let view = session(&editor);
@@ -568,7 +565,7 @@ mod tests {
     fn a_drag_pans_only_where_no_tool_takes_the_press() {
         use super::super::message::view::ViewMessage;
         use crate::app::testing::{boot, finish, real_photo};
-        use luxforge_ui::PhotoDrag;
+        use crate::state::canvas::PhotoDrag;
         let (empty, catalog) = boot();
         finish(empty, catalog.clone());
         let (mut editor, _, _) = real_photo(&catalog);

@@ -195,7 +195,7 @@ impl Editor {
                     return Task::none();
                 }
                 return match self.session.preview.view.zoom {
-                    luxforge_core::Zoom::Fit => self.zoom_to(100.0, Some(at)),
+                    luxforge_core::Zoom::Fit => self.zoom_to(100.0, Some((at.x, at.y))),
                     luxforge_core::Zoom::Percent { .. } => self.view_update(ViewMessage::Fit),
                 };
             }
@@ -323,10 +323,10 @@ impl Editor {
 
     /// Ask the session for a percentage zoom, as the 100% segment and a zoom stop do, about the
     /// pointer when it is over the canvas ([`Editor::zoom_about`]).
-    fn zoom_to(&mut self, value: f32, pointer: Option<iced::Point>) -> Task<Message> {
+    fn zoom_to(&mut self, value: f32, pointer: Option<(f32, f32)>) -> Task<Message> {
         self.usage_interaction(luxforge_core::usage::Feature::Zoom, true);
         self.view_state.zoom = title::percent_text(value).trim_end_matches('%').to_owned();
-        self.zoom_about(value, pointer)
+        self.zoom_about(value, pointer.map(iced::Point::from))
     }
 
     /// Pan is session state like zoom, but scroll events arrive faster than round trips complete:

@@ -13,7 +13,6 @@ use luxforge_core::{
     POINTER_MODE, PREVIEW_PROGRESS_QUIET, PreviewProgress, Toolset, Zoom,
     mask::commands::MaskListing, preferences::CanvasBackground,
 };
-use luxforge_ui::PhotoDrag;
 use std::time::{Duration, Instant};
 
 /// The shortest render, start to finish, that the bar over the photograph is shown for: a shorter
@@ -489,7 +488,19 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CanvasModel {
     }
 }
 
-/// What a drag over the photograph does to the view. In the pointer mode no tool takes a press, so a
+/// What a drag over the photograph does to the view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PhotoDrag {
+    /// Every press belongs to what is on the canvas.
+    #[default]
+    None,
+    /// A press nothing on the canvas takes pans.
+    Free,
+    /// The pan key is held: every press pans, whatever tool is under it.
+    Held,
+}
+
+/// The drag this state gives the photograph. In the pointer mode no tool takes a press, so a
 /// drag pans; in Mask mode and Corrections it does while Space is held. The crop's canvas pans its
 /// own stage with Space ([`SurfaceMode::Pan`]), a pick keeps its presses, and so does a comparison,
 /// whose divider follows a press anywhere on the photograph.

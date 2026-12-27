@@ -283,7 +283,7 @@ pub(crate) struct ViewState {
     pub(crate) pan: Coalesce<(f32, f32)>,
     /// Where the pointer is over the canvas, which the canvas writes as the pointer moves so that
     /// a zoom key can read it without a message for every move.
-    pub(crate) pointer: luxforge_ui::PointerCell,
+    pub(crate) pointer: std::rc::Rc<std::cell::Cell<Option<(f32, f32)>>>,
     /// Space is held in a mode whose canvas takes the presses, so a drag pans instead.
     pub(crate) pan_held: bool,
 }

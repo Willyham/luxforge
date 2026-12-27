@@ -20,7 +20,7 @@ use crate::{
         MenuTarget,
         canvas::{
             CanvasFill, CanvasModel, DraftBar, Notice, NoticeAction, NoticeIcon, NoticeTone,
-            PhotoView, SurfaceMode, ZoomView,
+            PhotoDrag, PhotoView, SurfaceMode, ZoomView,
         },
         module_layout::{StripMenu, Toolset},
     },
@@ -42,9 +42,9 @@ use iced::{
 };
 use luxforge_ui::{
     ChipModel, ControlKey, ControlKeyEvent, DraftBarModel, DraftFinish, DraftSubject, Icon,
-    MenuEntry, MenuItem, ModeEntry, NoticeCardModel, PhotoDrag, PhotoGesture, PhotoGesturesModel,
-    Tone, chip, draft_bar_with_controls, focus_control, menu_list, mode_strip,
-    mode_strip_with_menu, notice_card, photo_gestures, popover_above, press_at, theme,
+    MenuEntry, MenuItem, ModeEntry, NoticeCardModel, PhotoGesture, PhotoGesturesModel, Tone, chip,
+    draft_bar_with_controls, focus_control, menu_list, mode_strip, mode_strip_with_menu,
+    notice_card, photo_gestures, popover_above, press_at, theme,
 };
 use luxforge_ui::{Element, Theme, Token};
 use std::time::{Duration, Instant};
@@ -176,7 +176,11 @@ fn photo_area<'a>(model: &'a CanvasModel, surfaces: Surfaces<'a>) -> Element<'a,
     photo_gestures(
         area,
         PhotoGesturesModel {
-            drag: model.drag,
+            drag: match model.drag {
+                PhotoDrag::None => luxforge_ui::PhotoDrag::None,
+                PhotoDrag::Free => luxforge_ui::PhotoDrag::Free,
+                PhotoDrag::Held => luxforge_ui::PhotoDrag::Held,
+            },
             zoomed,
             pointer: surfaces.pointer.cloned(),
         },

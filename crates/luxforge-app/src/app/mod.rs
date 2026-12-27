@@ -1191,8 +1191,8 @@ impl Editor {
         workspace.derive(&inputs);
         workspace.copy_settings = self.copy_model();
         workspace.move_notice = state::move_to_applications::notice(&self.move_question);
-        workspace.canvas.covered =
-            workspace.covers_canvas() || workspace.canvas.drag == luxforge_ui::PhotoDrag::Held;
+        workspace.canvas.covered = workspace.covers_canvas()
+            || workspace.canvas.drag == crate::state::canvas::PhotoDrag::Held;
         for entry in &mut workspace.palette.entries {
             if let state::palette::PaletteAction::Host(command) = entry.action {
                 entry.refusal = command.refusal(&workspace.copy_settings);
