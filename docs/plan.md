@@ -39,7 +39,7 @@ Ready tasks in validated plans whose implementation the owner has not authorized
 
 ### In progress
 
-[Connected cameras and copying on Develop](../tasks/library/connected-cameras.json) ([design](design/connected-cameras.md)): implemented with a scripted camera, behind `sources.devices`; TASK-008, qualification on the M4 with the X100VI and an iPhone, remains and needs the devices connected.
+[Connected cameras and copying on Develop](../tasks/library/connected-cameras.json) ([design](design/connected-cameras.md)): implemented behind `sources.devices`, and the X100VI's probe and live-CLI journey pass on the M4; of TASK-008 the unplugging, foreground, signed-bundle, card-reader and iPhone checks, listing a card while the platform catalogues it, and the flag's default remain.
 
 The [MCP adapter](../tasks/programmability/mcp.json) ([design](design/mcp.md)) is implemented and verified on Linux: the registry markers, client identity, `luxforge-mcp` with both profiles, headless mode and pictures, packaging and Settings › Agents. TASK-009's `mcp` journey passes under Xvfb on Linux; its M4 run remains. TASK-011, qualification with real clients on the owner's M4 against a packaged build, follows it and needs the owner's session.
 
@@ -105,7 +105,7 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 - In the desktop: dragging photographs onto a catalog folder, moving collections between groups, changing a smart collection's query, previews in Missing originals' rows, and Locate original… in export's refusal
 - Background availability checks, and a browse filter for a missing value
 - **HDR exposure merges** are [implemented](design/hdr-merge.md) for RAW brackets and measured at photo size, with natural-bracket quality unqualified and 60 MP nine-frame fusion, which reads the spool by bands, unmeasured. [Panorama merges](design/panorama-merge.md) are implemented as the second merge kind, with paged derived sources up to 512 MP, on synthetic frames; natural-panorama quality, photo-sized measurement and the `derived-paged` GPU corpus entry's remaining cells are open ([plan](../tasks/library/panorama-merge.json))
-- **Connected cameras** (implemented behind `sources.devices`, qualification open; [design](design/connected-cameras.md), [plan](../tasks/library/connected-cameras.json)): a camera or phone on a cable is browsed in place on macOS, and Develop copies picks from a device or card to one originals folder
+- **Connected cameras** (implemented behind `sources.devices`, qualified on the X100VI through the live CLI, the rest of its qualification open; [design](design/connected-cameras.md), [plan](../tasks/library/connected-cameras.json)): a camera or phone on a cable is browsed in place on macOS, and Develop copies picks from a device or card to one originals folder
 - Catalog portability and backup, carrying each catalog's derived-artifact directory with it (decision pending)
 
 ## RAW

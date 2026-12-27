@@ -127,3 +127,11 @@ impl Drop for Devices {
 pub fn serve_main_thread<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     platform::serve_main_thread(work)
 }
+
+/// How long a block sent to the platform's main-thread queue now waits before it runs, or `None`
+/// where there is no such queue, when called from the main thread itself, or when the block did
+/// not run within `limit`. Device requests and their answers pass through that queue, so this is
+/// what they cost whatever else runs there; a measuring tool samples it from another thread.
+pub fn main_thread_delay(limit: std::time::Duration) -> Option<std::time::Duration> {
+    platform::main_thread_delay(limit)
+}

@@ -11,14 +11,19 @@
 use crate::*;
 use luxforge_devices::{
     Device, DeviceError, DeviceEvent, DeviceFile, DeviceKind, DevicePort, DeviceState, Devices,
-    MAX_READ, Priority, serve_main_thread,
+    MAX_READ, Priority, main_thread_delay, serve_main_thread,
 };
+use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeMap,
     fmt::Write as _,
     fs::File,
     io::{Read as _, Seek, SeekFrom},
-    sync::mpsc::{Receiver, sync_channel},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc::{Receiver, sync_channel},
+    },
     time::{Duration, Instant},
 };
 
@@ -117,12 +122,121 @@ fn wait_for(
     }
 }
 
+/// The probe's phases, by which the main thread's delays are reported.
+const PHASES: [&str; 5] = [
+    "waiting for the platform's catalogue",
+    "listing",
+    "part reads",
+    "thumbnails",
+    "done",
+];
+
+/// Samples, from its own thread, how long a block waits on the main queue while the probe's
+/// device requests pass through it. A sample that did not run within a second counts as one.
+struct Heartbeat {
+    phase: Arc<AtomicUsize>,
+    samples: Arc<Mutex<Vec<(usize, f64)>>>,
+}
+
+impl Heartbeat {
+    fn new() -> Self {
+        Self {
+            phase: Arc::new(AtomicUsize::new(0)),
+            samples: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// Sample until the last phase is entered.
+    fn sample(&self) {
+        loop {
+            let now = self.phase.load(Ordering::Relaxed);
+            if now + 1 >= PHASES.len() {
+                return;
+            }
+            let limit = Duration::from_secs(1);
+            let delay = main_thread_delay(limit).unwrap_or(limit);
+            if let Ok(mut samples) = self.samples.lock() {
+                samples.push((now, ms(delay)));
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    fn enter(&self, phase: usize) {
+        self.phase.store(phase, Ordering::Relaxed);
+    }
+
+    fn report(&self) -> Value {
+        let samples = self.samples.lock().map(|s| s.clone()).unwrap_or_default();
+        let rows: Vec<Value> = (0..PHASES.len() - 1)
+            .filter_map(|phase| {
+                let mut delays: Vec<f64> = samples
+                    .iter()
+                    .filter(|(at, _)| *at == phase)
+                    .map(|(_, delay)| *delay)
+                    .collect();
+                if delays.is_empty() {
+                    return None;
+                }
+                delays.sort_by(f64::total_cmp);
+                let at = |q: f64| delays[((delays.len() - 1) as f64 * q).round() as usize];
+                Some(json!({
+                    "phase": PHASES[phase],
+                    "samples": delays.len(),
+                    "p50_ms": at(0.5),
+                    "p99_ms": at(0.99),
+                    "max_ms": at(1.0),
+                }))
+            })
+            .collect();
+        json!(rows)
+    }
+}
+
+/// One digest of every file's place, length and dates, in path order: equal before and after a
+/// journey when the listing did not change. It names no file.
+fn listing_digest(files: &[DeviceFile]) -> String {
+    let mut rows: Vec<String> = files
+        .iter()
+        .map(|f| {
+            let ns = |t: Option<std::time::SystemTime>| {
+                t.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos())
+            };
+            format!(
+                "{}\t{}\t{:?}\t{:?}",
+                f.path(),
+                f.length,
+                ns(f.created),
+                ns(f.modified)
+            )
+        })
+        .collect();
+    rows.sort();
+    let mut hash = Sha256::new();
+    for row in rows {
+        hash.update(row.as_bytes());
+        hash.update(b"\n");
+    }
+    format!("{:x}", hash.finalize())
+}
+
 struct Outcome {
     report: Value,
     failures: Vec<String>,
 }
 
 fn probe(timeout: Duration, compare: Option<&Path>) -> Outcome {
+    let heartbeat = Heartbeat::new();
+    std::thread::scope(|scope| {
+        scope.spawn(|| heartbeat.sample());
+        let outcome = probe_device(timeout, compare, &heartbeat);
+        heartbeat.enter(PHASES.len() - 1);
+        outcome
+    })
+}
+
+fn probe_device(timeout: Duration, compare: Option<&Path>, heartbeat: &Heartbeat) -> Outcome {
     let mut failures = Vec::new();
     let (sender, events) = sync_channel(64);
     let started = Instant::now();
@@ -186,6 +300,7 @@ fn probe(timeout: Duration, compare: Option<&Path>) -> Outcome {
         return Outcome { report, failures };
     };
 
+    heartbeat.enter(1);
     let listing_started = Instant::now();
     let files = match device.list(Priority::Urgent).and_then(|p| p.wait()) {
         Ok(files) => files,
@@ -219,18 +334,22 @@ fn probe(timeout: Duration, compare: Option<&Path>) -> Outcome {
         "with_orientation": files.iter().filter(|f| f.orientation.is_some()).count(),
         "with_dates": files.iter().filter(|f| f.created.is_some()).count(),
         "folders": folders.len(),
+        "listing_sha256": listing_digest(&files),
         "by_extension": by_extension
             .iter()
             .map(|(ext, (count, bytes))| json!({"extension": ext, "count": count, "bytes": bytes}))
             .collect::<Vec<_>>(),
     });
 
+    heartbeat.enter(2);
     let (reads, compared) = part_reads_report(&device, &files, compare, &mut failures);
     report["part_reads"] = json!(reads);
     if let Some(compared) = compared {
         report["compare"] = compared;
     }
+    heartbeat.enter(3);
     report["thumbnails"] = thumbnails_report(&device, &files, &mut failures);
+    report["main_thread_delay"] = heartbeat.report();
     report["status"] = json!(if failures.is_empty() {
         "passed"
     } else {
@@ -431,6 +550,23 @@ fn markdown(report: &Value, failures: &[String]) -> String {
             );
         }
         let _ = writeln!(md, "\nFailed: {}", thumbnails["failed"]);
+    }
+    if let Some(rows) = report["main_thread_delay"].as_array() {
+        let _ = writeln!(
+            md,
+            "\n## Main-thread delay\n\nHow long a block sent to the main queue waited, sampled beside the probe's requests.\n\n| Phase | Samples | p50 ms | p99 ms | Max ms |\n| --- | ---: | ---: | ---: | ---: |"
+        );
+        for row in rows {
+            let _ = writeln!(
+                md,
+                "| {} | {} | {} | {} | {} |",
+                row["phase"].as_str().unwrap_or("?"),
+                row["samples"],
+                row["p50_ms"],
+                row["p99_ms"],
+                row["max_ms"]
+            );
+        }
     }
     if !failures.is_empty() {
         let _ = writeln!(md, "\n## Failures\n");

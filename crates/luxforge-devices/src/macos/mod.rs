@@ -50,7 +50,7 @@ use std::{
         atomic::Ordering,
         mpsc::{RecvTimeoutError, sync_channel},
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 pub(crate) const SUPPORTED: bool = true;
@@ -763,6 +763,20 @@ impl Drop for Backend {
         }
         on_main(Main::stop);
     }
+}
+
+/// The wait of a block sent to the main queue now, unless it is the main thread asking.
+pub(crate) fn main_thread_delay(limit: Duration) -> Option<Duration> {
+    // SAFETY: `pthread_main_np` only reads the calling thread's identity.
+    if unsafe { libc::pthread_main_np() } == 1 {
+        return None;
+    }
+    let (sender, receiver) = sync_channel(1);
+    let sent = Instant::now();
+    DispatchQueue::main().exec_async(move || {
+        let _ = sender.send(sent.elapsed());
+    });
+    receiver.recv_timeout(limit).ok()
 }
 
 /// See [`crate::serve_main_thread`].

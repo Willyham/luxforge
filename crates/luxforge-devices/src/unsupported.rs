@@ -17,3 +17,7 @@ impl Backend {
 pub(crate) fn serve_main_thread<T: Send>(work: impl FnOnce() -> T + Send) -> T {
     work()
 }
+
+pub(crate) fn main_thread_delay(_limit: std::time::Duration) -> Option<std::time::Duration> {
+    None
+}

@@ -156,7 +156,7 @@ Added with the feature, through the command registry:
 
 ## Performance
 
-Provisional targets for the M4 with the X100VI, measured after the feature is complete and recorded with their scope in [performance](../specs/performance.md); none is claimed until then:
+Provisional targets for the M4 with the X100VI. The figures measured so far, through the live CLI against a background launch, are recorded with their scope in [performance](../specs/performance.md#connected-cameras-measured-on-the-m4); the rows that need the foreground window are not measured, and no target is claimed until they are:
 
 | Journey | Target |
 | --- | --- |

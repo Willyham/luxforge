@@ -1212,6 +1212,8 @@ const SOURCE_RULES: &[SourceRule] = &[
             "xtask/src/verify.rs",
             "xtask/src/check.rs",
             "xtask/src/grade_align.rs",
+            // `device-probe`'s one scoped sampler of the main queue's delay, alive for the probe.
+            "xtask/src/device_probe.rs",
             // `lr-align measure`'s scoped render and decode pool, its workers bounded by the frame
             // memory they hold, and the alignment fit's scoped pool, one search per Lightroom
             // sample.
