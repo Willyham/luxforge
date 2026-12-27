@@ -22,6 +22,17 @@ pub(crate) enum ViewMessage {
     EditZoom,
     /// A native magnification increment at a window-local position in logical pixels.
     Pinch(luxforge_input::Pinch),
+    /// A wheel over the canvas with the zoom modifier held: the same increment, its position
+    /// already in the layout's logical pixels.
+    WheelZoom(luxforge_input::Pinch),
+    /// A double-click on the photograph at a window-local position in logical pixels: 100% there
+    /// from Fit, and back to Fit from any percentage.
+    ZoomToggle(iced::Point),
+    /// A drag over the photograph asked for this many logical pixels of scroll.
+    PanBy(iced::Vector),
+    /// Space went down or came up in a mode whose canvas takes the presses: while it is held a
+    /// drag pans.
+    PanHold(bool),
     /// Drain coalesced native input; its wake carries no growing event queue.
     #[cfg(target_os = "macos")]
     PinchPending,

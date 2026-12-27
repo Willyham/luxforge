@@ -2,7 +2,7 @@
 //! even when the content captures the press itself.
 //!
 //! Iced's `mouse_area` forwards every event to its content first and only then looks at it, so a
-//! child that captures the left press — iced's `slider` does, to start a drag — hides the press
+//! child that captures the left press — a slider's rail does, to start a drag — hides the press
 //! from it and a double-click over the child is never seen. This widget does the opposite: it
 //! inspects the press first, and when the press is the second click of a double click it publishes
 //! its message, captures the event and does **not** forward it, so the content never starts a
@@ -11,13 +11,12 @@
 //! What that means on a slider rail is worth saying plainly, because it is visible:
 //!
 //! - A double-click on the rail **away from the handle** is a jump and then a reset. The first
-//!   click reaches the slider, which moves the handle to the pointer and commits that value on
+//!   click reaches the rail, which moves the handle to the pointer and commits that value on
 //!   release; the second click is swallowed here and resets the field. The committed jump stays in
 //!   history as its own entry, and the host holds the reset until that commit has answered, so the
 //!   reset names the revision the jump produced.
-//! - A double-click **on the handle's own position** is a reset alone: iced's slider publishes no
-//!   value when the pointer maps to the value the handle already has, so the first click commits
-//!   nothing.
+//! - A double-click **on the handle** is a reset alone: a press on the handle takes hold of it
+//!   without moving it, so the first click publishes no value and commits nothing.
 //!
 //! Everything that is not a left press is forwarded unchanged, so the content keeps every other
 //! event — including the release that ends a drag the first click started.
@@ -119,7 +118,7 @@ where
         viewport: &Rectangle,
     ) {
         // The press is classified before the content sees it, which is the whole point: a content
-        // that captures the press (iced's slider does) would otherwise hide every double click.
+        // that captures the press (a slider's rail does) would otherwise hide every double click.
         if self.enabled
             && let Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) = event
             && let Some(position) = cursor.position_over(layout.bounds())

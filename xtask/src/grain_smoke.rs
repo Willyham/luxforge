@@ -5,10 +5,11 @@
 //! The fixture is `fixtures/generated/grain.jpg` (`cargo xtask generate-fixtures`): 2400 × 1600, so
 //! at 100% the window's edges cut it, a flat mid-grey where grain shows plainly, crossed in its
 //! upper third by a band of black, white and four saturated patches
-//! ([`crate::fixtures::GRAIN_FIXTURE`]). 100% shows the frame's top-left corner, the canvas's right
-//! and bottom edges cutting it. Each 100% frame is read in capture pixels: grey patches near the
-//! visible photograph's four sides and its centre column, and one interior of each band patch,
-//! located through the photograph's recorded rectangle.
+//! ([`crate::fixtures::GRAIN_FIXTURE`]). The 100% steps ask for the frame's top-left corner, as
+//! every view step from Fit does, the canvas's right and bottom edges cutting it. Each 100% frame
+//! is read in capture pixels: grey patches near the visible photograph's four sides and its centre
+//! column, and one interior of each band patch, located through the photograph's recorded
+//! rectangle.
 //!
 //! What the 100% frames must show, against the same view before any grain (`baseline`): grain on
 //! the grey, of about the same strength at every patch, the grey's mean and neutrality kept, black

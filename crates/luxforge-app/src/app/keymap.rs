@@ -143,6 +143,8 @@ pub(crate) struct KeyContext {
     /// brackets feather it, and the erase modifier erases while it is held. They are here rather
     /// than only while a stroke is down, because the brush is sized before it is put down.
     pub(crate) mask_brush: bool,
+    /// Space is held for a pan in Mask mode or Corrections, so its release ends it.
+    pub(crate) pan_held: bool,
     /// The command palette is open, so Escape closes it rather than reaching a draft.
     pub(crate) palette_open: bool,
     /// The Settings sheet is open: it is modal, so the workspace behind it takes no key but the
@@ -385,6 +387,15 @@ fn route(event: &Event, status: Status, context: &KeyContext) -> Option<Message>
         && (character(key, "\\") || character(key, "|"))
     {
         return Some(Message::History(HistoryMessage::CompareKeyReleased));
+    }
+    // So is Space's pan, whatever took the focus or opened over the canvas meanwhile.
+    if context.pan_held
+        && let Keys::KeyReleased {
+            key: Key::Named(Named::Space),
+            ..
+        } = keyboard
+    {
+        return Some(Message::View(ViewMessage::PanHold(false)));
     }
     // The Select introduction is modal and comes first: Return and Escape close it, before
     // anything else that takes them, and no other key reaches the window behind it.
@@ -714,6 +725,14 @@ fn route(event: &Event, status: Status, context: &KeyContext) -> Option<Message>
     }
     if context.crop && matches!(key, Key::Named(Named::Space)) {
         return Some(Message::Crop(CropMessage::Space(true)));
+    }
+    // Mask mode's and Corrections' canvases take every press, so Space held makes a drag pan, as it
+    // does while cropping. A focused toggle or a text field took its Space above.
+    if (context.mask_brush || context.corrections.is_some())
+        && !*repeat
+        && matches!(key, Key::Named(Named::Space))
+    {
+        return Some(Message::View(ViewMessage::PanHold(true)));
     }
     if context.crop && character(key, "x") && !repeat && modifiers.is_empty() {
         return Some(Message::Crop(CropMessage::Swap));
@@ -1593,6 +1612,7 @@ mod tests {
             crop: false,
             slider_drafting: false,
             mask_brush: false,
+            pan_held: false,
             palette_open: false,
             settings_open: false,
             settings_modules: None,
@@ -2156,6 +2176,14 @@ mod tests {
             drafting: true,
             ..context()
         };
+        let masking = KeyContext {
+            mask_brush: true,
+            ..context()
+        };
+        let correcting = KeyContext {
+            corrections: Some("luxforge.corrections".into()),
+            ..context()
+        };
         let palette = KeyContext {
             palette_open: true,
             ..context()
@@ -2536,10 +2564,31 @@ mod tests {
                 Some("Draft(Cancel)"),
             ),
             (
-                "space pans only a crop draft",
+                "a mask draft alone does not take space",
                 pressed(Key::Named(Named::Space), Modifiers::empty()),
                 Status::Ignored,
                 &mask_drafting,
+                None,
+            ),
+            (
+                "space pans in Mask mode",
+                pressed(Key::Named(Named::Space), Modifiers::empty()),
+                Status::Ignored,
+                &masking,
+                Some("View(PanHold(true))"),
+            ),
+            (
+                "space pans in Corrections",
+                pressed(Key::Named(Named::Space), Modifiers::empty()),
+                Status::Ignored,
+                &correcting,
+                Some("View(PanHold(true))"),
+            ),
+            (
+                "a focused toggle keeps its space",
+                pressed(Key::Named(Named::Space), Modifiers::empty()),
+                Status::Captured,
+                &masking,
                 None,
             ),
             (
@@ -2598,7 +2647,15 @@ mod tests {
                 None => assert!(mapped.is_none(), "{case}: {mapped:?}"),
             }
         }
-        // Space released ends the pan only while a crop draft is open.
+        // Space released ends a held pan whatever took the key, and a crop draft's own.
+        let held = KeyContext {
+            pan_held: true,
+            ..KeyContext::default()
+        };
+        assert!(matches!(
+            keymap(&released(Key::Named(Named::Space)), Status::Captured, &held),
+            Some(Message::View(ViewMessage::PanHold(false)))
+        ));
         let release = released(Key::Named(Named::Space));
         assert!(keymap(&release, Status::Ignored, &drafting).is_some());
         assert!(keymap(&release, Status::Ignored, &plain).is_none());

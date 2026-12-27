@@ -1,5 +1,5 @@
-//! The pointer over the photograph: its position, and canvas picks located through the core and
-//! answered by the mode on screen. Nothing is read under the pointer as it moves: every pixel read
+//! The pointer over the photograph: canvas picks located through the core and answered by the mode
+//! on screen, and an evidence run's cursor measurements. Nothing is read under the pointer as it moves: every pixel read
 //! is a call to the tile service, a GPU tile render or, without one, the reference renderer's whole
 //! spatial frames, so the one read the canvas makes is a pick, which a person asks for.
 use super::{
@@ -72,15 +72,9 @@ impl Editor {
         }
         match message {
             PointerMessage::Moved(point) => {
-                let measured = self
-                    .evidence
-                    .as_ref()
-                    .and_then(|evidence| evidence.sync.cursor.pointer_started(point));
-                // The position is kept for a pick and for the evidence cursor sync; nothing is
-                // read for it.
-                self.hover.pointer = point;
-                if let Some(started) = measured
-                    && let Some(evidence) = &self.evidence
+                // Published only in an evidence run, whose cursor measurement this is.
+                if let Some(evidence) = &self.evidence
+                    && let Some(started) = evidence.sync.cursor.pointer_started(point)
                 {
                     evidence
                         .sync

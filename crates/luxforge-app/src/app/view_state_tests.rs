@@ -246,11 +246,14 @@ fn a_zoom_stop_asks_for_its_percentage_and_the_stops_read_the_session() {
     editor.rederive();
     let _ = editor.update(Message::View(ViewMessage::EditZoom));
     let _ = editor.update(Message::View(ViewMessage::ZoomTo(300.0)));
-    assert!(editor.busy, "the stop asked the session");
-    assert_eq!(editor.status.text, "Running view.set\u{2026}");
+    assert_eq!(
+        editor.session.preview.view.zoom,
+        Zoom::Percent { value: 300.0 },
+        "the session answered in the same update"
+    );
+    assert!(!editor.busy);
     assert_eq!(editor.view_state.zoom, "300");
     assert!(!editor.workspace.title.zoom_editing);
-    editor.busy = false;
     // The session's percentage, the stop it selects and the range the thumb rests in.
     for (value, stop, low, high) in [
         (300.0, Some(4), 4.0, 4.0),
@@ -302,18 +305,23 @@ fn a_zoom_step_asks_for_the_next_stop_and_shows_the_stops() {
     editor.session.preview.view.zoom = Zoom::Percent { value: 250.0 };
     editor.rederive();
     let _ = editor.update(Message::View(ViewMessage::ZoomStep(1)));
-    assert!(editor.busy, "the step asked the session");
+    assert_eq!(
+        editor.session.preview.view.zoom,
+        Zoom::Percent { value: 300.0 }
+    );
     assert_eq!(editor.view_state.zoom, "300");
     assert_eq!(editor.workspace.title.zoom_reveal, 1);
-    editor.busy = false;
     let _ = editor.update(Message::View(ViewMessage::ZoomStep(-1)));
-    assert_eq!(editor.view_state.zoom, "200", "down from 250% is 200%");
+    assert_eq!(editor.view_state.zoom, "200", "down from 300% is 200%");
     assert_eq!(editor.workspace.title.zoom_reveal, 2);
-    editor.busy = false;
     editor.session.preview.view.zoom = Zoom::Percent { value: 1200.0 };
     editor.rederive();
     let _ = editor.update(Message::View(ViewMessage::ZoomStep(1)));
-    assert!(!editor.busy, "nothing past the last stop");
+    assert_eq!(
+        editor.session.preview.view.zoom,
+        Zoom::Percent { value: 1200.0 },
+        "nothing past the last stop"
+    );
     assert_eq!(
         editor.workspace.title.zoom_reveal, 3,
         "but the stops still show"

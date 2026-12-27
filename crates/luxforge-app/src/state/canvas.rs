@@ -323,7 +323,8 @@ pub(crate) struct CanvasModel {
     /// work is turning a reported point into a pixel of the raster on screen; the core maps that
     /// to the content stage.
     pub(crate) picking: bool,
-    pub(crate) pointer: Option<(u32, u32)>,
+    /// What a drag over the photograph does to the view.
+    pub(crate) drag: PhotoDrag,
     pub(crate) surface_mode: SurfaceMode,
     /// Option is held, so a handle scales about the centre.
     pub(crate) option: bool,
@@ -343,8 +344,8 @@ pub(crate) struct CanvasModel {
     pub(crate) compare_loading: bool,
     /// Something is open over the canvas — the palette, the Settings sheet, a menu or a
     /// copy-settings sheet — so a press there closes it rather than reaching the photograph, and a
-    /// brush's own cursor gives way to the system's ([`super::Workspace::covers_canvas`]). Set once
-    /// the whole workspace is derived.
+    /// brush's own cursor gives way to the system's ([`super::Workspace::covers_canvas`]) — or Space
+    /// is held, which puts the hand there. Set once the whole workspace is derived.
     pub(crate) covered: bool,
 }
 
@@ -466,7 +467,7 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CanvasModel {
                 inputs.target,
                 &inputs.session.workspace.mode,
             ),
-        pointer: inputs.hover.pointer,
+        drag: photo_drag(inputs, &photo),
         surface_mode: if inputs.crop_section.space {
             SurfaceMode::Pan
         } else if inputs.crop_section.guide {
@@ -484,6 +485,39 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CanvasModel {
             .map(|bar| bar.fraction),
         compare_loading: inputs.compare_loading,
         covered: false,
+    }
+}
+
+/// What a drag over the photograph does to the view.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum PhotoDrag {
+    /// Every press belongs to what is on the canvas.
+    #[default]
+    None,
+    /// A press nothing on the canvas takes pans.
+    Free,
+    /// The pan key is held: every press pans, whatever tool is under it.
+    Held,
+}
+
+/// The drag this state gives the photograph. In the pointer mode no tool takes a press, so a
+/// drag pans; in Mask mode and Corrections it does while Space is held. The crop's canvas pans its
+/// own stage with Space ([`SurfaceMode::Pan`]), a pick keeps its presses, and so does a comparison,
+/// whose divider follows a press anywhere on the photograph.
+fn photo_drag(inputs: &Inputs<'_>, photo: &PhotoView) -> PhotoDrag {
+    let mode = &inputs.session.workspace.mode;
+    if *photo != PhotoView::Plain {
+        PhotoDrag::None
+    } else if mask_workspace(mode) || super::corrections::is_brush_mode(inputs.modules, mode) {
+        if inputs.view_state.pan_held {
+            PhotoDrag::Held
+        } else {
+            PhotoDrag::None
+        }
+    } else if mode == POINTER_MODE && inputs.document.compare_return.is_none() {
+        PhotoDrag::Free
+    } else {
+        PhotoDrag::None
     }
 }
 

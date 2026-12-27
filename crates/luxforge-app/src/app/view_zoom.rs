@@ -1,5 +1,7 @@
-//! Pointer-anchored trackpad zoom. Geometry is local; `view.set` remains the only authoritative
-//! view mutation. The native adapter supplies numbers and owns no editor state.
+//! Zoom that keeps its place: about the pointer for a pinch, a modified wheel, a double-click and
+//! a zoom key pressed over the canvas, and about the view's centre otherwise. Geometry is local;
+//! `view.set` remains the only authoritative view mutation. The native adapter supplies numbers
+//! and owns no editor state.
 use super::{Editor, message::Message, outcome::Outcome, tasks};
 use crate::{
     layout,
@@ -18,70 +20,106 @@ use luxforge_core::{ClientSession, ViewState, Zoom};
 use luxforge_input::Pinch;
 use serde_json::json;
 
-/// Magnification is a logarithmic increment, so spreading and pinching by equal amounts undo
-/// each other. Fit starts at its actual displayed scale, including its padding and display scale.
-fn pinched_view(
-    current: &ViewState,
+/// What a zoom is worked out from: the view now, over the stage the canvas draws.
+#[derive(Clone, Copy)]
+struct Shown<'a> {
+    view: &'a ViewState,
     stage: (f64, f64),
+    /// The canvas region, in the window's logical pixels.
     canvas: Rectangle,
     scale_factor: f32,
+    /// The scrollable's local offset, which a percentage view is drawn at.
     pan: (f32, f32),
-    input: Pinch,
-) -> Option<ViewState> {
-    if !input.delta.is_finite()
-        || input.delta == 0.0
-        || !input.x.is_finite()
-        || !input.y.is_finite()
-        || !scale_factor.is_finite()
-        || scale_factor <= 0.0
-        || !stage.0.is_finite()
-        || !stage.1.is_finite()
-        || stage.0 <= 0.0
-        || stage.1 <= 0.0
-    {
-        return None;
-    }
-    let pointer = Point::new(input.x as f32, input.y as f32);
-    if !canvas.contains(pointer) {
-        return None;
-    }
-    let pointer = Point::new(pointer.x - canvas.x, pointer.y - canvas.y);
-    let old = match current.zoom {
-        Zoom::Fit => {
-            let mut view = CanvasView::fit(
-                stage,
-                Size::new(
-                    canvas.width - FIT_PADDING.left - FIT_PADDING.right,
-                    canvas.height - FIT_PADDING.top - FIT_PADDING.bottom,
-                ),
-            )?;
-            view.origin.x += FIT_PADDING.left;
-            view.origin.y += FIT_PADDING.top;
-            view
+}
+
+impl Shown<'_> {
+    /// Where the stage is drawn, relative to the canvas region. Fit is its actual displayed
+    /// placement, including its padding. `None` for degenerate geometry.
+    fn placement(&self) -> Option<CanvasView> {
+        let (stage, canvas) = (self.stage, self.canvas);
+        if !(self.scale_factor.is_finite()
+            && self.scale_factor > 0.0
+            && stage.0.is_finite()
+            && stage.1.is_finite()
+            && stage.0 > 0.0
+            && stage.1 > 0.0)
+        {
+            return None;
         }
-        Zoom::Percent { value } => {
-            let mut view = CanvasView::percent(value, scale_factor)?;
-            view.origin.x = scrolled_origin(stage.0 as f32 * view.scale, canvas.width, pan.0);
-            view.origin.y = scrolled_origin(stage.1 as f32 * view.scale, canvas.height, pan.1);
-            view
+        match self.view.zoom {
+            Zoom::Fit => {
+                let mut view = CanvasView::fit(
+                    stage,
+                    Size::new(
+                        canvas.width - FIT_PADDING.left - FIT_PADDING.right,
+                        canvas.height - FIT_PADDING.top - FIT_PADDING.bottom,
+                    ),
+                )?;
+                view.origin.x += FIT_PADDING.left;
+                view.origin.y += FIT_PADDING.top;
+                Some(view)
+            }
+            Zoom::Percent { value } => {
+                let mut view = CanvasView::percent(value, self.scale_factor)?;
+                view.origin.x =
+                    scrolled_origin(stage.0 as f32 * view.scale, canvas.width, self.pan.0);
+                view.origin.y =
+                    scrolled_origin(stage.1 as f32 * view.scale, canvas.height, self.pan.1);
+                Some(view)
+            }
         }
-    };
-    let old_percent = match current.zoom {
-        Zoom::Percent { value } => value,
-        Zoom::Fit => old.scale * scale_factor * 100.0,
-    };
-    let percent = (f64::from(old_percent) * input.delta.exp()).clamp(10.0, 1600.0) as f32;
-    let new_scale = percent / 100.0 / scale_factor;
-    let (x, y) = old.stage_point(pointer);
-    let offset = |pixel: f64, at: f32, length: f64, available: f32| {
-        (pixel as f32 * new_scale - at).clamp(0.0, overhang(length as f32 * new_scale, available))
-    };
-    let target = ViewState {
-        zoom: Zoom::Percent { value: percent },
-        pan_x: offset(x, pointer.x, stage.0, canvas.width),
-        pan_y: offset(y, pointer.y, stage.1, canvas.height),
-    };
-    (target.zoom != current.zoom || (target.pan_x, target.pan_y) != pan).then_some(target)
+    }
+
+    /// The view at `percent` that keeps what is under `pointer`, a window position over the
+    /// canvas, under it, clamped to the photograph's edges. With no pointer over the canvas the
+    /// view's centre keeps its place, and Fit, whose padding puts the photograph a little above
+    /// the canvas's centre, brings the photograph's own centre there.
+    fn at(&self, percent: f32, pointer: Option<Point>) -> Option<ViewState> {
+        let old = self.placement()?;
+        let (stage, canvas) = (self.stage, self.canvas);
+        let centre = Point::new(canvas.width / 2.0, canvas.height / 2.0);
+        let (to, (x, y)) = match pointer.filter(|point| canvas.contains(*point)) {
+            Some(point) => {
+                let point = Point::new(point.x - canvas.x, point.y - canvas.y);
+                (point, old.stage_point(point))
+            }
+            None if self.view.zoom == Zoom::Fit => (centre, (stage.0 / 2.0, stage.1 / 2.0)),
+            None => (centre, old.stage_point(centre)),
+        };
+        let scale = CanvasView::percent(percent, self.scale_factor)?.scale;
+        let offset = |pixel: f64, at: f32, length: f64, available: f32| {
+            (pixel as f32 * scale - at).clamp(0.0, overhang(length as f32 * scale, available))
+        };
+        Some(ViewState {
+            zoom: Zoom::Percent { value: percent },
+            pan_x: offset(x, to.x, stage.0, canvas.width),
+            pan_y: offset(y, to.y, stage.1, canvas.height),
+        })
+    }
+
+    /// Magnification is a logarithmic increment, so spreading and pinching by equal amounts undo
+    /// each other. Fit starts at its actual displayed scale.
+    fn pinched(&self, input: Pinch) -> Option<ViewState> {
+        if !input.delta.is_finite()
+            || input.delta == 0.0
+            || !input.x.is_finite()
+            || !input.y.is_finite()
+        {
+            return None;
+        }
+        let pointer = Point::new(input.x as f32, input.y as f32);
+        if !self.canvas.contains(pointer) {
+            return None;
+        }
+        let percent = match self.view.zoom {
+            Zoom::Percent { value } => value,
+            Zoom::Fit => self.placement()?.scale * self.scale_factor * 100.0,
+        };
+        let percent = (f64::from(percent) * input.delta.exp()).clamp(10.0, 1600.0) as f32;
+        let target = self.at(percent, Some(pointer))?;
+        (target.zoom != self.view.zoom || (target.pan_x, target.pan_y) != self.pan)
+            .then_some(target)
+    }
 }
 
 /// How far inside the canvas's edge a revealed point is kept, in logical pixels.
@@ -242,6 +280,42 @@ impl Editor {
             );
             return Task::none();
         }
+        let Some(target) = self.shown().and_then(|shown| shown.pinched(input)) else {
+            return Task::none();
+        };
+        self.set_view(
+            target,
+            "view_pinched",
+            |params| json!({"delta": input.delta, "pointer": [input.x, input.y], "params": params}),
+        )
+    }
+
+    /// Zoom to a percentage about the pointer, or about the view's centre when it is not over the
+    /// canvas. With no photograph drawn there is no place to keep, and a percentage out of range
+    /// is the command's to refuse: either is sent as it is.
+    pub(super) fn zoom_about(&mut self, value: f32, pointer: Option<Point>) -> Task<Message> {
+        self.view_state.zoom_editing = false;
+        let target = self
+            .shown()
+            .filter(|_| (10.0..=1600.0).contains(&value))
+            .and_then(|shown| shown.at(value, pointer));
+        let Some(target) = target else {
+            return self.session_command(
+                "view.set",
+                json!({"zoom": {"mode": "percent", "value": value}}),
+            );
+        };
+        self.status.text = "View updated".into();
+        self.set_view(
+            target,
+            "view_zoomed",
+            |params| json!({"pointer": pointer.map(|point| [point.x, point.y]), "params": params}),
+        )
+    }
+
+    /// The view now, over the stage the canvas draws; `None` while it draws none.
+    fn shown(&self) -> Option<Shown<'_>> {
+        self.document.state.as_ref()?;
         let stage = self
             .crop_gesture()
             .map(|crop| crop.frame.box_size())
@@ -249,29 +323,31 @@ impl Editor {
                 .workspace
                 .canvas
                 .dimensions
-                .map(|(width, height)| (f64::from(width), f64::from(height))));
-        let Some(stage) = stage else {
-            return Task::none();
-        };
+                .map(|(width, height)| (f64::from(width), f64::from(height))))?;
         let [left, top, right, bottom] = layout::canvas_logical(
             self.view_state.window,
             self.session.workspace.state_panel,
             self.session.workspace.tools_panel,
             self.filmstrip_shown(),
         );
-        let canvas = Rectangle::new(Point::new(left, top), Size::new(right - left, bottom - top));
-        let Some(target) = pinched_view(
-            &self.session.preview.view,
+        Some(Shown {
+            view: &self.session.preview.view,
             stage,
-            canvas,
-            self.view_state.scale_factor,
-            self.view_state.local_pan,
-            input,
-        ) else {
-            return Task::none();
-        };
-        // `view.set` does bounded session work only. Like draft.set, do it in this update rather
-        // than dropping input while an unrelated catalog request or a display frame is in flight.
+            canvas: Rectangle::new(Point::new(left, top), Size::new(right - left, bottom - top)),
+            scale_factor: self.view_state.scale_factor,
+            pan: self.view_state.local_pan,
+        })
+    }
+
+    /// Take up a zoom and the pan that keeps its place, in one `view.set`. It does bounded session
+    /// work only, so like `draft.set` it runs in this update rather than dropping input while an
+    /// unrelated catalog request or a display frame is in flight.
+    fn set_view(
+        &mut self,
+        target: ViewState,
+        event: &'static str,
+        detail: impl FnOnce(&serde_json::Value) -> serde_json::Value,
+    ) -> Task<Message> {
         let params = json!({"zoom": target.zoom, "pan_x": target.pan_x, "pan_y": target.pan_y});
         match tasks::call(&self.owner, self.client, "view.set", params.clone()).and_then(
             |(value, _)| serde_json::from_value::<ClientSession>(value).map_err(|e| e.to_string()),
@@ -280,14 +356,14 @@ impl Editor {
                 self.adopt(session);
                 self.view_state.local_pan = (target.pan_x, target.pan_y);
                 // An older asynchronous scroll request can still answer after this change. Keep
-                // the newest offset waiting behind it so the owner ends at the pinched position.
+                // the newest offset waiting behind it so the owner ends at this position.
                 self.view_state.pan.drop_pending();
                 if self.view_state.pan.in_flight() {
                     self.view_state.pan.offer(self.view_state.local_pan);
                 }
                 self.view_state.zoom_editing = false;
                 self.note_view_motion();
-                self.event("view_pinched", || json!({"delta": input.delta, "pointer": [input.x, input.y], "params": params}));
+                self.event(event, || detail(&params));
                 self.outcome(Outcome::SessionAnswered);
                 operation::scroll_to(
                     super::crop::SURFACE_ID,
@@ -363,6 +439,157 @@ mod tests {
             x: 570.0,
             y: 344.0,
         }
+    }
+
+    fn pinched_view(
+        view: &ViewState,
+        stage: (f64, f64),
+        canvas: Rectangle,
+        scale_factor: f32,
+        pan: (f32, f32),
+        input: Pinch,
+    ) -> Option<ViewState> {
+        Shown {
+            view,
+            stage,
+            canvas,
+            scale_factor,
+            pan,
+        }
+        .pinched(input)
+    }
+
+    /// The report's own case: 6000 × 4000 at 100% on a 1000 pt canvas, panned to 2500, is centred
+    /// on source x 3000, and stays so at every other percentage. Under the pointer it is the
+    /// pointer's pixel that stays.
+    #[test]
+    fn a_zoom_keeps_the_views_centre_or_the_pointers_pixel() {
+        let view = percent(100.0);
+        let shown = Shown {
+            view: &view,
+            stage: (6000.0, 4000.0),
+            canvas: canvas(),
+            scale_factor: 1.0,
+            pan: (2500.0, 1650.0),
+        };
+        for (value, pan) in [(200.0, (5500.0, 3650.0)), (50.0, (1000.0, 650.0))] {
+            let next = shown.at(value, None).unwrap();
+            assert_eq!((next.pan_x, next.pan_y), pan, "{value}%");
+        }
+        // 370 × 294 into the canvas is source 2870 × 1944.
+        let next = shown.at(200.0, Some(Point::new(570.0, 344.0))).unwrap();
+        assert_eq!((next.pan_x, next.pan_y), (5370.0, 3594.0));
+        // A pointer beside the canvas is none.
+        assert_eq!(
+            shown.at(200.0, Some(Point::new(50.0, 344.0))),
+            shown.at(200.0, None)
+        );
+        // Zoomed until it fits, nothing scrolls.
+        let next = shown.at(10.0, None).unwrap();
+        assert_eq!((next.pan_x, next.pan_y), (0.0, 0.0));
+    }
+
+    /// From Fit a zoom without the pointer shows the photograph's middle, and one under the
+    /// pointer the pixel it is on, rather than the top-left corner.
+    #[test]
+    fn a_zoom_from_fit_shows_the_photographs_middle_or_the_pointers_pixel() {
+        let view = ViewState::default();
+        let shown = Shown {
+            view: &view,
+            stage: (6000.0, 4000.0),
+            canvas: canvas(),
+            scale_factor: 1.0,
+            pan: (0.0, 0.0),
+        };
+        let next = shown.at(100.0, None).unwrap();
+        assert_eq!((next.pan_x, next.pan_y), (2500.0, 1650.0));
+        let fit = shown.placement().unwrap();
+        let (x, y) = fit.stage_point(Point::new(370.0, 294.0));
+        let next = shown.at(100.0, Some(Point::new(570.0, 344.0))).unwrap();
+        assert!((x - f64::from(next.pan_x + 370.0)).abs() < 0.01);
+        assert!((y - f64::from(next.pan_y + 294.0)).abs() < 0.01);
+    }
+
+    /// A stop, a key and a double-click over the canvas each send one `view.set` whose pan keeps
+    /// the place, and a double-click takes a percentage back to Fit.
+    #[test]
+    fn zoom_messages_keep_the_place_through_the_session() {
+        use super::super::message::view::ViewMessage;
+        use crate::app::testing::{boot, finish, real_photo};
+        let (empty, catalog) = boot();
+        finish(empty, catalog.clone());
+        let (mut editor, _, _) = real_photo(&catalog);
+        drawn_picture(&mut editor, (6000, 4000));
+        editor.view_state.window = (1440.0, 900.0);
+        editor.view_state.set_system_scale_factor(1.0);
+        let session = |editor: &Editor| {
+            let (value, _) =
+                tasks::call(&editor.owner, editor.client, "session.state", json!({})).unwrap();
+            serde_json::from_value::<ClientSession>(value)
+                .unwrap()
+                .preview
+                .view
+        };
+        // The canvas is 241..1139 by 44..874: 898 × 830 logical.
+        let _ = editor.update(Message::View(ViewMessage::HundredPercent));
+        let centred = (3000.0 - 449.0, 2000.0 - 415.0);
+        let view = session(&editor);
+        assert_eq!(view.zoom, Zoom::Percent { value: 100.0 });
+        assert_eq!((view.pan_x, view.pan_y), centred);
+        assert_eq!(editor.view_state.local_pan, centred);
+        // The next stop with the pointer 100 × 100 into the canvas keeps that pixel under it.
+        editor.view_state.pointer.set(Some((341.0, 144.0)));
+        editor.rederive();
+        let _ = editor.update(Message::View(ViewMessage::ZoomStep(1)));
+        let view = session(&editor);
+        let Zoom::Percent { value } = view.zoom else {
+            panic!("a step keeps a percentage")
+        };
+        assert!(value > 100.0);
+        let pixel = (view.pan_x + 100.0) / (value / 100.0);
+        assert!((pixel - (centred.0 + 100.0)).abs() < 0.01, "{pixel}");
+        let at = Point::new(600.0, 400.0);
+        let _ = editor.update(Message::View(ViewMessage::ZoomToggle(at)));
+        assert!(editor.busy, "Fit asks as the Fit segment does");
+        editor.busy = false;
+        zoom(&mut editor, json!({"mode": "fit"}));
+        editor.rederive();
+        let _ = editor.update(Message::View(ViewMessage::ZoomToggle(at)));
+        assert_eq!(session(&editor).zoom, Zoom::Percent { value: 100.0 });
+        finish(editor, catalog);
+    }
+
+    /// The pointer mode's drag pans; Mask mode's and a pick's presses stay theirs, Space in Mask
+    /// mode takes them for a pan and puts the brush's cursor away, and Compare keeps its divider.
+    #[test]
+    fn a_drag_pans_only_where_no_tool_takes_the_press() {
+        use super::super::message::view::ViewMessage;
+        use crate::app::testing::{boot, finish, real_photo};
+        use crate::state::canvas::PhotoDrag;
+        let (empty, catalog) = boot();
+        finish(empty, catalog.clone());
+        let (mut editor, _, _) = real_photo(&catalog);
+        drawn_picture(&mut editor, (6000, 4000));
+        assert_eq!(editor.workspace.canvas.drag, PhotoDrag::Free);
+        editor.document.compare_return = Some(luxforge_core::HistorySelection::Current);
+        editor.rederive();
+        assert_eq!(editor.workspace.canvas.drag, PhotoDrag::None, "Compare");
+        editor.document.compare_return = None;
+        editor.session.workspace.mode = "luxforge.basic".into();
+        editor.rederive();
+        assert_eq!(editor.workspace.canvas.drag, PhotoDrag::None, "a pick");
+        editor.session.workspace.mode = luxforge_core::MASK_MODE.into();
+        editor.rederive();
+        assert_eq!(editor.workspace.canvas.drag, PhotoDrag::None, "Mask mode");
+        let _ = editor.update(Message::View(ViewMessage::PanHold(true)));
+        assert_eq!(editor.workspace.canvas.drag, PhotoDrag::Held);
+        assert!(editor.workspace.canvas.covered);
+        let _ = editor.update(Message::Key(
+            iced::Event::Window(iced::window::Event::Unfocused),
+            iced::event::Status::Ignored,
+        ));
+        assert_eq!(editor.workspace.canvas.drag, PhotoDrag::None, "focus loss");
+        finish(editor, catalog);
     }
 
     fn percent(value: f32) -> ViewState {
