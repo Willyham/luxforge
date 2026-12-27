@@ -27,6 +27,10 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 - Painting a mask that uses Clarity, Texture or Dehaze redraws only what the stroke can change, so it keeps up better on heavily masked photographs.
 - Machines without a usable GPU render Basic edits faster. Air 2S lens corrections, HDR merges and compressed TIFF exports take less time.
 
+### Security
+
+- The sandbox that runs external modules moves to Wasmtime's long-term support release, 48.0.12, which fixes about 25 reported issues, and the libraries that read JSON, URLs and ZIP archives are updated for theirs.
+
 ## 0.2.2
 
 ### Security
