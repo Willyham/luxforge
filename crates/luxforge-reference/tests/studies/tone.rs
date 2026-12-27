@@ -1042,6 +1042,18 @@ fn build_tone_cases() -> Vec<ToneCase> {
             );
         }
     }
+    // A lifted black over the darkest blue a JPEG holds, whose luminance is 2.2e-5: rebuilt above
+    // the lift, it stays near grey where a plain ratio would saturate it.
+    for amount in [25.0, 60.0, 100.0] {
+        push(
+            format!("lifted-black/blacks/{amount}/code-0-0-1"),
+            [0.0, 0.0, decode_srgb_u8(1)],
+            ToneParams {
+                blacks: amount,
+                ..ToneParams::NEUTRAL
+            },
+        );
+    }
 
     cases
 }

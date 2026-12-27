@@ -491,6 +491,40 @@ pub fn box_min(src: &Plane, r: i64, out: Rect) -> Plane {
     out_plane
 }
 
+/// A guided filter's smoothed coefficients over one rectangle: the filter's value where the
+/// guide is `g` is `mean_a * g + mean_b`.
+pub struct Coefficients {
+    pub mean_a: Plane,
+    pub mean_b: Plane,
+}
+
+impl Coefficients {
+    /// `q = mean(a) * G + mean(b)` over `out`, on the coefficients' own grid.
+    fn filtered(&self, guide: &Plane, out: Rect) -> Plane {
+        let mut q = Plane::zeros(guide.frame_width, guide.frame_height, out);
+        for y in out.y0..out.y1 {
+            for x in out.x0..out.x1 {
+                let value = self.mean_a.get(x, y) * guide.get(x, y) + self.mean_b.get(x, y);
+                q.set(x, y, value);
+            }
+        }
+        q
+    }
+
+    /// `q = upsample(mean(a)) * G + upsample(mean(b))` over `out`: the coefficients of a filter
+    /// evaluated on a reduced grid applied under the full-resolution guide (He and Sun's fast
+    /// guided filter), so an edge finer than the reduced grid is the guide's own.
+    pub fn upsampled(&self, reduction: i64, guide: &Plane, out: Rect) -> Plane {
+        let up =
+            |plane: &Plane| upsample(plane, reduction, guide.frame_width, guide.frame_height, out);
+        let coefficients = Self {
+            mean_a: up(&self.mean_a),
+            mean_b: up(&self.mean_b),
+        };
+        coefficients.filtered(guide, out.clip(guide.frame_rect()))
+    }
+}
+
 /// The box-based guided filter of `input` under `guide` (He, Sun and Tang), with box radius
 /// `r` and regularization `eps`:
 ///
@@ -504,6 +538,18 @@ pub fn box_min(src: &Plane, r: i64, out: Rect) -> Plane {
 /// because `mean(G*G) - mean(G)^2` can be a very small negative number in floating point on
 /// a constant window; the floor never changes a mathematically positive variance.
 pub fn guided_filter(guide: &Plane, input: &Plane, r: i64, eps: f64, out: Rect) -> Plane {
+    let out = out.clip(guide.frame_rect());
+    guided_coefficients(guide, input, r, eps, out).filtered(guide, out)
+}
+
+/// The smoothed coefficients `mean(a)` and `mean(b)` of [`guided_filter`].
+pub fn guided_coefficients(
+    guide: &Plane,
+    input: &Plane,
+    r: i64,
+    eps: f64,
+    out: Rect,
+) -> Coefficients {
     let frame = guide.frame_rect();
     let out = out.clip(frame);
     let inner = out.expand(r).clip(frame);
@@ -535,22 +581,22 @@ pub fn guided_filter(guide: &Plane, input: &Plane, r: i64, eps: f64, out: Rect) 
             b.set(x, y, mi - a_value * mg);
         }
     }
-
-    let mean_a = box_mean(&a, r, out);
-    let mean_b = box_mean(&b, r, out);
-    let mut q = Plane::zeros(guide.frame_width, guide.frame_height, out);
-    for y in out.y0..out.y1 {
-        for x in out.x0..out.x1 {
-            q.set(x, y, mean_a.get(x, y) * guide.get(x, y) + mean_b.get(x, y));
-        }
+    Coefficients {
+        mean_a: box_mean(&a, r, out),
+        mean_b: box_mean(&b, r, out),
     }
-    q
 }
 
 /// The self-guided case (`guide == input`), which is the edge-preserving smoother Texture
 /// and Clarity use. Written out separately because `cov == var` there, so `a` and `b`
 /// reduce to `var/(var+eps)` and `(1-a)*mean`, with no second set of box passes.
 pub fn guided_self(src: &Plane, r: i64, eps: f64, out: Rect) -> Plane {
+    let out = out.clip(src.frame_rect());
+    guided_self_coefficients(src, r, eps, out).filtered(src, out)
+}
+
+/// The smoothed coefficients `mean(a)` and `mean(b)` of [`guided_self`].
+pub fn guided_self_coefficients(src: &Plane, r: i64, eps: f64, out: Rect) -> Coefficients {
     let frame = src.frame_rect();
     let out = out.clip(frame);
     let inner = out.expand(r).clip(frame);
@@ -571,16 +617,10 @@ pub fn guided_self(src: &Plane, r: i64, eps: f64, out: Rect) -> Plane {
             b.set(x, y, (1.0 - a_value) * m);
         }
     }
-
-    let mean_a = box_mean(&a, r, out);
-    let mean_b = box_mean(&b, r, out);
-    let mut q = Plane::zeros(src.frame_width, src.frame_height, out);
-    for y in out.y0..out.y1 {
-        for x in out.x0..out.x1 {
-            q.set(x, y, mean_a.get(x, y) * src.get(x, y) + mean_b.get(x, y));
-        }
+    Coefficients {
+        mean_a: box_mean(&a, r, out),
+        mean_b: box_mean(&b, r, out),
     }
-    q
 }
 
 // ---------------------------------------------------------------------------
@@ -811,8 +851,8 @@ pub fn texture_region(src: &Rgb, amount: f64, long_side: i64, out: Rect) -> Rgb 
 /// ```text
 /// E        = encode(luminance(rgb))
 /// E_red    = downsample(E, 4)
-/// B_red    = guided_self(E_red, clarity_reduced_radius, EPS_CLARITY)
-/// B        = upsample(B_red, 4)
+/// (a, b)   = guided_self_coefficients(E_red, clarity_reduced_radius, EPS_CLARITY)
+/// B        = upsample(a, 4) * E + upsample(b, 4)
 /// delta    = soft_clip(clarity_gain(amount) * (E - B), E, LIMIT_CLARITY)
 /// out      = reconstruct(rgb, L, decode(E + delta))
 /// ```
@@ -820,7 +860,9 @@ pub fn texture_region(src: &Rgb, amount: f64, long_side: i64, out: Rect) -> Rgb 
 /// The base is reduced because a full-resolution guided filter at 1.6% of the long side
 /// would cost 321x321 window sums per pixel at 60 MP; on the reduced grid the same
 /// neighbourhood costs 1/16 of the work, and the halo is the one [`reduced_halo`] states
-/// (the reduction shrinks the work, not the neighbourhood).
+/// (the reduction shrinks the work, not the neighbourhood). The filter's smoothed coefficients
+/// are upsampled, not its value: a base enlarged from the reduced grid would be a blur of both
+/// sides of every edge, whose residual is a thin rim along it.
 pub fn clarity_region(src: &Rgb, amount: f64, long_side: i64, out: Rect) -> Rgb {
     let frame = src.frame_rect();
     let out = out.clip(frame);
@@ -848,8 +890,8 @@ pub fn clarity_region(src: &Rgb, amount: f64, long_side: i64, out: Rect) -> Rgb 
 
     let encoded = src.encoded_luminance(encoded_rect);
     let encoded_reduced = downsample(&encoded, s, reduced_source);
-    let base_reduced = guided_self(&encoded_reduced, r_red, EPS_CLARITY, base_rect);
-    let base = upsample(&base_reduced, s, src.frame_width(), src.frame_height(), out);
+    let base = guided_self_coefficients(&encoded_reduced, r_red, EPS_CLARITY, base_rect)
+        .upsampled(s, &encoded, out);
 
     for y in out.y0..out.y1 {
         for x in out.x0..out.x1 {
@@ -951,10 +993,12 @@ pub fn estimate_atmosphere(stage: &Rgb) -> Atmosphere {
 /// d(p)       = min_c clamp(I_red_c(p) / A_c, 0, 1)
 /// dark(p)    = min over the (2*r_dc+1)^2 window of d
 /// t_raw      = 1 - omega * dark
-/// G          = encode(luminance(I_red))
-/// t_reduced  = guided_filter(G, t_raw, r_gf, EPS_DEHAZE)
-/// t          = upsample(t_reduced, 4)
+/// (a, b)     = guided_coefficients(encode(luminance(I_red)), t_raw, r_gf, EPS_DEHAZE)
+/// t          = upsample(a, 4) * encode(luminance(rgb)) + upsample(b, 4)
 /// ```
+///
+/// The guide of the last line is the full-resolution pixel's own, so the map steps where the
+/// photograph does and not over the reduced grid's four pixels.
 ///
 /// `d` is clamped to `[0, 1]` inside the estimator (not as a gamut clamp on pixel values):
 /// without it a pixel brighter than `A` would be read as opaque haze rather than as no haze,
@@ -1012,8 +1056,11 @@ pub fn transmission_region(
         }
     }
 
-    let refined = guided_filter(&guide, &raw, r_guide, EPS_DEHAZE, refined_rect);
-    upsample(&refined, s, src.frame_width(), src.frame_height(), out)
+    guided_coefficients(&guide, &raw, r_guide, EPS_DEHAZE, refined_rect).upsampled(
+        s,
+        &src.encoded_luminance(out),
+        out,
+    )
 }
 
 /// Dehaze over `out`, on linear-light RGB because a veil is chromatic.

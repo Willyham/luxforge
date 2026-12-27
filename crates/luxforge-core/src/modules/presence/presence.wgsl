@@ -13,7 +13,8 @@
 //   pass;
 // - the 4x block reduction anchored at the stage origin, and the 16x one a global estimate is
 //   taken from, over the boundary or, for a light link, into the whole stage's grid from each tile
-//   of it (`lf_presence_reduce`), and the bilinear upsample (`lf_presence_upsample`);
+//   of it (`lf_presence_reduce`), and the bilinear upsample of a guided filter's coefficients,
+//   applied under the full-resolution guide (`lf_presence_upsample_guided`);
 // - the compressive soft clip (`lf_presence_soft_clip`);
 // - the atmospheric light, from the brightest dark-channel blocks (`lf_presence_atmosphere`).
 //
@@ -42,7 +43,6 @@ const lf_presence_finish_mean: u32 = 0u;
 const lf_presence_finish_self: u32 = 1u;
 const lf_presence_finish_guided: u32 = 2u;
 const lf_presence_finish_smooth_offset: u32 = 3u;
-const lf_presence_finish_smooth_plane: u32 = 4u;
 const lf_presence_finish_band: u32 = 5u;
 
 // The reductions' forms.
@@ -182,10 +182,6 @@ fn lf_presence_finish(finish: u32, mean: vec4<f32>, at: vec2<i32>, eps: f32) -> 
             // offset for the band to add back.
             let guide = lf_plane(1u, at).x;
             return vec4<f32>(mean.y + mean.x * guide - lf_presence_fine_offset, 0.0, 0.0, 0.0);
-        }
-        case 4u: {
-            // The same with no offset.
-            return vec4<f32>(mean.y + mean.x * lf_plane(1u, at).x, 0.0, 0.0, 0.0);
         }
         case 5u: {
             // Texture's band: the fine smoother in plane 2 less this, the coarse one, of the guide
@@ -427,22 +423,28 @@ fn lf_presence_atmosphere(at: vec2<i32>, words: u32, block: u32) {
 
 // ---- The applies -------------------------------------------------------------------------------
 
-// The bilinear upsample of a plane reduced by `s` at boundary texel `at`: the stage pixel's centre
-// on the reduced grid, `(x + 0.5) / s - 0.5`, between the reduced texels around it, edge-clamped.
-fn lf_presence_upsample(slot: u32, at: vec2<i32>, s: f32) -> f32 {
+// A guided filter's value at boundary texel `at` under the guide `guide` there, from its smoothed
+// coefficients `(mean a, mean b)` held in plane `slot` on a grid reduced by `s`: `q = a guide + b`,
+// the pair upsampled bilinearly from the stage pixel's centre on the reduced grid,
+// `(x + 0.5) / s - 0.5`, between the reduced texels around it, edge-clamped. The coefficients are
+// upsampled, not the filter's value, so an edge finer than the grid is the guide's own.
+fn lf_presence_upsample_guided(slot: u32, at: vec2<i32>, s: f32, guide: f32) -> f32 {
     let origin = lf_origin();
     let u = (vec2<f32>(origin + at) + 0.5) / s - 0.5;
     let low = floor(u);
     let f = u - low;
     let base = vec2<i32>(low) - origin / vec2<i32>(i32(s));
-    let top = lf_plane(slot, base).x * (1.0 - f.x) + lf_plane(slot, base + vec2<i32>(1, 0)).x * f.x;
-    let bottom = lf_plane(slot, base + vec2<i32>(0, 1)).x * (1.0 - f.x)
-        + lf_plane(slot, base + vec2<i32>(1, 1)).x * f.x;
-    return top * (1.0 - f.y) + bottom * f.y;
+    let top = lf_plane(slot, base).xy * (1.0 - f.x)
+        + lf_plane(slot, base + vec2<i32>(1, 0)).xy * f.x;
+    let bottom = lf_plane(slot, base + vec2<i32>(0, 1)).xy * (1.0 - f.x)
+        + lf_plane(slot, base + vec2<i32>(1, 1)).xy * f.x;
+    let coefficients = top * (1.0 - f.y) + bottom * f.y;
+    return coefficients.x * guide + coefficients.y;
 }
 
-// Dehaze: the transmission refined on the reduced grid in plane `planes`, upsampled and held in
-// [floor, 1], inverts the veil for a positive amount and deepens it for a negative one, with the
+// Dehaze: the transmission's refinement, its coefficients on the reduced grid in plane `planes`,
+// upsampled and applied under the pixel's own encoded luminance and held in [floor, 1], inverts
+// the veil for a positive amount and deepens it for a negative one, with the
 // atmospheric light in plane `planes + 1`, and leaves its input alone for an amount of 0, before
 // it reads either plane. Words: 0 the mode (add, remove or none), 1 the veil factor, 2 the
 // transmission floor, 3 the reduction.
@@ -451,7 +453,9 @@ fn lf_presence_dehaze(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, pla
     if mode == lf_presence_dehaze_none {
         return rgb;
     }
-    let t = clamp(lf_presence_upsample(planes, at, lf_f32(words + 3u)), lf_f32(words + 2u), 1.0);
+    let refined =
+        lf_presence_upsample_guided(planes, at, lf_f32(words + 3u), lf_presence_encoded(rgb));
+    let t = clamp(refined, lf_f32(words + 2u), 1.0);
     let light = lf_plane(planes + 1u, vec2<i32>(0)).xyz;
     if mode == lf_presence_dehaze_remove {
         return (rgb - light) / t + light;
@@ -479,8 +483,8 @@ fn lf_presence_texture(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, pl
     return lf_presence_reconstruct(rgb, lf_presence_luma(rgb), lf_presence_decode(encoded + delta));
 }
 
-// Clarity: the residual against the base smoothed on the reduced grid in plane `planes`,
-// upsampled, scaled, soft-clipped and reapplied. Words: 0 the gain, 1 the limit, 2 the reduction.
+// Clarity: the residual against the base, whose smoother's coefficients are on the reduced grid in
+// plane `planes`, scaled, soft-clipped and reapplied. Words: 0 the gain, 1 the limit, 2 the reduction.
 // A gain of 0 returns the input before the base is read, as Texture's does.
 fn lf_presence_clarity(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
     let gain = lf_f32(words);
@@ -488,7 +492,8 @@ fn lf_presence_clarity(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, pl
         return rgb;
     }
     let encoded = lf_presence_encoded(rgb);
-    let residual = encoded - lf_presence_upsample(planes, at, lf_f32(words + 2u));
+    let residual =
+        encoded - lf_presence_upsample_guided(planes, at, lf_f32(words + 2u), encoded);
     let delta = lf_presence_soft_clip(gain * residual, encoded, lf_f32(words + 1u));
     if delta == 0.0 {
         return rgb;

@@ -6,7 +6,7 @@
 //! - **Per filter**, on synthetic planes: each kernel of `presence.wgsl` run through the surface's
 //!   own assembled passes against the CPU filter it transcribes (`luxforge_core::qualification`):
 //!   the separable box mean and minimum, the self-guided and guided filters, the 4x and 16x block
-//!   reductions, the bilinear upsample, the soft clip and the atmospheric light. The box means'
+//!   reductions, the guided upsample, the soft clip and the atmospheric light. The box means'
 //!   running sums are measured at several run lengths.
 //! - **Per unit**, on synthetic images: every Presence combination's plan against the CPU frame of
 //!   the same stack, judged by the spatial limits, Dehaze's atmospheric light its light link's,
@@ -157,8 +157,8 @@ fn masked(mut recipe: Recipe, component: &luxforge_core::Component) -> Recipe {
 // ---- Per filter -------------------------------------------------------------------------------
 
 /// The kernels a per-filter test adds to the core's program: one that loads its unit's input, the
-/// boundary's colour, into a plane, and applies that show a plane, upsample one, and soft-clip the
-/// boundary's own channels, each named after the program.
+/// boundary's colour, into a plane, and applies that show a plane, upsample one's coefficients under
+/// the boundary's third channel, and soft-clip the boundary's own channels, each named after the program.
 const TEST_KERNELS: &str = "
 fn lf_presence_test_load(at: vec2<i32>, words: u32, block: u32) {
     lf_store(at, vec4<f32>(lf_source(at), 0.0));
@@ -169,7 +169,7 @@ fn lf_presence_test_show(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, 
 }
 
 fn lf_presence_test_upsample(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
-    return vec3<f32>(lf_presence_upsample(planes, at, lf_f32(words)), 0.0, 0.0);
+    return vec3<f32>(lf_presence_upsample_guided(planes, at, lf_f32(words), rgb.z), 0.0, 0.0);
 }
 
 fn lf_presence_test_soft_clip(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
@@ -239,7 +239,6 @@ const FORM_GUIDED: u32 = 3;
 const FINISH_MEAN: u32 = 0;
 const FINISH_SELF: u32 = 1;
 const FINISH_GUIDED: u32 = 2;
-const FINISH_SMOOTH_PLANE: u32 = 4;
 const REDUCE_ENCODED: u32 = 0;
 const REDUCE_BLOCKS: u32 = 4;
 
@@ -440,8 +439,14 @@ fn gpu_presence_box_minimum_matches_the_cpu_filter() {
     );
 }
 
-/// The self-guided smoother, the four passes Texture and Clarity run, against the CPU's, at
-/// Texture's and Clarity's regularizations and the radii they reach.
+/// What a guided filter's coefficients make of its guide, `a g + b` per texel.
+fn guided_value(guide: &[f32], a: impl Iterator<Item = (f32, f32)>) -> Vec<f32> {
+    guide.iter().zip(a).map(|(g, (a, b))| a * g + b).collect()
+}
+
+/// The self-guided smoother, the four passes Texture and Clarity run up to its smoothed
+/// coefficients, against the CPU's by the value they give the guide, at Texture's and Clarity's
+/// regularizations and the radii they reach.
 #[test]
 #[slow]
 fn gpu_presence_self_guided_filter_matches_the_cpu_filter() {
@@ -458,7 +463,8 @@ fn gpu_presence_self_guided_filter_matches_the_cpu_filter() {
         (cpu::EPS_CLARITY, [6, 24, 38]),
     ] {
         for r in radii {
-            let cpu = cpu::guided_self(width, height, &plane, r, eps);
+            let [a, b] = cpu::guided_self_coefficients(width, height, &plane, r, eps);
+            let cpu = guided_value(&plane, a.into_iter().zip(b));
             for run in [1, 16] {
                 let words = vec![
                     FORM_SQUARE,
@@ -471,7 +477,7 @@ fn gpu_presence_self_guided_filter_matches_the_cpu_filter() {
                     FORM_PLANE,
                     r,
                     run,
-                    FINISH_SMOOTH_PLANE,
+                    FINISH_MEAN,
                     r,
                     run,
                     0,
@@ -485,18 +491,18 @@ fn gpu_presence_self_guided_filter_matches_the_cpu_filter() {
                         full(PlaneFormat::Quad),
                         full(PlaneFormat::Pair),
                         full(PlaneFormat::Pair),
-                        full(PlaneFormat::Scalar),
+                        full(PlaneFormat::Pair),
                     ],
                     vec![
                         pass("lf_presence_test_load", &[], 0, 0, EACH),
                         pass("lf_presence_sum_x", &[0], 1, 0, across(run)),
                         pass("lf_presence_sum_y", &[1], 2, 3, down(run)),
                         pass("lf_presence_sum_x", &[2], 1, 7, across(run)),
-                        pass("lf_presence_sum_y", &[1, 0], 3, 10, down(run)),
+                        pass("lf_presence_sum_y", &[1], 3, 10, down(run)),
                     ],
                     show(3),
                 );
-                let gpu: Vec<f32> = gpu.iter().map(|texel| texel[0]).collect();
+                let gpu = guided_value(&plane, gpu.iter().map(|texel| (texel[0], texel[1])));
                 let (difference, _) = largest(&gpu, &cpu);
                 eprintln!(
                     "self-guided eps {eps:.0e} r {r:2} run {run:2}: largest {difference:.3e}"
@@ -512,8 +518,8 @@ fn gpu_presence_self_guided_filter_matches_the_cpu_filter() {
     );
 }
 
-/// The guided filter Dehaze refines its transmission with, against the CPU's, at its
-/// regularization.
+/// The guided filter whose coefficients refine Dehaze's transmission, against the CPU's by the
+/// value they give the guide, at its regularization.
 #[test]
 #[slow]
 fn gpu_presence_guided_filter_matches_the_cpu_filter() {
@@ -530,7 +536,8 @@ fn gpu_presence_guided_filter_matches_the_cpu_filter() {
     let eps = cpu::EPS_DEHAZE;
     let mut worst_case = 0.0_f64;
     for r in [1, 3, 6, 10] {
-        let cpu = cpu::guided_filter(width, height, &guide, &input, r, eps);
+        let [a, b] = cpu::guided_coefficients(width, height, &guide, &input, r, eps);
+        let cpu = guided_value(&guide, a.into_iter().zip(b));
         for run in [1, 16] {
             let words = vec![
                 FORM_GUIDED,
@@ -543,7 +550,7 @@ fn gpu_presence_guided_filter_matches_the_cpu_filter() {
                 FORM_PLANE,
                 r,
                 run,
-                FINISH_SMOOTH_PLANE,
+                FINISH_MEAN,
                 r,
                 run,
                 0,
@@ -558,18 +565,18 @@ fn gpu_presence_guided_filter_matches_the_cpu_filter() {
                     full(PlaneFormat::Quad),
                     full(PlaneFormat::Pair),
                     full(PlaneFormat::Pair),
-                    full(PlaneFormat::Scalar),
+                    full(PlaneFormat::Pair),
                 ],
                 vec![
                     pass("lf_presence_test_load", &[], 0, 0, EACH),
                     pass("lf_presence_sum_x", &[0], 1, 0, across(run)),
                     pass("lf_presence_sum_y", &[1], 2, 3, down(run)),
                     pass("lf_presence_sum_x", &[2], 3, 7, across(run)),
-                    pass("lf_presence_sum_y", &[3, 0], 4, 10, down(run)),
+                    pass("lf_presence_sum_y", &[3], 4, 10, down(run)),
                 ],
                 show(4),
             );
-            let gpu: Vec<f32> = gpu.iter().map(|texel| texel[0]).collect();
+            let gpu = guided_value(&guide, gpu.iter().map(|texel| (texel[0], texel[1])));
             let (difference, _) = largest(&gpu, &cpu);
             eprintln!("guided r {r:2} run {run:2}: largest {difference:.3e}");
             worst_case = worst_case.max(difference);
@@ -649,29 +656,33 @@ fn gpu_presence_block_reductions_match_the_cpu() {
     assert!(four < 1.0e-6 && sixteen < 1.0e-6);
 }
 
-/// The bilinear upsample of a reduced plane to the stage, against the CPU's.
+/// A guided filter's coefficients on a reduced plane, upsampled to the stage and applied under the
+/// full-resolution guide, against the CPU's.
 #[test]
-fn gpu_presence_upsample_matches_the_cpu() {
-    let test = "gpu_presence_upsample_matches_the_cpu";
+fn gpu_presence_guided_upsample_matches_the_cpu() {
+    let test = "gpu_presence_guided_upsample_matches_the_cpu";
     let Some(qualifier) = super::gpu_qualification::headless(test) else {
         return;
     };
     let (width, height) = (203_u32, 131_u32);
     let (rw, rh) = (width.div_ceil(4), height.div_ceil(4));
-    let plane = synthetic(width, height, 0xa1, -0.2, 1.3);
-    let values: Vec<[f32; 3]> = plane.iter().map(|value| [*value, 0.0, 0.0]).collect();
-    // The reduced plane is the boundary's own top-left texels, which the loader writes.
-    let source: Vec<f32> = (0..rh)
-        .flat_map(|j| (0..rw).map(move |i| (i, j)))
-        .map(|(i, j)| plane[(j * width + i) as usize])
-        .collect();
-    let cpu = cpu::upsample(width, height, rw, rh, &source, 4);
+    let [a, b, guide] = [(0xa1, -0.2, 1.3), (0xa2, -0.4, 0.9), (0xa3, 0.0, 1.0)]
+        .map(|(seed, low, high)| synthetic(width, height, seed, low, high));
+    let values: Vec<[f32; 3]> = (0..guide.len()).map(|i| [a[i], b[i], guide[i]]).collect();
+    // The reduced pair is the boundary's own top-left texels, which the loader writes.
+    let corner = |plane: &[f32]| -> Vec<f32> {
+        (0..rh)
+            .flat_map(|j| (0..rw).map(move |i| (j * width + i) as usize))
+            .map(|at| plane[at])
+            .collect()
+    };
+    let cpu = cpu::upsample_guided(width, height, rw, rh, [&corner(&a), &corner(&b)], &guide, 4);
     let gpu = run_step(
         &qualifier,
         (width, height),
         &values,
         vec![4.0_f32.to_bits()],
-        vec![reduced(PlaneFormat::Scalar, 4)],
+        vec![reduced(PlaneFormat::Pair, 4)],
         vec![pass("lf_presence_test_load", &[], 0, 0, EACH)],
         GpuApply {
             function: Cow::Borrowed("lf_presence_test_upsample"),
@@ -947,6 +958,32 @@ fn measure_unit(
         program,
         non_finite,
         planes,
+    }
+}
+
+/// Clarity and Dehaze beside a hard edge, a dark object against bright haze, where their reduced
+/// grids straddle it: the program against the CPU frame by the spatial limits.
+#[test]
+fn gpu_presence_step_edges_meet_the_spatial_limits() {
+    let test = "gpu_presence_step_edges_meet_the_spatial_limits";
+    let Some(qualifier) = super::gpu_qualification::headless(test) else {
+        return;
+    };
+    let registry = ModuleRegistry::builtin();
+    let (width, height) = (512, 128);
+    let pixels: Vec<[f32; 3]> = (0..width * height)
+        .map(|index| [held(if index % width < 250 { 0.0908 } else { 0.6105 }); 3])
+        .collect();
+    for payload in [
+        json!({"clarity": 100}),
+        json!({"clarity": -100}),
+        json!({"dehaze": 50}),
+        json!({"dehaze": -50}),
+    ] {
+        let stack = recipe(payload.clone());
+        let measured = measure_unit(&qualifier, &registry, &stack, (width, height), &pixels);
+        eprintln!("{payload}: program {}", figures(&measured.program));
+        assert!(measured.passed, "{payload} misses the spatial limits");
     }
 }
 
@@ -1792,8 +1829,8 @@ fn gpu_presence_a_masked_layer_runs_its_passes_over_its_mask_alone() {
 /// its applies read, each link but the last writes an intermediate, and the pool holds one link's
 /// scratch for all of them. A layer after the first adds its kept planes and an intermediate, and
 /// the slot (`Qualifier::charged_bytes`, on a device, the figure the live slot charges) adds the
-/// link's words and blocks buffers beside them: four layers charge 286.3 MB, where with each link
-/// holding its scratch planes as its own they would charge 551.6 MB.
+/// link's words and blocks buffers beside them: four layers charge 289.8 MB, where with each link
+/// holding its scratch planes as its own they would charge 555.1 MB.
 #[test]
 fn gpu_presence_masked_layers_take_their_scratch_from_one_pool() {
     use luxforge_gpu::{BoundaryFormat, chain_charge};
@@ -1837,24 +1874,24 @@ fn gpu_presence_masked_layers_take_their_scratch_from_one_pool() {
         )
     };
     // The figures over the boundary's 3,502,176 texels: an intermediate at eight bytes a texel;
-    // each link's kept planes, 4.25 bytes a texel, and its 14 passes' parameter slices; and the
+    // each link's kept planes, 4.5 bytes a texel, and its 14 passes' parameter slices; and the
     // pool, one link's 25.25 bytes a texel of scratch.
     const INTERMEDIATE: u64 = 28_017_408;
-    const KEPT: u64 = 14_884_248 + 14 * 256;
+    const KEPT: u64 = 15_759_792 + 14 * 256;
     const POOL: u64 = 88_429_944;
-    // Each layer after the first adds its kept planes and an intermediate to the chain: 42.9 MB.
-    const LAYER: u64 = 42_905_240;
-    // The slot adds the link's words and blocks buffers too: 42.9 MB.
+    // Each layer after the first adds its kept planes and an intermediate to the chain: 43.8 MB.
+    const LAYER: u64 = 43_780_784;
+    // The slot adds the link's words and blocks buffers too: 43.8 MB.
     const SLOT_LAYER: u64 = LAYER + 2 * 1024;
     // One layer's whole slot.
-    const FIRST: u64 = 157_551_728;
+    const FIRST: u64 = 158_427_272;
     let qualifier = crate::app::gpu_qualification::headless(test);
     // Each case: its layers, the chain's charge, the slot's, and the slot's when every link held
     // its scratch planes as its own.
     for (layers, chain, slot, own) in [
-        (1usize, 103_317_776, FIRST, FIRST),
-        (2, 146_223_016, 200_459_016, 288_888_960),
-        (4, 232_033_496, 286_273_592, 551_563_424),
+        (1usize, 104_193_320, FIRST, FIRST),
+        (2, 147_974_104, 202_210_104, 290_640_048),
+        (4, 235_535_672, 289_775_768, 555_065_600),
     ] {
         let (plan, planes) = plan_of(layers);
         let spatial = plan

@@ -49,7 +49,7 @@ Four host rules shape every choice below, and the algorithms are selected to fit
 
 **Downsample** by integer factor `s`: the reduced frame is `ceil(width/s) x ceil(height/s)`, and reduced pixel `(i, j)` is the mean of the full pixels in `[i*s, min((i+1)*s, width)) x [j*s, min((j+1)*s, height))`. A partial block at the right or bottom edge is averaged over **its actual pixels**, never over clamped copies. The block grid is anchored at the frame origin, so a tile's reduced pixels are the frame's reduced pixels.
 
-**Upsample** bilinearly: a full pixel `x` samples reduced coordinate `u = (x + 0.5)/s - 0.5` and blends reduced indices `floor(u)` and `floor(u) + 1`, each clamped to the reduced frame. A full pixel therefore reaches at most one reduced index beyond its own block.
+**Upsample** bilinearly, and only ever a guided filter's smoothed coefficients (below): a full pixel `x` samples reduced coordinate `u = (x + 0.5)/s - 0.5` and blends reduced indices `floor(u)` and `floor(u) + 1`, each clamped to the reduced frame. A full pixel therefore reaches at most one reduced index beyond its own block.
 
 **Halo of a reduced-grid stage.** Let `reach` be how many reduced pixels beyond its own index a reduced result depends on (`2r` for one guided filter, `r` for one box or min filter, and the sum along a chain). Adding the upsample's one index and allowing the full pixel to sit at the far end of its own block:
 
@@ -66,6 +66,14 @@ q   = mean(a) * G + mean(b)
 ```
 
 is two sequential box passes, so its halo is `2r`. `var` is floored at zero because `mean(G*G) - mean(G)^2` can be a tiny negative number in floating point on a constant window; the floor never changes a mathematically positive variance. Texture and Clarity use the self-guided case (`G = I`), where `cov = var`, so `a = var/(var+eps)` and `b = (1-a)*mean(I)` need no second set of box passes.
+
+**A filter on the reduced grid is applied at full resolution** (He and Sun's fast guided filter): `guided_coefficients` and `guided_self_coefficients` are the `mean(a)` and `mean(b)` above, computed on the reduced grid; the two planes are upsampled and applied under the full-resolution guide:
+
+```text
+q(x) = upsample(mean(a), s)(x) * G_full(x) + upsample(mean(b), s)(x)
+```
+
+The coefficients vary over the filter's window, so upsampling them loses little, and an edge in `q` is `G_full`'s own. Upsampling `q` itself would blur every edge over the four pixels of a reduced one, which leaves a thin rim along it.
 
 ## Scales, radii and halos
 
@@ -150,8 +158,8 @@ gain_texture(a) = a/100 * 3.0    for a >= 0
 ```text
 E      = encode(luminance(rgb))
 E_red  = downsample(E, 4)
-B_red  = guided_self(E_red, r_red, EPS_CLARITY)
-B      = upsample(B_red, 4)
+(a, b) = guided_self_coefficients(E_red, r_red, EPS_CLARITY)
+B      = upsample(a, 4) * E + upsample(b, 4)
 delta  = soft_clip(gain_clarity(amount) * (E - B), E, LIMIT_CLARITY)
 out    = reconstruct(rgb, L, decode(E + delta))
 
@@ -193,9 +201,8 @@ On the unit's own 4× reduced grid:
 d(p)      = min over channels of clamp(I_red_c(p) / A_c, 0, 1)
 dark(p)   = min over the (2*r_dark+1)^2 window of d
 t_raw     = 1 - omega * dark                       omega = OMEGA_MAX * |amount| / 100
-G         = encode(luminance(I_red))
-t_reduced = guided_filter(G, t_raw, r_guide, EPS_DEHAZE)
-t         = clamp(upsample(t_reduced, 4), T_FLOOR, 1)
+(a, b)    = guided_coefficients(encode(luminance(I_red)), t_raw, r_guide, EPS_DEHAZE)
+t         = clamp(upsample(a, 4) * encode(luminance(I)) + upsample(b, 4), T_FLOOR, 1)
 
 OMEGA_MAX = 1.0    EPS_DEHAZE = 1e-4    T_FLOOR = 0.1
 ```
@@ -251,7 +258,7 @@ Rough figures for one 512 × 512 output tile at a 60 MP stage (long side 10000, 
 | Output tile | 512 × 512 | 3 | 3.0 MiB |
 | Dehaze scratch (reduced grid ≈ 351², plus the full-resolution transmission over 1194²) | — | ≈ 11 reduced + 1 full | ≈ 10.6 MiB |
 | Texture scratch (encoded plane, one base, live filter temporaries over 1166²) | 1166 × 1166 | ≈ 6 | ≈ 31.1 MiB |
-| Clarity scratch (encoded plane over 1166², reduced grid ≈ 290², upsampled base over the tile) | — | ≈ 1 full + 6 reduced + 1 tile | ≈ 8.1 MiB |
+| Clarity scratch (encoded plane over 1166², reduced grid ≈ 290², base over the tile) | — | ≈ 1 full + 6 reduced + 1 tile | ≈ 8.1 MiB |
 
 **A consequence for the host.** If the units free their scratch between them, the peak is about **57 MiB for a single tile**, essentially the whole 64 MiB process-wide `ScratchBudget`, so under that budget at 60 MP no two tiles could be in flight at once and Rayon streaming would serialize. The cause is the ratio, not the absolute size: a 512 × 512 output tile needs a 1408 × 1408 input region, 7.6 times more input than output. Larger tiles amortize the halo far better (a 2048 × 2048 output tile needs 2944² input, 2.1 times more), and tiling each unit separately rather than the operation as a whole reduces each pass's halo to that unit's own. Both options match this reference exactly, because the reference evaluates each unit over an arbitrary output rectangle and the tiled test composes those region evaluations; neither changes a number here. The host's tile sizes and its separate spatial budget are in the [design](presence-mixer-vignette.md#presence-the-spatial-primitive).
 
@@ -267,14 +274,16 @@ Maximum encoded excursion and the furthest affected pixel from the edge, on a 10
 | --- | --- | --- | --- | --- | --- |
 | `step-high` (linear 0.05 → 0.75) | Texture | +100 | 0.0139 | 8 | 8 |
 | `step-high` | Texture | −100 | 0.0047 | 7 | 8 |
-| `step-high` | Clarity | +100 | 0.1397 | 176 | 199 |
-| `step-high` | Clarity | −100 | 0.1273 | 171 | 199 |
+| `step-high` | Clarity | +100 | 0.0531 | 176 | 199 |
+| `step-high` | Clarity | −100 | 0.0406 | 171 | 199 |
 | `step-low` (linear 0.35 → 0.55) | Texture | +100 | 0.0381 | 8 | 8 |
 | `step-low` | Texture | −100 | 0.0133 | 7 | 8 |
-| `step-low` | Clarity | +100 | 0.0621 | 171 | 199 |
-| `step-low` | Clarity | −100 | 0.0478 | 167 | 199 |
+| `step-low` | Clarity | +100 | 0.0512 | 171 | 199 |
+| `step-low` | Clarity | −100 | 0.0391 | 167 | 199 |
 
 Both units stay inside their frozen limits (0.10 and 0.15 encoded) and inside their declared halos, asserted by `step_edge_overshoot_stays_inside_the_frozen_limits`. Clarity's 176 px halo at 24 MP is the honest cost of a 96 px base: a broad local-contrast control produces a broad, low-amplitude gradient beside a strong edge. It is bounded, not absent.
+
+The gradient is all there is: nothing thinner sits on the edge itself. `clarity_adds_no_rim_to_a_step_edge` holds neighbouring pixels up to the edge within one code of each other on three steps of 51 to 128 codes at ±100, and `dehaze_draws_no_black_outline_round_a_dark_object` holds the last pixel of a dark object (code 85) against bright haze (205) above 70% of the object's own code at +50 and +75.
 
 ### Band response
 
@@ -314,7 +323,7 @@ Ratio of output to input standard deviation of encoded luminance, on 96 × 96 un
 | --- | --- | --- | --- |
 | 0.005 | 1.40 | 0.92 | 2.00 |
 | 0.02 | 1.39 | 0.92 | 1.99 |
-| 0.08 | 1.14 | 0.97 | 1.93 |
+| 0.08 | 1.14 | 0.97 | 1.92 |
 
 Texture amplifies broadband noise **less** than Clarity does, because its band is narrow and noise is not. At the largest amplitude Texture's edge awareness starts treating the noise as structure and its amplification falls to 1.14 — which is also a warning: at that amplitude the noise is being protected rather than boosted, so the control's effect on real texture at the same contrast is reduced too.
 
@@ -325,10 +334,10 @@ A synthetic scene built through the forward model with a known `t` and `A = [0.8
 | Fixture | Transmission | Maximum recovery error |
 | --- | --- | --- |
 | `haze-flat` | constant 0.4 | **6.3e-15** (float noise) |
-| `haze-ramp-gentle` | 0.38 → 0.42 across 128 px | **0.0156** |
-| `haze-ramp` | 0.25 → 0.90 across 128 px | **0.303** |
+| `haze-ramp-gentle` | 0.38 → 0.42 across 128 px | **0.0158** |
+| `haze-ramp` | 0.25 → 0.90 across 128 px | **0.302** |
 
-The estimated `A` matches the true `A` to within `1e-12` on these fixtures. With a constant transmission the inversion is exact to float noise, which is the sharpest available statement that the estimator and the model inverse agree. With a varying transmission the dark channel's own min filter reports the **largest** transmission in its window, so `t` is over-estimated by roughly the gradient times the window reach and part of the veil is left in place. The steep fixture's gradient (0.65 of transmission over 128 px, evaluated with 24 MP radii) is about thirty times steeper than aerial perspective across a whole 6000 px frame, so 0.303 is a deliberate worst case; 0.0156 on the gentle ramp is the more representative figure. This is a property of the dark-channel prior, recorded rather than hidden.
+The estimated `A` matches the true `A` to within `1e-12` on these fixtures. With a constant transmission the inversion is exact to float noise, which is the sharpest available statement that the estimator and the model inverse agree. With a varying transmission the dark channel's own min filter reports the **largest** transmission in its window, so `t` is over-estimated by roughly the gradient times the window reach and part of the veil is left in place. The steep fixture's gradient (0.65 of transmission over 128 px, evaluated with 24 MP radii) is about thirty times steeper than aerial perspective across a whole 6000 px frame, so 0.302 is a deliberate worst case; 0.0158 on the gentle ramp is the more representative figure. This is a property of the dark-channel prior, recorded rather than hidden.
 
 ### f32 filter error and the frozen tolerance
 
@@ -360,6 +369,7 @@ How it was estimated, from the measured figures above rather than from first pri
 - **Local Laplacian filtering** (the published foundation behind Lightroom-era Clarity, per the [Lightroom research](../research/lightroom/detail-and-local-contrast.md#published-local-laplacian-foundation)). Rejected: it cannot tile within the 512 px summed halo. The pinned darktable source is explicit that its own local-Laplacian path sets `process_tiling_ready = FALSE`, as the [darktable research](../research/darktable/detail-and-local-contrast.md#local-contrast-two-processing-paths) records. A pyramid's coarsest level depends on the whole frame, so there is no finite halo to declare; adopting it would mean either abandoning tiled execution or truncating the pyramid, which is a different algorithm with no stated bound.
 - **Bilateral grid** (darktable's other local-contrast path). Rejected for the same reason in a weaker form: the grid is a full-frame structure, so a tile's slice depends on splats from outside its halo. A per-tile grid would not be tile-invariant, which the host requires.
 - **Edge-aware wavelets** (darktable's contrast equalizer). Rejected: the à trous decomposition's support doubles per level, so a decomposition deep enough for a 96 px base reaches far past the halo bound, and a shallow one is a difference of box filters with more machinery.
+- **Upsampling the reduced filter's value** for Clarity's base and Dehaze's transmission. Rejected: within a reduced pixel of an edge the enlarged value is a blur of the edge's two sides, whatever the filter preserved. Clarity +100 then peaked 0.14 encoded beside the high-contrast step, against 0.053 from the coefficients, and Dehaze +50 drove the last pixel of a dark object against bright haze to black.
 - **Gaussian unsharp masking** for Texture. Rejected: infinite support, so any halo is a truncation choice rather than a bound; and without edge awareness the step-edge overshoot has no mechanism to collapse, which the measured `0.014` on a high-contrast step shows the guided pair does have.
 - **A full-resolution guided filter for Clarity's base.** Rejected on cost, not correctness: 321 × 321 window sums per pixel at 60 MP, for a base that is by definition smooth. The reduced grid gives the same neighbourhood for a sixteenth of the work and the same halo.
 - **`omega = 0.95` for Dehaze** (He et al.'s constant, kept to preserve a little aerial perspective). Rejected: it would make `+100` a systematically incomplete inverse and would blunt the recovery measurement into a check on a constant.
@@ -369,8 +379,8 @@ How it was estimated, from the measured figures above rather than from first pri
 
 Stated honestly, this is what the three frozen units cannot do.
 
-- **Clarity's halo is 176 px wide at 24 MP.** A broad local-contrast control necessarily produces a broad gradient beside a strong edge. The compressive gain bounds its amplitude at 0.15 encoded and the guided base keeps it off genuine edges, but it is present and measurable, and at `+100` on a high-contrast edge it reaches 0.1397 of that bound.
-- **Dehaze under-recovers a rapidly varying veil.** The dark channel's min filter reports the largest transmission in its window, so a transmission gradient leaves part of the veil in place: 0.0156 of linear light on a gentle ramp, 0.303 on a deliberately extreme one.
+- **Clarity's halo is 176 px wide at 24 MP.** A broad local-contrast control necessarily produces a broad gradient beside a strong edge. The compressive gain bounds its amplitude at 0.15 encoded and the guided base keeps it off genuine edges, but it is present and measurable: 0.053 encoded at `+100` on a high-contrast edge.
+- **Dehaze under-recovers a rapidly varying veil.** The dark channel's min filter reports the largest transmission in its window, so a transmission gradient leaves part of the veil in place: 0.0158 of linear light on a gentle ramp, 0.302 on a deliberately extreme one.
 - **Dehaze's negative branch is not purely the estimated transmission.** As stated above, a uniform factor is required for the control to do anything on a haze-free photograph. The veil it adds on such an image is uniform, not depth-shaped, because a haze-free image carries no depth information to shape it with.
 - **Texture still amplifies the finest structure by 1.30x at `+100`.** "Very fine detail unchanged" is approximate, not exact.
 - **Neither luminance unit distinguishes noise from texture.** Texture amplifies 0.02-amplitude noise by 1.39, Clarity by 1.99. Noise and real texture overlap in scale; no threshold here separates them, and none is claimed. Detail and noise reduction are delivered by a separate module with its own design.

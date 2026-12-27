@@ -189,7 +189,7 @@ The curve above maps one scalar, encoded luminance, to another. Reconstructing R
 rgb_out = rgb_in * (L_out / L_in)
 ```
 
-which exactly preserves each channel's ratio to the others — hue and (linear) saturation are unchanged by construction, not merely approximately.
+which exactly preserves each channel's ratio to the others — hue and (linear) saturation are unchanged by construction, not merely approximately — wherever Blacks does not lift black ([below](#luminance-ratio-and-gamut-policy)).
 
 **Near-black rule.** Below `EPSILON_L = 1e-6` (linear luminance, absolute value), dividing by `L_in` is numerically unsafe (a near-zero or exactly-zero denominator), so the reconstruction switches to an additive rule instead:
 
@@ -198,7 +198,16 @@ rgb_out = rgb_in + (L_out - L_in)     if |L_in| < EPSILON_L
         = rgb_in * (L_out / L_in)     otherwise
 ```
 
-For a genuinely near-black or zero pixel, the ratio rule and the additive rule agree in the limit (both move the pixel toward the achromatic `[L_out, L_out, L_out]`), so the switch is not a visible discontinuity for ordinary (non-negative-channel) photographic content; the two rules can disagree by more for a pathological pixel whose linear luminance is tiny because its channels partially cancel (a preserved negative channel from an earlier unit), which is an accepted, documented edge case, not a claim of perfect continuity there. Nor do they agree when Blacks lifts the output floor: then `L_out` stays near the lifted floor while `L` tends to zero, the ratio grows without bound, and near-black noise becomes saturated speckle with some pixels changing sign (measured on shadow noise at Blacks +100: most noise pixels spread by more than 40 codes across channels). The Tone curve replaces the ratio with a floor-subtracted ratio for exactly this case; whether Basic's Blacks adopts it is an open follow-up.
+For a genuinely near-black or zero pixel, the ratio rule and the additive rule agree in the limit (both move the pixel toward the achromatic `[L_out, L_out, L_out]`), so the switch is not a visible discontinuity for ordinary (non-negative-channel) photographic content; the two rules can disagree by more for a pathological pixel whose linear luminance is tiny because its channels partially cancel (a preserved negative channel from an earlier unit), which is an accepted, documented edge case, not a claim of perfect continuity there.
+
+**Above a lifted black.** A positive Blacks lifts the curve's output at black to a floor, `L_floor`, and `L_out / L_in` then grows without bound as `L_in` tends to zero, which would turn near-black noise into saturated speckle. So the ratio is taken above the floor, exactly as the [Tone curve's](tone-curve.md) is:
+
+```text
+L_floor = decode(curve(encode(0)))    if blacks > 0        (0 otherwise)
+rgb_out = L_floor + rgb_in * ((L_out - L_floor) / L_in)    if |L_in| >= EPSILON_L
+```
+
+The additive rule is unchanged. A grey takes `L_out` in every channel, as before. A coloured pixel fades toward the floor's grey: the JPEG pixel (0, 0, 1) becomes (51, 51, 52) at strength +100. Hue is kept and saturation falls with the lift, as a veil added to every channel does. With Blacks at 0 or below the floor is exactly zero and the rule is the plain ratio bit for bit. In a domain other than the rendered one the floor is the unit's own output at black, though Basic's scene part never holds Blacks.
 
 **Gamut policy.** No clamp is applied here. Negative and >1 channel values are preserved exactly as the [integration contract](basic-and-histogram.md#pointwise-colour-processing) requires: "values outside `[0, 1]` and negative values are preserved between units... the host clamps each channel to `[0, 1]`" only once, at the end of a run of colour operations. This unit never clamps its own output.
 
@@ -208,7 +217,7 @@ For a genuinely near-black or zero pixel, the ratio rule and the additive rule a
 
 ## Frozen tolerance
 
-Production versus this `f64` reference: **`1e-5 + 1e-5 * |reference|`** in linear float, and at most one output code of rounding difference after quantization. This is looser than the [default per-algorithm tolerance](basic-and-histogram.md#pointwise-foundation-and-exposure) (`1e-6 + 1e-6 * |reference|`), which the design explicitly allows a numerical task to freeze differently ("Freeze additional per-algorithm tolerances before implementation"): Tone composes several stages that each use `powf` or `exp` in `f32` (the encode/decode transfer function, the odds-bias curve, the logistic), so its accumulated single-precision error is larger than a single conversion's. Measured against the production `f32` unit over the oracle fixture's 89 cases, the largest error is `~4.99e-7` in linear float (`~4.3e-7` over its 26 negative-Contrast cases), at most `5%` of the tolerance.
+Production versus this `f64` reference: **`1e-5 + 1e-5 * |reference|`** in linear float, and at most one output code of rounding difference after quantization. This is looser than the [default per-algorithm tolerance](basic-and-histogram.md#pointwise-foundation-and-exposure) (`1e-6 + 1e-6 * |reference|`), which the design explicitly allows a numerical task to freeze differently ("Freeze additional per-algorithm tolerances before implementation"): Tone composes several stages that each use `powf` or `exp` in `f32` (the encode/decode transfer function, the odds-bias curve, the logistic), so its accumulated single-precision error is larger than a single conversion's. Measured against the production `f32` unit over the oracle fixture's 92 cases, the largest error is `~4.99e-7` in linear float (`~4.3e-7` over its 26 negative-Contrast cases), at most `5%` of the tolerance.
 
 ## Limitations
 
@@ -254,4 +263,4 @@ No posterization was visible or measured: apart from `blacks = +100`, which clip
 - [`crates/luxforge-reference/src/tone.rs`](../../crates/luxforge-reference/src/tone.rs) — the literal `f64` transcription of the equations above (`tone_pixel`, `tone_curve`, `luminance`, `ToneParams`, and this file's own private, extended sRGB encode/decode helpers).
 - [`crates/luxforge-reference/src/lib.rs`](../../crates/luxforge-reference/src/lib.rs) — `pub mod tone;`.
 - [`crates/luxforge-reference/tests/studies/tone.rs`](../../crates/luxforge-reference/tests/studies/tone.rs) — the independent proofs (identity, monotonicity over the full parameter cube plus 200 random samples including the required dense 4001-point/`[-0.5, 2.0]` sweep, Contrast's sign (reciprocal pivot slopes, the negative side's slope bounds, a narrower grey wedge at `-c` and a wider one at `+c`), smoothness, the quantitative Highlights/Shadows lift targets, distinct Highlights/Shadows/Whites/Blacks effects and their measured ratios, hue preservation, the explicit global/pointwise claim), the oracle-fixture loader/checker, a `#[ignore]`d fixture regenerator, and the `#[ignore]`d visual-review PNG writer, which prints the measurements quoted above.
-- [`fixtures/basic/tone-cases.json`](../../fixtures/basic/tone-cases.json) — 89 input/parameter/expected-output cases computed by the reference, including every Contrast magnitude of 10, 50 and 100 on both sides across the tonal range and past white, reloaded and checked bit-close (`1e-12`, to absorb JSON float round-trip only) against a fresh computation on every `cargo test` run, so production has an oracle it cannot influence.
+- [`fixtures/basic/tone-cases.json`](../../fixtures/basic/tone-cases.json) — 92 input/parameter/expected-output cases computed by the reference, including a lifted black over the darkest blue a JPEG holds and every Contrast magnitude of 10, 50 and 100 on both sides across the tonal range and past white, reloaded and checked bit-close (`1e-12`, to absorb JSON float round-trip only) against a fresh computation on every `cargo test` run, so production has an oracle it cannot influence.
