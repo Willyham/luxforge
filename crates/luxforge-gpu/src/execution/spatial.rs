@@ -1711,6 +1711,21 @@ impl PlanesKey {
         })
     }
 
+    /// Whether planes laid out as `held` can hold this layout's: the same planes over a boundary of
+    /// the same size, each kept texture at the extent it has there, wherever in the stage the two
+    /// boundaries lie.
+    pub fn fits(&self, held: &PlanesKey) -> bool {
+        self.planes == held.planes
+            && self.locations == held.locations
+            && self.filled == held.filled
+            && self.layout == held.layout
+            && self.passes == held.passes
+            && self.size == held.size
+            && self.kept.iter().all(|plane| {
+                plane.extent(self.origin, self.size) == plane.extent(held.origin, held.size)
+            })
+    }
+
     /// Where plane `plane` of step `step` is held.
     pub fn location(&self, step: usize, plane: u32) -> Option<PlaneTexture> {
         self.locations
@@ -1887,7 +1902,9 @@ const LIGHT_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
 ///
 /// - **Fitting.** Before any link's planes, the pool is fitted to every link of the plan: a texture
 ///   the plan needs beyond what it holds is charged, then created, and changes no binding; one
-///   past the need is handed back to retire; a new boundary size or origin replaces them all.
+///   past the need is handed back to retire; a new boundary size, or an origin that gives any of
+///   them another extent, replaces them all; and one that gives each the extent it has keeps them,
+///   their records forgotten.
 /// - **Generation.** Removing or replacing a texture bumps it. A link whose groups were built
 ///   under another generation rebuilds them and forgets what its planes hold ([`Groups`]).
 /// - **Records.** Each texture's record is who last wrote it and what: the holder of the
@@ -1940,9 +1957,30 @@ const POOL_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
     .union(wgpu::TextureUsages::COPY_DST);
 
 impl Pool {
+    /// Whether the pool holds exactly what `key` lays out, each scratch texture at the extent it
+    /// needs, so fitting it creates and retires nothing.
+    pub fn holds(&self, key: &PoolKey) -> bool {
+        self.keeps_extents(key)
+            && self.lights.len() == key.lights as usize
+            && self.textures.len() == key.textures.len()
+            && self
+                .textures
+                .iter()
+                .all(|(class, textures)| textures.len() == key.count(*class))
+    }
+
+    /// Whether every scratch texture it holds has the extent `key`'s boundary gives its class.
+    fn keeps_extents(&self, key: &PoolKey) -> bool {
+        self.size == key.size
+            && self
+                .textures
+                .iter()
+                .all(|(class, _)| class.extent(self.origin, self.size) == key.extent(*class))
+    }
+
     /// Make the pool hold what `key` lays out, before any link's planes are fitted: when `key`
-    /// covers another boundary size or origin, every scratch texture is handed to `retire` with its
-    /// bytes; so is each texture of a class past what `key` needs, the last of the class first; and
+    /// covers a boundary that gives a scratch texture it holds another extent, every one is handed
+    /// to `retire` with its bytes; so is each texture of a class past what `key` needs, the last of the class first; and
     /// for each class `key` needs more of, the missing textures' bytes are passed to `charge` before
     /// they are created. The light planes follow `key`'s count alike, whatever the boundary.
     /// Removing or replacing a texture bumps the generation; adding one leaves every texture where
@@ -1955,16 +1993,19 @@ impl Pool {
         charge: &mut dyn FnMut(u64) -> Result<(), E>,
         retire: &mut dyn FnMut(Vec<PoolTexture>, u64),
     ) -> Result<(), E> {
-        // Another boundary: every texture takes another extent.
+        // Another boundary: what every texture holds is another's, and one at another extent, a
+        // reduced plane's under a new size or a new alignment to its blocks, replaces them all.
         if (self.size, self.origin) != (key.size, key.origin) {
-            let replaced: Vec<PoolTexture> = self
-                .textures
-                .drain(..)
-                .flat_map(|(_, textures)| textures)
-                .collect();
-            if !replaced.is_empty() {
-                retire(replaced, std::mem::take(&mut self.bytes));
-                self.generation += 1;
+            if !self.keeps_extents(key) {
+                let replaced: Vec<PoolTexture> = self
+                    .textures
+                    .drain(..)
+                    .flat_map(|(_, textures)| textures)
+                    .collect();
+                if !replaced.is_empty() {
+                    retire(replaced, std::mem::take(&mut self.bytes));
+                    self.generation += 1;
+                }
             }
             self.records.clear();
             (self.size, self.origin) = (key.size, key.origin);
@@ -2375,6 +2416,14 @@ impl Planes {
             self.textures.iter().map(|(texture, _)| texture).collect(),
             &self.parameters,
         )
+    }
+
+    /// These planes under `key`, which they fit ([`PlanesKey::fits`]): the same textures over a
+    /// boundary elsewhere in the stage. What they hold is the old boundary's.
+    pub fn moved_to(mut self, key: PlanesKey) -> Self {
+        debug_assert!(key.fits(&self.key));
+        self.key = key;
+        self
     }
 
     /// Whether the passes of `steps` take other places in their plan than the last ones did,
