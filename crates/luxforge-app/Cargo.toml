@@ -51,15 +51,15 @@ luxforge-gpu = { path = "../luxforge-gpu", features = ["qualification"] }
 luxforge-testbase = { path = "../luxforge-testbase" }
 luxforge-testkit = { path = "../luxforge-testkit" }
 # Writes the `.lfmodule` packages Settings › Modules' install tests hand the owner.
-zip = { version = "=9.0.4", default-features = false }
+zip = { version = "=9.0.5", default-features = false }
 # Seeds a catalog another version made, with an uncheckpointed write-ahead log, for the
 # unsupported-catalog launch's preservation tests.
 rusqlite.workspace = true
 # The module engine's test components, built in the test from WAT, for the probe tests
 # (`app::gpu_probe_tests`): the wasm-tools release Wasmtime 49 reads, as the engine's own tests.
-wat = "=1.258.3"
-wit-component = "=0.258.3"
-wit-parser = "=0.258.3"
+wat = "=1.254.2"
+wit-component = "=0.254.2"
+wit-parser = "=0.254.2"
 sha2.workspace = true
 # Fake payloads, signed archives, feeds and an in-memory fetch for the update port's tests.
 luxforge-update = { path = "../luxforge-update", features = ["testing"] }

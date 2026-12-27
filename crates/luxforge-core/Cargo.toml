@@ -51,7 +51,7 @@ zeroize.workspace = true
 # one feature xtask already builds, stored and Deflate entries through the `flate2` above, so it
 # adds no package to the lockfile. No encryption or other compression method is asked for, and the
 # reader bounds the archive's entries and sizes itself before the crate parses them.
-zip = { version = "=9.0.4", default-features = false, features = ["deflate-flate2"] }
+zip = { version = "=9.0.5", default-features = false, features = ["deflate-flate2"] }
 
 [features]
 # Skips the drive-cache flush of every durable write (`atomic_file::flush`) and the catalog's

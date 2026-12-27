@@ -31,10 +31,10 @@ luxforge-testkit = { path = "../luxforge-testkit" }
 luxforge-core = { path = "../luxforge-core", features = ["test-skip-disk-flush"] }
 # The tests' components: hand-written core modules in WAT, wrapped into components of
 # `wit/adjustment.wit` (and of worlds that break it) by `wit-component`, from the wasm-tools
-# release Wasmtime 49 is built on (0.258), so the tests add no second parser or encoder family.
-wat = "=1.258.3"
-wit-component = "=0.258.3"
-wit-parser = "=0.258.3"
+# release Wasmtime 48 is built on (0.254), so the tests add no second parser or encoder family.
+wat = "=1.254.2"
+wit-component = "=0.254.2"
+wit-parser = "=0.254.2"
 # The program tests register a package's GPU program as the desktop does and probe it on this
 # host's adapter: the GPU backend's checker and harness, and its headless device.
 luxforge-gpu = { path = "../luxforge-gpu", features = ["qualification"] }
