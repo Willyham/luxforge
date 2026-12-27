@@ -2581,6 +2581,12 @@ the largest p95 over p50 is 12% (the Leica CL, Q2 and SL2 packed DNGs through Ra
 DNGs take 8 to 13 ms either way, so their 2.2× saves under 7 ms. The owner Z6 unpacks in
 203.6 / 207.4 ms with LibRaw and 65.5 / 66.5 ms with RawSpeed.
 
+The Fujifilm row above predates decoding strips on the shared pool, and has not been remeasured on
+the M4. On a four-vCPU GitHub Linux runner, `RawSource::decode` with a one-thread and a four-thread
+pool takes 1,965 and 834 ms for an X-T5 lossless compressed RAF (2.4×), 1,290 and 571 ms for an
+X-T3's (2.3×), and 621 and 297 ms for a Canon R5 CR3, whose colour planes LibRaw decodes the same
+way (2.1×); medians of five.
+
 ### Cold saved-white-balance preparation, LibRaw and RawSpeed
 
 `cold_saved_white_balance_preparation_timing` in `luxforge-core` follows the method of
