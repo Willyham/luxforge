@@ -489,6 +489,41 @@ impl Warp {
         if self.is_identity(channel) {
             return Ok((x, y));
         }
+        let (sx, sy) = self.map(lx, ly, channel);
+        if !mapped(sx, sy) {
+            return Err(RawError::InvalidInput("DNG warp mapped point overflow"));
+        }
+        Ok((sx + active.x as f64, sy + active.y as f64))
+    }
+
+    /// [`Self::source`] at each pixel of active row `row` from active column `first`, into `xs` and
+    /// `ys`, for a channel whose map is not the identity. The pixels lie in the active image, so
+    /// what is left to refuse is a mapped point, tested once for them all.
+    fn source_run(
+        &self,
+        first: usize,
+        row: usize,
+        channel: usize,
+        active: RawRect,
+        xs: &mut [f64],
+        ys: &mut [f64],
+    ) -> Result<(), RawError> {
+        let mut valid = true;
+        for (offset, (x, y)) in xs.iter_mut().zip(ys).enumerate() {
+            let (sx, sy) = self.map((first + offset) as f64, row as f64, channel);
+            valid &= mapped(sx, sy);
+            (*x, *y) = (sx + active.x as f64, sy + active.y as f64);
+        }
+        if valid {
+            Ok(())
+        } else {
+            Err(RawError::InvalidInput("DNG warp mapped point overflow"))
+        }
+    }
+
+    /// The input point of one active-image point, both relative to the active image's corner.
+    #[inline(always)]
+    fn map(&self, lx: f64, ly: f64, channel: usize) -> (f64, f64) {
         let [cx, cy] = self.center_pixels;
         let norm = self.norm_radius;
         let dx = lx - cx;
@@ -503,11 +538,15 @@ impl Warp {
         let ty = t[0] * (r2 + 2.0 * ny * ny) + 2.0 * t[1] * nx * ny;
         let sx = cx + norm * (nx * ratio + tx);
         let sy = cy + norm * (ny * ratio + ty);
-        if !sx.is_finite() || !sy.is_finite() || sx.abs() > 1_000_000.0 || sy.abs() > 1_000_000.0 {
-            return Err(RawError::InvalidInput("DNG warp mapped point overflow"));
-        }
-        Ok((sx + active.x as f64, sy + active.y as f64))
+        (sx, sy)
     }
+}
+
+/// Whether a warp's mapped point is one: finite, and no farther than a million pixels away.
+#[inline(always)]
+fn mapped(sx: f64, sy: f64) -> bool {
+    // An infinity or a NaN fails its comparison.
+    (sx.abs() <= 1_000_000.0) & (sy.abs() <= 1_000_000.0)
 }
 
 // FixVignetteRadial (3), FixBadPixelsConstant (4) and FixBadPixelsList (5). The
@@ -1312,12 +1351,14 @@ impl DngCorrection {
                             scratch = zeroed_vec::<f32>(len, "DNG warp scratch allocation")?;
                         }
                         correction_rows(&mut scratch, area_w, lanes, cancel, |yy, row| {
-                            for (xx, pixel) in row.iter_mut().enumerate() {
-                                let x = self.active.x + xx as u32;
-                                let y = self.active.y + yy as u32;
-                                let (sx, sy) =
-                                    warp.source(x as f64, y as f64, channel, self.active)?;
-                                *pixel = bicubic(plane, width, self.active, sx, sy) as f32;
+                            let [mut xs, mut ys] = [[0.0_f64; WARP_RUN]; 2];
+                            for (index, run) in row.chunks_mut(WARP_RUN).enumerate() {
+                                let (xs, ys) = (&mut xs[..run.len()], &mut ys[..run.len()]);
+                                let first = index * WARP_RUN;
+                                warp.source_run(first, yy, channel, self.active, xs, ys)?;
+                                for ((pixel, x), y) in run.iter_mut().zip(xs).zip(ys) {
+                                    *pixel = bicubic(plane, width, self.active, *x, *y) as f32;
+                                }
                             }
                             Ok(())
                         })?;
@@ -1337,6 +1378,9 @@ impl DngCorrection {
         Ok(())
     }
 }
+
+/// The pixels of a warp row whose input points are computed at a time, on the stack.
+const WARP_RUN: usize = 128;
 
 fn cubic(x: f64) -> f64 {
     let x = x.abs();
@@ -1371,6 +1415,30 @@ fn bicubic(plane: &[f32], width: usize, active: RawRect, x: f64, y: f64) -> f64 
     // active image, the same image-edge extension used by its tile filter.
     let lx = x - active.x as f64;
     let ly = y - active.y as f64;
+    // Nearly every point's 4 × 4 taps lie inside the active image: they are read as four slices, in
+    // the order and with the arithmetic of `bicubic_replicated`, without a clamp a tap. A point at
+    // or past 1 is floored by truncation.
+    if lx >= 1.0 && ly >= 1.0 && lx < active.width as f64 - 2.0 && ly < active.height as f64 - 2.0 {
+        let (column, row) = (lx as usize, ly as usize);
+        let phase = |l: f64, whole: usize| (((l - whole as f64) * 128.0) as usize).min(127);
+        let weights = cubic_weights();
+        let wx = &weights[phase(lx, column)];
+        let wy = &weights[phase(ly, row)];
+        let first = (active.y as usize + row - 1) * width + active.x as usize + column - 1;
+        let mut sum = 0.0;
+        for (ky, &y_weight) in wy.iter().enumerate() {
+            let taps = &plane[first + ky * width..][..4];
+            for (&tap, &x_weight) in taps.iter().zip(wx) {
+                sum += y_weight * x_weight * tap as f64;
+            }
+        }
+        return sum;
+    }
+    bicubic_replicated(plane, width, active, lx, ly)
+}
+
+/// [`bicubic`] at any point `(lx, ly)` relative to the active image's corner.
+fn bicubic_replicated(plane: &[f32], width: usize, active: RawRect, lx: f64, ly: f64) -> f64 {
     let ix = lx.floor();
     let iy = ly.floor();
     let fx = ((lx - ix) * 128.0).floor().clamp(0.0, 127.0) as usize;
@@ -1953,6 +2021,50 @@ mod tests {
                 "aadb5173d355eee114f8b86c8d2446cb4bbfcf6b9bcbabdd4933edfbe99a63c9",
             ]
         );
+    }
+
+    /// A warp's row work, its run of input points and the taps it reads without a clamp, against each
+    /// pixel mapped by [`Warp::source`] and sampled by the general case, over runs that end inside a
+    /// row, points past every edge of the active image and a channel left alone.
+    #[test]
+    fn a_warped_row_is_each_point_sampled_on_its_own() {
+        let (mut correction, original) = row_fixture(300, 90);
+        correction
+            .stages
+            .retain(|stage| matches!(stage, Stage3::Warp(_)));
+        let [Stage3::Warp(warp)] = &correction.stages[..] else {
+            unreachable!()
+        };
+        let mut warped = PlanarRgb {
+            width: original.width,
+            height: original.height,
+            data: original.data.clone(),
+        };
+        correction
+            .apply_rows(&mut warped, &AtomicBool::new(false), 1)
+            .unwrap();
+        let (width, n) = (original.width as usize, original.plane_len());
+        let active = correction.active;
+        let (mut inside, mut outside) = (0, 0);
+        for channel in [0, 2] {
+            let plane = &original.data[channel * n..(channel + 1) * n];
+            for y in active.y..active.y + active.height {
+                for x in active.x..active.x + active.width {
+                    let (sx, sy) = warp.source(x as f64, y as f64, channel, active).unwrap();
+                    let (lx, ly) = (sx - active.x as f64, sy - active.y as f64);
+                    let expected = bicubic_replicated(plane, width, active, lx, ly) as f32;
+                    let actual = warped.data[channel * n + y as usize * width + x as usize];
+                    assert_eq!(actual.to_bits(), expected.to_bits(), "{channel} ({x}, {y})");
+                    let clamped = lx < 1.0
+                        || ly < 1.0
+                        || lx >= active.width as f64 - 2.0
+                        || ly >= active.height as f64 - 2.0;
+                    *(if clamped { &mut outside } else { &mut inside }) += 1;
+                }
+            }
+        }
+        assert!(inside > 0 && outside > 0);
+        assert_eq!(warped.data[n..2 * n], original.data[n..2 * n]);
     }
 
     #[test]
