@@ -19,8 +19,9 @@
 use super::align::{Affine, PixelRect, RigidTransform};
 use super::coverage::inside;
 use super::frame::{FrameRect, SensorLevel};
-use super::fusion::MAX_FUSION_PIXELS;
+use super::fusion::{MAX_FUSION_PIXELS, band_rows};
 use crate::{Cancel, Error};
+use rayon::prelude::*;
 
 /// The input pixels `rect`'s bilinear taps read under `transform`, in a `width × height` frame:
 /// see the module documentation. `None` when `rect` or the frame is empty.
@@ -95,15 +96,14 @@ impl AlignedRect {
         }
     }
 
+    /// Hold `width × height` pixels, of whatever values: a resample writes every one.
     fn reset(&mut self, width: usize, height: usize) {
         let n = width * height;
         self.width = width;
         self.height = height;
         for plane in &mut self.rgb {
-            plane.clear();
             plane.resize(n, 0.0);
         }
-        self.levels.clear();
         self.levels.resize(n, SensorLevel(0));
     }
 }
@@ -112,6 +112,9 @@ impl AlignedRect {
 /// `frame_width × frame_height` frame, under `transform`, into `out`. Refused when `rect` is
 /// larger than a fusion rectangle, or any tap lies outside the frame (the rectangle is not inside
 /// the coverage) or outside the window. On an error `out` holds no usable rectangle.
+///
+/// The rows are blended in bands on the shared Rayon pool ([`band_rows`]), each pixel depending on
+/// its own coordinates alone; `cancel` is read before each band.
 pub fn resample_rect(
     transform: &RigidTransform,
     source: &SourceWindow<'_>,
@@ -164,42 +167,76 @@ pub fn resample_rect(
     let frame = &source.frame;
     let (wx, wy) = (i64::from(window.x), i64::from(window.y));
     let (ww, wh) = (frame.width as i64, frame.height as i64);
-    for y in 0..height {
-        for x in 0..width {
-            let q = affine.map(f64::from(rect.x) + x as f64, f64::from(rect.y) + y as f64);
-            if !inside(q, frame_width, frame_height) {
-                return Err(outside());
-            }
-            let (fx, fy) = (q.0.floor(), q.1.floor());
-            let (ax, ay) = (q.0 - fx, q.1 - fy);
-            let (tx, ty) = (fx as i64 - wx, fy as i64 - wy);
-            let mut acc = [0.0_f64; 3];
-            let mut level = SensorLevel(0);
-            for (dx, dy, weight) in [
-                (0, 0, (1.0 - ax) * (1.0 - ay)),
-                (1, 0, ax * (1.0 - ay)),
-                (0, 1, (1.0 - ax) * ay),
-                (1, 1, ax * ay),
-            ] {
-                if weight == 0.0 {
-                    continue;
-                }
-                let (sx, sy) = (tx + dx, ty + dy);
-                if sx < 0 || sy < 0 || sx >= ww || sy >= wh {
+    let blend_band = |band: Band<'_>| -> Result<(), Error> {
+        let Band {
+            top,
+            mut rgb,
+            levels,
+        } = band;
+        cancel.check()?;
+        for (row, levels) in levels.chunks_mut(width).enumerate() {
+            let y = top + row;
+            for (x, out_level) in levels.iter_mut().enumerate() {
+                let q = affine.map(f64::from(rect.x) + x as f64, f64::from(rect.y) + y as f64);
+                if !inside(q, frame_width, frame_height) {
                     return Err(outside());
                 }
-                let (rgb, tap) = frame.at(sx as usize, sy as usize);
-                for c in 0..3 {
-                    acc[c] += weight * f64::from(rgb[c]);
+                let (fx, fy) = (q.0.floor(), q.1.floor());
+                let (ax, ay) = (q.0 - fx, q.1 - fy);
+                let (tx, ty) = (fx as i64 - wx, fy as i64 - wy);
+                let mut acc = [0.0_f64; 3];
+                let mut level = SensorLevel(0);
+                for (dx, dy, weight) in [
+                    (0, 0, (1.0 - ax) * (1.0 - ay)),
+                    (1, 0, ax * (1.0 - ay)),
+                    (0, 1, (1.0 - ax) * ay),
+                    (1, 1, ax * ay),
+                ] {
+                    if weight == 0.0 {
+                        continue;
+                    }
+                    let (sx, sy) = (tx + dx, ty + dy);
+                    if sx < 0 || sy < 0 || sx >= ww || sy >= wh {
+                        return Err(outside());
+                    }
+                    let (rgb, tap) = frame.at(sx as usize, sy as usize);
+                    for c in 0..3 {
+                        acc[c] += weight * f64::from(rgb[c]);
+                    }
+                    level = level.max(tap);
                 }
-                level = level.max(tap);
+                for (plane, value) in rgb.iter_mut().zip(acc) {
+                    plane[row * width + x] = value as f32;
+                }
+                *out_level = level;
             }
-            let o = y * width + x;
-            for (plane, value) in out.rgb.iter_mut().zip(acc) {
-                plane[o] = value as f32;
-            }
-            out.levels[o] = level;
         }
+        Ok(())
+    };
+    let step = band_rows(width);
+    let samples = (step * width).max(1);
+    let mut planes = out.rgb.each_mut().map(|plane| plane.chunks_mut(samples));
+    let mut levels = out.levels.chunks_mut(samples);
+    let mut bands = Vec::with_capacity(height.div_ceil(step));
+    while let ([Some(red), Some(green), Some(blue)], Some(levels)) =
+        (planes.each_mut().map(Iterator::next), levels.next())
+    {
+        bands.push(Band {
+            top: bands.len() * step,
+            rgb: [red, green, blue],
+            levels,
+        });
     }
-    Ok(())
+    if bands.len() > 1 {
+        bands.into_par_iter().try_for_each(blend_band)
+    } else {
+        bands.into_iter().try_for_each(blend_band)
+    }
+}
+
+/// The rows of an [`AlignedRect`] one task blends, from row `top` on.
+struct Band<'a> {
+    top: usize,
+    rgb: [&'a mut [f32]; 3],
+    levels: &'a mut [SensorLevel],
 }

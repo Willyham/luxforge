@@ -756,6 +756,81 @@ fn resampling_matches_the_independent_bilinear_reference() {
     }
 }
 
+/// A rectangle resampled and fused in bands on the pool is its rows taken one at a time, each a
+/// rectangle of one band: every sample, limit and count.
+#[test]
+fn bands_on_the_pool_change_no_bit_of_a_rectangle() {
+    let scene = geometry::textured_scene(5);
+    let motions = known_motions();
+    let offsets = [-2.0, 0.0, 2.0];
+    let frames = bracket(&scene, W, H, &offsets, &motions, Some(9));
+    let levels: Vec<Vec<SensorLevel>> = frames.iter().map(levels).collect();
+    let transforms: Vec<RigidTransform> =
+        motions.iter().map(|rigid| transform(rigid, W, H)).collect();
+    let rect = common_coverage(W as u32, H as u32, &transforms, &Cancel::new())
+        .unwrap()
+        .rect;
+    let resolved = exposures(&offsets, 0);
+    type Fused = ([Vec<f32>; 3], Vec<PixelLimits>, FusionDiagnostics);
+    let merge = |rect: PixelRect| -> Fused {
+        let aligned: Vec<AlignedRect> = (0..frames.len())
+            .map(|input| {
+                let mut out = AlignedRect::default();
+                resample_rect(
+                    &transforms[input],
+                    &window(&frames[input], &levels[input], &transforms[input], rect),
+                    W as u32,
+                    H as u32,
+                    rect,
+                    &mut out,
+                    &Cancel::new(),
+                )
+                .unwrap();
+                out
+            })
+            .collect();
+        let views: Vec<FrameRect<'_>> = aligned.iter().map(AlignedRect::view).collect();
+        let (width, height) = (rect.width as usize, rect.height as usize);
+        let mut rgb = [0, 1, 2].map(|_| vec![0.0; width * height]);
+        let mut limits = vec![PixelLimits::default(); width * height];
+        let diagnostics = fuse_rect(
+            &resolved,
+            &FusionParameters::default(),
+            &views,
+            None,
+            &mut FusedRect {
+                width,
+                height,
+                stride: width,
+                rgb: rgb.each_mut().map(Vec::as_mut_slice),
+                limits: Some(&mut limits),
+            },
+        )
+        .unwrap();
+        (rgb, limits, diagnostics)
+    };
+    let whole = merge(rect);
+    assert!(rect.pixels() > 64 * 1024, "several bands");
+    let mut rows: Fused = Default::default();
+    for y in rect.y..rect.y + rect.height {
+        let (rgb, limits, diagnostics) = merge(PixelRect {
+            y,
+            height: 1,
+            ..rect
+        });
+        for (plane, row) in rows.0.iter_mut().zip(rgb) {
+            plane.extend(row);
+        }
+        rows.1.extend(limits);
+        rows.2.add(&diagnostics);
+    }
+    let bits =
+        |fused: &Fused| -> Vec<u32> { fused.0.iter().flatten().map(|v| v.to_bits()).collect() };
+    assert!(bits(&whole) == bits(&rows));
+    assert!(whole.1 == rows.1);
+    assert_eq!(whole.2, rows.2);
+}
+
 /// A textured background and a dark disc at a different place in every frame.
 fn moving_bracket(
     positions: &[(f64, f64)],
