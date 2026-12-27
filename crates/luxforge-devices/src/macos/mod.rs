@@ -44,7 +44,7 @@ use objc2_foundation::{
 use objc2_image_capture_core::{
     ICCameraDevice, ICCameraDeviceDelegate, ICCameraFile, ICCameraItem, ICDevice, ICDeviceBrowser,
     ICDeviceBrowserDelegate, ICDeviceDelegate, ICDeviceLocationTypeMask, ICDeviceTypeMask,
-    ICDownloadsDirectoryURL, ICMediaPresentation, ICSaveAsFilename,
+    ICDownloadsDirectoryURL, ICMediaPresentation, ICSaveAsFilename, ICTransportTypeMassStorage,
 };
 use std::{
     cell::RefCell,
@@ -230,6 +230,19 @@ impl Main {
             return;
         };
         if self.ids.contains_key(&address(device)) {
+            return;
+        }
+        // A card in a reader mounts as a volume and is a card source already; read through the
+        // camera service it is several times slower than its files are, and the service's own
+        // cataloguing competes with whoever else reads the card. It is never opened.
+        // SAFETY: property reads on a live device, on the main thread.
+        let mounted = unsafe {
+            text(camera.mountPoint()).is_some()
+                || device.transportType().is_some_and(|transport| {
+                    transport.to_string() == ICTransportTypeMassStorage.to_string()
+                })
+        };
+        if mounted {
             return;
         }
         let Some(registry) = self.registry.upgrade() else {
