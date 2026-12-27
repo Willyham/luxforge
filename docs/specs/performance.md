@@ -4552,7 +4552,7 @@ A Fujifilm X100VI on a USB-C cable (PTP through ImageCaptureCore), its card hold
 
 A block sent to the main queue beside the probe's requests waited at most 1.3 ms during part reads (p99 0.08 ms) and 0.14 ms during thumbnails. Describing the listing's 2,587 items held the main queue for 16 ms, once per listing, and the platform's own cataloguing for at most 29 ms.
 
-**Limits.** Nothing can be browsed until the platform has catalogued the whole card, so a full card waits about a minute after it is plugged in; the device is listed as `listing` meanwhile. The listing's description runs on the main thread in one piece.
+**Limits.** The platform catalogues the whole card after each connection, which these figures time; a device is listed and browsed from the first files it reports, but how those arrive on a fresh connection is not measured.
 
 **Outstanding.** The first screen of the grid after Browse, loupe stepping with the look-ahead warm and a Develop drag beside device reads, which need the foreground window; a camera without part reads; a phone; `catalog-measure` over a device; a quiet-host run.
 

@@ -39,7 +39,7 @@ Ready tasks in validated plans whose implementation the owner has not authorized
 
 ### In progress
 
-[Connected cameras and copying on Develop](../tasks/library/connected-cameras.json) ([design](design/connected-cameras.md)): implemented behind `sources.devices`, and the X100VI's probe and live-CLI journey pass on the M4; of TASK-008 the unplugging, foreground, signed-bundle, card-reader and iPhone checks, listing a card while the platform catalogues it, and the flag's default remain. Copy all to folder (`device.sync`) is implemented.
+[Connected cameras and copying on Develop](../tasks/library/connected-cameras.json) ([design](design/connected-cameras.md)): implemented behind `sources.devices`, and the X100VI's probe and live-CLI journey pass on the M4; of TASK-008 the unplugging, foreground, signed-bundle, card-reader and iPhone checks, a fresh connection's progressive listing on the camera, and the flag's default remain. Copy all to folder (`device.sync`) is implemented.
 
 The [MCP adapter](../tasks/programmability/mcp.json) ([design](design/mcp.md)) is implemented and verified on Linux: the registry markers, client identity, `luxforge-mcp` with both profiles, headless mode and pictures, packaging and Settings › Agents. TASK-009's `mcp` journey passes under Xvfb on Linux; its M4 run remains. TASK-011, qualification with real clients on the owner's M4 against a packaged build, follows it and needs the owner's session.
 
