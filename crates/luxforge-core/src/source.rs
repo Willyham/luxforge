@@ -1749,9 +1749,9 @@ mod tests {
     /// its share, the same split between pixels with a camera channel at or near the sensor clip
     /// ceiling (developed or exact, `>= 0.98` of sensor white) and the rest, and, for comparison,
     /// a clip-aware candidate applied per pixel in camera space: a channel clipped where the planes
-    /// were developed stays clipped, and any other is scaled by `g'/g` and clamped at sensor white,
-    /// as the Bayer demosaic's input clamp would. X-Trans has no input clamp, so its candidate is
-    /// `W`; a DNG gain map moves the ceiling per pixel, which the candidate does not model. Each
+    /// were developed stays clipped, and any other is scaled by `g'/g` and clamped at sensor white
+    /// on Bayer, as its demosaic's input clamp did before the development kept that range. On
+    /// X-Trans the candidate is `W`; a DNG gain map moves the ceiling per pixel, which the candidate does not model. Each
     /// case also bins the error of `W` by the largest camera channel of either development. It is
     /// a measurement, not a gate (see the instant-preview design's popular-camera measurements):
     ///

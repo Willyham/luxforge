@@ -1,6 +1,6 @@
 //! Suitability, exposure resolution, sensor clipping evidence and fusion against the independent
 //! f64 reference (`luxforge_reference::hdr`), whose camera records a known scene at chosen
-//! exposures with sensor white, the Bayer demosaic's input ceiling and optional noise.
+//! exposures with sensor white, the Bayer demosaic's floor at black and optional noise.
 //!
 //! Declared tolerances: production fusion against the reference fusion of the same float32
 //! samples, `1e-6 · max|reference| + 1e-9` per channel (f64 arithmetic in either order, one f32

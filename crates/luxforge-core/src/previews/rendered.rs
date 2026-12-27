@@ -134,7 +134,7 @@ use std::{
 /// tile service, the GPU on the desktop, and reduced from its bands, with the reference's exact
 /// frame area-averaged where the service cannot draw them; which renderer drew a tier is its row's
 /// (`drawn_by`), not its key's, since both are the entry within the display limit.
-pub(crate) const RENDERER_GENERATION: u32 = 4;
+pub(crate) const RENDERER_GENERATION: u32 = 5;
 
 /// The quality a rendered tier's JPEG is written at, with 4:2:0 chroma: an edited Nikon Z 6
 /// photograph's grid tier takes 33 KB and its large tier 272 KB.

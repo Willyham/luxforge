@@ -338,12 +338,6 @@ fn raw_payload(frame: &Value) -> Result<&Value> {
         .ok_or_else(|| "The stack has no RAW layer".into())
 }
 
-/// The sensor gains the frame's RAW layer develops at.
-fn development_gains(frame: &Value) -> Result<[f32; 3]> {
-    serde_json::from_value(raw_payload(frame)?["gains"].clone())
-        .map_err(|error| format!("The RAW layer's gains are unreadable: {error}").into())
-}
-
 /// The worst 16 × 16 block, in ΔE00, past which a moving white-balance frame is a gross error
 /// rather than the approximation's own difference from the release.
 const GROSS_WORST_BLOCK: f64 = 10.0;
@@ -389,41 +383,33 @@ fn gross_error(figures: &Value) -> Result {
     )
 }
 
-/// A site counts as clipped when its normalized, gained value reaches this share of sensor white.
+/// A site counts as clipped at this share of sensor white or above, before white balance.
 const CLIP_FRACTION: f32 = 0.99;
 
-/// How much of the scene the drags' developments clip, from the source itself: the share of its
-/// Bayer sites at [`CLIP_FRACTION`] of sensor white or above under the channel-wise largest of the
-/// gains the scenario develops at (as shot and each committed temperature), since a site clipped
-/// at any of them is one the draft's first-order `diag(g'/g)` cannot follow: context for the
-/// reported white-balance figures. `share` is `None` for a development without one clip ceiling:
-/// X-Trans, or a DNG corrected after the demosaic.
+/// How much of the scene the sensor clipped, from the source itself: the share of its sites at
+/// [`CLIP_FRACTION`] of sensor white or above. A development rebuilds a clipped channel at its own
+/// gains, which the draft's first-order `diag(g'/g)` does not redo: context for the reported
+/// white-balance figures. `share` is `None` for a source without a sensor mosaic.
 #[derive(Debug, Clone, PartialEq)]
 struct Highlights {
-    gains: [f32; 3],
     share: Option<f64>,
 }
 
 impl Highlights {
-    fn of(source: &Path, developments: &[[f32; 3]]) -> Result<Self> {
-        let gains = developments.iter().fold([0.0_f32; 3], |most, gains| {
-            std::array::from_fn(|c| most[c].max(gains[c]))
-        });
+    fn of(source: &Path) -> Result<Self> {
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let raw = luxforge_raw::RawSource::decode(std::fs::read(source)?, &cancel)
             .map_err(|error| format!("{}: {error}", source.display()))?;
         let share = raw
-            .highlight_clip_share(gains, CLIP_FRACTION, &cancel)
+            .highlight_clip_share(CLIP_FRACTION, &cancel)
             .map_err(|error| format!("{}: {error}", source.display()))?;
-        Ok(Self { gains, share })
+        Ok(Self { share })
     }
 
     fn record(&self) -> Value {
         json!({
-            "gains": self.gains,
             "clip_fraction_of_sensor_white": CLIP_FRACTION,
             "clipped_share": self.share,
-            "uniform_clip_ceiling": self.share.is_some(),
         })
     }
 }
@@ -533,18 +519,13 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         "Basic's White balance group, the RAW development's own",
         white_balance_group(opened)?,
     );
-    // Whether the scene is a highlight-clipped Bayer one, from the source at the gains the drags
-    // develop at, recorded before any gate can fail.
-    let developments = std::iter::once(names::OPENED)
-        .chain(DRAGS.iter().map(|drag| drag.release))
-        .map(|step| development_gains(launch.at(step)?))
-        .collect::<Result<Vec<_>>>()?;
+    // How much of the scene is highlight-clipped, recorded before any gate can fail.
     let source = run
         .sources()
         .first()
         .ok_or("The raw-panel run records no source")?
         .clone();
-    let highlights = Highlights::of(&source, &developments)?;
+    let highlights = Highlights::of(&source)?;
     run.record("highlight_clip", highlights.record());
     checks.note(
         opened,
@@ -1554,25 +1535,15 @@ mod tests {
     use super::*;
 
     /// Measurement, not a gate: the highlight clip share of recorded runs, one `RUN_DIR SOURCE`
-    /// pair per line of the file `RAW_PANEL_CLIP_RUNS` names, from each run's opened and released
-    /// frames' RAW gains. `RAW_PANEL_CLIP_RUNS=list cargo test -p xtask clip_share_of_recorded
-    /// -- --ignored --nocapture`.
+    /// pair per line of the file `RAW_PANEL_CLIP_RUNS` names. `RAW_PANEL_CLIP_RUNS=list cargo
+    /// test -p xtask clip_share_of_recorded -- --ignored --nocapture`.
     #[test]
     #[ignore = "reads recorded runs and their RAW sources"]
     fn clip_share_of_recorded_runs() {
         let list = std::fs::read_to_string(std::env::var("RAW_PANEL_CLIP_RUNS").unwrap()).unwrap();
         for line in list.lines().filter(|line| !line.trim().is_empty()) {
             let (run, source) = line.split_once(' ').unwrap();
-            let state = |index: usize| -> Value {
-                let path = Path::new(run).join(format!("app/state-{index}.json"));
-                serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
-            };
-            // The opened frame and the two releases.
-            let plan = plan(&[]);
-            let gains: Vec<[f32; 3]> = [names::OPENED, DRAGS[0].release, DRAGS[1].release]
-                .map(|step| development_gains(&state(plan.index(step).unwrap() + 1)).unwrap())
-                .into();
-            let highlights = Highlights::of(Path::new(source), &gains).unwrap();
+            let highlights = Highlights::of(Path::new(source)).unwrap();
             println!("{run} {}", highlights.record());
         }
     }
@@ -1593,13 +1564,8 @@ mod tests {
     /// The clip share is context: recorded beside the reported figures, deciding nothing.
     #[test]
     fn the_highlight_clip_share_is_recorded_as_context() {
-        let record = Highlights {
-            gains: [2.0, 1.0, 2.5],
-            share: Some(0.04),
-        }
-        .record();
+        let record = Highlights { share: Some(0.04) }.record();
         assert_eq!(record["clipped_share"], 0.04);
-        assert_eq!(record["uniform_clip_ceiling"], true);
         assert!(record.get("exception").is_none());
     }
 

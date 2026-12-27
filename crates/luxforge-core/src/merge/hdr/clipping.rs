@@ -6,12 +6,9 @@
 //! white-balance gain `g_c` before the demosaic, and calibrates the demosaiced camera RGB into
 //! linear sRGB with `rgb_cam` (`docs/design/initial-raw.md`, pixel and colour contract). So a
 //! developed pixel's camera RGB is `rgb_cam⁻¹ · rgb`, and channel `c` reached its sensor ceiling
-//! when its camera value reached:
-//!
-//! - **Bayer:** `min(g_c, 65536/65535)`, because RCD clips each gained site to its input ceiling
-//!   ([`BAYER_INPUT_CEILING`]): with `g_c > 1` a site saturates in the demosaic below sensor
-//!   white, which is exactly the latitude the development loses.
-//! - **X-Trans, linear RGB, monochrome:** `g_c`, sensor white at its gain.
+//! when its camera value reached `g_c`, sensor white at its gain. The development rebuilds a
+//! clipped channel from the others (`luxforge_raw`'s highlight rebuild), which only raises it, so
+//! a rebuilt pixel still reads as clipped.
 //!
 //! A pixel's level is `max_c (camera_c / ceiling_c)` ([`SensorLevel`]).
 //!
@@ -24,17 +21,13 @@
 //! - DNG corrections after the demosaic (a gain map or radial vignette lifting the corners, a
 //!   warp resampling) move a pixel's value against the uniform ceiling. A lift raises the level,
 //!   which over-reports clipping; a warp blends levels like the demosaic.
-//! - Under-black sites are clipped to zero by RCD; such pixels read a low level, where fusion
+//! - Under-black Bayer sites are clipped to zero by RCD; such pixels read a low level, where fusion
 //!   already prefers the longer exposures.
 //! - A sensor that saturates below its declared white level reads below 1 at saturation; the
 //!   roll-off covers declared levels within 5% of the true one.
 
 use super::frame::{SensorLayout, SensorLevel, view_len};
 use crate::{Error, colour::mat3};
-
-/// The pinned RCD's input ceiling as a fraction of sensor white: it reads each site as
-/// `LIM01(value / 65536)` of a normalized value whose white is 65535.
-pub const BAYER_INPUT_CEILING: f64 = 65536.0 / 65535.0;
 
 /// How to read a developed frame's sensor levels.
 #[derive(Clone, Debug, PartialEq)]
@@ -69,15 +62,9 @@ impl SensorClipModel {
                 "the camera matrix is singular, so sensor clipping cannot be read",
             ));
         }
-        let ceiling = gains.map(|gain| match layout {
-            SensorLayout::Bayer => f64::from(gain).min(BAYER_INPUT_CEILING),
-            SensorLayout::XTrans | SensorLayout::LinearRgb | SensorLayout::Monochrome => {
-                f64::from(gain)
-            }
-        });
         Ok(Self {
             camera_from_rgb: inverse,
-            ceiling,
+            ceiling: gains.map(f64::from),
         })
     }
 
