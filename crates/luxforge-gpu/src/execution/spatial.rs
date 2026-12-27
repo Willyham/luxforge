@@ -41,7 +41,7 @@
 //! whose colour steps before its step differ, which the stage keeps across sequences
 //! ([`PassCache`]). Its planes are textures: `rgba16float`, `r32float`, `rg32float` or
 //! `rgba32float` by the plane's [`PlaneFormat`], each sized to the boundary or to the stage's blocks
-//! it reaches ([`GpuPlane::extent`]). A plane an apply reads is kept, in a texture of the link's
+//! it reaches ([`GpuPlane::extent`]). A plane an apply reads, or its step asks to keep, is kept, in a texture of the link's
 //! own; every other is scratch, read only by its step's own passes within a tick, and held in the
 //! slot's pool, which every link of a chain takes its scratch planes from in turn and the budget
 //! charges once ([`PlanesKey`], [`Pool`], [`super::chain_charge`]). A half-float texture is written
@@ -114,6 +114,9 @@ pub enum PlaneSize {
 pub struct GpuPlane {
     pub format: PlaneFormat,
     pub size: PlaneSize,
+    /// Held in a texture of the link's own even where no apply reads it, so a later tick's passes
+    /// can read what an earlier one wrote ([`PlanesKey`]).
+    pub kept: bool,
 }
 
 impl GpuPlane {
@@ -1630,7 +1633,8 @@ pub use luxforge_gpu_types::layout::{PlaneClass as Class, PlaneLocation as Plane
 ///
 /// A plane any apply of its step reads ([`GpuApply::planes`]) is **kept** in a texture of the
 /// link's own: the frame's pass reads it, and so does every later tick that changes only an apply's
-/// word or rewrites the plane only around a change. Every other plane is **scratch**, reduced and
+/// word or rewrites the plane only around a change. So is one its step asks to keep
+/// ([`GpuPlane::kept`]), which later ticks' passes read. Every other plane is **scratch**, reduced and
 /// fixed-size ones included: only its own step's passes read it, within the tick that writes it. A
 /// link's `k`-th scratch plane of a [`Class`], in its own plane order, is texture `k` of that class
 /// ([`PlaneTexture::Pool`]), so where a plane is held depends on the link's own steps alone, and one
@@ -1719,7 +1723,7 @@ impl PlanesKey {
                         PlaneSize::Light(k) => PlaneRole::Light(k),
                         PlaneSize::Extent(extent) => {
                             let class = Class::new(plane.format, extent);
-                            if read(number) {
+                            if plane.kept || read(number) {
                                 kept.push(*plane);
                                 filled.push(reads == Some(number));
                                 PlaneRole::Kept(class)

@@ -191,6 +191,7 @@ fn full(format: PlaneFormat) -> GpuPlane {
     GpuPlane {
         format,
         size: PlaneSize::Extent(PlaneExtent::Reduced(1)),
+        kept: false,
     }
 }
 
@@ -198,6 +199,7 @@ fn reduced(format: PlaneFormat, s: u32) -> GpuPlane {
     GpuPlane {
         format,
         size: PlaneSize::Extent(PlaneExtent::Reduced(s)),
+        kept: false,
     }
 }
 
@@ -807,6 +809,7 @@ fn gpu_presence_atmospheric_light_matches_the_cpu() {
                             width: 1,
                             height: 1,
                         }),
+                        kept: false,
                     },
                 ],
                 vec![

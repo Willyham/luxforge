@@ -56,8 +56,10 @@ pub use luxforge_gpu_types::{
 pub struct GpuPlane {
     pub format: GpuPlaneFormat,
     pub size: GpuPlaneSize,
-    /// Read only by the passes of the unit that writes it, so a later unit may write it again; an
-    /// apply's plane, read when the frame is drawn, is not.
+    /// Read only by the passes of the unit that writes it, within the tick that writes it, so a
+    /// later unit may write it again. An apply's plane, read when the frame is drawn, is not, and
+    /// neither is a plane a unit holds for later ticks' passes, as Detail's drafted noise reduction
+    /// holds its bands: the surface keeps both in textures of the link's own.
     pub scratch: bool,
 }
 

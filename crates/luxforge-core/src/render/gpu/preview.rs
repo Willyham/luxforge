@@ -201,7 +201,8 @@ pub struct GpuPreview {
     /// Over a region at 100% or more, when [`Self::answer`]'s plan holds a drafted restoration or
     /// spatial layer in its GPU shape: the plan of that layer in the CPU's shape, the units its
     /// values need, from the same boundary. Over the region's window the GPU shape charges the
-    /// planes of its units at zero too, so the desktop draws this one when only it fits the budget.
+    /// planes of its units at zero too, and the ones it holds between ticks, so the desktop draws
+    /// this one when only it fits the budget.
     pub cpu_shape: Option<Box<GpuPlan>>,
     /// The label the recipe list gives the layer [`Self::answer`]'s fallback names, when it names
     /// one ([`ModuleRegistry::layer_label`]). The reason's index is into the stack the plan was
@@ -1705,7 +1706,8 @@ fn planned_preview(
         };
     }
     // Over a region at 100% or more a drafted restoration or spatial layer's GPU shape charges the
-    // planes of its units at zero over the window too: the plan of its CPU shape rides beside it,
+    // planes of its units at zero over the window too, and any it holds between ticks: the plan
+    // of its CPU shape rides beside it,
     // from the same boundary, when it holds less.
     let mut cpu_shape = None;
     if let (GpuAnswer::Plan(plan), Some(_), Some(_)) = (&answer, fit.region, spatial_drafted)
@@ -1718,7 +1720,7 @@ fn planned_preview(
         let extent = |plan: &GpuPlan| -> Vec<(usize, usize)> {
             plan.spatial
                 .iter()
-                .map(|spatial| (spatial.passes.len(), spatial.applies.len()))
+                .map(|spatial| (spatial.planes.len(), spatial.passes.len()))
                 .collect()
         };
         if let GpuAnswer::Plan(mut smaller) = gpu_plan(registry, planned, unshaped)?

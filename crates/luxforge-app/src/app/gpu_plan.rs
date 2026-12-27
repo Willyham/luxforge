@@ -617,6 +617,7 @@ pub(crate) fn spatial_step(
                     Some((read, k)) if read == index => PlaneSize::Light(k),
                     _ => PlaneSize::Extent(plane.size),
                 },
+                kept: !plane.scratch,
             })
             .collect(),
         passes: spatial
