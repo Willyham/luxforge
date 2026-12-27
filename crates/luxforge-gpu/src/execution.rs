@@ -4063,8 +4063,9 @@ pub use overview::{
 };
 mod rest;
 pub use rest::{
-    CountsOutcome, EvaluationFigures, GpuRest, REST_TILES_PER_FRAME, REST_VIEW_PIXELS, RestFigures,
-    RestLightSweep, RestReduction, RestStages, RestSweep, TickCounts,
+    CountsOutcome, EvaluationFigures, GpuRest, REST_FRAME_WORK, REST_TILES_PER_FRAME,
+    REST_VIEW_PIXELS, RestFigures, RestLightSweep, RestReduction, RestStages, RestSweep,
+    TickCounts,
 };
 pub use rest::{RestCounts, RestSlot, TickCounted};
 pub mod staged;
