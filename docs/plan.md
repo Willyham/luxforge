@@ -128,7 +128,7 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 
 **Tone curve follow-ups** ([design](design/tone-curve.md)). The Tone curve is delivered ([feature status](features.md)).
 - Owner review of the recorded defaults: what the composite acts on, channels, order, endpoints, the point limit, the Lightroom transfer and the editor gestures; below black the curve uses a floor-subtracted ratio
-- Follow-up: whether Basic's Blacks adopts the same floor-subtracted ratio, since lifting Blacks turns near-black noise into coloured speckle
+- Dehaze's and Blacks' slider responses are not re-fitted to Lightroom since Dehaze took full-resolution coefficients and Blacks the floor-subtracted ratio; that needs the owner's Lightroom exports
 
 **Corrections** ([design](design/corrections.md), [workspace](design/corrections-workspace.md), [numerics](design/corrections-numerics.md)). Delivered and qualified on the M4 against the corpus and on JPEG and RAW; the owner accepted Heal after a blinded review ([feature status](features.md)). Offline Clone/Heal, the repair stage before Detail, the shared brush, the `luxforge.corrections` module, the desktop workflow, and frozen patches with the candidate accept, input identity and stale-export acknowledgement are implemented.
 - Deferred and not run (they are not passes): the timing, memory and idle measurements (the timing tier, `editor-latency --mode corrections` and `measure`), the `gpu-qualification` run of the 60 MP far-source Heal stack with the read-set atlas, and the gate run of the `repair-patch` family

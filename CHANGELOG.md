@@ -2,6 +2,21 @@
 
 Each release's notes include its section here. A pre-release such as `v0.2.0-rc.1` uses the section of its version, `0.2.0`.
 
+## Unreleased
+
+### Controls
+
+- Pressing a slider's handle no longer changes its value, and holding Option (Alt) while dragging moves it at a tenth of the speed.
+- Zoom keys, stops and typed percentages keep your place instead of jumping to the photograph's top-left corner. Cmd/Ctrl+wheel zooms at the pointer, a double-click goes between Fit and 100%, and dragging the photograph pans it.
+
+### Image quality
+
+- Clarity and Dehaze no longer draw bright or dark rims along strong edges, and raising Blacks no longer turns shadow noise into coloured speckle. Existing edits that use Clarity, Dehaze or a positive Blacks look slightly different.
+
+### Performance
+
+- Machines without a usable GPU render Basic edits faster. Air 2S lens corrections, HDR merges and compressed TIFF exports take less time.
+
 ## 0.2.2
 
 ### Security
