@@ -102,6 +102,35 @@ fn on_main(work: impl FnOnce(&mut Main) + Send + 'static) {
     DispatchQueue::main().exec_async(move || MAIN.with(|main| work(&mut main.borrow_mut())));
 }
 
+/// Work made on the main thread and run there, carried through the main queue.
+struct MainOnly<T>(T);
+
+// SAFETY: a `MainOnly` is made on the main thread and only ever run by a block on the main
+// queue, so what it holds never leaves that thread.
+unsafe impl<T> Send for MainOnly<T> {}
+
+impl<T: FnOnce(&mut Main)> MainOnly<T> {
+    fn run(self, main: &mut Main) {
+        (self.0)(main);
+    }
+}
+
+/// A delegate's call, which ImageCaptureCore makes on the main thread: at once when nothing of
+/// ours is running, and from the main queue's next block when the platform calls back from
+/// inside a call of ours (stopping the browser or closing a session reports removals before it
+/// returns), since the state is then already borrowed.
+fn from_platform(device: &ICDevice, work: impl FnOnce(&mut Main, &ICDevice) + 'static) {
+    MAIN.with(|main| match main.try_borrow_mut() {
+        Ok(mut main) => work(&mut main, device),
+        Err(_) => {
+            let device = device.retain();
+            let later = MainOnly(move |main: &mut Main| work(main, &device));
+            DispatchQueue::main()
+                .exec_async(move || MAIN.with(|main| later.run(&mut main.borrow_mut())));
+        }
+    });
+}
+
 fn address(device: &ICDevice) -> usize {
     std::ptr::from_ref(device) as usize
 }
@@ -112,11 +141,10 @@ fn text(string: Option<Retained<NSString>>) -> Option<String> {
 
 fn time(date: Option<Retained<NSDate>>) -> Option<SystemTime> {
     let seconds = date?.timeIntervalSince1970();
-    if seconds.is_finite() && seconds >= 0.0 {
-        UNIX_EPOCH.checked_add(Duration::from_secs_f64(seconds))
-    } else {
-        None
-    }
+    // A real camera can report a date no `Duration` holds (the X100VI does for some items), so
+    // the conversion is the checked one: such a date is no date.
+    let since = Duration::try_from_secs_f64(seconds).ok()?;
+    UNIX_EPOCH.checked_add(since)
 }
 
 /// An error as the port reports it: by domain and code only, since ImageCaptureCore's
@@ -569,13 +597,12 @@ define_class!(
     unsafe impl ICDeviceBrowserDelegate for BrowserDelegate {
         #[unsafe(method(deviceBrowser:didAddDevice:moreComing:))]
         fn added(&self, _browser: &ICDeviceBrowser, device: &ICDevice, _more: bool) {
-            MAIN.with(|main| main.borrow_mut().add(device));
+            from_platform(device, |main, device| main.add(device));
         }
 
         #[unsafe(method(deviceBrowser:didRemoveDevice:moreGoing:))]
         fn removed(&self, _browser: &ICDeviceBrowser, device: &ICDevice, _more: bool) {
-            MAIN.with(|main| {
-                let mut main = main.borrow_mut();
+            from_platform(device, |main, device| {
                 if let Some(id) = main.id(device) {
                     main.remove(id);
                 }
@@ -603,8 +630,7 @@ define_class!(
     unsafe impl ICDeviceDelegate for CameraDelegate {
         #[unsafe(method(didRemoveDevice:))]
         fn removed(&self, device: &ICDevice) {
-            MAIN.with(|main| {
-                let mut main = main.borrow_mut();
+            from_platform(device, |main, device| {
                 if let Some(id) = main.id(device) {
                     main.remove(id);
                 }
@@ -615,15 +641,16 @@ define_class!(
         fn opened(&self, device: &ICDevice, error: Option<&NSError>) {
             if let Some(error) = error {
                 let error = platform_error(error);
-                MAIN.with(|main| main.borrow().catalog(device, Catalog::Failed(error)));
+                from_platform(device, |main, device| {
+                    main.catalog(device, Catalog::Failed(error));
+                });
             }
         }
 
         #[unsafe(method(device:didCloseSessionWithError:))]
         fn closed(&self, device: &ICDevice, _error: Option<&NSError>) {
-            MAIN.with(|main| {
-                main.borrow()
-                    .catalog(device, Catalog::Failed(DeviceError::Unavailable));
+            from_platform(device, |main, device| {
+                main.catalog(device, Catalog::Failed(DeviceError::Unavailable));
             });
         }
     }
@@ -657,23 +684,25 @@ define_class!(
 
         #[unsafe(method(deviceDidBecomeReadyWithCompleteContentCatalog:))]
         fn catalogued(&self, camera: &ICCameraDevice) {
-            MAIN.with(|main| main.borrow().catalog(camera, Catalog::Complete));
+            from_platform(camera, |main, device| main.catalog(device, Catalog::Complete));
         }
 
         #[unsafe(method(cameraDeviceDidRemoveAccessRestriction:))]
         fn unlocked(&self, device: &ICDevice) {
-            MAIN.with(|main| main.borrow_mut().set_locked(device, false));
+            from_platform(device, |main, device| main.set_locked(device, false));
         }
 
         #[unsafe(method(cameraDeviceDidEnableAccessRestriction:))]
         fn locked(&self, device: &ICDevice) {
-            MAIN.with(|main| main.borrow_mut().set_locked(device, true));
+            from_platform(device, |main, device| main.set_locked(device, true));
         }
 
         #[unsafe(method(cameraDevice:shouldGetThumbnailOfItem:))]
         fn should_get_thumbnail(&self, _camera: &ICCameraDevice, _item: &ICCameraItem) -> bool {
-            // Thumbnails are read on request, never for every item at once.
-            false
+            // Asked as each queued thumbnail request is about to run, and `false` cancels it
+            // (`ICReturnThumbnailCanceled`). Only a request of ours queues one, never the
+            // catalog, so every one is wanted.
+            true
         }
 
         #[unsafe(method(cameraDevice:shouldGetMetadataOfItem:))]

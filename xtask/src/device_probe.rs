@@ -323,7 +323,7 @@ fn part_reads_report(
 
 fn thumbnails_report(device: &Device, files: &[DeviceFile], failures: &mut Vec<String>) -> Value {
     let mut timed = Vec::new();
-    let mut errors = 0;
+    let mut errors = Vec::new();
     let step = (files.len() / THUMBNAILS).max(1);
     for file in files.iter().step_by(step).take(THUMBNAILS) {
         let begun = Instant::now();
@@ -336,13 +336,18 @@ fn thumbnails_report(device: &Device, files: &[DeviceFile], failures: &mut Vec<S
                 "bytes": bytes.len(),
                 "ms": ms(begun.elapsed()),
             })),
-            Err(_) => errors += 1,
+            // The error names no file: a code, or the port's own refusal.
+            Err(error) => errors.push(json!({
+                "extension": extension(file),
+                "error": error.to_string(),
+                "ms": ms(begun.elapsed()),
+            })),
         }
     }
     if timed.is_empty() && !files.is_empty() {
         failures.push("no thumbnail could be read".into());
     }
-    json!({ "read": timed, "failed": errors })
+    json!({ "read": timed, "failed": errors.len(), "errors": errors })
 }
 
 fn markdown(report: &Value, failures: &[String]) -> String {
