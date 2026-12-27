@@ -22,12 +22,15 @@
 //! Everything is deterministic: a request is served when the device's thread reaches it, after
 //! the device's per-call delay (none by default); [`ScriptedDevice::hold_at`] holds the thread at
 //! a chosen byte (at a test's `luxforge_testbase::Gate`); and a disconnect happens at a chosen
-//! byte of a read or fetch. [`ScriptedDevices::requests`] lists the calls the device served.
+//! byte of a read or fetch. A device made with [`ScriptedDevice::reporting`] has reported only its
+//! first files, as a camera whose card is still being read: [`ScriptedDevices::report`] reports
+//! more and [`ScriptedDevices::complete`] the rest. [`ScriptedDevices::requests`] lists the calls
+//! the device served.
 #![forbid(unsafe_code)]
 
 use crate::{
     DeviceError, DeviceEvent, DeviceFile, DeviceId, DeviceInfo, DeviceKind, DevicePort,
-    DeviceStatus,
+    DeviceStatus, Listing,
     queue::Ticket,
     registry::{Device, Registry, Session},
 };
@@ -155,6 +158,7 @@ pub struct ScriptedDevice {
     files: Vec<ScriptedFile>,
     part_reads: bool,
     locked: bool,
+    reporting: Option<usize>,
     delay: Duration,
     disconnect_at: Option<(String, u64)>,
     holds: Vec<(String, u64, Hold)>,
@@ -168,6 +172,7 @@ impl std::fmt::Debug for ScriptedDevice {
             .field("files", &self.files.len())
             .field("part_reads", &self.part_reads)
             .field("locked", &self.locked)
+            .field("reporting", &self.reporting)
             .field("delay", &self.delay)
             .field("disconnect_at", &self.disconnect_at)
             .field("holds", &self.holds.len())
@@ -195,6 +200,7 @@ impl ScriptedDevice {
             files: Vec::new(),
             part_reads: true,
             locked: false,
+            reporting: None,
             delay: Duration::ZERO,
             disconnect_at: None,
             holds: Vec::new(),
@@ -228,6 +234,13 @@ impl ScriptedDevice {
     /// Connect it locked; [`ScriptedDevices::unlock`] opens it.
     pub fn locked(mut self) -> Self {
         self.locked = true;
+        self
+    }
+
+    /// Connect it with its listing still growing: only its first `files` files reported (none: not
+    /// ready yet), until [`ScriptedDevices::report`] and [`ScriptedDevices::complete`].
+    pub fn reporting(mut self, files: usize) -> Self {
+        self.reporting = Some(files);
         self
     }
 
@@ -274,7 +287,12 @@ pub enum ScriptedRequest {
 struct ScriptState {
     locked: bool,
     gone: bool,
+    /// How many of the files it has reported, in their order, and whether that is all it will.
+    reported: usize,
+    complete: bool,
     requests: Vec<ScriptedRequest>,
+    /// The device thread, parked in a listing until the first file is reported.
+    waiting: Option<std::thread::Thread>,
 }
 
 struct Script {
@@ -282,6 +300,15 @@ struct Script {
     device: ScriptedDevice,
     files: HashMap<String, ScriptedFile>,
     state: Mutex<ScriptState>,
+}
+
+impl Script {
+    /// The state changed: a listing waiting for the first files looks again.
+    fn wake(&self) {
+        if let Some(listing) = lock(&self.state).waiting.take() {
+            listing.unpark();
+        }
+    }
 }
 
 /// A port of scripted devices. Devices connect, lock, unlock and disconnect when the test says.
@@ -318,6 +345,9 @@ impl ScriptedDevices {
             state: Mutex::new(ScriptState {
                 locked,
                 gone: false,
+                reported: device.reporting.unwrap_or(device.files.len()),
+                complete: device.reporting.is_none(),
+                waiting: None,
                 requests: Vec::new(),
             }),
             device,
@@ -335,14 +365,41 @@ impl ScriptedDevices {
     pub fn disconnect(&self, id: DeviceId) {
         if let Some(script) = lock(&self.scripts).get(&id) {
             lock(&script.state).gone = true;
+            script.wake();
         }
         self.registry.disconnect(id);
+    }
+
+    /// Report the next `more` files of a device connected [`ScriptedDevice::reporting`] some, as
+    /// the platform reads on through its card.
+    pub fn report(&self, id: DeviceId, more: usize) {
+        self.advance(id, |reported, files| (reported + more).min(files), false);
+    }
+
+    /// Report the device's remaining files and that its listing is complete.
+    pub fn complete(&self, id: DeviceId) {
+        self.advance(id, |_, files| files, true);
+    }
+
+    fn advance(&self, id: DeviceId, to: impl FnOnce(usize, usize) -> usize, complete: bool) {
+        let Some(script) = lock(&self.scripts).get(&id).cloned() else {
+            return;
+        };
+        let reported = {
+            let mut state = lock(&script.state);
+            state.reported = to(state.reported, script.device.files.len());
+            state.complete |= complete;
+            state.reported
+        };
+        script.wake();
+        self.registry.grown(id, reported, complete);
     }
 
     /// Lock the device: requests fail with [`DeviceError::Locked`] until it is unlocked.
     pub fn lock(&self, id: DeviceId) {
         if let Some(script) = lock(&self.scripts).get(&id) {
             lock(&script.state).locked = true;
+            script.wake();
         }
         self.registry.set_locked(id, true);
     }
@@ -383,6 +440,11 @@ impl Drop for ScriptedDevices {
     fn drop(&mut self) {
         // A test that failed while holding a device may have left its gate shut: do not wait for
         // that device's thread, so the failure is reported rather than hung on.
+        // One waiting for its first files is let go.
+        for script in lock(&self.scripts).values() {
+            lock(&script.state).gone = true;
+            script.wake();
+        }
         self.registry.shut_down(!std::thread::panicking());
     }
 }
@@ -436,15 +498,33 @@ impl ScriptedSession {
 }
 
 impl Session for ScriptedSession {
-    fn list(&mut self) -> Result<Vec<DeviceFile>, DeviceError> {
+    fn list(&mut self) -> Result<Listing, DeviceError> {
         self.call(ScriptedRequest::List)?;
-        Ok(self
-            .script
-            .device
-            .files
-            .iter()
-            .map(ScriptedFile::listing)
-            .collect())
+        let (reported, complete) = {
+            let mut state = lock(&self.script.state);
+            loop {
+                if state.gone {
+                    return Err(DeviceError::Unavailable);
+                }
+                if state.locked {
+                    return Err(DeviceError::Locked);
+                }
+                if state.complete || state.reported > 0 {
+                    break (state.reported, state.complete);
+                }
+                state.waiting = Some(std::thread::current());
+                drop(state);
+                std::thread::park();
+                state = lock(&self.script.state);
+            }
+        };
+        Ok(Listing {
+            files: self.script.device.files[..reported]
+                .iter()
+                .map(ScriptedFile::listing)
+                .collect(),
+            complete,
+        })
     }
 
     fn part_reads(&self) -> bool {

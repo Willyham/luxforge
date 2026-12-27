@@ -2,11 +2,12 @@
 //! (`docs/design/connected-cameras.md`, "Reading from a device").
 //!
 //! A [`DevicePort`] reports the devices connected now ([`DevicePort::devices`]) and sends a
-//! [`DeviceEvent`] when one connects, becomes ready, locks, unlocks or disconnects. Requests go to
-//! a [`Device`]:
+//! [`DeviceEvent`] when one connects, becomes ready, lists more files, locks, unlocks or
+//! disconnects. Requests go to a [`Device`]:
 //!
-//! - [`Device::list`]: every file on the device, as the platform's catalog describes it
-//!   ([`DeviceFile`]).
+//! - [`Device::list`]: the files the device has reported, as the platform's catalog describes them
+//!   ([`DeviceFile`]), and whether they are all of them ([`Listing`]).
+//! - [`Device::progress`]: how far that listing has come, without asking the device.
 //! - [`Device::read`]: a range of a file, at most [`MAX_READ`] bytes a call.
 //! - [`Device::thumbnail`]: the thumbnail the device keeps for a file.
 //! - [`Device::fetch`]: the whole file copied to a path, with progress and cancellation, leaving no
@@ -14,6 +15,15 @@
 //!
 //! [`DeviceStatus::part_reads`] says whether the device answers part reads; PTP makes them
 //! optional. Without them only thumbnails and whole-file fetches work.
+//!
+//! # Listing
+//!
+//! A platform can take minutes to list a full card, so a device is ready as soon as it has reported
+//! its first files, and its listing grows from there ([`DeviceStatus::files`],
+//! [`DeviceStatus::complete`]). Every request works for a file already reported; one not reported
+//! yet is [`DeviceError::NotYetListed`]. [`DeviceEvent::Listing`] says that the listing grew, at
+//! most once a device every [`GROWTH_INTERVAL`], and that it completed. Only a complete listing says
+//! that a file is not on the device.
 //!
 //! # Threads
 //!
@@ -60,10 +70,10 @@ use macos as platform;
 use unsupported as platform;
 
 pub use queue::{Pending, QUEUE_CAPACITY};
-pub use registry::{Device, EVENT_BACKLOG};
+pub use registry::{Device, EVENT_BACKLOG, GROWTH_INTERVAL};
 pub use types::{
     DeviceError, DeviceEvent, DeviceFile, DeviceId, DeviceInfo, DeviceKind, DeviceState,
-    DeviceStatus, MAX_READ, Priority,
+    DeviceStatus, Listing, ListingProgress, MAX_READ, Priority,
 };
 
 use registry::Registry;

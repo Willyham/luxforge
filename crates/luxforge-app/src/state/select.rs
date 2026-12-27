@@ -1937,6 +1937,8 @@ pub(crate) struct CardNotice {
     pub(crate) title: String,
     pub(crate) body: String,
     pub(crate) browse: Option<ReadSource>,
+    /// The device Copy all to folder… is offered for.
+    pub(crate) copy_all: Option<ReadSource>,
 }
 
 /// The Select workspace's model, derived from the inputs.
@@ -2063,6 +2065,12 @@ pub(crate) fn title(state: &SelectState) -> SelectTitle {
         ViewSource::Device { device_id } => {
             parts.extend(count.map(photographs));
             let known = state.known_devices.get(device_id);
+            if state
+                .connected_device(*device_id)
+                .is_some_and(|device| device.readable && !device.listing_complete)
+            {
+                parts.push("more are being found\u{2026}".to_owned());
+            }
             if known.is_some_and(|device| device.part_reads == Some(false)) {
                 parts.push(WHOLE_FILES.to_owned());
             }
@@ -2231,6 +2239,7 @@ fn card_notice(state: &SelectState) -> Option<CardNotice> {
             volume_id: card.volume.id.clone(),
             name: card.volume.label.clone(),
         }),
+        copy_all: None,
     })
 }
 
@@ -2242,6 +2251,7 @@ fn device_notice(device: &ConnectedDevice) -> Option<CardNotice> {
     let found = match (device.state, device.files) {
         (ConnectedState::Locked, _) => format!("{}. ", locked_words(device)),
         (ConnectedState::Unavailable, _) => format!("{name} cannot be read. "),
+        _ if !device.listing_complete => format!("{} ", capitalized(&still_read(device))),
         (_, Some(files)) => format!("{}. ", photographs(files)),
         (_, None) => "Not read yet. ".to_owned(),
     };
@@ -2250,6 +2260,23 @@ fn device_notice(device: &ConnectedDevice) -> Option<CardNotice> {
         title: format!("{name} connected"),
         body: format!("{found}Nothing is copied or changed."),
         browse: device_read(device),
+        copy_all: device_copied(device),
+    })
+}
+
+/// What a device still reporting its files says, on its row and in its notice: how many
+/// photographs it has so far, or that they appear as they are found.
+fn still_read(device: &ConnectedDevice) -> String {
+    match device.files.filter(|files| *files > 0) {
+        Some(files) => format!("{} so far\u{2026}", photographs(files)),
+        None => "finding photographs\u{2026}".to_owned(),
+    }
+}
+
+fn capitalized(words: &str) -> String {
+    let mut chars = words.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
     })
 }
 
@@ -2270,8 +2297,13 @@ fn locked_words(device: &ConnectedDevice) -> String {
     }
 }
 
-/// Reading a connected device, while it can be read: listed or being listed.
-pub(crate) fn device_read(device: &ConnectedDevice) -> Option<ReadSource> {
+/// Reading a connected device, while it can be read: from its first files on.
+fn device_read(device: &ConnectedDevice) -> Option<ReadSource> {
+    device_copied(device).filter(|_| device.readable)
+}
+
+/// Copying everything off a connected device, which waits for its whole listing by itself.
+pub(crate) fn device_copied(device: &ConnectedDevice) -> Option<ReadSource> {
     matches!(
         device.state,
         ConnectedState::Ready | ConnectedState::Listing
@@ -2283,7 +2315,8 @@ pub(crate) fn device_read(device: &ConnectedDevice) -> Option<ReadSource> {
 }
 
 /// The connected cameras and phones, as `device.list` answered them: each named as it names
-/// itself, with how many photographs its last listing found. Listing says so; locked is not
+/// itself, with how many photographs its last listing found. One still reporting its files says
+/// how many it has so far, and is pressable from the first; listing says so; locked is not
 /// pressable and says what to do; unavailable is dimmed; a device without part reads says it reads
 /// whole files. Pressing one reads it and views it, as a card.
 fn device_rows(state: &SelectState, is: &impl Fn(&ViewSource) -> bool) -> Vec<SourceRow> {
@@ -2295,6 +2328,7 @@ fn device_rows(state: &SelectState, is: &impl Fn(&ViewSource) -> bool) -> Vec<So
         .iter()
         .map(|device| {
             let secondary = match device.state {
+                ConnectedState::Listing if !device.listing_complete => Some(still_read(device)),
                 ConnectedState::Listing => Some("listing\u{2026}".to_owned()),
                 ConnectedState::Locked => Some(locked_words(device)),
                 ConnectedState::Unavailable => Some("cannot be read".to_owned()),
@@ -2307,7 +2341,7 @@ fn device_rows(state: &SelectState, is: &impl Fn(&ViewSource) -> bool) -> Vec<So
                 secondary,
                 count: device
                     .files
-                    .filter(|_| device.state != ConnectedState::Locked)
+                    .filter(|_| device.state != ConnectedState::Locked && device.listing_complete)
                     .map_or(Count::None, |files| Count::Total(thousands(files))),
                 dimmed: device.state == ConnectedState::Unavailable,
                 selected: is(&ViewSource::Device {
@@ -2999,6 +3033,15 @@ fn note(state: &SelectState) -> Option<String> {
     }
     match summary_of(state) {
         None => Some("Reading the view\u{2026}".to_owned()),
+        Some(summary)
+            if summary.count == 0
+                && matches!(&summary.query.source, ViewSource::Device { device_id }
+                if state.connected_device(*device_id).is_some_and(|device| {
+                    device.state == ConnectedState::Listing
+                })) =>
+        {
+            Some("Photographs appear here as they are found".to_owned())
+        }
         Some(summary) if summary.count == 0 => Some("Nothing in this view".to_owned()),
         Some(_) => None,
     }

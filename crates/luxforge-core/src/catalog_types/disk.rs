@@ -66,7 +66,13 @@ pub struct ConnectedDevice {
     pub state: ConnectedState,
     /// Whether it answers reads of part of a file; `null` until its session is open.
     pub part_reads: Option<bool>,
-    /// Supported files its last complete listing found.
+    /// Whether its files can be browsed and read now: it has reported some, or that it holds none.
+    pub readable: bool,
+    /// Whether it has reported every file it holds. Until then `files` and `hidden` grow, and a
+    /// file not listed yet may still appear.
+    pub listing_complete: bool,
+    /// Supported files listed since it connected: all of them once `listing_complete`, else those
+    /// found so far.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<u32>,
     /// The bodies' labels, once their headers have been read.
@@ -101,7 +107,8 @@ pub enum ConnectedKind {
 pub enum ConnectedState {
     /// Listed; its files browse from the index.
     Ready,
-    /// Its session is opening, or it is being listed.
+    /// Its session is opening, its files are still being reported, or it is being listed;
+    /// `readable` says whether it browses already.
     Listing,
     /// It refuses access until it is unlocked or trusts this computer.
     Locked,
@@ -251,6 +258,11 @@ pub struct IndexReport {
     /// part reads, so a header waits for its whole file to be fetched.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub headers_pending: Option<String>,
+    /// `false` when a connected device was still reporting its files as the job ended: `files` and
+    /// `hidden` are those found so far, nothing was removed, and another job goes on. Omitted once
+    /// a listing is complete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listing_complete: Option<bool>,
 }
 
 /// A `device.sync` job's result: what copying everything off a device into `folder` came to. Every

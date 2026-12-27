@@ -176,6 +176,11 @@ pub(crate) fn read_file(task: &FileTask) -> HeaderOutcome {
 pub(crate) const DEVICE_BUSY: &str =
     "the device stayed busy, so some headers wait for a later listing to read them";
 
+/// Why a device's header is left pending when its read failed while the device was still reporting
+/// its files: the next listing reads it.
+const STILL_LISTING: &str =
+    "the device is still reporting its files, so some headers wait for the next listing";
+
 /// Read the header of `task`'s file on its device, through ranged reads at background priority.
 /// A device whose queue is full (`Busy`) is asked again after the task's cancellable pause, as the
 /// preview lane asks it, for at most 30 s; still busy then, the header is left pending for a later
@@ -211,6 +216,13 @@ fn read_device_with(
                 "{} could not be read: {failure}",
                 task.locator.name()
             ));
+        }
+        // While the device's card is still being read, a file it took back, or a read it was too
+        // busy to answer, says nothing of the file.
+        Some(DeviceError::NotYetListed | DeviceError::NotFound | DeviceError::Platform(_))
+            if task.device.progress().is_ok_and(|now| !now.complete) =>
+        {
+            return HeaderOutcome::Deferred(STILL_LISTING.into());
         }
         _ => {}
     }

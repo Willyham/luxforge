@@ -9,6 +9,12 @@
 //! - Each device's thread ([`MacSession`]) queues such a block and waits for its answer through
 //!   the device's [`Link`]. Completion blocks, which ImageCaptureCore runs on a queue of its
 //!   choosing, hand their bytes to the link. The main thread never waits for a device thread.
+//! - The camera's catalog arrives over seconds to minutes. Files are described as the delegate
+//!   reports them, at most [`DESCRIBE`] to a block, so the main thread is held for about a
+//!   millisecond at a time and no item is described twice while the catalog grows; the device's
+//!   thread answers a partial listing from those descriptions, which are plain data in the link,
+//!   without the main thread. Once the catalog is complete each listing reads the platform's own
+//!   list, again [`DESCRIBE`] items to a block.
 //! - A disconnected device, or the port shutting down, severs the link: every answer waited for
 //!   is [`DeviceError::Unavailable`] at once.
 //!
@@ -19,7 +25,7 @@
 mod link;
 
 use crate::{
-    DeviceError, DeviceFile, DeviceId, DeviceInfo, DeviceKind,
+    DeviceError, DeviceFile, DeviceId, DeviceInfo, DeviceKind, Listing,
     queue::Ticket,
     registry::{Registry, Session},
 };
@@ -42,7 +48,7 @@ use objc2_image_capture_core::{
 };
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     ffi::c_void,
     path::Path,
     sync::{
@@ -55,9 +61,12 @@ use std::{
 
 pub(crate) const SUPPORTED: bool = true;
 
-/// How long a device thread waits for the catalog to complete after the session opens. The wait
-/// ends at once when the device leaves or locks, and nothing asks again after it gives up, so it
-/// is long: a full card took one to three minutes on the owner's camera.
+/// The most items one block on the main queue describes. 2,587 items took 16 ms in one block on
+/// the owner's M4, so this is under a millisecond.
+const DESCRIBE: usize = 128;
+/// How long a device thread waits, after the session opens, for the platform to report a file or
+/// complete the catalog. The wait ends at once when the device leaves or locks, and nothing asks
+/// again after it gives up, so it is long.
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// How long a device thread waits for one answer (a range, a thumbnail, the listing). A 4 MiB
 /// range took about 150 ms on the owner's camera.
@@ -79,10 +88,26 @@ struct MainDevice {
     camera: Retained<ICCameraDevice>,
     _delegate: Retained<CameraDelegate>,
     link: Arc<Link>,
-    /// The files of the last listing, by path.
+    /// The files reported so far, or of the last complete listing, by path.
     files: HashMap<String, Retained<ICCameraFile>>,
+    /// Each of those files' path, by its item's address, which `files` keeps alive.
+    paths: HashMap<usize, String>,
+    /// Items the platform reported that are still to be described, and whether a block that
+    /// describes them is queued.
+    arriving: VecDeque<Retained<ICCameraItem>>,
+    describing: bool,
+    /// The complete listing being read, a block at a time.
+    relisting: Option<Relisting>,
     /// The download in progress, to cancel.
     download: Option<Retained<objc2_foundation::NSProgress>>,
+}
+
+/// A complete listing part-way through: what is left of the platform's list, and the files found.
+#[derive(Default)]
+struct Relisting {
+    items: VecDeque<Retained<ICCameraItem>>,
+    files: HashMap<String, Retained<ICCameraFile>>,
+    paths: HashMap<usize, String>,
 }
 
 #[derive(Default)]
@@ -135,6 +160,10 @@ fn from_platform(device: &ICDevice, work: impl FnOnce(&mut Main, &ICDevice) + 's
 
 fn address(device: &ICDevice) -> usize {
     std::ptr::from_ref(device) as usize
+}
+
+fn item_address(item: &ICCameraItem) -> usize {
+    std::ptr::from_ref(item) as usize
 }
 
 fn text(string: Option<Retained<NSString>>) -> Option<String> {
@@ -254,6 +283,10 @@ impl Main {
                 _delegate: delegate,
                 link: link.clone(),
                 files: HashMap::new(),
+                paths: HashMap::new(),
+                arriving: VecDeque::new(),
+                describing: false,
+                relisting: None,
                 download: None,
             },
         );
@@ -291,11 +324,14 @@ impl Main {
         let Some(id) = self.id(device) else {
             return;
         };
-        let Some(main) = self.devices.get(&id) else {
+        let Some(main) = self.devices.get_mut(&id) else {
             return;
         };
         main.link.locked.store(locked, Ordering::SeqCst);
         if !locked {
+            // What the platform reports from here on is a new listing.
+            main.files.clear();
+            main.paths.clear();
             main.link.set_catalog(Catalog::Opening);
             // SAFETY: on the main thread; the device is alive.
             unsafe {
@@ -315,33 +351,146 @@ impl Main {
         }
     }
 
-    /// The device's files, kept for later requests by path.
-    fn list(&mut self, id: DeviceId) -> Result<Vec<DeviceFile>, DeviceError> {
+    /// The platform finished the device's catalog: what is still to be described is in its own
+    /// list, which the device's thread reads next.
+    fn catalogued(&mut self, device: &ICDevice) {
+        let Some(id) = self.id(device) else {
+            return;
+        };
+        let Some(main) = self.devices.get_mut(&id) else {
+            return;
+        };
+        main.arriving = VecDeque::new();
+        main.link.set_catalog(Catalog::Complete);
+        let files = main.files.len();
+        if let Some(registry) = self.registry.upgrade() {
+            registry.grown(id, files, true);
+        }
+    }
+
+    /// The platform reported items while it reads the card: they are described in blocks of their
+    /// own. Items reported after the catalog completed are found by the next listing.
+    fn items_added(&mut self, device: &ICDevice, items: &NSArray<ICCameraItem>) {
+        let Some(id) = self.id(device) else {
+            return;
+        };
+        let Some(main) = self.devices.get_mut(&id) else {
+            return;
+        };
+        if !main.link.arriving() {
+            return;
+        }
+        main.arriving.extend(items.iter());
+        if !main.arriving.is_empty() && !std::mem::replace(&mut main.describing, true) {
+            on_main(move |main| main.describe_arrived(id));
+        }
+    }
+
+    /// Describe the next [`DESCRIBE`] items reported, and queue another block for the rest.
+    fn describe_arrived(&mut self, id: DeviceId) {
+        let Some(device) = self.devices.get_mut(&id) else {
+            return;
+        };
+        let mut described = Vec::new();
+        for _ in 0..DESCRIBE {
+            let Some(item) = device.arriving.pop_front() else {
+                break;
+            };
+            described.extend(keep(item, &mut device.files, &mut device.paths));
+        }
+        device.describing = !device.arriving.is_empty();
+        let again = device.describing;
+        if !described.is_empty() && device.link.arriving() {
+            let files = device.link.report(described);
+            if let Some(registry) = self.registry.upgrade() {
+                registry.grown(id, files, false);
+            }
+        }
+        if again {
+            on_main(move |main| main.describe_arrived(id));
+        }
+    }
+
+    /// The platform says items are gone: they are no longer listed or read.
+    fn items_removed(&mut self, device: &ICDevice, items: &NSArray<ICCameraItem>) {
+        let Some(id) = self.id(device) else {
+            return;
+        };
+        let Some(main) = self.devices.get_mut(&id) else {
+            return;
+        };
+        let gone: std::collections::HashSet<usize> =
+            items.iter().map(|item| item_address(&item)).collect();
+        main.arriving
+            .retain(|item| !gone.contains(&item_address(item)));
+        let mut left = None;
+        for address in gone {
+            if let Some(path) = main.paths.remove(&address) {
+                main.files.remove(&path);
+                left = Some(main.link.retract(&path));
+            }
+        }
+        if let Some(files) = left.filter(|_| main.link.arriving())
+            && let Some(registry) = self.registry.upgrade()
+        {
+            registry.grown(id, files, false);
+        }
+    }
+
+    /// Begin reading the device's complete list, which [`Main::list_more`] describes.
+    fn list(&mut self, id: DeviceId) -> Result<(), DeviceError> {
         let device = self.devices.get_mut(&id).ok_or(DeviceError::Unavailable)?;
         // SAFETY: on the main thread; the device is alive.
         let items = unsafe { device.camera.mediaFiles() }.unwrap_or_else(NSArray::new);
-        let mut files = HashMap::new();
-        let mut listing = Vec::with_capacity(items.count());
-        for item in items.iter() {
-            let Ok(file) = item.downcast::<ICCameraFile>() else {
-                continue;
+        device.relisting = Some(Relisting {
+            items: items.iter().collect(),
+            ..Relisting::default()
+        });
+        Ok(())
+    }
+
+    /// Describe the next [`DESCRIBE`] items of the list begun, and whether they were the last: then
+    /// its files are the ones later requests name by path.
+    fn list_more(&mut self, id: DeviceId) -> Result<(Vec<DeviceFile>, bool), DeviceError> {
+        let device = self.devices.get_mut(&id).ok_or(DeviceError::Unavailable)?;
+        let relisting = device.relisting.as_mut().ok_or(DeviceError::Unavailable)?;
+        let mut described = Vec::with_capacity(DESCRIBE.min(relisting.items.len()));
+        for _ in 0..DESCRIBE {
+            let Some(item) = relisting.items.pop_front() else {
+                break;
             };
-            let entry = describe(&file);
-            let path = entry.path();
-            if files.contains_key(&path) {
-                continue;
-            }
-            files.insert(path, file);
-            listing.push(entry);
+            described.extend(keep(item, &mut relisting.files, &mut relisting.paths));
         }
-        device.files = files;
-        Ok(listing)
+        let done = relisting.items.is_empty();
+        if done && let Some(relisted) = device.relisting.take() {
+            device.files = relisted.files;
+            device.paths = relisted.paths;
+        }
+        Ok((described, done))
     }
 
     fn file(&self, id: DeviceId, path: &str) -> Result<Retained<ICCameraFile>, DeviceError> {
         let device = self.devices.get(&id).ok_or(DeviceError::Unavailable)?;
         device.files.get(path).cloned().ok_or(DeviceError::NotFound)
     }
+}
+
+/// Describe `item` and keep it by its path, unless it is no file or one of that path is kept.
+fn keep(
+    item: Retained<ICCameraItem>,
+    files: &mut HashMap<String, Retained<ICCameraFile>>,
+    paths: &mut HashMap<usize, String>,
+) -> Option<DeviceFile> {
+    let address = item_address(&item);
+    let file = item.downcast::<ICCameraFile>().ok()?;
+    let entry = describe(&file);
+    let path = entry.path();
+    if files.contains_key(&path) {
+        return None;
+    }
+    paths.insert(address, path.clone());
+    files.insert(path, file);
+    Some(entry)
 }
 
 /// The folders above an item, from the device's root.
@@ -445,12 +594,36 @@ impl MacSession {
 }
 
 impl Session for MacSession {
-    fn list(&mut self) -> Result<Vec<DeviceFile>, DeviceError> {
-        self.link.wait_for_catalog(CATALOG_TIMEOUT)?;
+    fn list(&mut self) -> Result<Listing, DeviceError> {
+        while !self.link.wait_for_files(CATALOG_TIMEOUT)? {
+            let files = self.link.reported();
+            // None are left when the catalog completed or the platform took them back in between.
+            if !files.is_empty() {
+                return Ok(Listing {
+                    files,
+                    complete: false,
+                });
+            }
+        }
         let id = self.id;
-        self.ask(ANSWER_TIMEOUT, move |main, responder| {
+        // The answer's type is named: left to inference it is the never type, which no answer is.
+        self.ask::<()>(ANSWER_TIMEOUT, move |main, responder| {
             responder.send(main.list(id));
-        })
+        })?;
+        let mut files = Vec::new();
+        loop {
+            let (more, done): (Vec<DeviceFile>, bool) =
+                self.ask(ANSWER_TIMEOUT, move |main, responder| {
+                    responder.send(main.list_more(id));
+                })?;
+            files.extend(more);
+            if done {
+                return Ok(Listing {
+                    files,
+                    complete: true,
+                });
+            }
+        }
     }
 
     fn part_reads(&self) -> bool {
@@ -660,10 +833,16 @@ define_class!(
     // SAFETY (every method): the selectors and signatures are `ICCameraDeviceDelegate`'s.
     unsafe impl ICCameraDeviceDelegate for CameraDelegate {
         #[unsafe(method(cameraDevice:didAddItems:))]
-        fn items_added(&self, _camera: &ICCameraDevice, _items: &NSArray<ICCameraItem>) {}
+        fn items_added(&self, camera: &ICCameraDevice, items: &NSArray<ICCameraItem>) {
+            let items = items.retain();
+            from_platform(camera, move |main, device| main.items_added(device, &items));
+        }
 
         #[unsafe(method(cameraDevice:didRemoveItems:))]
-        fn items_removed(&self, _camera: &ICCameraDevice, _items: &NSArray<ICCameraItem>) {}
+        fn items_removed(&self, camera: &ICCameraDevice, items: &NSArray<ICCameraItem>) {
+            let items = items.retain();
+            from_platform(camera, move |main, device| main.items_removed(device, &items));
+        }
 
         #[unsafe(method(cameraDevice:didReceiveMetadata:forItem:error:))]
         fn metadata(
@@ -686,7 +865,7 @@ define_class!(
 
         #[unsafe(method(deviceDidBecomeReadyWithCompleteContentCatalog:))]
         fn catalogued(&self, camera: &ICCameraDevice) {
-            from_platform(camera, |main, device| main.catalog(device, Catalog::Complete));
+            from_platform(camera, |main, device| main.catalogued(device));
         }
 
         #[unsafe(method(cameraDeviceDidRemoveAccessRestriction:))]
@@ -829,6 +1008,8 @@ mod tests {
         assert!(
             camera.respondsToSelector(objc2::sel!(deviceDidBecomeReadyWithCompleteContentCatalog:))
         );
+        assert!(camera.respondsToSelector(objc2::sel!(cameraDevice:didAddItems:)));
+        assert!(camera.respondsToSelector(objc2::sel!(cameraDevice:didRemoveItems:)));
         assert!(camera.respondsToSelector(objc2::sel!(cameraDeviceDidEnableAccessRestriction:)));
         assert!(browser.respondsToSelector(objc2::sel!(deviceBrowser:didAddDevice:moreComing:)));
     }

@@ -204,6 +204,10 @@ impl DeviceReaders {
             Some(DeviceError::NotFound) => {
                 Error::source_unavailable(format!("{name} is no longer on {}", source.device_name))
             }
+            Some(DeviceError::NotYetListed) => Error::source_unavailable(format!(
+                "{} is still being read by the Mac and has not reported {name} yet",
+                source.device_name
+            )),
             Some(DeviceError::NoPartReads) => {
                 self.whole.borrow_mut().insert(source.locator.device);
                 return self.read_whole(source, control, pause);

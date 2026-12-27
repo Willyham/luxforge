@@ -48,6 +48,9 @@ const PRIORITY: Priority = Priority::Background;
 /// How often a wait on the device looks at the job's cancel.
 const POLL: Duration = Duration::from_millis(50);
 
+/// How often a sync waiting for the device to report all of its files looks how far it has come.
+const LISTING_POLL: Duration = Duration::from_millis(200);
+
 /// How long a withdrawn fetch is waited for, so its file is not placed after its name was cleaned.
 const WITHDRAWN: Duration = Duration::from_secs(5);
 
@@ -202,17 +205,44 @@ impl DeviceSync {
         Ok(report)
     }
 
-    /// The device's whole listing, which waits for a device still completing it.
+    /// The device's whole listing. What is to be copied is decided once, so a device still
+    /// reporting its files is waited for, saying how many it has so far; its thread serves
+    /// everything else meanwhile.
     fn list(&self) -> Result<Vec<DeviceFile>, Error> {
-        self.ask(|| self.device.list(PRIORITY))
-            .and_then(|pending| self.answer(&pending))
-            .map_err(|error| match error {
-                DeviceError::Cancelled => self.control.cancelled_error(),
-                error if device_gone(&error) => {
-                    Error::source_unavailable(format!("{} is not available: {error}", self.label))
+        self.whole_listing().map_err(|error| match error {
+            DeviceError::Cancelled => self.control.cancelled_error(),
+            error if device_gone(&error) => {
+                Error::source_unavailable(format!("{} is not available: {error}", self.label))
+            }
+            error => Error::file_access(format!("{} could not be listed: {error}", self.label)),
+        })
+    }
+
+    fn whole_listing(&self) -> Result<Vec<DeviceFile>, DeviceError> {
+        loop {
+            // A listing asked for before the device is complete could only be partial, but a
+            // device that has reported nothing yet, or is locked, answers how it stands.
+            let now = self.device.progress()?;
+            if now.complete || now.files == 0 {
+                let pending = self.ask(|| self.device.list(PRIORITY))?;
+                let listing = self.answer(&pending)?;
+                if listing.complete {
+                    return Ok(listing.files);
                 }
-                error => Error::file_access(format!("{} could not be listed: {error}", self.label)),
-            })
+            } else {
+                self.control.set_progress(
+                    None,
+                    &format!(
+                        "Listing {}, {} files so far",
+                        self.label,
+                        grouped(now.files)
+                    ),
+                );
+            }
+            if self.control.wait_cancelled(LISTING_POLL) {
+                return Err(DeviceError::Cancelled);
+            }
+        }
     }
 
     /// Where the device's file at `path` goes: its own place under the folder, never outside it.

@@ -260,13 +260,15 @@ impl Editor {
         }
     }
 
-    /// Whether a `device` step's wait is over: its device listed and counted, or gone, in the
+    /// Whether a `device` step's wait is over: its device listed and counted (as far as it has
+    /// reported, when its listing is scripted to go on), or gone, in the
     /// cards and devices Select last read.
     fn device_wait_over(&self, wait: DeviceWait) -> bool {
         let state = &self.select.state;
         match wait {
             DeviceWait::Listed(id) => state.connected_device(id).is_some_and(|device| {
-                device.state == ConnectedState::Ready && device.files.is_some()
+                (device.state == ConnectedState::Ready || !device.listing_complete)
+                    && device.files.is_some()
             }),
             DeviceWait::Copied => state.copying.is_empty() && state.copied.is_some(),
             DeviceWait::Gone(id) => state.devices.is_some() && state.connected_device(id).is_none(),

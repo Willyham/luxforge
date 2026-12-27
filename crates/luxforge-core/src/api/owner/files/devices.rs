@@ -6,6 +6,11 @@
 //!   gave one, as a card's listing would: once the index lane runs or a client asks about the disk
 //!   or the devices. Its notifications reach the owner through one forwarding thread and the
 //!   owner's own channel; the owner never calls a device and never waits on one.
+//! - **While a device reports its files.** The platform can take minutes to list a full card, so a
+//!   device is readable from its first files on: browsed, refreshed and read, its root online. Its
+//!   listing job follows the growing listing; one that ended before the listing did, to let other
+//!   work in, is followed by another until the listing is complete, the job is cancelled or it
+//!   fails.
 //! - **From the notifications.** `device.list` answers what the port's events last reported: a
 //!   device connected or ready is listed as an `index.refresh` job no request made, as a card
 //!   mounted is; one disconnected, locked or failed has its root marked offline from that
@@ -53,6 +58,9 @@ pub(in crate::api::owner) struct DeviceTable {
 /// A connected device as its notifications last described it.
 struct Entry {
     status: DeviceStatus,
+    /// Whether its listing is to be followed to its end: until it completes, fails, or a person
+    /// cancels it.
+    follow: bool,
 }
 
 impl DeviceTable {
@@ -83,8 +91,31 @@ impl DeviceTable {
                 "{} is locked: unlock it, or trust this computer on it",
                 entry.status.info.name
             ),
+            DeviceState::Opening if self.has_session(key.0) => still_read(&entry.status.info.name),
             _ => format!("{} is not ready to be read", entry.status.info.name),
         })
+    }
+
+    /// Follow the growing listing of the device `key` to its end, or no longer.
+    pub(super) fn follow(&mut self, key: DeviceKey, follow: bool) {
+        if let Some(entry) = self.entry_mut(key.0) {
+            entry.follow = follow;
+        }
+    }
+
+    /// Take the port's own word for how far the device `id`'s listing has come: a notification is
+    /// a hint, and may be older than what the port answers now.
+    fn read_progress(&mut self, id: DeviceId) {
+        let Some(progress) = (self.port.as_ref())
+            .and_then(|port| port.device(id))
+            .and_then(|device| device.progress().ok())
+        else {
+            return;
+        };
+        if let Some(entry) = self.entry_mut(id) {
+            entry.status.files = progress.files;
+            entry.status.complete = progress.complete;
+        }
     }
 
     fn entry(&self, key: DeviceKey) -> Option<&Entry> {
@@ -175,10 +206,10 @@ pub(super) fn lane_started(owner: &mut Owner) {
         return;
     }
     let keys: Vec<DeviceKey> = owner.catalog.files.devices.online();
+    changed(owner);
     for key in keys {
         list(owner, key);
     }
-    changed(owner);
 }
 
 /// One notification from the device port.
@@ -190,8 +221,24 @@ pub(super) fn event(owner: &mut Owner, event: DeviceEvent) {
             if let Some(entry) = table.entry_mut(id) {
                 entry.status.state = DeviceState::Ready;
                 entry.status.part_reads = Some(part_reads);
+                entry.follow = true;
             }
+            table.read_progress(id);
+            // The roots are marked first, so the mark does not wait behind the listing.
+            changed(owner);
             list(owner, DeviceKey(id));
+            return;
+        }
+        DeviceEvent::Listing { id, .. } => {
+            let table = &mut owner.catalog.files.devices;
+            table.read_progress(id);
+            // Its job follows the listing by itself. One that could not start, the lane's queue
+            // being full, starts now.
+            if table.entry(DeviceKey(id)).is_some_and(|entry| entry.follow) {
+                list(owner, DeviceKey(id));
+            }
+            announce(owner);
+            return;
         }
         DeviceEvent::Locked(id) => {
             if let Some(entry) = owner.catalog.files.devices.entry_mut(id) {
@@ -201,7 +248,10 @@ pub(super) fn event(owner: &mut Owner, event: DeviceEvent) {
         DeviceEvent::Unlocked(id) => {
             if let Some(entry) = owner.catalog.files.devices.entry_mut(id) {
                 entry.status.state = DeviceState::Opening;
+                entry.status.files = 0;
+                entry.status.complete = false;
             }
+            owner.catalog.files.devices.listed.remove(&DeviceKey(id));
         }
         DeviceEvent::Disconnected(id) => {
             owner
@@ -223,8 +273,18 @@ fn connected(owner: &mut Owner, status: DeviceStatus) {
     let table = &mut owner.catalog.files.devices;
     table.names.insert(key, status.info.name.clone());
     match table.entry_mut(status.info.id) {
-        Some(entry) => entry.status = status,
-        None => table.connected.push(Entry { status }),
+        Some(entry) => {
+            entry.status = status;
+            entry.follow |= ready;
+        }
+        None => {
+            // What an earlier connection's listing found is not what this one has found so far.
+            table.listed.remove(&key);
+            table.connected.push(Entry {
+                status,
+                follow: ready,
+            });
+        }
     }
     if ready {
         list(owner, key);
@@ -249,7 +309,7 @@ fn resync(owner: &mut Owner) {
 /// List the device `key` as an `index.refresh` job no request made, once the port runs, which is
 /// once the lane runs or a client asked about the disk: a full queue leaves it unlisted until a
 /// client refreshes it.
-fn list(owner: &mut Owner, key: DeviceKey) {
+pub(super) fn list(owner: &mut Owner, key: DeviceKey) {
     let table = &owner.catalog.files.devices;
     let Some((_, name, _)) = table.readable(key) else {
         return;
@@ -286,18 +346,50 @@ fn changed(owner: &mut Owner) {
         }
         dispatch(owner);
     }
+    announce(owner);
+}
+
+/// Wake the clients: what `device.list` answers changed.
+fn announce(owner: &mut Owner) {
     announce_once(&mut owner.announced, &unrequested());
     owner.record_announced();
 }
 
-/// A device's listing ended with `report`: what it found is what `device.list` answers.
-pub(super) fn listed(owner: &mut Owner, key: DeviceKey, report: &IndexReport) {
-    owner
-        .catalog
-        .files
-        .devices
-        .listed
-        .insert(key, (Some(report.files), report.hidden));
+/// A device's listing job ended with `result`: what it found is what `device.list` answers. Whether
+/// the device was still reporting its files, so another job is to go on listing it.
+pub(super) fn listed(
+    owner: &mut Owner,
+    key: DeviceKey,
+    result: &Result<IndexReport, Error>,
+) -> bool {
+    let table = &mut owner.catalog.files.devices;
+    let growing = match result {
+        Ok(report) => {
+            table
+                .listed
+                .insert(key, (Some(report.files), report.hidden));
+            report.listing_complete == Some(false)
+        }
+        Err(_) => false,
+    };
+    let follow = growing && table.entry(key).is_some_and(|entry| entry.follow);
+    table.follow(key, follow);
+    follow
+}
+
+/// The device's listing job has found this much so far: `device.list` answers it, and the clients
+/// are woken to ask.
+pub(super) fn counted(owner: &mut Owner, key: DeviceKey, files: u32, hidden: u32) {
+    let table = &mut owner.catalog.files.devices;
+    if table.entry(key).is_some() {
+        table.listed.insert(key, (Some(files), Some(hidden)));
+        announce(owner);
+    }
+}
+
+/// Why a device whose first files have not been reported yet is refused.
+fn still_read(name: &str) -> String {
+    format!("{name} is still being read by the Mac; its photographs appear as they are found")
 }
 
 /// The port's handle on the connected device `key`, its name and whether it answers part reads, for
@@ -334,28 +426,18 @@ pub(super) fn reachable(
     Ok((device, name, entry.status.part_reads))
 }
 
-/// `index.refresh` of `{kind: device, device_id}`: the device must be connected and readable.
+/// `index.refresh` of `{kind: device, device_id}`: the device must be connected and readable, which
+/// it is from the first files it reports.
 pub(super) fn refresh(
     owner: &mut Owner,
     key: DeviceKey,
     origin: &crate::api::Origin,
 ) -> Result<Value, Error> {
     ensure(owner);
-    let table = &owner.catalog.files.devices;
-    let name = match (table.entry(key), table.readable(key)) {
-        (_, Some((_, name, _))) => name,
-        (Some(entry), None) if entry.status.state == DeviceState::Locked => {
-            return Err(Error::source_unavailable(format!(
-                "{} is locked: unlock it, or trust this computer on it",
-                entry.status.info.name
-            )));
-        }
-        (Some(entry), None) => {
-            return Err(Error::source_unavailable(format!(
-                "{} is not ready to be read",
-                entry.status.info.name
-            )));
-        }
+    let table = &mut owner.catalog.files.devices;
+    let name = match (table.readable(key), table.unreadable(key)) {
+        (Some((_, name, _)), _) => name,
+        (None, Some(reason)) => return Err(Error::source_unavailable(reason)),
         (None, None) => {
             return Err(Error::source_unavailable(format!(
                 "{} is not connected",
@@ -363,6 +445,8 @@ pub(super) fn refresh(
             )));
         }
     };
+    // Asked for again, a listing cancelled before is followed to its end.
+    table.follow(key, true);
     value(start_refresh(
         owner,
         IndexSource::Device { device_id: key },
@@ -388,7 +472,9 @@ pub(in crate::api) fn device_list(
             _ if !table.has_session(key.0) => ConnectedState::Unavailable,
             DeviceState::Locked => ConnectedState::Locked,
             DeviceState::Opening => ConnectedState::Listing,
-            DeviceState::Ready if running.contains(&key) => ConnectedState::Listing,
+            DeviceState::Ready if running.contains(&key) || !entry.status.complete => {
+                ConnectedState::Listing
+            }
             DeviceState::Ready => ConnectedState::Ready,
         };
         let (files, hidden) = table.listed.get(&key).copied().unwrap_or((None, None));
@@ -403,6 +489,8 @@ pub(in crate::api) fn device_list(
             },
             state,
             part_reads: entry.status.part_reads,
+            readable: table.readable(key).is_some(),
+            listing_complete: entry.status.complete,
             files,
             cameras: Vec::new(),
             hidden: hidden.map(|count| HiddenItems { count }),

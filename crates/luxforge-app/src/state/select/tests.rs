@@ -1973,6 +1973,8 @@ fn connected(
         },
         state,
         part_reads: Some(true),
+        readable: matches!(state, ConnectedState::Ready | ConnectedState::Listing),
+        listing_complete: true,
         files,
         cameras: Vec::new(),
         hidden: None,
@@ -2075,6 +2077,72 @@ fn connected_camera_rows_say_each_state() {
     // No device answer: no rows.
     state.take_devices(None);
     assert!(sources(&state).cards.is_empty());
+}
+
+/// A camera whose card is still being read says how many photographs it has so far, on its row, in
+/// its notice and in its view, and is browsed from the first of them; before that it is not
+/// pressable and says it is finding them, though everything on it can be copied already.
+#[test]
+fn connected_camera_still_being_read_shows_its_growing_count() {
+    let mut state = SelectState {
+        shown: Shown::Select,
+        ..SelectState::default()
+    };
+    state.take_devices(device_list(Vec::new()));
+    let mut device = connected(
+        "X100VI",
+        ConnectedKind::Camera,
+        ConnectedState::Listing,
+        None,
+    );
+    device.listing_complete = false;
+    device.readable = false;
+    let id = device.device.id;
+    state.take_devices(device_list(vec![device.clone()]));
+    let row = sources(&state).cards[0].clone();
+    assert_eq!(
+        (row.secondary.as_deref(), row.press),
+        (Some("finding photographs\u{2026}"), None)
+    );
+    let notice = card_notice(&state).unwrap();
+    assert_eq!(
+        notice.body,
+        "Finding photographs\u{2026} Nothing is copied or changed."
+    );
+    assert_eq!(notice.browse, None);
+    assert!(notice.copy_all.is_some());
+
+    device.readable = true;
+    device.files = Some(1420);
+    state.take_devices(device_list(vec![device]));
+    let row = sources(&state).cards[0].clone();
+    assert_eq!(
+        row.secondary.as_deref(),
+        Some("1,420 photographs so far\u{2026}")
+    );
+    assert_eq!(row.count, Count::None, "the count is said once");
+    assert!(row.press.is_some());
+    let notice = card_notice(&state).unwrap();
+    assert_eq!(
+        notice.body,
+        "1,420 photographs so far\u{2026} Nothing is copied or changed."
+    );
+    assert!(notice.browse.is_some());
+    let query = ViewQuery::of(ViewSource::Device { device_id: id });
+    state.query = Some(query.clone());
+    state.summary = Some(ViewSummary {
+        query,
+        ..summary(0, GroupLayout::default())
+    });
+    assert!(
+        title(&state)
+            .summary
+            .contains("more are being found\u{2026}")
+    );
+    assert_eq!(
+        note(&state).as_deref(),
+        Some("Photographs appear here as they are found")
+    );
 }
 
 /// A device in a later answer than the first was connected while Luxforge ran and gets the

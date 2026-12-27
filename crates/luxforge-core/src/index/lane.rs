@@ -213,6 +213,13 @@ pub(crate) enum LaneEvent {
     Watched,
     /// A [`Work::DevicesOnline`] is written.
     DeviceMarked,
+    /// The running listing of the device `key` has found `files` supported files and `hidden` items
+    /// of other kinds so far. Posted as its rows are written, before their batch is announced.
+    DeviceCounted {
+        key: DeviceKey,
+        files: u32,
+        hidden: u32,
+    },
     /// Whether changes under the indexed folder at `path` are followed now, or why not.
     Watching {
         path: PathBuf,
@@ -827,7 +834,10 @@ impl Batch {
         // volume's roots may find nothing to change, so a batch of nothing else advances no
         // revision and records no event.
         let mut changed = false;
-        let tx = connection.transaction()?;
+        // It takes the write lock as it begins, waiting its turn behind the preview lane's writes: a
+        // write that reads first, begun without it, is refused at once when another commits in
+        // between, and what it was to record would be lost.
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         for write in self.writes.drain(..) {
             changed |= match write {
                 Write::File(record) => {

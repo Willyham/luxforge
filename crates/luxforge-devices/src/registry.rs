@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 
 use crate::{
-    DeviceError, DeviceEvent, DeviceFile, DeviceId, DeviceInfo, DeviceState, DeviceStatus,
-    MAX_READ, Priority,
+    DeviceError, DeviceEvent, DeviceId, DeviceInfo, DeviceState, DeviceStatus, Listing,
+    ListingProgress, MAX_READ, Priority,
     queue::{Job, Pending, Queue, Reply, Ticket, Work, pending},
 };
 use std::{
@@ -18,17 +18,22 @@ use std::{
         mpsc::SyncSender,
     },
     thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
 
 /// The most events held for a receiver that is not keeping up. Past it they are replaced by one
 /// [`DeviceEvent::Resync`].
 pub const EVENT_BACKLOG: usize = 64;
 
+/// The least time between two [`DeviceEvent::Listing`] events that say one device's listing grew.
+pub const GROWTH_INTERVAL: Duration = Duration::from_millis(500);
+
 /// One device's session, driven by its thread, one call at a time. Every call may block that
 /// thread; none is ever made on a caller's thread.
 pub(crate) trait Session: Send + 'static {
-    /// Every file on the device, once its listing is complete.
-    fn list(&mut self) -> Result<Vec<DeviceFile>, DeviceError>;
+    /// The files the device has reported, waiting until it has reported one or its listing is
+    /// complete. A backend whose listing grows also says so to [`Registry::grown`].
+    fn list(&mut self) -> Result<Listing, DeviceError>;
     /// Whether the device answers part reads, as far as is known.
     fn part_reads(&self) -> bool;
     /// `length` bytes from `offset`, which the caller has checked lie within the file's listed
@@ -45,12 +50,58 @@ pub(crate) trait Session: Send + 'static {
 struct Entry {
     status: DeviceStatus,
     queue: Arc<Queue>,
+    progress: Arc<Mutex<ListingProgress>>,
+}
+
+impl Entry {
+    fn set_progress(&mut self, files: usize, complete: bool) {
+        self.status.files = files;
+        self.status.complete = complete;
+        *lock(&self.progress) = ListingProgress { files, complete };
+    }
+}
+
+/// What is still to be said of one device's growing listing.
+struct Growth {
+    /// Its count, when it changed since the last event.
+    files: Option<usize>,
+    /// When the next event may be sent.
+    due: Instant,
 }
 
 #[derive(Default)]
 struct Events {
     backlog: VecDeque<DeviceEvent>,
+    /// The listings that are growing, one entry a device at most.
+    growing: HashMap<DeviceId, Growth>,
     stopped: bool,
+}
+
+impl Events {
+    /// The next event to send, or how long until a listing's growth may be said.
+    fn next(&mut self, now: Instant) -> Result<DeviceEvent, Option<Duration>> {
+        if let Some(event) = self.backlog.pop_front() {
+            return Ok(event);
+        }
+        let next = self
+            .growing
+            .iter_mut()
+            .filter(|(_, growth)| growth.files.is_some())
+            .min_by_key(|(_, growth)| growth.due);
+        let Some((id, growth)) = next else {
+            return Err(None);
+        };
+        if growth.due > now {
+            return Err(Some(growth.due - now));
+        }
+        growth.due = now + GROWTH_INTERVAL;
+        let files = growth.files.take().unwrap_or_default();
+        Ok(DeviceEvent::Listing {
+            id: *id,
+            files,
+            complete: false,
+        })
+    }
 }
 
 /// The connected devices of one port.
@@ -84,16 +135,26 @@ impl Registry {
                     let event = {
                         let mut events = lock(&registry.events);
                         loop {
-                            if let Some(event) = events.backlog.pop_front() {
-                                break Some(event);
-                            }
+                            let wait = match events.next(Instant::now()) {
+                                Ok(event) => break Some(event),
+                                Err(wait) => wait,
+                            };
                             if events.stopped {
                                 break None;
                             }
-                            events = registry
-                                .events_ready
-                                .wait(events)
-                                .unwrap_or_else(PoisonError::into_inner);
+                            events = match wait {
+                                None => registry
+                                    .events_ready
+                                    .wait(events)
+                                    .unwrap_or_else(PoisonError::into_inner),
+                                Some(wait) => {
+                                    registry
+                                        .events_ready
+                                        .wait_timeout(events, wait)
+                                        .unwrap_or_else(PoisonError::into_inner)
+                                        .0
+                                }
+                            };
                         }
                     };
                     drop(registry);
@@ -139,6 +200,7 @@ impl Registry {
         lock(&self.devices).get(&id).map(|e| Device {
             info: e.status.info.clone(),
             queue: e.queue.clone(),
+            progress: e.progress.clone(),
         })
     }
 
@@ -166,12 +228,15 @@ impl Registry {
                 DeviceState::Opening
             },
             part_reads: None,
+            files: 0,
+            complete: false,
         };
         lock(&self.devices).insert(
             info.id,
             Entry {
                 status: status.clone(),
                 queue: queue.clone(),
+                progress: Arc::default(),
             },
         );
         self.emit(DeviceEvent::Connected(status));
@@ -183,7 +248,8 @@ impl Registry {
                 id,
                 session: open(),
                 registry,
-                lengths: None,
+                lengths: HashMap::new(),
+                complete: false,
             };
             worker.run(&queue);
         });
@@ -203,6 +269,7 @@ impl Registry {
         let removed = lock(&self.devices).remove(&id);
         if let Some(entry) = removed {
             entry.queue.close(DeviceError::Unavailable);
+            lock(&self.events).growing.remove(&id);
             self.emit(DeviceEvent::Disconnected(id));
         }
     }
@@ -222,9 +289,13 @@ impl Registry {
                 } else {
                     DeviceState::Opening
                 };
+                entry.set_progress(0, false);
             }
             (changed, entry.queue.clone())
         };
+        if changed {
+            lock(&self.events).growing.remove(&id);
+        }
         if changed && !locked {
             // List again, so the device reports ready without waiting for a request.
             queue.refresh();
@@ -238,10 +309,56 @@ impl Registry {
         }
     }
 
-    /// Record a complete listing, and tell the receiver when the device became ready or its
-    /// part-read capability changed.
-    fn listed(&self, id: DeviceId, part_reads: bool) {
-        let changed = {
+    /// Record that a device has reported `files` files, all of them when `complete`, from any
+    /// thread. The receiver hears of a ready device's growth at most every [`GROWTH_INTERVAL`] and
+    /// of its completion at once; before it is ready only the count is kept. A complete listing
+    /// does not grow.
+    pub(crate) fn grown(&self, id: DeviceId, files: usize, complete: bool) {
+        {
+            let mut devices = lock(&self.devices);
+            let Some(entry) = devices.get_mut(&id) else {
+                return;
+            };
+            let status = &entry.status;
+            if status.state == DeviceState::Locked
+                || status.complete
+                || (status.files, status.complete) == (files, complete)
+            {
+                return;
+            }
+            entry.set_progress(files, complete);
+            if entry.status.state != DeviceState::Ready {
+                return;
+            }
+        }
+        if complete {
+            return self.completed(id, files);
+        }
+        lock(&self.events)
+            .growing
+            .entry(id)
+            .or_insert_with(|| Growth {
+                files: None,
+                due: Instant::now(),
+            })
+            .files = Some(files);
+        self.events_ready.notify_one();
+    }
+
+    /// Say that a ready device's listing is complete.
+    fn completed(&self, id: DeviceId, files: usize) {
+        lock(&self.events).growing.remove(&id);
+        self.emit(DeviceEvent::Listing {
+            id,
+            files,
+            complete: true,
+        });
+    }
+
+    /// Record what a device's thread listed, and tell the receiver when the device became ready,
+    /// its part-read capability changed or its listing completed.
+    fn listed(&self, id: DeviceId, part_reads: bool, files: usize, complete: bool) {
+        let (changed, completed) = {
             let mut devices = lock(&self.devices);
             let Some(entry) = devices.get_mut(&id) else {
                 return;
@@ -250,10 +367,20 @@ impl Registry {
                 || entry.status.part_reads != Some(part_reads);
             entry.status.state = DeviceState::Ready;
             entry.status.part_reads = Some(part_reads);
-            changed
+            let completed = complete && !entry.status.complete;
+            if complete {
+                entry.set_progress(files, true);
+            } else if files > entry.status.files {
+                // The listing may have grown since the thread took what it answers.
+                let done = entry.status.complete;
+                entry.set_progress(files, done);
+            }
+            (changed, completed)
         };
         if changed {
             self.emit(DeviceEvent::Ready { id, part_reads });
+        } else if completed {
+            self.completed(id, files);
         }
     }
 
@@ -292,6 +419,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Device {
     info: DeviceInfo,
     queue: Arc<Queue>,
+    progress: Arc<Mutex<ListingProgress>>,
 }
 
 impl std::fmt::Debug for Device {
@@ -321,9 +449,20 @@ impl Device {
         }
     }
 
-    /// Every file on the device, read again from the device's catalog.
-    pub fn list(&self, priority: Priority) -> Result<Pending<Vec<DeviceFile>>, DeviceError> {
+    /// The files the device has reported: every file, read again from its catalog, once the
+    /// listing is complete, else those reported so far.
+    pub fn list(&self, priority: Priority) -> Result<Pending<Listing>, DeviceError> {
         self.submit(priority, Work::List)
+    }
+
+    /// How far the device's listing has come, as last reported: a look at shared state that asks
+    /// the device nothing. [`DeviceError::Unavailable`] once the device is gone; a locked device's
+    /// listing starts again from nothing.
+    pub fn progress(&self) -> Result<ListingProgress, DeviceError> {
+        match self.queue.closed() {
+            Some(error) => Err(error),
+            None => Ok(*lock(&self.progress)),
+        }
     }
 
     /// Up to `length` bytes of the file at `path` (a [`DeviceFile::path`]) from `offset`. The
@@ -390,14 +529,15 @@ struct Worker {
     id: DeviceId,
     session: Box<dyn Session>,
     registry: std::sync::Weak<Registry>,
-    /// Each file's length, from the last complete listing.
-    lengths: Option<HashMap<String, u64>>,
+    /// Each file's length, from the last listing, and whether that one was complete.
+    lengths: HashMap<String, u64>,
+    complete: bool,
 }
 
 impl Worker {
     fn run(&mut self, queue: &Queue) {
-        // List at once, so the device reports ready and whether it answers part reads before
-        // anyone asks. A locked device answers once it is unlocked and asked again.
+        // List at once, so the device reports ready as soon as it has reported its first files, and
+        // whether it answers part reads, before anyone asks. A locked device answers once it is unlocked and asked again.
         let _ = self.list();
         loop {
             match queue.try_pop() {
@@ -408,23 +548,37 @@ impl Worker {
         }
     }
 
-    fn list(&mut self) -> Result<Vec<DeviceFile>, DeviceError> {
-        let files = self.session.list()?;
-        self.lengths = Some(files.iter().map(|f| (f.path(), f.length)).collect());
+    fn list(&mut self) -> Result<Listing, DeviceError> {
+        let listing = self.session.list()?;
+        self.lengths = (listing.files.iter())
+            .map(|f| (f.path(), f.length))
+            .collect();
+        self.complete = listing.complete;
         if let Some(registry) = self.registry.upgrade() {
-            registry.listed(self.id, self.session.part_reads());
+            let files = listing.files.len();
+            registry.listed(self.id, self.session.part_reads(), files, listing.complete);
         }
-        Ok(files)
+        Ok(listing)
     }
 
+    /// The listed length of the file at `path`. One a partial listing lacks is looked for again
+    /// only when the listing has moved on since.
     fn length(&mut self, path: &str) -> Result<u64, DeviceError> {
-        if self.lengths.is_none() {
+        if let Some(length) = self.lengths.get(path) {
+            return Ok(*length);
+        }
+        let status = self.registry.upgrade().and_then(|r| r.status(self.id));
+        let moved = status.is_some_and(|status| {
+            status.complete || status.files != self.lengths.len() || status.files == 0
+        });
+        if !self.complete && moved {
             self.list()?;
         }
-        self.lengths
-            .as_ref()
-            .and_then(|lengths| lengths.get(path).copied())
-            .ok_or(DeviceError::NotFound)
+        match self.lengths.get(path) {
+            Some(length) => Ok(*length),
+            None if self.complete => Err(DeviceError::NotFound),
+            None => Err(DeviceError::NotYetListed),
+        }
     }
 
     fn serve(&mut self, job: Job) {

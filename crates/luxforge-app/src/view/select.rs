@@ -719,7 +719,7 @@ fn card_notice(model: &CardNotice) -> Element<'_, Message> {
         "Not now".to_owned(),
         Message::Select(SelectMessage::DismissCard),
     )];
-    if let Some(ReadSource::Device { device_id, name }) = &model.browse {
+    if let Some(ReadSource::Device { device_id, name }) = &model.copy_all {
         buttons.push((
             COPY_ALL.to_owned(),
             Message::Select(SelectMessage::CopyAll {

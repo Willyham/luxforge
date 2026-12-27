@@ -6,7 +6,7 @@
 use super::{
     long_work::LongWorkState,
     select::{
-        ReadSource, SelectState, SelectionModel, device_read, file_name, photographs, shown_path,
+        ReadSource, SelectState, SelectionModel, device_copied, file_name, photographs, shown_path,
         thousands,
     },
 };
@@ -134,7 +134,7 @@ pub(crate) fn derive(
             return Some(running(copy, state, work));
         }
         if let Some(ReadSource::Device { device_id, name }) =
-            state.connected_device(id).and_then(device_read)
+            state.connected_device(id).and_then(device_copied)
         {
             return Some(CopyAllModel::Offer {
                 device_id,

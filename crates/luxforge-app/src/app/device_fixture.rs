@@ -16,6 +16,8 @@
 //!
 //! - `kind` is `camera` (the default) or `phone`; `part_reads: false` and `locked: true` script a
 //!   device without part reads or one connected locked.
+//! - `reporting: N` connects it with only its first N files reported, its listing never completing,
+//!   as a camera whose card is still being read.
 //! - Each file holds the bytes of its `source`, read once as the launch reads the fixture, or
 //!   `bytes` zero bytes, for an item of a kind Luxforge does not read.
 //! - A device with `connected: true` connects as the port starts; the others wait for a
@@ -52,6 +54,8 @@ struct DeviceScript {
     part_reads: bool,
     #[serde(default)]
     locked: bool,
+    #[serde(default)]
+    reporting: Option<usize>,
     files: Vec<FileScript>,
 }
 
@@ -133,6 +137,9 @@ impl DeviceFixture {
             }
             if device.locked {
                 scripted = scripted.locked();
+            }
+            if let Some(files) = device.reporting {
+                scripted = scripted.reporting(files);
             }
             if device.connected {
                 connect.push(device.name.clone());

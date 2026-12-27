@@ -1,9 +1,9 @@
-//! What a device's thread and the main thread share about one device: whether its catalog is
-//! complete, whether it is locked or gone, and the answers the thread is waiting for. Plain Rust,
-//! no platform calls.
+//! What a device's thread and the main thread share about one device: the files reported while its
+//! catalog arrives, whether the catalog is complete, whether the device is locked or gone, and the
+//! answers the thread is waiting for. Plain Rust, no platform calls.
 #![forbid(unsafe_code)]
 
-use crate::DeviceError;
+use crate::{DeviceError, DeviceFile};
 use std::{
     any::Any,
     collections::HashMap,
@@ -30,6 +30,9 @@ pub(crate) enum Catalog {
 
 struct State {
     catalog: Catalog,
+    /// The files reported while the catalog arrives, by path; empty once it is complete, when the
+    /// platform's own list is read instead.
+    reported: HashMap<String, DeviceFile>,
     gone: bool,
     next: u64,
     waiting: HashMap<u64, SyncSender<Answer>>,
@@ -47,6 +50,7 @@ impl Link {
         Arc::new(Self {
             state: Mutex::new(State {
                 catalog: Catalog::Opening,
+                reported: HashMap::new(),
                 gone: false,
                 next: 0,
                 waiting: HashMap::new(),
@@ -63,17 +67,54 @@ impl Link {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Move the catalog on, forgetting what was reported before: a complete one is read from the
+    /// platform's own list.
     pub(crate) fn set_catalog(&self, catalog: Catalog) {
-        self.lock().catalog = catalog;
+        {
+            let mut state = self.lock();
+            state.reported = HashMap::new();
+            state.catalog = catalog;
+        }
         self.changed.notify_all();
+    }
+
+    /// Whether the catalog is still arriving, so files reported now are to be described.
+    pub(crate) fn arriving(&self) -> bool {
+        self.lock().catalog == Catalog::Opening
+    }
+
+    /// Add files the platform reported while the catalog arrives, and answer how many there are.
+    pub(crate) fn report(&self, files: Vec<DeviceFile>) -> usize {
+        let count = {
+            let mut state = self.lock();
+            for file in files {
+                state.reported.insert(file.path(), file);
+            }
+            state.reported.len()
+        };
+        self.changed.notify_all();
+        count
+    }
+
+    /// Take back a file the platform removed, and answer how many are left.
+    pub(crate) fn retract(&self, path: &str) -> usize {
+        let mut state = self.lock();
+        state.reported.remove(path);
+        state.reported.len()
+    }
+
+    /// The files reported so far.
+    pub(crate) fn reported(&self) -> Vec<DeviceFile> {
+        self.lock().reported.values().cloned().collect()
     }
 
     pub(crate) fn locked(&self) -> bool {
         self.locked.load(Ordering::SeqCst)
     }
 
-    /// Wait until the catalog is complete, at most `timeout`.
-    pub(crate) fn wait_for_catalog(&self, timeout: Duration) -> Result<(), DeviceError> {
+    /// Wait until the platform has reported a file or the catalog is complete, at most `timeout`:
+    /// whether it is complete.
+    pub(crate) fn wait_for_files(&self, timeout: Duration) -> Result<bool, DeviceError> {
         let deadline = Instant::now() + timeout;
         let mut state = self.lock();
         loop {
@@ -84,14 +125,15 @@ impl Link {
                 return Err(DeviceError::Locked);
             }
             match &state.catalog {
-                Catalog::Complete => return Ok(()),
+                Catalog::Complete => return Ok(true),
                 Catalog::Failed(error) => return Err(error.clone()),
+                Catalog::Opening if !state.reported.is_empty() => return Ok(false),
                 Catalog::Opening => {}
             }
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Err(DeviceError::Platform(
-                    "the device's listing did not complete".into(),
+                    "the device reported none of its files".into(),
                 ));
             }
             state = self

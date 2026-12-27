@@ -263,6 +263,57 @@ fn connected_camera_is_listed_with_its_count_and_offered_by_the_notice() {
     finish(devices.scene);
 }
 
+/// Browsing a camera whose card is still being read views it as soon as the owner has taken the
+/// request, without waiting for its listing to end, and says nothing went wrong; the rest arrive
+/// in the view as they are listed.
+#[test]
+fn connected_camera_browses_while_its_card_is_still_being_read() {
+    let mut devices = devices_scene("growing", true);
+    let id = devices.port.connect(camera().reporting(2));
+    let key = DeviceKey(id);
+    wait_until("the first two photographs", || {
+        listed(&devices.scene.client)
+            .devices
+            .iter()
+            .any(|device| device.readable && device.files == Some(2))
+    });
+    let editor = &mut devices.scene.editor;
+    assert!(woken(editor));
+    let row = device_row(editor).expect("the camera's row");
+    assert_eq!(
+        row.secondary.as_deref(),
+        Some("2 photographs so far\u{2026}")
+    );
+    let Some(SourcePress::Read(source)) = row.press else {
+        panic!("pressable");
+    };
+    let _ = editor.update(Message::Select(SelectMessage::Read(source.clone())));
+    let job = refresh_now(&editor.owner, editor.client, &source);
+    assert!(job.is_ok(), "{job:?}");
+    let _ = editor.update(Message::Select(SelectMessage::Reading(job)));
+    assert!(editor.select.reading.is_none(), "nothing is waited for");
+    evaluate(editor);
+    answer_reads(editor);
+    assert_eq!(
+        editor
+            .select
+            .state
+            .query
+            .as_ref()
+            .map(|query| &query.source),
+        Some(&ViewSource::Device { device_id: key })
+    );
+    assert_eq!(summary(editor).count, 2);
+
+    devices.port.complete(id);
+    wait_listed(&devices.scene.client, id);
+    let editor = &mut devices.scene.editor;
+    woken(editor);
+    evaluate(editor);
+    assert_eq!(summary(editor).count, 4);
+    finish(devices.scene);
+}
+
 /// With `sources.devices` off the desktop never asks: its reads carry no `device.list`, and a
 /// connected camera has no row and no notice, though the owner lists it to any client that asks.
 #[test]
@@ -442,16 +493,15 @@ fn connected_camera_browses_and_goes_offline_when_disconnected() {
     if editor.select.state.query.is_some() && editor.select.state.loading {
         evaluate(editor);
     }
-    let query = editor.select.state.query.clone().unwrap();
-    let _ = editor.evaluate(query);
-    evaluate(editor);
-    read_rows(editor);
-    let offline = editor.select.state.rows.row(0).map(|row| row.availability);
-    assert_eq!(
-        offline,
-        Some(luxforge_core::catalog_types::FileAvailability::Offline),
-        "the camera's cells are offline"
-    );
+    // The index lane marks them just after the camera has left the owner's list.
+    wait_until("the camera's cells offline", || {
+        let query = editor.select.state.query.clone().unwrap();
+        let _ = editor.evaluate(query);
+        evaluate(editor);
+        read_rows(editor);
+        editor.select.state.rows.row(0).map(|row| row.availability)
+            == Some(luxforge_core::catalog_types::FileAvailability::Offline)
+    });
     finish(devices.scene);
 }
 

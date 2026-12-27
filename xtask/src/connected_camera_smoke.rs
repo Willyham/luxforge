@@ -24,7 +24,9 @@
 //! catalog names; `G` back to Select; Copy all to folder…, its folder `generated/Backup` given by
 //! the step in place of the native dialog, and its notice, every file and video there in the
 //! camera's layout and the catalog unchanged; and the camera disconnected, its row gone, the view still
-//! the camera's, its status line saying the camera is disconnected. Every settled Select frame
+//! the camera's, its status line saying the camera is disconnected; then a second scripted camera,
+//! X-T5, whose card is still being read: connected, its row and notice say how many photographs it
+//! has so far, and Browse views those. Every settled Select frame
 //! records the owner's own `device.list` and the calls the scripted camera served: only listings,
 //! ranged reads and thumbnails.
 use crate::{
@@ -68,6 +70,9 @@ const IMAGES: u32 = 120;
 const CAMERA: &str = "X100VI";
 const CARD_FOLDER: &str = "100NZ8_1";
 const FOLDER: &str = "DCIM/100_FUJI";
+/// A camera that has reported only its first files, its card still being read, and how many.
+const GROWING: &str = "X-T5";
+const SO_FAR: usize = 5;
 /// How many photographs the camera holds, and how many items Luxforge does not read.
 const FILES: usize = 24;
 const HIDDEN: usize = 2;
@@ -123,7 +128,10 @@ fn fixture(files: &[(String, Option<PathBuf>)]) -> Value {
             None => json!({"path": path, "bytes": 4096}),
         })
         .collect();
-    json!({"devices": [{"name": CAMERA, "kind": "camera", "files": files}]})
+    json!({"devices": [
+        {"name": CAMERA, "kind": "camera", "files": files},
+        {"name": GROWING, "kind": "camera", "reporting": SO_FAR, "files": files},
+    ]})
 }
 
 /// The same camera as the fixture scripts it, for the run's own owner.
@@ -382,6 +390,8 @@ pub fn plan(expected: &Value) -> Result<Plan> {
         key("select", "g"),
         device("copied", DeviceStep::CopyAll(copies.into())),
         device("disconnected", DeviceStep::Disconnect(CAMERA.into())),
+        device("growing", DeviceStep::Connect(GROWING.into())),
+        select("growing-browsed", SelectStep::Notice(NoticeButton::Browse)),
     ]))
 }
 
@@ -434,10 +444,14 @@ fn develop(frame: &Frame) -> &Value {
 
 /// The camera's row under Cameras and cards, as the frame draws it.
 fn camera_row(frame: &Frame) -> Option<&Value> {
+    row_of(frame, CAMERA)
+}
+
+fn row_of<'a>(frame: &'a Frame, name: &str) -> Option<&'a Value> {
     select(frame)["source_rows"]["cards"]
         .as_array()?
         .iter()
-        .find(|row| row["name"] == CAMERA)
+        .find(|row| row["name"] == name)
 }
 
 /// The scripted camera served only listings, ranged reads and thumbnails, as the step that
@@ -677,6 +691,37 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         "disconnected: the row left and the view stayed; the camera served only listings, reads and thumbnails",
         json!({"status_line": state["status_line"], "served": served}),
     );
+
+    // A camera whose card is still being read: how many photographs it has so far, and Browse at
+    // once.
+    let growing = launch.at("growing")?;
+    let row = row_of(growing, GROWING).ok_or("growing: no camera row")?;
+    let notice = &select(growing)["card_notice"];
+    ensure(
+        row["secondary"] == format!("{SO_FAR} photographs so far\u{2026}")
+            && notice["body"]
+                == format!("{SO_FAR} photographs so far\u{2026} Nothing is copied or changed.")
+            && notice["browse"] == true,
+        format!("growing: the row is {row}, the notice {notice}"),
+    )?;
+    let viewed = launch.at("growing-browsed")?;
+    ensure(
+        select(viewed)["count"] == SO_FAR
+            && select(viewed)["title"]["name"] == GROWING
+            && select(viewed)["title"]["summary"]
+                .as_str()
+                .is_some_and(|summary| summary.contains("more are being found")),
+        format!(
+            "growing-browsed: {} in {}",
+            select(viewed)["count"],
+            select(viewed)["title"]
+        ),
+    )?;
+    checks.note(
+        viewed,
+        "growing-browsed: the photographs of a camera whose card is still being read",
+        json!({"row": row, "title": select(viewed)["title"]}),
+    );
     checks.write(
         &launch.evidence,
         SCENARIO,
@@ -696,7 +741,7 @@ mod tests {
         });
         let plan = plan(&expected).unwrap();
         plan.validate().unwrap();
-        assert_eq!(plan.len(), 16);
+        assert_eq!(plan.len(), 18);
         assert!(plan.scripted());
     }
 }

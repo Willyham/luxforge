@@ -7,6 +7,7 @@ use luxforge_devices::{
     Priority, QUEUE_CAPACITY,
     scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest},
 };
+use luxforge_test_macros::slow;
 use luxforge_testbase::{Gate, paths::temp_dir};
 use std::{
     fs,
@@ -107,7 +108,11 @@ fn connecting_reports_the_device_and_lists_its_files() {
         (DeviceState::Ready, Some(true))
     );
 
-    let files = device.list(Priority::Normal).unwrap().wait().unwrap();
+    assert_eq!((status.files, status.complete), (2, true));
+
+    let listing = device.list(Priority::Normal).unwrap().wait().unwrap();
+    assert!(listing.complete);
+    let files = listing.files;
     assert_eq!(files.len(), 2);
     let raw = &files[0];
     assert_eq!(
@@ -381,4 +386,87 @@ fn platforms_without_a_backend_report_unsupported() {
     let port = luxforge_devices::Devices::start(events);
     assert!(!port.supported());
     assert!(port.devices().is_empty());
+}
+
+/// A camera whose card is still being read is ready with its first files: they are listed, marked
+/// partial, and read, while one not reported yet says so. Its growth is said, and its completion
+/// once, after which a file not listed is not on the device.
+#[test]
+fn a_growing_listing_is_read_as_it_arrives() {
+    let (port, events, id, device) = connect(camera().reporting(0));
+    next(&events);
+    assert_eq!(port.devices()[0].state, DeviceState::Opening);
+    assert_eq!(device.progress().unwrap().files, 0);
+
+    port.report(id, 1);
+    assert_eq!(
+        next(&events),
+        DeviceEvent::Ready {
+            id,
+            part_reads: true
+        }
+    );
+    let status = &port.devices()[0];
+    assert_eq!(
+        (status.state, status.files, status.complete),
+        (DeviceState::Ready, 1, false)
+    );
+    let listing = device.list(Priority::Normal).unwrap().wait().unwrap();
+    assert_eq!((listing.files.len(), listing.complete), (1, false));
+    assert_eq!(read(&device, RAW, 0, 4).unwrap(), pattern(4, 0));
+    assert_eq!(read(&device, JPEG, 0, 4), Err(DeviceError::NotYetListed));
+
+    port.report(id, 1);
+    assert_eq!(
+        next(&events),
+        DeviceEvent::Listing {
+            id,
+            files: 2,
+            complete: false
+        }
+    );
+    // Reported since the last listing: read without listing it first.
+    assert!(read(&device, JPEG, 0, 4).is_ok());
+    port.complete(id);
+    assert_eq!(
+        next(&events),
+        DeviceEvent::Listing {
+            id,
+            files: 2,
+            complete: true
+        }
+    );
+    assert!(device.progress().unwrap().complete);
+    assert_eq!(
+        read(&device, "DCIM/none.JPG", 0, 4),
+        Err(DeviceError::NotFound)
+    );
+}
+
+/// Growth is coalesced: a burst of reports is said once at once and once more after the interval,
+/// with the latest count.
+#[test]
+#[slow]
+fn a_burst_of_growth_is_said_at_most_once_an_interval() {
+    let files = (0..50).map(|at| ScriptedFile::new(&format!("DCIM/{at}.JPG"), vec![1]));
+    let (port, events, id, _device) =
+        connect(ScriptedDevice::camera("X100VI").files(files).reporting(1));
+    next(&events);
+    next(&events);
+    for _ in 0..49 {
+        port.report(id, 1);
+    }
+    let mut said = Vec::new();
+    while said.last() != Some(&50) {
+        let DeviceEvent::Listing {
+            files,
+            complete: false,
+            ..
+        } = next(&events)
+        else {
+            panic!("growth");
+        };
+        said.push(files);
+    }
+    assert!(said.len() <= 3, "{said:?}");
 }

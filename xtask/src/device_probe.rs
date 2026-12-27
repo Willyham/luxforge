@@ -1,5 +1,6 @@
 //! `device-probe`: open a connected camera or phone read-only through `luxforge-devices` and
-//! report what it answers: when it was discovered and listed, its files' counts and bytes by
+//! report what it answers: when it was discovered, when it reported its first files and when its
+//! listing was complete, with how it grew in between, its files' counts and bytes by
 //! extension, part reads at several offsets and sizes, thumbnails and its capabilities. With
 //! `--compare DIR` (the same card in a reader) it checks that sampled ranges read through the
 //! device equal the same ranges of the files on disk.
@@ -29,8 +30,9 @@ use std::{
 
 /// How long the probe waits for a device to connect unless told otherwise.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(20);
-/// How long it waits for a connected device's listing.
-const LISTING_TIMEOUT: Duration = Duration::from_secs(180);
+/// How long it waits for a connected device's first files, and then for its complete listing: a full
+/// card takes minutes.
+const LISTING_TIMEOUT: Duration = Duration::from_secs(600);
 const KIB: u64 = 1024;
 const MIB: u64 = 1024 * 1024;
 /// The read sizes tried at each offset.
@@ -284,7 +286,7 @@ fn probe_device(timeout: Duration, compare: Option<&Path>, heartbeat: &Heartbeat
         let reason = match state {
             Some(DeviceState::Locked) => "the device is locked: unlock it and trust this computer",
             None => "the device disconnected before its listing completed",
-            _ => "the device's listing did not complete",
+            _ => "the device reported none of its files",
         };
         failures.push(reason.into());
         report["status"] = json!(if state == Some(DeviceState::Locked) {
@@ -294,16 +296,55 @@ fn probe_device(timeout: Duration, compare: Option<&Path>, heartbeat: &Heartbeat
         });
         return Outcome { report, failures };
     }
-    report["ready_after_connect_ms"] = json!(ms(started.elapsed() - discovered));
+    // Ready means browsable: the first files are reported, and the listing may still grow.
+    report["first_items_after_connect_ms"] = json!(ms(started.elapsed() - discovered));
     let Some(device) = port.device(id) else {
         failures.push("the device disconnected".into());
         return Outcome { report, failures };
     };
+    let first = device.progress().unwrap_or_default();
+    report["first_items"] = json!(first.files);
+    // A read while the card is still being read is what browsing it then costs.
+    if !first.complete {
+        report["read_while_listing"] = read_while_listing(&device);
+    }
+    let mut growth = Vec::new();
+    let mut complete = device.progress().is_ok_and(|now| now.complete);
+    let deadline = Instant::now() + LISTING_TIMEOUT;
+    while !complete {
+        let event = wait_for(&events, deadline, |e| {
+            matches!(e, DeviceEvent::Listing { id: grown, .. } if *grown == id)
+                || matches!(e, DeviceEvent::Disconnected(gone) | DeviceEvent::Locked(gone)
+                    if *gone == id)
+        });
+        let Some(DeviceEvent::Listing {
+            files,
+            complete: done,
+            ..
+        }) = event
+        else {
+            break;
+        };
+        growth.push(json!({"ms": ms(started.elapsed() - discovered), "files": files}));
+        complete = done;
+    }
+    let events_sent = growth.len();
+    // At most about forty points, the last among them.
+    let every = events_sent.div_ceil(40).max(1);
+    let kept: Vec<Value> = growth.into_iter().rev().step_by(every).collect();
+    report["growth"] = json!(kept.into_iter().rev().collect::<Vec<_>>());
+    report["growth_events"] = json!(events_sent);
+    if !complete {
+        failures.push("the device's listing did not complete".into());
+        report["status"] = json!("listing-incomplete");
+        return Outcome { report, failures };
+    }
+    report["complete_after_connect_ms"] = json!(ms(started.elapsed() - discovered));
 
     heartbeat.enter(1);
     let listing_started = Instant::now();
     let files = match device.list(Priority::Urgent).and_then(|p| p.wait()) {
-        Ok(files) => files,
+        Ok(listing) => listing.files,
         Err(error) => {
             failures.push(format!("listing failed: {error}"));
             return Outcome { report, failures };
@@ -357,6 +398,40 @@ fn probe_device(timeout: Duration, compare: Option<&Path>, heartbeat: &Heartbeat
     });
     report["total_ms"] = json!(ms(started.elapsed()));
     Outcome { report, failures }
+}
+
+/// How long the first 64 KiB of a file and a thumbnail take while the device is still reporting its
+/// files, or why they were not answered.
+fn read_while_listing(device: &Device) -> Value {
+    let listing = match device.list(Priority::Urgent).and_then(|p| p.wait()) {
+        Ok(listing) => listing,
+        Err(error) => return json!({"error": error.to_string()}),
+    };
+    let Some(file) = listing.files.iter().find(|file| file.length > 0) else {
+        return json!({"error": "no file with bytes reported yet"});
+    };
+    let timed = |answer: std::result::Result<Vec<u8>, DeviceError>, begun: Instant| {
+        json!({
+            "ms": ms(begun.elapsed()),
+            "bytes": answer.as_ref().map_or(0, Vec::len),
+            "error": answer.err().map(|error| error.to_string()),
+        })
+    };
+    let begun = Instant::now();
+    let read = device
+        .read(&file.path(), 0, 64 * KIB, Priority::Urgent)
+        .and_then(|p| p.wait());
+    let read = timed(read, begun);
+    let begun = Instant::now();
+    let thumbnail = device
+        .thumbnail(&file.path(), Priority::Urgent)
+        .and_then(|p| p.wait());
+    json!({
+        "listing_complete": listing.complete,
+        "still_growing_after": device.progress().is_ok_and(|now| !now.complete),
+        "read_64_kib": read,
+        "thumbnail": timed(thumbnail, begun),
+    })
 }
 
 fn part_reads_report(

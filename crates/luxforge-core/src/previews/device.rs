@@ -188,7 +188,10 @@ pub(super) fn device_thumbnail(
     match answer {
         Ok(bytes) if !bytes.is_empty() => Ok(Some(bytes)),
         Ok(_) => Ok(None),
-        Err(error) if error == DeviceError::Cancelled || device_gone(&error) => {
+        Err(error)
+            if matches!(error, DeviceError::Cancelled | DeviceError::NotYetListed)
+                || device_gone(&error) =>
+        {
             Err(device_failure(locator, error, control))
         }
         Err(_) => Ok(None),

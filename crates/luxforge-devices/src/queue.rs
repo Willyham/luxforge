@@ -6,7 +6,7 @@
 //! to the device.
 #![forbid(unsafe_code)]
 
-use crate::{DeviceError, DeviceFile, Priority};
+use crate::{DeviceError, Listing, Priority};
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -121,7 +121,7 @@ pub(crate) fn pending<T>() -> (Pending<T>, Reply<T>, Arc<Ticket>) {
 pub(crate) enum Work {
     /// List again for the device's own sake (after an unlock); no one waits for it.
     Refresh,
-    List(Reply<Vec<DeviceFile>>),
+    List(Reply<Listing>),
     Read {
         path: String,
         offset: u64,
@@ -232,6 +232,11 @@ impl Queue {
             }
         }
         Ok(None)
+    }
+
+    /// Why the queue takes no more requests, once it is closed.
+    pub(crate) fn closed(&self) -> Option<DeviceError> {
+        self.lock().closed.clone()
     }
 
     /// Wait until a request is queued or the queue closes.

@@ -73,7 +73,10 @@ use queries::{Queries, SurveyPost, Surveys};
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 /// Work that may wait for the index lane behind the running one; past it `index.refresh` is
@@ -154,6 +157,8 @@ struct Running {
     job: Option<(JobId, IndexSource)>,
     control: Option<Arc<JobControl>>,
     origin: Origin,
+    /// Tells a listing of a device that is still reporting its files that other work waits.
+    wanted_elsewhere: Arc<AtomicBool>,
 }
 
 /// What the index lane's workers post back, and what a test hands the lane through the owner's
@@ -233,12 +238,17 @@ impl FilesLane {
         self.forget_waiting(client);
     }
 
-    /// Take a waiting job out of the queue: the request it was made under, if it waited.
-    fn unqueue(&mut self, job_id: &JobId) -> Option<Origin> {
+    /// Take a waiting job out of the queue: its source and the request it was made under, if it
+    /// waited.
+    fn unqueue(&mut self, job_id: &JobId) -> Option<(IndexSource, Origin)> {
         let at = self.waiting.iter().position(
             |queued| matches!(&queued.task, Task::Refresh { job_id: id, .. } if id == job_id),
         )?;
-        self.waiting.remove(at).map(|queued| queued.origin)
+        let Queued { task, origin } = self.waiting.remove(at)?;
+        match task {
+            Task::Refresh { source, .. } => Some((source, origin)),
+            _ => None,
+        }
     }
 
     /// Stop the lane as the owner stops: the running listing is cancelled, stopping at its next
@@ -408,7 +418,10 @@ pub(super) fn enqueue_refresh(owner: &mut Owner, prepared: PreparedRefresh) {
 /// and its end is announced now; a running one stops at its next checkpoint through its control,
 /// which the table set, and its end is announced when the lane reports it.
 pub(super) fn cancelled(owner: &mut Owner, job_id: &JobId) {
-    if let Some(origin) = owner.catalog.files.unqueue(job_id) {
+    if let Some((source, origin)) = owner.catalog.files.unqueue(job_id) {
+        if let IndexSource::Device { device_id } = source {
+            owner.catalog.files.devices.follow(device_id, false);
+        }
         ended(owner, origin, job_id, None);
     }
 }
@@ -522,6 +535,7 @@ fn dispatch(owner: &mut Owner) {
         }
         let files = &mut owner.catalog.files;
         let lane = files.lane.as_ref().expect("the lane was started above");
+        let wanted_elsewhere = Arc::new(AtomicBool::new(false));
         let (work, job, control) = match task {
             Task::Refresh {
                 job_id,
@@ -562,6 +576,7 @@ fn dispatch(owner: &mut Owner) {
                         key,
                         label,
                         part_reads,
+                        wanted_elsewhere: wanted_elsewhere.clone(),
                     }),
                     None => Work::Refresh(Refresh {
                         job_id: job_id.clone(),
@@ -582,6 +597,7 @@ fn dispatch(owner: &mut Owner) {
                     job,
                     control,
                     origin,
+                    wanted_elsewhere,
                 });
             }
             Err(error) => {
@@ -591,6 +607,12 @@ fn dispatch(owner: &mut Owner) {
                 }
             }
         }
+    }
+    let files = &owner.catalog.files;
+    if let Some(running) = &files.running
+        && !files.waiting.is_empty()
+    {
+        running.wanted_elsewhere.store(true, Ordering::Relaxed);
     }
 }
 
@@ -715,21 +737,27 @@ pub(super) fn handle(owner: &mut Owner, message: FilesMessage) {
             revision,
         }) => {
             let running = owner.catalog.files.running.take();
-            if let (
-                Some(Running {
-                    job: Some((_, IndexSource::Device { device_id })),
-                    ..
-                }),
-                Ok(report),
-            ) = (&running, &result)
+            // A device still reporting its files is listed on, behind whatever waits.
+            let mut go_on = None;
+            if let Some(Running {
+                job: Some((_, IndexSource::Device { device_id })),
+                ..
+            }) = &running
+                && devices::listed(owner, *device_id, &result)
             {
-                devices::listed(owner, *device_id, report);
+                go_on = Some(*device_id);
             }
             owner.jobs.finish(&job_id, output(result));
             let origin = running.map_or_else(unrequested, |running| running.origin);
             ended(owner, origin, &job_id, revision);
             owner.record_announced();
+            if let Some(key) = go_on {
+                devices::list(owner, key);
+            }
             dispatch(owner);
+        }
+        FilesMessage::Lane(LaneEvent::DeviceCounted { key, files, hidden }) => {
+            devices::counted(owner, key, files, hidden);
         }
         FilesMessage::Lane(LaneEvent::Forgotten | LaneEvent::Watched | LaneEvent::DeviceMarked) => {
             owner.catalog.files.running = None;

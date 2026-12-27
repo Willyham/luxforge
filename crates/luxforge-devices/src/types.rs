@@ -79,9 +79,11 @@ pub struct DeviceInfo {
 /// Where a connected device's session stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeviceState {
-    /// Connected; the session is opening or its listing is not complete yet.
+    /// Connected; the session is opening, or the device has reported no file yet.
     Opening,
-    /// The session is open and its listing complete: requests are served.
+    /// The session is open and the device has reported its first files (or that it holds none):
+    /// requests are served for every file reported so far. Its listing may still be growing
+    /// ([`DeviceStatus::complete`]).
     Ready,
     /// The device refuses access until it is unlocked (a phone that is locked or has not trusted
     /// this computer). Requests fail with [`DeviceError::Locked`].
@@ -97,6 +99,27 @@ pub struct DeviceStatus {
     /// Without them, [`crate::Device::read`] fails with [`DeviceError::NoPartReads`] and only
     /// thumbnails and whole-file fetches work.
     pub part_reads: Option<bool>,
+    /// How many files the device has reported so far.
+    pub files: usize,
+    /// Whether the device has reported every file it holds. Until then its listing is partial and
+    /// grows, for minutes on a full card.
+    pub complete: bool,
+}
+
+/// What a device has reported of its files: all of them, or those known so far.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listing {
+    pub files: Vec<DeviceFile>,
+    /// Whether these are every file on the device. Only a complete listing says that a file is not
+    /// there.
+    pub complete: bool,
+}
+
+/// How far a device's listing has come, without asking the device ([`crate::Device::progress`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ListingProgress {
+    pub files: usize,
+    pub complete: bool,
 }
 
 /// A change to the connected devices. Each is a hint; [`crate::DevicePort::devices`] is the
@@ -104,11 +127,19 @@ pub struct DeviceStatus {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeviceEvent {
     Connected(DeviceStatus),
-    /// The session is open and the listing complete (its state is now [`DeviceState::Ready`]),
-    /// with whether the device answers part reads.
+    /// The device can be read (its state is now [`DeviceState::Ready`]), with whether it answers
+    /// part reads. Its listing may still be growing.
     Ready {
         id: DeviceId,
         part_reads: bool,
+    },
+    /// The listing of a ready device grew to `files`, or completed. Growth is coalesced to at most
+    /// one event a device every [`crate::GROWTH_INTERVAL`]; the completion is sent at once. A
+    /// listing already complete as the device became ready sends none.
+    Listing {
+        id: DeviceId,
+        files: usize,
+        complete: bool,
     },
     Locked(DeviceId),
     Unlocked(DeviceId),
@@ -193,6 +224,9 @@ pub enum DeviceError {
     Busy,
     /// No file at that path on the device.
     NotFound,
+    /// The device has not reported a file at that path, but its listing is still growing: it may
+    /// yet.
+    NotYetListed,
     /// A read starting past the end of the file.
     OutOfRange,
     /// A read longer than [`MAX_READ`].
@@ -233,6 +267,9 @@ impl fmt::Display for DeviceError {
             DeviceError::Locked => f.write_str("the device is locked"),
             DeviceError::Busy => f.write_str("too many requests are waiting for the device"),
             DeviceError::NotFound => f.write_str("no such file on the device"),
+            DeviceError::NotYetListed => {
+                f.write_str("the device is still being read and has not reported it yet")
+            }
             DeviceError::OutOfRange => f.write_str("the read starts past the end of the file"),
             DeviceError::TooLarge => write!(f, "a read is at most {MAX_READ} bytes"),
             DeviceError::NoPartReads => f.write_str("the device does not answer part reads"),

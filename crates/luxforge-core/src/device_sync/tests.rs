@@ -4,6 +4,7 @@ use luxforge_devices::{
     DeviceId, DevicePort,
     scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest},
 };
+use luxforge_test_macros::slow;
 use luxforge_testbase::Gate;
 use std::{
     fs,
@@ -248,4 +249,29 @@ fn device_sync_groups_its_counts() {
     assert_eq!(grouped(120), "120");
     assert_eq!(grouped(2587), "2,587");
     assert_eq!(grouped(1_000_000), "1,000,000");
+}
+
+/// What is to be copied is decided from the whole listing: a sync of a device still reporting its
+/// files copies nothing until it has reported them all, then everything; a cancel ends the wait.
+#[test]
+#[slow]
+fn device_sync_waits_for_the_whole_listing() {
+    let rig = Rig::new("growing", camera(&bytes(3, 100)).reporting(1));
+    let cancelled = JobControl::new();
+    let waiting = rig.sync(&cancelled);
+    let thread = std::thread::spawn(move || waiting.run());
+    cancelled.cancel("not now");
+    assert_eq!(
+        thread.join().unwrap().unwrap_err().kind,
+        ErrorKind::Cancelled
+    );
+
+    let control = JobControl::new();
+    let sync = rig.sync(&control);
+    let thread = std::thread::spawn(move || sync.run());
+    rig.port.report(rig.id, 1);
+    assert_eq!(rig.files(), Vec::<String>::new());
+    rig.port.complete(rig.id);
+    let report = thread.join().unwrap().unwrap();
+    assert_eq!((report.files, report.copied), (2, 2), "{report:?}");
 }

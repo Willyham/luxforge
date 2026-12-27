@@ -29,6 +29,7 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
+mod growing;
 mod sync;
 
 const FOLDER: &str = "DCIM/100TEST";

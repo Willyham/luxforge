@@ -66,9 +66,9 @@ use iced::{Size, Task};
 use luxforge_core::{
     ClientId, ClientSession, OwnerHandle,
     catalog_types::{
-        Cards, CatalogCounts, CatalogInfo, DeviceList, DiskFolders, Facets, IndexFolderAnswer,
-        IndexFolders, ItemRef, LibraryAnswer, LibraryChange, LibraryJournal, MergeKind, RowItem,
-        Targets, ViewQuery, ViewRows, ViewSource, ViewSummary, Volumes,
+        Cards, CatalogCounts, CatalogInfo, ConnectedState, DeviceList, DiskFolders, Facets,
+        IndexFolderAnswer, IndexFolders, ItemRef, LibraryAnswer, LibraryChange, LibraryJournal,
+        MergeKind, RowItem, Targets, ViewQuery, ViewRows, ViewSource, ViewSummary, Volumes,
     },
 };
 use luxforge_ui::{
@@ -595,6 +595,13 @@ impl Editor {
             SelectMessage::Read(source) => return self.read_source(source),
             SelectMessage::Reading(result) => match result {
                 Ok(job) => {
+                    if let Some(source) = self.growing_source() {
+                        // The camera's card is still being read, for minutes: what it has so far
+                        // is shown now, and its listing's batches bring the rest.
+                        self.select.reading = None;
+                        self.select.stale_while_reading = false;
+                        return self.evaluate(model::source_query(source));
+                    }
                     if let Some(reading) = &mut self.select.reading {
                         reading.job = Some(job);
                     }
@@ -1152,6 +1159,20 @@ impl Editor {
             }
             None => Task::none(),
         }
+    }
+
+    /// The device being read for this desktop, when it was being listed as last heard: its listing
+    /// or its headers can take minutes, and the view fills meanwhile.
+    fn growing_source(&self) -> Option<ViewSource> {
+        let reading = self.select.reading.as_ref()?;
+        let ReadSource::Device { device_id, .. } = reading.source else {
+            return None;
+        };
+        self.select
+            .state
+            .connected_device(device_id)
+            .is_some_and(|device| device.state == ConnectedState::Listing)
+            .then_some(ViewSource::Device { device_id })
     }
 
     /// The reading source's job answered: still running, it says how far it has got; ended, the
