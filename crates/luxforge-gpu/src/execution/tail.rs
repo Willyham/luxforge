@@ -325,8 +325,12 @@ fn literal(value: f32) -> String {
 /// may start with them.
 pub const GENERATED: [&str; 2] = ["lf_tail", "lf_output"];
 
+/// `lf_output_code`, one channel's code, over the installed thresholds declared before it.
+const CODE: &str = include_str!("output_code.wgsl");
+
 /// The output encoding and the decode table every pass that quantizes or encodes declares: the
-/// thresholds and codes as constant arrays, `lf_output_code` for one channel's code and
+/// thresholds and codes as constant arrays, `lf_output_code` for one channel's code — exactly the
+/// thresholds', found from the sRGB curve's estimate of it — and
 /// `lf_output_encode` for a pixel's codes over 255, `lf_output_decode` for a code's linear value.
 /// Built once from the installed [`OutputEncoding`]; with none installed, no pass compiles.
 pub fn encoding() -> Result<&'static str, String> {
@@ -342,22 +346,10 @@ fn encoding_source(installed: &OutputEncoding) -> String {
     let table: Vec<String> = installed.decoded.iter().copied().map(literal).collect();
     format!(
         "
-const lf_output_thresholds = array<f32, 256>({}, 3.0e38f);
+const lf_output_thresholds = array<f32, 255>({});
 const lf_output_decoded = array<f32, 256>({});
 
-fn lf_output_code(value: f32) -> u32 {{
-    // Clamped to [0, 1], with NaN taken to 0, as the CPU's quantizer clamps it.
-    var x = select(0.0, value, value >= 0.0);
-    x = min(x, 1.0);
-    var code = 0u;
-    for (var step = 128u; step > 0u; step = step >> 1u) {{
-        if lf_output_thresholds[code + step - 1u] <= x {{
-            code = code + step;
-        }}
-    }}
-    return code;
-}}
-
+{CODE}
 fn lf_output_encode(rgb: vec3<f32>) -> vec3<f32> {{
     return vec3<f32>(f32(lf_output_code(rgb.r)), f32(lf_output_code(rgb.g)), f32(lf_output_code(rgb.b))) / 255.0;
 }}
