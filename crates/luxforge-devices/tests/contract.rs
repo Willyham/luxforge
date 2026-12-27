@@ -3,8 +3,8 @@
 //! assertions hold a real device to it (`cargo xtask device-probe --compare` checks ranges of a
 //! real one).
 use luxforge_devices::{
-    Device, DeviceError, DeviceEvent, DeviceId, DeviceKind, DevicePort, DeviceState, MAX_READ,
-    Priority, QUEUE_CAPACITY,
+    Device, DeviceError, DeviceEvent, DeviceId, DeviceKind, DeviceLink, DevicePort, DeviceState,
+    MAX_READ, Priority, QUEUE_CAPACITY, Transfer,
     scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest},
 };
 use luxforge_test_macros::slow;
@@ -131,6 +131,50 @@ fn connecting_reports_the_device_and_lists_its_files() {
     assert!(!jpeg.raw);
     assert_eq!(jpeg.raw_pair.as_deref(), Some(RAW));
     assert_eq!(jpeg.orientation, Some(6));
+}
+
+#[test]
+fn a_device_says_its_link_once_a_connection() {
+    let link = DeviceLink {
+        mbit_per_s: 480,
+        usb_version: 0x0210,
+        host_superspeed: true,
+    };
+    let (port, receiver, id, _device) = connect(camera().link(link));
+    let said = std::iter::from_fn(|| Some(next(&receiver)))
+        .take_while(|event| !matches!(event, DeviceEvent::Ready { .. }))
+        .filter(|event| *event == DeviceEvent::Link { id, link })
+        .count();
+    assert_eq!(said, 1);
+    assert_eq!(port.devices()[0].link, Some(link));
+}
+
+/// A file read whole in ranges, past the cap or not, and by download is the same bytes.
+#[test]
+fn a_timed_transfer_reads_the_whole_file_each_way() {
+    let (_port, _receiver, _id, device) = connect(camera());
+    let to = temp_dir("timed-transfer").join("download");
+    let ways = [
+        Transfer::Ranges {
+            chunk: MAX_READ,
+            in_flight: 2,
+        },
+        Transfer::Ranges {
+            chunk: 2 * MAX_READ,
+            in_flight: 1,
+        },
+        Transfer::Download { to },
+    ];
+    let digests: Vec<(u64, String)> = ways
+        .into_iter()
+        .map(|way| {
+            let timed = device.time_transfer(RAW, way, Priority::Background);
+            let timed = timed.unwrap().wait().unwrap();
+            (timed.bytes, timed.sha256)
+        })
+        .collect();
+    assert_eq!(digests[0].0, RAW_LENGTH as u64);
+    assert!(digests.iter().all(|digest| *digest == digests[0]));
 }
 
 #[test]

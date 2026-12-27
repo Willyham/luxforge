@@ -3,10 +3,11 @@
 #![forbid(unsafe_code)]
 
 use crate::{
-    DeviceError, DeviceEvent, DeviceId, DeviceInfo, DeviceState, DeviceStatus, Listing,
-    ListingProgress, MAX_READ, Priority,
+    DeviceError, DeviceEvent, DeviceId, DeviceInfo, DeviceLink, DeviceState, DeviceStatus, Listing,
+    ListingProgress, MAX_READ, Priority, TimedTransfer, Transfer,
     queue::{Job, Pending, Queue, Reply, Ticket, Work, pending},
 };
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, VecDeque},
     fs,
@@ -31,6 +32,9 @@ pub const GROWTH_INTERVAL: Duration = Duration::from_millis(500);
 /// One device's session, driven by its thread, one call at a time. Every call may block that
 /// thread; none is ever made on a caller's thread.
 pub(crate) trait Session: Send + 'static {
+    /// The link the device negotiated, asked once as its thread starts, before anything else, from
+    /// what the platform knows without asking the device.
+    fn link(&self) -> Option<DeviceLink>;
     /// The files the device has reported, waiting until it has reported one or its listing is
     /// complete. A backend whose listing grows also says so to [`Registry::grown`].
     fn list(&mut self) -> Result<Listing, DeviceError>;
@@ -39,6 +43,17 @@ pub(crate) trait Session: Send + 'static {
     /// `length` bytes from `offset`, which the caller has checked lie within the file's listed
     /// length, and `length` is at most [`MAX_READ`].
     fn read(&mut self, path: &str, offset: u64, length: u64) -> Result<Vec<u8>, DeviceError>;
+    /// The file's `total` bytes in ranges of `chunk`, with up to `in_flight` asked at once, handed
+    /// to `take` in order. Only for measuring ([`Device::time_transfer`]), so `chunk` may be past
+    /// [`MAX_READ`].
+    fn read_ranges(
+        &mut self,
+        path: &str,
+        total: u64,
+        chunk: u64,
+        in_flight: usize,
+        take: &mut dyn FnMut(Vec<u8>),
+    ) -> Result<(), DeviceError>;
     /// The thumbnail the device keeps for the file, as encoded bytes (usually a JPEG).
     fn thumbnail(&mut self, path: &str) -> Result<Vec<u8>, DeviceError>;
     /// Write the whole file to `to`, which does not exist, reporting bytes written to `ticket`
@@ -230,6 +245,7 @@ impl Registry {
             part_reads: None,
             files: 0,
             complete: false,
+            link: None,
         };
         lock(&self.devices).insert(
             info.id,
@@ -307,6 +323,16 @@ impl Registry {
                 DeviceEvent::Unlocked(id)
             });
         }
+    }
+
+    /// Record the link a device negotiated, and tell the receiver.
+    fn linked(&self, id: DeviceId, link: DeviceLink) {
+        if let Some(entry) = lock(&self.devices).get_mut(&id) {
+            entry.status.link = Some(link);
+        } else {
+            return;
+        }
+        self.emit(DeviceEvent::Link { id, link });
     }
 
     /// Record that a device has reported `files` files, all of them when `complete`, from any
@@ -521,6 +547,24 @@ impl Device {
             reply,
         })
     }
+
+    /// Read the whole file at `path` the way `transfer` says, for a tool that measures the device
+    /// (`cargo xtask device-probe --transfers`). It holds the device's thread until the file is
+    /// read and its bytes in memory, so no feature uses it. A download is left at its path for the
+    /// caller to delete.
+    pub fn time_transfer(
+        &self,
+        path: &str,
+        transfer: Transfer,
+        priority: Priority,
+    ) -> Result<Pending<TimedTransfer>, DeviceError> {
+        let path = path.to_owned();
+        self.submit(priority, |reply| Work::Time {
+            path,
+            transfer,
+            reply,
+        })
+    }
 }
 
 /// A device's thread: takes one request at a time from its queue and serves it through the
@@ -536,6 +580,11 @@ struct Worker {
 
 impl Worker {
     fn run(&mut self, queue: &Queue) {
+        if let Some(link) = self.session.link()
+            && let Some(registry) = self.registry.upgrade()
+        {
+            registry.linked(self.id, link);
+        }
         // List at once, so the device reports ready as soon as it has reported its first files, and
         // whether it answers part reads, before anyone asks. A locked device answers once it is unlocked and asked again.
         let _ = self.list();
@@ -603,6 +652,11 @@ impl Worker {
                 destination,
                 reply,
             } => reply.send(self.fetch(&path, &destination, &ticket)),
+            Work::Time {
+                path,
+                transfer,
+                reply,
+            } => reply.send(self.time(&path, &transfer, &ticket)),
         }
     }
 
@@ -626,6 +680,50 @@ impl Worker {
             )));
         }
         Ok(bytes)
+    }
+
+    /// Read a whole file one way and time it. The digest is taken after the clock stops.
+    fn time(
+        &mut self,
+        path: &str,
+        transfer: &Transfer,
+        ticket: &Ticket,
+    ) -> Result<TimedTransfer, DeviceError> {
+        let total = self.length(path)?;
+        let mut hash = Sha256::new();
+        let (bytes, elapsed) = match transfer {
+            Transfer::Ranges { chunk, in_flight } => {
+                let mut parts = Vec::new();
+                let started = Instant::now();
+                self.session.read_ranges(
+                    path,
+                    total,
+                    (*chunk).max(1),
+                    (*in_flight).max(1),
+                    &mut |part| parts.push(part),
+                )?;
+                let elapsed = started.elapsed();
+                for part in &parts {
+                    hash.update(part);
+                }
+                (parts.iter().map(|part| part.len() as u64).sum(), elapsed)
+            }
+            Transfer::Download { to } => {
+                if to.symlink_metadata().is_ok() {
+                    return Err(DeviceError::Exists);
+                }
+                let started = Instant::now();
+                self.session.download(path, to, ticket)?;
+                let elapsed = started.elapsed();
+                let bytes = std::io::copy(&mut fs::File::open(to)?, &mut hash)?;
+                (bytes, elapsed)
+            }
+        };
+        Ok(TimedTransfer {
+            bytes,
+            elapsed,
+            sha256: format!("{:x}", hash.finalize()),
+        })
     }
 
     fn fetch(

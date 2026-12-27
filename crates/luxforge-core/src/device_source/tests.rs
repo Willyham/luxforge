@@ -683,6 +683,40 @@ fn device_source_a_device_without_part_reads_lists_its_files_and_leaves_headers_
     assert_eq!(reads(&port, id), Vec::<String>::new());
 }
 
+/// `device.list` answers the link a device negotiated, and whether it is slower than a better cable
+/// would make it; a device whose platform does not say has none.
+#[test]
+#[slow]
+fn device_source_a_device_answers_its_link_and_whether_it_is_slow() {
+    let rig = Rig::new("link", true);
+    let port = rig.port();
+    for (name, link, answered) in [
+        (
+            "Slow",
+            Some((480, 0x0210)),
+            json!({"mbit_per_s": 480, "slow": true}),
+        ),
+        (
+            "Fast",
+            Some((10_000, 0x0320)),
+            json!({"mbit_per_s": 10_000, "slow": false}),
+        ),
+        ("Unknown", None, Value::Null),
+    ] {
+        let mut device = camera(name, &[], &[]);
+        if let Some((mbit_per_s, usb_version)) = link {
+            device = device.link(luxforge_devices::DeviceLink {
+                mbit_per_s,
+                usb_version,
+                host_superspeed: true,
+            });
+        }
+        let id = port.connect(device);
+        let device = rig.listed(id);
+        assert_eq!(device["link"], answered, "{device}");
+    }
+}
+
 /// With `sources.devices` off, `device.list` answers the platform's support and no device, and
 /// nothing starts the host's port or a thread for it, however the disk is asked about.
 #[test]

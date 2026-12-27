@@ -1706,6 +1706,16 @@ pub(crate) enum Connected {
     Device(DeviceKey),
 }
 
+impl Connected {
+    /// The device, when it is one: a card has no cable to say anything of.
+    pub(crate) fn device(&self) -> Option<DeviceKey> {
+        match self {
+            Self::Device(key) => Some(*key),
+            Self::Card(_) => None,
+        }
+    }
+}
+
 /// What pressing a source row does.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum SourcePress {
@@ -2263,12 +2273,25 @@ fn device_notice(device: &ConnectedDevice) -> Option<CardNotice> {
         (_, Some(files)) => format!("{}. ", photographs(files)),
         (_, None) => "Not read yet. ".to_owned(),
     };
+    let slow = cable_hint(device).map_or_else(String::new, |slow| format!(" {slow}"));
     Some(CardNotice {
         icon: device_icon(device.device.kind),
         title: format!("{name} connected"),
-        body: format!("{found}Nothing is copied or changed."),
+        body: format!("{found}Nothing is copied or changed.{slow}"),
         browse: device_read(device),
         copy_all: device_copied(device),
+    })
+}
+
+/// What a device linked at USB 2 speed says when a better cable may help, in its notice and while it
+/// is copied.
+pub(crate) fn cable_hint(device: &ConnectedDevice) -> Option<String> {
+    device.link.filter(|link| link.slow).map(|_| {
+        format!(
+            "{} is connected at USB 2 speed. A USB 3 cable plugged directly into this Mac may copy \
+             several times faster.",
+            device.device.name
+        )
     })
 }
 
@@ -2981,6 +3004,13 @@ fn tenths(value: f32) -> String {
 }
 
 fn status_line(state: &SelectState, selection: &SelectionModel) -> String {
+    // While a device on a slow cable is copied, over any source: the title bar says how far.
+    if let Some(slow) = (state.copying.keys())
+        .filter_map(Connected::device)
+        .find_map(|id| state.connected_device(id).and_then(cable_hint))
+    {
+        return slow;
+    }
     let line = files_line(state, selection);
     // A view of a camera or phone that has left stays on screen, offline: the line says it went.
     if let Some(ViewSource::Device { device_id }) = source(state)

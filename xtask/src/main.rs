@@ -424,8 +424,9 @@ fn main_result() -> Result {
                     device_probe::DEFAULT_TIMEOUT,
                     std::time::Duration::from_secs,
                 );
+            let transfers = a.flag("--transfers");
             a.done()?;
-            device_probe::run(&out, compare.as_deref(), timeout)?;
+            device_probe::run(&out, compare.as_deref(), timeout, transfers)?;
         }
         "raw-camera-metadata" => {
             let index = absolute(&root, &a.path("--index")?);

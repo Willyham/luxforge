@@ -3,7 +3,9 @@
 //! listing was complete, with how it grew in between, its files' counts and bytes by
 //! extension, part reads at several offsets and sizes, thumbnails and its capabilities. With
 //! `--compare DIR` (the same card in a reader) it checks that sampled ranges read through the
-//! device equal the same ranges of the files on disk.
+//! device equal the same ranges of the files on disk. With `--transfers` it times one large file
+//! read whole each way the platform offers, and what the copy itself adds, writing only under the
+//! output and deleting it.
 //!
 //! The report names no file, serial number or device identifier: files are described by
 //! extension and role ("largest RAW"), the device by its kind. Nothing is written to the device;
@@ -11,15 +13,15 @@
 //! so and fails: a skipped check is not a pass.
 use crate::*;
 use luxforge_devices::{
-    Device, DeviceError, DeviceEvent, DeviceFile, DeviceKind, DevicePort, DeviceState, Devices,
-    MAX_READ, Priority, main_thread_delay, serve_main_thread,
+    Device, DeviceError, DeviceEvent, DeviceFile, DeviceKind, DeviceLink, DevicePort, DeviceState,
+    Devices, MAX_READ, Priority, Transfer, main_thread_delay, serve_main_thread,
 };
 use sha2::{Digest as _, Sha256};
 use std::{
     collections::BTreeMap,
     fmt::Write as _,
     fs::File,
-    io::{Read as _, Seek, SeekFrom},
+    io::{Read as _, Seek, SeekFrom, Write as _},
     sync::{
         Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
@@ -39,6 +41,8 @@ const MIB: u64 = 1024 * 1024;
 const SIZES: [u64; 3] = [64 * KIB, MIB, MAX_READ];
 /// How many thumbnails are timed.
 const THUMBNAILS: usize = 8;
+/// How many times each way of reading a whole file is timed, each round in a rotated order.
+const ROUNDS: usize = 3;
 
 fn ms(duration: Duration) -> f64 {
     (duration.as_secs_f64() * 1e5).round() / 100.0
@@ -125,11 +129,12 @@ fn wait_for(
 }
 
 /// The probe's phases, by which the main thread's delays are reported.
-const PHASES: [&str; 5] = [
+const PHASES: [&str; 6] = [
     "waiting for the platform's catalogue",
     "listing",
     "part reads",
     "thumbnails",
+    "whole-file transfers",
     "done",
 ];
 
@@ -228,17 +233,205 @@ struct Outcome {
     failures: Vec<String>,
 }
 
-fn probe(timeout: Duration, compare: Option<&Path>) -> Outcome {
+/// The USB link the device negotiated.
+fn link_report(link: DeviceLink) -> Value {
+    json!({
+        "mbit_per_s": link.mbit_per_s,
+        "bcd_usb": format!("0x{:04x}", link.usb_version),
+        "host_superspeed": link.host_superspeed,
+        "slow": link.slow(),
+    })
+}
+
+fn mb_per_s(bytes: u64, elapsed: Duration) -> f64 {
+    (bytes as f64 / 1e6 / elapsed.as_secs_f64().max(1e-9) * 10.0).round() / 10.0
+}
+
+/// One large RAW file read whole each way, [`ROUNDS`] times, and then copied as `device.sync`
+/// copies it with each step timed. Everything written goes under `scratch`, which is deleted.
+fn transfers_report(
+    device: &Device,
+    files: &[DeviceFile],
+    scratch: &Path,
+    failures: &mut Vec<String>,
+) -> Value {
+    let Some(file) = (files.iter().filter(|f| f.raw))
+        .chain(files)
+        .find(|f| f.length > 0)
+        .and_then(|first| {
+            files
+                .iter()
+                .filter(|f| f.raw == first.raw)
+                .max_by_key(|f| f.length)
+        })
+    else {
+        return json!({"error": "no file with bytes"});
+    };
+    if let Err(error) = fs::create_dir_all(scratch) {
+        failures.push(format!("transfers: {error}"));
+        return Value::Null;
+    }
+    let to = scratch.join("download");
+    let ranges = |mib: u64, in_flight| {
+        let name = match in_flight {
+            1 => format!("{mib} MiB ranges, one at a time"),
+            more => format!("{mib} MiB ranges, {more} at once"),
+        };
+        let chunk = mib * MIB;
+        (name, Transfer::Ranges { chunk, in_flight })
+    };
+    let ways = [
+        ranges(4, 1),
+        ranges(8, 1),
+        ranges(16, 1),
+        ranges(32, 1),
+        ranges(4, 2),
+        ranges(4, 4),
+        (
+            "the platform's download".to_owned(),
+            Transfer::Download { to: to.clone() },
+        ),
+    ];
+    let mut times: Vec<Vec<f64>> = vec![Vec::new(); ways.len()];
+    let mut errors: Vec<Option<String>> = vec![None; ways.len()];
+    let mut digests = std::collections::BTreeSet::new();
+    for round in 0..ROUNDS {
+        for step in 0..ways.len() {
+            let at = (round + step) % ways.len();
+            let (name, transfer) = &ways[at];
+            if errors[at].is_some() {
+                continue;
+            }
+            let answer = device
+                .time_transfer(&file.path(), transfer.clone(), Priority::Background)
+                .and_then(|pending| pending.wait());
+            let _ = fs::remove_file(&to);
+            match answer {
+                Ok(timed) if timed.bytes == file.length => {
+                    times[at].push(mb_per_s(timed.bytes, timed.elapsed));
+                    digests.insert(timed.sha256);
+                }
+                Ok(timed) => {
+                    errors[at] = Some(format!("{} bytes of {}", timed.bytes, file.length));
+                    failures.push(format!("transfers: {name} answered the wrong length"));
+                }
+                // A platform that refuses one of the ways is a finding, not a failure.
+                Err(error) => errors[at] = Some(error.to_string()),
+            }
+        }
+    }
+    if digests.len() > 1 {
+        failures.push("transfers: the ways of reading one file gave different bytes".into());
+    }
+    let rows: Vec<Value> = ways
+        .iter()
+        .zip(times.iter().zip(&errors))
+        .map(|((name, _), (times, error))| {
+            let mut sorted = times.clone();
+            sorted.sort_by(f64::total_cmp);
+            json!({
+                "way": name,
+                "mb_per_s": times,
+                "median_mb_per_s": sorted.get(sorted.len() / 2),
+                "error": error,
+            })
+        })
+        .collect();
+    let copy = match copy_steps(device, file, scratch) {
+        Ok(copy) => copy,
+        Err(error) => {
+            failures.push(format!("transfers: the copy failed: {error}"));
+            Value::Null
+        }
+    };
+    if let Err(error) = fs::remove_dir_all(scratch) {
+        failures.push(format!(
+            "transfers: the scratch files were not deleted: {error}"
+        ));
+    }
+    json!({
+        "file": format!("largest .{}", extension(file)),
+        "file_bytes": file.length,
+        "rounds": ROUNDS,
+        "bytes_agree": digests.len() == 1,
+        "ways": rows,
+        "copy": copy,
+    })
+}
+
+/// One file copied as `device.sync` copies it, with each step's time: ranges read, hashed and
+/// written in turn, the file flushed to disk, then read back and hashed.
+fn copy_steps(device: &Device, file: &DeviceFile, scratch: &Path) -> Result<Value> {
+    let path = scratch.join("copy");
+    let mut out = File::create_new(&path)?;
+    let [mut read, mut hashing, mut writing] = [Duration::ZERO; 3];
+    let mut hash = Sha256::new();
+    let started = Instant::now();
+    let mut at = 0;
+    while at < file.length {
+        let begun = Instant::now();
+        let bytes = device
+            .read(&file.path(), at, MAX_READ, Priority::Background)
+            .and_then(|pending| pending.wait())?;
+        read += begun.elapsed();
+        let begun = Instant::now();
+        hash.update(&bytes);
+        hashing += begun.elapsed();
+        let begun = Instant::now();
+        out.write_all(&bytes)?;
+        writing += begun.elapsed();
+        at += bytes.len() as u64;
+    }
+    let begun = Instant::now();
+    out.sync_all()?;
+    drop(out);
+    let flush = begun.elapsed();
+    let begun = Instant::now();
+    let mut back = Sha256::new();
+    let mut source = File::open(&path)?;
+    let mut buffer = vec![0; MIB as usize];
+    loop {
+        let count = source.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        back.update(&buffer[..count]);
+    }
+    let verify = begun.elapsed();
+    let whole = started.elapsed();
+    ensure(
+        back.finalize() == hash.finalize(),
+        "the copy differs from what the device sent",
+    )?;
+    Ok(json!({
+        "read_ms": ms(read),
+        "hash_ms": ms(hashing),
+        "write_ms": ms(writing),
+        "flush_ms": ms(flush),
+        "verify_ms": ms(verify),
+        "total_ms": ms(whole),
+        "mb_per_s": mb_per_s(file.length, whole),
+        "overhead_percent":
+            ((whole - read).as_secs_f64() / whole.as_secs_f64() * 1000.0).round() / 10.0,
+    }))
+}
+
+fn probe(timeout: Duration, compare: Option<&Path>, scratch: Option<&Path>) -> Outcome {
     let heartbeat = Heartbeat::new();
     std::thread::scope(|scope| {
         scope.spawn(|| heartbeat.sample());
-        let outcome = probe_device(timeout, compare, &heartbeat);
+        let outcome = probe_device(timeout, compare, scratch, &heartbeat);
         heartbeat.enter(PHASES.len() - 1);
         outcome
     })
 }
 
-fn probe_device(timeout: Duration, compare: Option<&Path>, heartbeat: &Heartbeat) -> Outcome {
+fn probe_device(
+    timeout: Duration,
+    compare: Option<&Path>,
+    scratch: Option<&Path>,
+    heartbeat: &Heartbeat,
+) -> Outcome {
     let mut failures = Vec::new();
     let (sender, events) = sync_channel(64);
     let started = Instant::now();
@@ -302,6 +495,13 @@ fn probe_device(timeout: Duration, compare: Option<&Path>, heartbeat: &Heartbeat
         failures.push("the device disconnected".into());
         return Outcome { report, failures };
     };
+    // Looked up before the first files are waited for, so it is known by now if it ever is.
+    report["link"] = port
+        .devices()
+        .iter()
+        .find(|s| s.info.id == id)
+        .and_then(|s| s.link)
+        .map_or(Value::Null, link_report);
     let first = device.progress().unwrap_or_default();
     report["first_items"] = json!(first.files);
     // A read while the card is still being read is what browsing it then costs.
@@ -390,6 +590,10 @@ fn probe_device(timeout: Duration, compare: Option<&Path>, heartbeat: &Heartbeat
     }
     heartbeat.enter(3);
     report["thumbnails"] = thumbnails_report(&device, &files, &mut failures);
+    if let Some(scratch) = scratch {
+        heartbeat.enter(4);
+        report["transfers"] = transfers_report(&device, &files, scratch, &mut failures);
+    }
     report["main_thread_delay"] = heartbeat.report();
     report["status"] = json!(if failures.is_empty() {
         "passed"
@@ -564,6 +768,16 @@ fn markdown(report: &Value, failures: &[String]) -> String {
     if let Some(device) = report.get("device") {
         let _ = writeln!(md, "- Device: {}", device["kind"]);
     }
+    if let Some(link) = report.get("link").filter(|link| !link.is_null()) {
+        let _ = writeln!(
+            md,
+            "- USB link: {} Mbit/s, bcdUSB {}, faster port on this computer: {}, slow: {}",
+            link["mbit_per_s"],
+            link["bcd_usb"].as_str().unwrap_or("?"),
+            link["host_superspeed"],
+            link["slow"]
+        );
+    }
     if let Some(caps) = report.get("capabilities") {
         let _ = writeln!(md, "- Part reads: {}", caps["part_reads"]);
     }
@@ -626,6 +840,26 @@ fn markdown(report: &Value, failures: &[String]) -> String {
         }
         let _ = writeln!(md, "\nFailed: {}", thumbnails["failed"]);
     }
+    if let Some(transfers) = report.get("transfers") {
+        let _ = writeln!(
+            md,
+            "\n## Whole-file transfers\n\n{}, {} bytes, {} rounds.\n\n| Way | Median MB/s | Each MB/s | Refused |\n| --- | ---: | --- | --- |",
+            transfers["file"].as_str().unwrap_or("?"),
+            transfers["file_bytes"],
+            transfers["rounds"]
+        );
+        for row in transfers["ways"].as_array().into_iter().flatten() {
+            let _ = writeln!(
+                md,
+                "| {} | {} | {} | {} |",
+                row["way"].as_str().unwrap_or("?"),
+                row["median_mb_per_s"],
+                row["mb_per_s"],
+                row["error"].as_str().unwrap_or("-")
+            );
+        }
+        let _ = writeln!(md, "\nThe copy, step by step: {}", transfers["copy"]);
+    }
     if let Some(rows) = report["main_thread_delay"].as_array() {
         let _ = writeln!(
             md,
@@ -652,8 +886,8 @@ fn markdown(report: &Value, failures: &[String]) -> String {
     md
 }
 
-/// `cargo xtask device-probe --output NEW_DIR [--compare DIR] [--timeout SECONDS]`.
-pub fn run(out: &Path, compare: Option<&Path>, timeout: Duration) -> Result {
+/// `cargo xtask device-probe --output NEW_DIR [--compare DIR] [--timeout SECONDS] [--transfers]`.
+pub fn run(out: &Path, compare: Option<&Path>, timeout: Duration, transfers: bool) -> Result {
     ensure(!out.exists(), format!("{} already exists", out.display()))?;
     if let Some(compare) = compare {
         ensure(
@@ -664,7 +898,10 @@ pub fn run(out: &Path, compare: Option<&Path>, timeout: Duration) -> Result {
     let Outcome {
         mut report,
         failures,
-    } = serve_main_thread(|| probe(timeout, compare));
+    } = {
+        let scratch = transfers.then(|| out.join("scratch"));
+        serve_main_thread(|| probe(timeout, compare, scratch.as_deref()))
+    };
     report["failures"] = json!(failures);
     fs::create_dir_all(out)?;
     write_json(&out.join("report.json"), &report)?;

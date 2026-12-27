@@ -23,9 +23,10 @@
 //! phone's HEIC originals are not converted, and is told not to fetch thumbnails or metadata for
 //! every item on its own. Nothing here deletes, renames, uploads or sends a PTP command.
 mod link;
+mod usb;
 
 use crate::{
-    DeviceError, DeviceFile, DeviceId, DeviceInfo, DeviceKind, Listing,
+    DeviceError, DeviceFile, DeviceId, DeviceInfo, DeviceKind, DeviceLink, Listing,
     queue::Ticket,
     registry::{Registry, Session},
 };
@@ -249,7 +250,7 @@ impl Main {
             return;
         };
         // SAFETY (this block): property reads and setters on a live device, on the main thread.
-        let (info, locked) = unsafe {
+        let (info, locked, location) = unsafe {
             let persistent = text(device.persistentIDString())
                 .or_else(|| text(device.UUIDString()))
                 .unwrap_or_default();
@@ -269,7 +270,7 @@ impl Main {
                     DeviceKind::Camera
                 },
             };
-            (info, locked)
+            (info, locked, device.usbLocationID())
         };
         let id = info.id;
         if self.devices.contains_key(&id) {
@@ -303,7 +304,9 @@ impl Main {
                 download: None,
             },
         );
-        registry.connect(info, locked, move || Box::new(MacSession { id, link }));
+        registry.connect(info, locked, move || {
+            Box::new(MacSession { id, link, location })
+        });
     }
 
     fn id(&self, device: &ICDevice) -> Option<DeviceId> {
@@ -584,6 +587,8 @@ fn data_answer(data: *mut NSData, error: *mut NSError) -> Result<Vec<u8>, Device
 struct MacSession {
     id: DeviceId,
     link: Arc<Link>,
+    /// Where on USB the device is, 0 when it is not.
+    location: i32,
 }
 
 impl MacSession {
@@ -596,17 +601,89 @@ impl MacSession {
         if self.link.locked() {
             return Err(DeviceError::Locked);
         }
+        answered(&self.send(work)?, timeout)
+    }
+
+    /// Run `work` on the main thread with a responder, whose answer the waiter waits for.
+    fn send(
+        &self,
+        work: impl FnOnce(&mut Main, link::Responder) + Send + 'static,
+    ) -> Result<link::Waiter, DeviceError> {
         let (responder, waiter) = self.link.expect()?;
         on_main(move |main| work(main, responder));
-        waiter.wait(timeout).unwrap_or_else(|| {
-            Err(DeviceError::Platform(
-                "the device did not answer in time".into(),
-            ))
+        Ok(waiter)
+    }
+
+    /// Ask for `length` bytes of the file at `path` from `offset`.
+    fn ask_read(&self, path: &str, offset: u64, length: u64) -> Result<link::Waiter, DeviceError> {
+        if self.link.locked() {
+            return Err(DeviceError::Locked);
+        }
+        let id = self.id;
+        let path = path.to_owned();
+        let offset = libc::off_t::try_from(offset).map_err(|_| DeviceError::OutOfRange)?;
+        let length = libc::off_t::try_from(length).map_err(|_| DeviceError::TooLarge)?;
+        self.send(move |main, responder| {
+            let file = match main.file(id, &path) {
+                Ok(file) => file,
+                Err(error) => return responder.send::<Vec<u8>>(Err(error)),
+            };
+            let answer = once(responder);
+            let block = RcBlock::new(move |data: *mut NSData, error: *mut NSError| {
+                // SAFETY: ImageCaptureCore passes null or a valid error for the block's
+                // duration.
+                let unsupported =
+                    unsafe { error.as_ref() }.is_some_and(|e| e.code() == UNSUPPORTED);
+                answer(if unsupported {
+                    Err(DeviceError::NoPartReads)
+                } else {
+                    data_answer(data, error)
+                });
+            });
+            // SAFETY: on the main thread; the file is alive and the block is copied by the
+            // callee. The offset and length lie within the file's listed length.
+            unsafe { file.requestReadDataAtOffset_length_completion(offset, length, &block) };
         })
     }
 }
 
+/// The answer `waiter` waits for, or that none came within `timeout`.
+fn answered<T: 'static>(waiter: &link::Waiter, timeout: Duration) -> Result<T, DeviceError> {
+    waiter.wait(timeout).unwrap_or_else(|| {
+        Err(DeviceError::Platform(
+            "the device did not answer in time".into(),
+        ))
+    })
+}
+
 impl Session for MacSession {
+    fn link(&self) -> Option<DeviceLink> {
+        usb::link(self.location)
+    }
+
+    fn read_ranges(
+        &mut self,
+        path: &str,
+        total: u64,
+        chunk: u64,
+        in_flight: usize,
+        take: &mut dyn FnMut(Vec<u8>),
+    ) -> Result<(), DeviceError> {
+        let mut asked = VecDeque::new();
+        let mut at = 0;
+        while at < total || !asked.is_empty() {
+            while at < total && asked.len() < in_flight {
+                let length = chunk.min(total - at);
+                asked.push_back(self.ask_read(path, at, length)?);
+                at += length;
+            }
+            if let Some(waiter) = asked.pop_front() {
+                take(answered(&waiter, ANSWER_TIMEOUT)?);
+            }
+        }
+        Ok(())
+    }
+
     fn list(&mut self) -> Result<Listing, DeviceError> {
         while !self.link.wait_for_files(CATALOG_TIMEOUT)? {
             let files = self.link.reported();
@@ -644,34 +721,9 @@ impl Session for MacSession {
     }
 
     fn read(&mut self, path: &str, offset: u64, length: u64) -> Result<Vec<u8>, DeviceError> {
-        let id = self.id;
-        let path = path.to_owned();
-        let offset = libc::off_t::try_from(offset).map_err(|_| DeviceError::OutOfRange)?;
-        let length = libc::off_t::try_from(length).map_err(|_| DeviceError::TooLarge)?;
-        let link = self.link.clone();
-        let answer = self.ask(ANSWER_TIMEOUT, move |main, responder| {
-            let file = match main.file(id, &path) {
-                Ok(file) => file,
-                Err(error) => return responder.send::<Vec<u8>>(Err(error)),
-            };
-            let answer = once(responder);
-            let block = RcBlock::new(move |data: *mut NSData, error: *mut NSError| {
-                // SAFETY: ImageCaptureCore passes null or a valid error for the block's
-                // duration.
-                let unsupported =
-                    unsafe { error.as_ref() }.is_some_and(|e| e.code() == UNSUPPORTED);
-                answer(if unsupported {
-                    Err(DeviceError::NoPartReads)
-                } else {
-                    data_answer(data, error)
-                });
-            });
-            // SAFETY: on the main thread; the file is alive and the block is copied by the
-            // callee. The offset and length lie within the file's listed length.
-            unsafe { file.requestReadDataAtOffset_length_completion(offset, length, &block) };
-        });
+        let answer = answered(&self.ask_read(path, offset, length)?, ANSWER_TIMEOUT);
         if answer == Err(DeviceError::NoPartReads) {
-            link.part_reads.store(false, Ordering::SeqCst);
+            self.link.part_reads.store(false, Ordering::SeqCst);
         }
         answer
     }

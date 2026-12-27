@@ -25,7 +25,7 @@ sha2 = { workspace = true, features = ["asm"] }
 objc2 = "=0.6.4"
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSObject", "NSString", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSProgress", "NSURL", "block2"] }
 objc2-image-capture-core = { version = "=0.3.2", default-features = false, features = ["std", "block2", "libc", "ICDevice", "ICDeviceBrowser", "ICCameraDevice", "ICCameraItem", "ICCameraFile", "ICCameraFolder", "ImageCaptureConstants"] }
-objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "CFDate", "block2"] }
+objc2-core-foundation = { workspace = true, features = ["CFRunLoop", "CFDate", "CFNumber", "CFString", "block2"] }
 block2 = "=0.6.2"
 dispatch2.workspace = true
 # Already in the lockfile; pinned here to the version it resolves to, as `luxforge-watch` does.

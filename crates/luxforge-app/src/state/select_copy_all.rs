@@ -6,8 +6,8 @@
 use super::{
     long_work::LongWorkState,
     select::{
-        Connected, ReadSource, SelectState, SelectionModel, card_read, device_copied, file_name,
-        photographs, shown_path, thousands,
+        Connected, ReadSource, SelectState, SelectionModel, cable_hint, card_read, device_copied,
+        file_name, photographs, shown_path, thousands,
     },
 };
 use luxforge_core::{
@@ -114,7 +114,7 @@ pub(crate) enum CopyAllModel {
     Running {
         /// "Copying 120 of 2,587 to Backup".
         label: String,
-        /// The device or card and the whole folder.
+        /// The device or card and the whole folder, and why it is slow when a better cable may help.
         tooltip: String,
         /// What Cancel stops, once the request is answered.
         job: Option<String>,
@@ -143,7 +143,7 @@ pub(crate) fn derive(
     };
     if let Some(source) = shown {
         if let Some(copy) = state.copying.get(&source) {
-            return Some(running(copy, state, work));
+            return Some(running(copy, source, state, work));
         }
         let offered = match &source {
             Connected::Device(id) => state.connected_device(*id).and_then(device_copied),
@@ -159,9 +159,9 @@ pub(crate) fn derive(
     }
     state
         .copying
-        .values()
+        .iter()
         .next()
-        .map(|copy| running(copy, state, work))
+        .map(|(id, copy)| running(copy, id.clone(), state, work))
 }
 
 /// The device or card a view is of.
@@ -200,7 +200,12 @@ fn narrowed(
     })
 }
 
-fn running(copy: &CopyAll, state: &SelectState, work: &LongWorkState) -> CopyAllModel {
+fn running(
+    copy: &CopyAll,
+    source: Connected,
+    state: &SelectState,
+    work: &LongWorkState,
+) -> CopyAllModel {
     let entry = copy
         .job
         .as_deref()
@@ -211,6 +216,10 @@ fn running(copy: &CopyAll, state: &SelectState, work: &LongWorkState) -> CopyAll
         .filter(|entry| entry.phase.as_deref() == Some("copying"))
         .and_then(|entry| entry.progress.as_ref())
         .and_then(|progress| progress.message.as_deref());
+    let slow = source
+        .device()
+        .and_then(|id| state.connected_device(id))
+        .and_then(cable_hint);
     CopyAllModel::Running {
         label: format!(
             "{} to {}",
@@ -218,9 +227,10 @@ fn running(copy: &CopyAll, state: &SelectState, work: &LongWorkState) -> CopyAll
             folder_name(&copy.folder)
         ),
         tooltip: format!(
-            "{} to {}",
+            "{} to {}{}",
             copy.name,
-            shown_path(&copy.folder, state.home.as_deref())
+            shown_path(&copy.folder, state.home.as_deref()),
+            slow.map_or_else(String::new, |slow| format!(". {slow}"))
         ),
         job: copy.job.clone(),
     }

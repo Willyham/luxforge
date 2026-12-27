@@ -29,7 +29,7 @@
 #![forbid(unsafe_code)]
 
 use crate::{
-    DeviceError, DeviceEvent, DeviceFile, DeviceId, DeviceInfo, DeviceKind, DevicePort,
+    DeviceError, DeviceEvent, DeviceFile, DeviceId, DeviceInfo, DeviceKind, DeviceLink, DevicePort,
     DeviceStatus, Listing,
     queue::Ticket,
     registry::{Device, Registry, Session},
@@ -160,6 +160,7 @@ pub struct ScriptedDevice {
     locked: bool,
     reporting: Option<usize>,
     delay: Duration,
+    link: Option<DeviceLink>,
     disconnect_at: Option<(String, u64)>,
     holds: Vec<(String, u64, Hold)>,
 }
@@ -202,6 +203,7 @@ impl ScriptedDevice {
             locked: false,
             reporting: None,
             delay: Duration::ZERO,
+            link: None,
             disconnect_at: None,
             holds: Vec::new(),
         }
@@ -241,6 +243,12 @@ impl ScriptedDevice {
     /// ready yet), until [`ScriptedDevices::report`] and [`ScriptedDevices::complete`].
     pub fn reporting(mut self, files: usize) -> Self {
         self.reporting = Some(files);
+        self
+    }
+
+    /// The USB link it negotiated; without one the platform does not say.
+    pub fn link(mut self, link: DeviceLink) -> Self {
+        self.link = Some(link);
         self
     }
 
@@ -498,6 +506,27 @@ impl ScriptedSession {
 }
 
 impl Session for ScriptedSession {
+    fn link(&self) -> Option<DeviceLink> {
+        self.script.device.link
+    }
+
+    fn read_ranges(
+        &mut self,
+        path: &str,
+        total: u64,
+        chunk: u64,
+        _in_flight: usize,
+        take: &mut dyn FnMut(Vec<u8>),
+    ) -> Result<(), DeviceError> {
+        let mut at = 0;
+        while at < total {
+            let length = chunk.min(total - at);
+            take(self.read(path, at, length)?);
+            at += length;
+        }
+        Ok(())
+    }
+
     fn list(&mut self) -> Result<Listing, DeviceError> {
         self.call(ScriptedRequest::List)?;
         let (reported, complete) = {

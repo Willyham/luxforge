@@ -2058,6 +2058,7 @@ fn connected(
         files,
         cameras: Vec::new(),
         hidden: None,
+        link: None,
     }
 }
 
@@ -2157,6 +2158,68 @@ fn connected_camera_rows_say_each_state() {
     // No device answer: no rows.
     state.take_devices(None);
     assert!(sources(&state).cards.is_empty());
+}
+
+/// A camera held to USB 2 by its cable says so in its notice, and in the status bar and the
+/// copy's tooltip while it is copied; one linked at full speed says nothing.
+#[test]
+fn connected_camera_on_a_slow_cable_says_so() {
+    use crate::state::select_copy_all::{CopyAll, CopyAllModel, derive};
+    use luxforge_core::catalog_types::ConnectedLink;
+    let sentence = "X100VI is connected at USB 2 speed. A USB 3 cable plugged directly into this \
+                    Mac may copy several times faster.";
+    let mut state = SelectState {
+        shown: Shown::Select,
+        ..SelectState::default()
+    };
+    state.take_devices(device_list(Vec::new()));
+    let mut device = connected(
+        "X100VI",
+        ConnectedKind::Camera,
+        ConnectedState::Ready,
+        Some(12),
+    );
+    let id = device.device.id;
+    device.link = Some(ConnectedLink {
+        mbit_per_s: 480,
+        slow: true,
+    });
+    state.take_devices(device_list(vec![device.clone()]));
+    assert_eq!(
+        card_notice(&state).unwrap().body,
+        format!("12 photographs. Nothing is copied or changed. {sentence}")
+    );
+    let line = |state: &SelectState| status_line(state, &SelectionModel::default());
+    assert!(!line(&state).contains("USB"), "only while copying");
+    state.copying.insert(
+        Connected::Device(id),
+        CopyAll {
+            name: "X100VI".into(),
+            folder: "/Volumes/Backup".into(),
+            job: None,
+        },
+    );
+    let tooltip = |state: &SelectState| match derive(
+        state,
+        &SelectionModel::default(),
+        &Default::default(),
+    ) {
+        Some(CopyAllModel::Running { tooltip, .. }) => tooltip,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(line(&state), sentence);
+    assert_eq!(
+        tooltip(&state),
+        format!("X100VI to /Volumes/Backup. {sentence}")
+    );
+    device.link = Some(ConnectedLink {
+        mbit_per_s: 10_000,
+        slow: false,
+    });
+    state.take_devices(device_list(vec![device]));
+    assert!(!line(&state).contains("USB"));
+    assert_eq!(tooltip(&state), "X100VI to /Volumes/Backup");
+    assert!(!card_notice(&state).unwrap().body.contains("USB"));
 }
 
 /// A camera whose card is still being read says how many photographs it has so far, on its row, in

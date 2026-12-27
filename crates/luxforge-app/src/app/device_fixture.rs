@@ -16,6 +16,8 @@
 //!
 //! - `kind` is `camera` (the default) or `phone`; `part_reads: false` and `locked: true` script a
 //!   device without part reads or one connected locked.
+//! - `link: {"mbit_per_s": 480, "usb_version": 528, "host_superspeed": true}` scripts the USB link it
+//!   negotiated, that one a USB 3 camera on a USB 2 cable.
 //! - `reporting: N` connects it with only its first N files reported, its listing never completing,
 //!   as a camera whose card is still being read.
 //! - Each file holds the bytes of its `source`, read once as the launch reads the fixture, or
@@ -24,7 +26,7 @@
 //!   `{"device": {"connect": NAME}}` step.
 use luxforge_core::device_source::DevicePortStarter;
 use luxforge_devices::{
-    DeviceId,
+    DeviceId, DeviceLink,
     scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest},
 };
 use serde::Deserialize;
@@ -56,7 +58,17 @@ struct DeviceScript {
     locked: bool,
     #[serde(default)]
     reporting: Option<usize>,
+    #[serde(default)]
+    link: Option<LinkScript>,
     files: Vec<FileScript>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkScript {
+    mbit_per_s: u32,
+    usb_version: u16,
+    host_superspeed: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize)]
@@ -140,6 +152,13 @@ impl DeviceFixture {
             }
             if let Some(files) = device.reporting {
                 scripted = scripted.reporting(files);
+            }
+            if let Some(link) = device.link {
+                scripted = scripted.link(DeviceLink {
+                    mbit_per_s: link.mbit_per_s,
+                    usb_version: link.usb_version,
+                    host_superspeed: link.host_superspeed,
+                });
             }
             if device.connected {
                 connect.push(device.name.clone());

@@ -14,7 +14,8 @@
 //!   partial file.
 //!
 //! [`DeviceStatus::part_reads`] says whether the device answers part reads; PTP makes them
-//! optional. Without them only thumbnails and whole-file fetches work.
+//! optional. Without them only thumbnails and whole-file fetches work. [`DeviceStatus::link`] is the
+//! USB link the device negotiated, and whether a better cable may make it faster.
 //!
 //! # Listing
 //!
@@ -72,8 +73,9 @@ use unsupported as platform;
 pub use queue::{Pending, QUEUE_CAPACITY};
 pub use registry::{Device, EVENT_BACKLOG, GROWTH_INTERVAL};
 pub use types::{
-    DeviceError, DeviceEvent, DeviceFile, DeviceId, DeviceInfo, DeviceKind, DeviceState,
-    DeviceStatus, Listing, ListingProgress, MAX_READ, Priority,
+    DeviceError, DeviceEvent, DeviceFile, DeviceId, DeviceInfo, DeviceKind, DeviceLink,
+    DeviceState, DeviceStatus, Listing, ListingProgress, MAX_READ, Priority, TimedTransfer,
+    Transfer,
 };
 
 use registry::Registry;

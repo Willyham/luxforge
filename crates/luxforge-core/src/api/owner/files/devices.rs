@@ -22,8 +22,8 @@ use crate::{
     Error,
     api::{announce_once, methods::value, owner::Call, params::NoParams},
     catalog_types::{
-        ConnectedDevice, ConnectedKind, ConnectedState, DeviceKey, DeviceList, DeviceSummary,
-        HiddenItems, IndexReport, IndexSource,
+        ConnectedDevice, ConnectedKind, ConnectedLink, ConnectedState, DeviceKey, DeviceList,
+        DeviceSummary, HiddenItems, IndexReport, IndexSource,
     },
     device_source::PLATFORM_SUPPORTED,
     index::database,
@@ -238,6 +238,13 @@ pub(super) fn event(owner: &mut Owner, event: DeviceEvent) {
                 list(owner, DeviceKey(id));
             }
             announce(owner);
+            return;
+        }
+        DeviceEvent::Link { id, link } => {
+            if let Some(entry) = owner.catalog.files.devices.entry_mut(id) {
+                entry.status.link = Some(link);
+                announce(owner);
+            }
             return;
         }
         DeviceEvent::Locked(id) => {
@@ -494,6 +501,10 @@ pub(in crate::api) fn device_list(
             files,
             cameras: Vec::new(),
             hidden: hidden.map(|count| HiddenItems { count }),
+            link: entry.status.link.map(|link| ConnectedLink {
+                mbit_per_s: link.mbit_per_s,
+                slow: link.slow(),
+            }),
         });
     }
     // The bodies its headers name, from the index the owner holds open; none before it opened.

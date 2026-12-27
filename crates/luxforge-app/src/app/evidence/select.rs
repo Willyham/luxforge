@@ -261,7 +261,7 @@ impl Editor {
     }
 
     /// Whether a `device` step's wait is over: its device listed and counted (as far as it has
-    /// reported, when its listing is scripted to go on), or gone, in the
+    /// reported, when its listing is scripted to go on), copied, or gone, in the
     /// cards and devices Select last read.
     fn device_wait_over(&self, wait: DeviceWait) -> bool {
         let state = &self.select.state;
@@ -270,7 +270,17 @@ impl Editor {
                 (device.state == ConnectedState::Ready || !device.listing_complete)
                     && device.files.is_some()
             }),
-            DeviceWait::Copied => state.copying.is_empty() && state.copied.is_some(),
+            DeviceWait::Copied => {
+                // A device scripted never to finish its listing is never copied: its copy runs.
+                (state.copying.is_empty() && state.copied.is_some())
+                    || state.copying.iter().any(|(id, copy)| {
+                        copy.job.is_some()
+                            && id
+                                .device()
+                                .and_then(|id| state.connected_device(id))
+                                .is_some_and(|device| !device.listing_complete)
+                    })
+            }
             DeviceWait::Gone(id) => state.devices.is_some() && state.connected_device(id).is_none(),
         }
     }

@@ -2,7 +2,11 @@
 #![forbid(unsafe_code)]
 
 use sha2::{Digest, Sha256};
-use std::{fmt, io, time::SystemTime};
+use std::{
+    fmt, io,
+    path::PathBuf,
+    time::{Duration, SystemTime},
+};
 
 /// The most bytes one [`crate::Device::read`] returns. PTP serves one request at a time and a read
 /// sent to the device cannot be interrupted, so callers split larger reads into ranges of this
@@ -90,6 +94,33 @@ pub enum DeviceState {
     Locked,
 }
 
+/// The first `bcdUSB` a USB 3 device declares while it is linked at USB 2 speed.
+const USB_2_10: u16 = 0x0210;
+/// USB 2.0 High Speed, in megabits per second.
+const HIGH_SPEED: u32 = 480;
+
+/// The USB link a device negotiated, as the computer's own USB stack describes it. Nothing is asked
+/// of the device for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeviceLink {
+    /// The link's speed in megabits per second: 480 for USB 2.0 High Speed, 5000 and more for
+    /// USB 3.
+    pub mbit_per_s: u32,
+    /// The USB version the device declares (`bcdUSB`): 0x0210 is 2.10. 0 when it is not known.
+    pub usb_version: u16,
+    /// Whether the port it is on, or another of the same host controller, does USB 3.
+    pub host_superspeed: bool,
+}
+
+impl DeviceLink {
+    /// Whether a better cable may make it faster: it is linked at USB 2 speed, it declares a
+    /// version USB 3 devices fall back to there, and the computer has the faster port. A USB 2
+    /// device may declare 2.10 too, so this is a hint and never a reason to refuse anything.
+    pub fn slow(&self) -> bool {
+        self.mbit_per_s <= HIGH_SPEED && self.usb_version >= USB_2_10 && self.host_superspeed
+    }
+}
+
 /// A connected device and its state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceStatus {
@@ -104,6 +135,9 @@ pub struct DeviceStatus {
     /// Whether the device has reported every file it holds. Until then its listing is partial and
     /// grows, for minutes on a full card.
     pub complete: bool,
+    /// The USB link it negotiated, once its thread has looked; `None` where the platform does not
+    /// say.
+    pub link: Option<DeviceLink>,
 }
 
 /// What a device has reported of its files: all of them, or those known so far.
@@ -127,6 +161,11 @@ pub struct ListingProgress {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DeviceEvent {
     Connected(DeviceStatus),
+    /// The link the device negotiated, said once a connection when the platform tells it.
+    Link {
+        id: DeviceId,
+        link: DeviceLink,
+    },
     /// The device can be read (its state is now [`DeviceState::Ready`]), with whether it answers
     /// part reads. Its listing may still be growing.
     Ready {
@@ -182,6 +221,24 @@ impl DeviceFile {
             format!("{}/{}", self.folder, self.name)
         }
     }
+}
+
+/// A way to read a whole file, to be timed ([`crate::Device::time_transfer`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Transfer {
+    /// Ranges of `chunk` bytes, which may be past [`MAX_READ`], `in_flight` of them asked at once.
+    Ranges { chunk: u64, in_flight: usize },
+    /// The platform's own download to `to`, a path nothing is at.
+    Download { to: PathBuf },
+}
+
+/// What a timed transfer took: the device's part alone, not the digest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TimedTransfer {
+    pub bytes: u64,
+    pub elapsed: Duration,
+    /// The SHA-256 of what arrived, so ways of reading one file can be compared.
+    pub sha256: String,
 }
 
 /// How urgent a request is. A device serves the most urgent queued request first, in the order
@@ -282,3 +339,26 @@ impl fmt::Display for DeviceError {
 }
 
 impl std::error::Error for DeviceError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_is_slow_only_for_a_usb_3_device_held_to_usb_2_by_its_cable() {
+        let slow = |mbit_per_s, usb_version, host_superspeed| {
+            DeviceLink {
+                mbit_per_s,
+                usb_version,
+                host_superspeed,
+            }
+            .slow()
+        };
+        assert!(slow(480, 0x0210, true), "the owner's X100VI");
+        assert!(slow(12, 0x0320, true));
+        assert!(!slow(480, 0x0200, true), "a USB 2 device");
+        assert!(!slow(5000, 0x0320, true), "linked at USB 3 speed");
+        assert!(!slow(480, 0x0210, false), "no faster port to use");
+        assert!(!slow(480, 0, true), "a version not known");
+    }
+}

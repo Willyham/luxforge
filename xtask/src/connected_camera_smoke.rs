@@ -15,18 +15,20 @@
 //!
 //! The frames, in [`plan`] order: the launch, Select over the empty catalog with no device; the
 //! originals folder chosen through Settings › General's own control; the camera connected, its row
-//! under Cameras and cards with its count and the connection notice offering it; the notice's
+//! under Cameras and cards with its count and the connection notice offering it and saying that its
+//! USB 2 cable is slow; the notice's
 //! Browse, the camera's view, with its days and moments and the items it does not show; its first
 //! frame clicked, Info placing it by the camera's name and folder; the loupe; the 100% focus
 //! check; back to the grid and the first frame picked; the second frame clicked and picked;
 //! Develop N's confirmation, saying the camera's sentence with no Leave choice; Develop, whose
 //! copies in the run's originals folder are byte for byte the scripted files and which the
-//! catalog names; `G` back to Select; Copy all to folder…, its folder `generated/Backup` given by
+//! catalog names; `G` back to Select; the selection cleared and Copy all to folder…, its folder `generated/Backup` given by
 //! the step in place of the native dialog, and its notice, every file and video there in the
 //! camera's layout and the catalog unchanged; and the camera disconnected, its row gone, the view still
 //! the camera's, its status line saying the camera is disconnected; then a second scripted camera,
 //! X-T5, whose card is still being read: connected, its row and notice say how many photographs it
-//! has so far, and Browse views those. Every settled Select frame
+//! has so far and that its cable is slow, Browse views those, and Copy
+//! all to folder… says the same while it waits for the rest. Every settled Select frame
 //! records the owner's own `device.list` and the calls the scripted camera served: only listings,
 //! ranged reads and thumbnails.
 use crate::{
@@ -73,6 +75,10 @@ const FOLDER: &str = "DCIM/100_FUJI";
 /// A camera that has reported only its first files, its card still being read, and how many.
 const GROWING: &str = "X-T5";
 const SO_FAR: usize = 5;
+/// What each camera's notice says of its cable, after its name: both are USB 3 cameras linked at
+/// USB 2 speed.
+const SLOW_LINK: &str = "is connected at USB 2 speed. A USB 3 cable plugged directly into this Mac \
+    may copy several times faster.";
 /// How many photographs the camera holds, and how many items Luxforge does not read.
 const FILES: usize = 24;
 const HIDDEN: usize = 2;
@@ -128,9 +134,10 @@ fn fixture(files: &[(String, Option<PathBuf>)]) -> Value {
             None => json!({"path": path, "bytes": 4096}),
         })
         .collect();
+    let link = json!({"mbit_per_s": 480, "usb_version": 0x0210, "host_superspeed": true});
     json!({"devices": [
-        {"name": CAMERA, "kind": "camera", "files": files},
-        {"name": GROWING, "kind": "camera", "reporting": SO_FAR, "files": files},
+        {"name": CAMERA, "kind": "camera", "link": link, "files": files},
+        {"name": GROWING, "kind": "camera", "link": link, "reporting": SO_FAR, "files": files},
     ]})
 }
 
@@ -394,6 +401,7 @@ pub fn plan(expected: &Value) -> Result<Plan> {
         device("disconnected", DeviceStep::Disconnect(CAMERA.into())),
         device("growing", DeviceStep::Connect(GROWING.into())),
         select("growing-browsed", SelectStep::Notice(NoticeButton::Browse)),
+        device("growing-copying", DeviceStep::CopyAll(copies.into())),
     ]))
 }
 
@@ -526,7 +534,10 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let notice = &select(connected)["card_notice"];
     ensure(
         notice["title"] == format!("{CAMERA} connected")
-            && notice["body"] == format!("{count} photographs. Nothing is copied or changed.")
+            && notice["body"]
+                == format!(
+                    "{count} photographs. Nothing is copied or changed. {CAMERA} {SLOW_LINK}"
+                )
             && notice["browse"] == true,
         format!("connected: the notice is {notice}"),
     )?;
@@ -702,7 +713,9 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         row["secondary"] == format!("{SO_FAR} photographs so far\u{2026}")
             && notice["body"]
-                == format!("{SO_FAR} photographs so far\u{2026} Nothing is copied or changed.")
+                == format!(
+                    "{SO_FAR} photographs so far\u{2026} Nothing is copied or changed. {GROWING} {SLOW_LINK}"
+                )
             && notice["browse"] == true,
         format!("growing: the row is {row}, the notice {notice}"),
     )?;
@@ -724,6 +737,22 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         "growing-browsed: the photographs of a camera whose card is still being read",
         json!({"row": row, "title": select(viewed)["title"]}),
     );
+    // Copied while it is still being read, the copy waits and the status bar says why it will be slow.
+    let copying = launch.at("growing-copying")?;
+    let title = &select(copying)["title"];
+    ensure(
+        select(copying)["status_line"] == format!("{GROWING} {SLOW_LINK}")
+            && title["copy_all"]["running"] == format!("Copying to {COPIES}"),
+        format!(
+            "growing-copying: the title is {title}, the status line {}",
+            select(copying)["status_line"]
+        ),
+    )?;
+    checks.note(
+        copying,
+        "growing-copying: a copy from a camera on a USB 2 cable",
+        json!({"title": title}),
+    );
     checks.write(
         &launch.evidence,
         SCENARIO,
@@ -743,7 +772,7 @@ mod tests {
         });
         let plan = plan(&expected).unwrap();
         plan.validate().unwrap();
-        assert_eq!(plan.len(), 18);
+        assert_eq!(plan.len(), 20);
         assert!(plan.scripted());
     }
 }

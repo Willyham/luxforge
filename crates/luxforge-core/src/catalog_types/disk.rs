@@ -81,6 +81,22 @@ pub struct ConnectedDevice {
     /// Its items of kinds Luxforge does not list (videos, sidecars), once it has been listed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<HiddenItems>,
+    /// The USB link it negotiated, where the platform says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<ConnectedLink>,
+}
+
+/// The USB link a connected device negotiated, read once a connection from the computer's own USB
+/// stack, never from the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectedLink {
+    /// Megabits per second: 480 is USB 2, 5000 and more USB 3.
+    pub mbit_per_s: u32,
+    /// Whether another cable may make it faster: the device is linked at USB 2 speed, declares a
+    /// USB version that USB 3 devices declare there, and the computer has a USB 3 port for it. A
+    /// hint: nothing is refused for it.
+    pub slow: bool,
 }
 
 /// A connected device's identity: the id its places and its volume are named by, its own name and

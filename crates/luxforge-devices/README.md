@@ -11,9 +11,10 @@ The design is [connected cameras](../../docs/design/connected-cameras.md#reading
 - `scripted::ScriptedDevices`: scripted in-memory devices behind the same port, for other crates'
   tests (files, delays, a missing part-read capability, locks, gates and a disconnect at a chosen
   byte).
-- `cargo xtask device-probe --output NEW [--compare CARD_DIR]`: a read-only report on a real
-  device.
+- `cargo xtask device-probe --output NEW [--compare CARD_DIR] [--transfers]`: a read-only report
+  on a real device, with `--transfers` timing whole-file reads each way the platform offers.
 
-The crate depends on no workspace crate, holds the only ImageCaptureCore binding, and allows
+The crate depends on no workspace crate, holds the only ImageCaptureCore binding, reads the USB link's
+speed from the IORegistry, and allows
 `unsafe` only in its macOS module. It never deletes, renames, writes to or sends a command to a
 device.

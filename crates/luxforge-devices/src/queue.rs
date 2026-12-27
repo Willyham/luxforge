@@ -6,7 +6,7 @@
 //! to the device.
 #![forbid(unsafe_code)]
 
-use crate::{DeviceError, Listing, Priority};
+use crate::{DeviceError, Listing, Priority, TimedTransfer, Transfer};
 use std::{
     collections::VecDeque,
     path::PathBuf,
@@ -137,6 +137,11 @@ pub(crate) enum Work {
         destination: PathBuf,
         reply: Reply<u64>,
     },
+    Time {
+        path: String,
+        transfer: Transfer,
+        reply: Reply<TimedTransfer>,
+    },
 }
 
 impl Work {
@@ -147,6 +152,7 @@ impl Work {
             Work::List(reply) => reply.send(Err(error)),
             Work::Read { reply, .. } | Work::Thumbnail { reply, .. } => reply.send(Err(error)),
             Work::Fetch { reply, .. } => reply.send(Err(error)),
+            Work::Time { reply, .. } => reply.send(Err(error)),
         }
     }
 }
