@@ -11,31 +11,37 @@ use std::{
     },
 };
 
-// One-pass Markesteijn allocates 988,208 scratch bytes per running callback
-// and RCD 978,536. One development runs at most eight callbacks at once, so
-// its explicit scratch is at most 7,905,664 bytes; there is no full-frame
+// The most jobs of one development that run at once. One-pass Markesteijn
+// allocates 988,208 scratch bytes per running callback and RCD 978,536, so a
+// development's explicit scratch is at most 7,905,664 bytes; there is no full-frame
 // allocation per callback. The source worker runs one development at a time.
-const MAX_LANES: usize = 8;
+pub(super) const MAX_LANES: usize = 8;
+
+/// The most strips of one compressed Fujifilm frame that decode at once: every strip the format
+/// allows (RawSpeed refuses more than sixteen), since each needs under 20 KB of scratch.
+pub(super) const UNPACK_LANES: usize = 16;
 
 pub(super) struct ExecutorContext<'a> {
     pub cancel: &'a AtomicBool,
     /// Zero chooses the available shared-pool width; nonzero is an exactness
-    /// test override. The eight-lane cap still applies.
+    /// test override. `most_lanes` still applies.
     pub worker_limit: usize,
+    /// The most jobs that run at once: [`MAX_LANES`] or [`UNPACK_LANES`].
+    pub most_lanes: usize,
 }
 
 pub(super) type TileWorker = extern "C" fn(*mut c_void, usize);
 pub(super) type TileExecutor = extern "C" fn(*mut c_void, usize, TileWorker, *mut c_void) -> c_int;
 
 /// How many native jobs run at once for `worker_limit`: the shared pool's width, or a nonzero
-/// exactness test override no wider than the pool, and never more than [`MAX_LANES`].
-fn native_lanes(worker_limit: usize) -> usize {
+/// exactness test override no wider than the pool, and never more than `most`.
+fn native_lanes(worker_limit: usize, most: usize) -> usize {
     let width = rayon::current_num_threads();
     match worker_limit {
         0 => width,
         limit => limit.min(width),
     }
-    .clamp(1, MAX_LANES)
+    .clamp(1, most)
 }
 
 /// Run `run(job)` once for each job in `0..jobs`, at most `lanes` at once, until a call returns
@@ -148,11 +154,11 @@ impl<F: Fn(usize) -> bool + Sync> Queue<'_, F> {
 ///
 /// C++ supplies a live immutable job context and a no-throw worker entry.
 /// Each callback evaluates one C++ job with its own scratch. The jobs run
-/// through [`refill`], at most the pool's width and never more than eight at
-/// once; the final C++ job, which carries the frame's last tile rows, runs
-/// first on the source caller. Cancellation is checked before every callback
-/// and stops the queue. The scope joins before borrowed context or image
-/// buffers drop. This trampoline catches Rust panics so none crosses the C ABI.
+/// through [`refill`], at most the pool's width and never more than
+/// `most_lanes` at once; the final C++ job, which carries a demosaic's last
+/// tile rows, runs first on the source caller. Cancellation is checked before
+/// every callback and stops the queue. The scope joins before borrowed context
+/// or image buffers drop. This trampoline catches Rust panics so none crosses the C ABI.
 pub(super) extern "C" fn execute(
     context: *mut c_void,
     job_count: usize,
@@ -160,22 +166,26 @@ pub(super) extern "C" fn execute(
     worker_context: *mut c_void,
 ) -> c_int {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        // SAFETY: lf_raw_develop receives this stack context and calls the
-        // executor synchronously; neither demosaic stores either pointer.
+        // SAFETY: lf_raw_develop and lf_raw_unpack receive this stack context
+        // and call the executor synchronously; neither stores either pointer.
         let state = unsafe { &*context.cast::<ExecutorContext<'_>>() };
         // Raw pointers are converted to integer addresses solely to satisfy
         // Rayon closure Send bounds. The scope is synchronous and C++ joins
         // before the stack-backed job and buffers can be released.
         let worker_context = worker_context as usize;
         let cancelled = AtomicBool::new(false);
-        refill(native_lanes(state.worker_limit), job_count, |job| {
-            if state.cancel.load(Ordering::Relaxed) {
-                cancelled.store(true, Ordering::Relaxed);
-                return false;
-            }
-            worker(worker_context as *mut c_void, job);
-            true
-        });
+        refill(
+            native_lanes(state.worker_limit, state.most_lanes),
+            job_count,
+            |job| {
+                if state.cancel.load(Ordering::Relaxed) {
+                    cancelled.store(true, Ordering::Relaxed);
+                    return false;
+                }
+                worker(worker_context as *mut c_void, job);
+                true
+            },
+        );
         if cancelled.load(Ordering::Relaxed) {
             2
         } else {
@@ -272,6 +282,7 @@ mod tests {
         let context = ExecutorContext {
             cancel: &cancel,
             worker_limit: 2,
+            most_lanes: MAX_LANES,
         };
         let trackers = [JobTracker::new(5), JobTracker::new(5)];
         let pool = rayon::ThreadPoolBuilder::new()
@@ -310,6 +321,7 @@ mod tests {
                 let context = ExecutorContext {
                     cancel: &cancel,
                     worker_limit,
+                    most_lanes: MAX_LANES,
                 };
                 let tracker = JobTracker::new(jobs);
                 assert_eq!(tracker.execute(&context), 0);
@@ -338,6 +350,7 @@ mod tests {
             let context = ExecutorContext {
                 cancel: &cancel,
                 worker_limit,
+                most_lanes: MAX_LANES,
             };
             let tracker = PlacementTracker {
                 caller: std::thread::current().id(),
@@ -361,7 +374,7 @@ mod tests {
                     .all(|seen| seen.load(Ordering::Relaxed) == 1)
             );
             let on_caller = tracker.on_caller.into_inner().unwrap();
-            if native_lanes(worker_limit) == 1 {
+            if native_lanes(worker_limit, MAX_LANES) == 1 {
                 // One lane is the serial raster, in order, on the caller.
                 assert_eq!(on_caller, (0..33).collect::<Vec<_>>());
             } else {
@@ -398,6 +411,7 @@ mod tests {
         let context = ExecutorContext {
             cancel: &cancel,
             worker_limit: 0,
+            most_lanes: MAX_LANES,
         };
         assert_eq!(tracker.execute(&context), 2);
         assert!(

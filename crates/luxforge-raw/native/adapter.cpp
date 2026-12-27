@@ -17,6 +17,9 @@
 
 extern "C" {
 typedef int (*LfCancel)(void *);
+// Rust's native_tiles executor; null runs RawSpeed's jobs in order on the caller.
+typedef int (*LfExecutor)(void *context, size_t jobs, void (*worker)(void *, size_t),
+                          void *worker_context);
 struct LfCancelState { LfCancel callback; void *context; };
 
 // What LibRaw's identify decides, returned by lf_raw_open before any unpack work so Rust can
@@ -64,8 +67,8 @@ struct LfRawSpeedImage { uint32_t width, height, components, u16; };
 // RawSpeed's decode of the borrowed bytes into LibRaw's raw buffer (rawspeed_adapter.cpp).
 int lf_rawspeed_unpack(const uint8_t *bytes, size_t byte_length, uint16_t *dest, size_t stride,
                        uint32_t width, uint32_t height, const uint16_t *map, LfCancel cancel,
-                       void *cancel_context, LfRawSpeedImage *image, char *err,
-                       size_t err_len) noexcept;
+                       void *cancel_context, LfExecutor executor, void *executor_context,
+                       LfRawSpeedImage *image, char *err, size_t err_len) noexcept;
 }
 
 extern "C" bool lf_tile_cancel(void *context) noexcept {
@@ -135,8 +138,10 @@ public:
   // is a LibRaw decode failure whose status and message rawspeed_status and rawspeed_message
   // then report; there is no fallback to LibRaw's decoder.
   int unpack_with_rawspeed(const LfReplaceable &row, const uint8_t *bytes, size_t length,
-                           LfCancel cancel, void *cancel_context) {
-    Substitution substitution{&row, bytes, length, cancel, cancel_context, load_raw};
+                           LfCancel cancel, void *cancel_context, LfExecutor executor,
+                           void *executor_context) {
+    Substitution substitution{&row,     bytes,    length, cancel, cancel_context,
+                              executor, executor_context, load_raw};
     // Restores LibRaw's decoder and forgets the substitution on every path, including an unpack
     // that fails before it reaches the substitute.
     struct Restore {
@@ -161,6 +166,8 @@ private:
     size_t length;
     LfCancel cancel;
     void *cancel_context;
+    LfExecutor executor;
+    void *executor_context;
     void (LibRaw::*replaced)();
   };
 
@@ -199,8 +206,8 @@ private:
     char text[512] = {};
     const int status = lf_rawspeed_unpack(
         substitution.bytes, substitution.length, raw, sizes.raw_pitch / 2, sizes.raw_width,
-        sizes.raw_height, map, substitution.cancel, substitution.cancel_context, &image, text,
-        sizeof(text));
+        sizes.raw_height, map, substitution.cancel, substitution.cancel_context,
+        substitution.executor, substitution.executor_context, &image, text, sizeof(text));
     if (status == LF_STATUS_OK) return;
     if (status == LF_STATUS_CANCELLED) throw LIBRAW_EXCEPTION_CANCELLED_BY_CALLBACK;
     char decoded[96] = "nothing decoded";
@@ -437,9 +444,11 @@ extern "C" int lf_raw_open_uncatalogued(const uint8_t *bytes, size_t length,
 // identified LibRaw decoder, which must be in the replaceable table (rawspeed_decoders.h) and
 // whose guard must hold; otherwise it is refused before unpack and the handle stays unpackable.
 // A RawSpeed failure fails the unpack with a message naming RawSpeed; LibRaw's own decoder is
-// never tried instead.
+// never tried instead. RawSpeed's decoders that have independent jobs run them on `executor`
+// when it is given, synchronously; it is not retained.
 extern "C" int lf_raw_unpack(void *handle, uint32_t unpacker,
                               LfCancel cancel, void *cancel_context,
+                              LfExecutor executor, void *executor_context,
                               LfMetadata *meta, char *err, size_t err_len) noexcept {
   if (!handle || !meta) { error(err, err_len, "invalid unpack arguments"); return LF_STATUS_INVALID_INPUT; }
   std::memset(meta, 0, sizeof(*meta));
@@ -473,7 +482,8 @@ extern "C" int lf_raw_unpack(void *handle, uint32_t unpacker,
       ProgressScope scope(h->decoder, cancel, cancel_context);
       ++unpack_calls;
       const int code = replaceable
-          ? h->decoder.unpack_with_rawspeed(*replaceable, h->bytes, h->length, cancel, cancel_context)
+          ? h->decoder.unpack_with_rawspeed(*replaceable, h->bytes, h->length, cancel, cancel_context,
+                                            executor, executor_context)
           : h->decoder.unpack();
       if (code != LIBRAW_SUCCESS) {
         if (h->decoder.rawspeed_status() != LF_STATUS_OK) {

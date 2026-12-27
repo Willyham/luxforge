@@ -1,0 +1,97 @@
+--- a/src/librawspeed/decompressors/FujiDecompressor.cpp
++++ b/src/librawspeed/decompressors/FujiDecompressor.cpp
+@@ -24,6 +24,7 @@
+ #include "rawspeedconfig.h"
+ #include "decompressors/FujiDecompressor.h"
+ #include "MemorySanitizer.h"
++#include "luxforge_parallel.h"
+ #include "adt/Array1DRef.h"
+ #include "adt/Array2DRef.h"
+ #include "adt/Casts.h"
+@@ -48,6 +49,7 @@
+ #include <cstdint>
+ #include <cstdlib>
+ #include <cstring>
++#include <exception>
+ #include <string>
+ #include <utility>
+ #include <vector>
+@@ -786,7 +788,7 @@
+ 
+   const fuji_compressed_params common_info;
+ 
+-  void decompressThread() const noexcept;
++  void decompressStrip(int block) const;
+ 
+ public:
+   FujiDecompressorImpl(RawImage mRaw,
+@@ -802,35 +804,48 @@
+     : mRaw(std::move(mRaw_)), strips(strips_), header(h_), common_info(header) {
+ }
+ 
+-void FujiDecompressorImpl::decompressThread() const noexcept {
++// Each strip decodes with line and gradient state of its own, so its samples do
++// not depend on which strips ran before it or beside it.
++void FujiDecompressorImpl::decompressStrip(int block) const {
+   fuji_compressed_block block_info(mRaw->getU16DataAsUncroppedArray2DRef(),
+                                    header, common_info);
++  FujiStrip strip(header, block, strips(block));
++  block_info.reset();
++  block_info.pump = BitStreamerMSB(strip.input);
++  block_info.fuji_decode_strip(strip);
++}
+ 
+-#ifdef HAVE_OPENMP
+-#pragma omp for schedule(static)
+-#endif
+-  for (int block = 0; block < header.blocks_in_row; ++block) {
++void FujiDecompressorImpl::decompress() {
++  // One slot per strip, written only by that strip's job, so no lock is needed
++  // and the errors are recorded in strip order whatever order the jobs ran in.
++  struct Job final {
++    const FujiDecompressorImpl& self;
++    std::vector<std::exception_ptr> errors;
++  } job{*this, std::vector<std::exception_ptr>(header.blocks_in_row)};
++
++  const bool finished = luxforge::parallel_for(
++      job.errors.size(),
++      [](void* context, size_t block) {
++        auto& j = *static_cast<Job*>(context);
++        try {
++          j.self.decompressStrip(static_cast<int>(block));
++        } catch (...) {
++          j.errors[block] = std::current_exception();
++        }
++      },
++      &job);
++  if (!finished)
++    ThrowRDE("The strip executor stopped early");
++
++  for (const std::exception_ptr& error : job.errors) {
++    if (!error)
++      continue;
+     try {
+-      FujiStrip strip(header, block, strips(block));
+-      block_info.reset();
+-      block_info.pump = BitStreamerMSB(strip.input);
+-      block_info.fuji_decode_strip(strip);
++      std::rethrow_exception(error);
+     } catch (const RawspeedException& err) {
+-      // Propagate the exception out of OpenMP magic.
+       mRaw->setError(err.what());
+-    } catch (...) {
+-      // We should not get any other exception type here.
+-      __builtin_unreachable();
+     }
+   }
+-}
+-
+-void FujiDecompressorImpl::decompress() {
+-#ifdef HAVE_OPENMP
+-#pragma omp parallel default(none)                                             \
+-    num_threads(rawspeed_get_number_of_processor_cores())
+-#endif
+-  decompressThread();
+ 
+   std::string firstErr;
+   if (mRaw->isTooManyErrors(1, &firstErr)) {

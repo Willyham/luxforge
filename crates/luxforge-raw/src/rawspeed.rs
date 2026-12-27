@@ -125,7 +125,9 @@ pub(crate) mod test_hooks {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NativeHandle, NativeUnpacker, RawMetadata, RawSource, native_result};
+    use crate::{
+        NativeHandle, NativeUnpacker, RawMetadata, RawSource, native_result, native_tiles,
+    };
     use sha2::{Digest, Sha256};
     use std::{
         ffi::c_void,
@@ -135,6 +137,140 @@ mod tests {
     unsafe extern "C" {
         fn lf_raw_curve(handle: *mut c_void, dest: *mut u16, length: usize) -> c_int;
         fn lf_rawspeed_log_probe() -> c_int;
+        fn lf_rawspeed_fuji_probe(
+            bytes: *const u8,
+            byte_length: usize,
+            dest: *mut u16,
+            width: u32,
+            height: u32,
+            xtrans: c_int,
+            executor: Option<native_tiles::TileExecutor>,
+            executor_context: *mut c_void,
+            err: *mut c_char,
+            err_len: usize,
+        ) -> c_int;
+    }
+
+    /// A compressed Fujifilm sensor block: the header, then one strip of pseudorandom code words
+    /// per 768 columns, `strip_bytes` each. Setting three bits in four keeps the runs of zeros
+    /// that code large differences short, so a strip that is long enough decodes in full.
+    fn fuji_block(width: u16, height: u16, xtrans: bool, strip_bytes: &[usize]) -> Vec<u8> {
+        let strips = width.div_ceil(768);
+        assert_eq!(strip_bytes.len(), usize::from(strips));
+        let mut block = vec![0x49, 0x53, 1, if xtrans { 16 } else { 0 }, 14];
+        for value in [height, strips * 768, width, 768] {
+            block.extend(value.to_be_bytes());
+        }
+        block.push(strips as u8);
+        block.extend((height / 6).to_be_bytes());
+        for &bytes in strip_bytes {
+            block.extend((bytes as u32).to_be_bytes());
+        }
+        block.resize(block.len().next_multiple_of(16), 0);
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state >> 24) as u8
+        };
+        block.extend((0..strip_bytes.iter().sum::<usize>()).map(|_| next() | next()));
+        block
+    }
+
+    /// Decode a [`fuji_block`] on `executor`, or serially on this thread without one.
+    fn fuji_probe(
+        block: &[u8],
+        (width, height, xtrans): (u16, u16, bool),
+        executor: Option<&mut native_tiles::ExecutorContext<'_>>,
+    ) -> (Result<(), RawError>, Vec<u16>) {
+        let mut mosaic = vec![0u16; usize::from(width) * usize::from(height)];
+        let mut error = [0 as c_char; 256];
+        let run = executor
+            .is_some()
+            .then_some(native_tiles::execute as native_tiles::TileExecutor);
+        let context = executor.map_or(std::ptr::null_mut(), |context| {
+            (context as *mut native_tiles::ExecutorContext<'_>).cast()
+        });
+        // SAFETY: every pointer is to a live local or borrow, `mosaic` holds width x height
+        // samples, and the synchronous call joins every job before it returns.
+        let code = unsafe {
+            lf_rawspeed_fuji_probe(
+                block.as_ptr(),
+                block.len(),
+                mosaic.as_mut_ptr(),
+                width.into(),
+                height.into(),
+                xtrans.into(),
+                run,
+                context,
+                error.as_mut_ptr(),
+                error.len(),
+            )
+        };
+        (native_result(code, &error), mosaic)
+    }
+
+    /// Fujifilm strips decoded on the pool give the serial decode's samples at every width, for
+    /// X-Trans and Bayer. A strip that ends early fails the decode with the first strip's error,
+    /// whichever strip finished first, and leaves its neighbours' samples as the serial decode
+    /// does.
+    #[test]
+    fn fuji_strips_on_the_pool_match_the_serial_decode() {
+        let cancel = AtomicBool::new(false);
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(6)
+            .build()
+            .unwrap();
+        // Six strips, the last 24 columns wide.
+        let (width, height) = (5 * 768 + 24, 48);
+        let whole = 768 * 48 * 2;
+        for xtrans in [true, false] {
+            for short in [false, true] {
+                let mut strips = [whole; 6];
+                if short {
+                    (strips[1], strips[4]) = (4096, 1024);
+                }
+                let shape = (width, height, xtrans);
+                let block = fuji_block(width, height, xtrans, &strips);
+                let (serial, expected) = fuji_probe(&block, shape, None);
+                assert_eq!(serial.is_err(), short, "{serial:?}");
+                // The last row was decoded, except in a strip that ended early.
+                for (strip, row) in expected[expected.len() - usize::from(width)..]
+                    .chunks(768)
+                    .enumerate()
+                {
+                    let distinct: std::collections::BTreeSet<_> = row.iter().collect();
+                    println!("{shape:?} strip {strip}: {} values", distinct.len());
+                    assert_eq!(distinct.len() > 8, !(short && [1, 4].contains(&strip)));
+                }
+                for worker_limit in [1, 2, 4, 0] {
+                    let mut executor = native_tiles::ExecutorContext {
+                        cancel: &cancel,
+                        worker_limit,
+                        most_lanes: native_tiles::UNPACK_LANES,
+                    };
+                    let (result, mosaic) =
+                        pool.install(|| fuji_probe(&block, shape, Some(&mut executor)));
+                    assert_eq!(result, serial, "{shape:?} at {worker_limit}");
+                    assert!(mosaic == expected, "{shape:?} at {worker_limit}");
+                }
+            }
+        }
+    }
+
+    /// Cancellation seen between strips ends the decode as cancelled, not as a RawSpeed failure.
+    #[test]
+    fn a_cancelled_fuji_decode_is_reported_as_cancelled() {
+        let cancel = AtomicBool::new(true);
+        let mut executor = native_tiles::ExecutorContext {
+            cancel: &cancel,
+            worker_limit: 0,
+            most_lanes: native_tiles::UNPACK_LANES,
+        };
+        let block = fuji_block(1536, 12, true, &[1536 * 12; 2]);
+        let (result, _) = fuji_probe(&block, (1536, 12, true), Some(&mut executor));
+        assert_eq!(result, Err(RawError::Cancelled));
     }
 
     /// The build leaves out upstream's `common/Common.cpp` because it defines only `writeLog`,

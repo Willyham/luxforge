@@ -43,7 +43,7 @@ These are not routed at all:
 
 About a third of popular-camera files would open 130–550 ms faster. CR3 and Sony ARW, together about 60%, gain nothing.
 
-With OpenMP, RawSpeed alone decodes Fujifilm compressed in about 68 ms, ARW in about 17 ms and Panasonic 2–3× faster again. Luxforge does not use OpenMP, and the hybrid has no Rayon executor for RawSpeed's parallel regions.
+With OpenMP, RawSpeed alone decodes Fujifilm compressed in about 68 ms, ARW in about 17 ms and Panasonic 2–3× faster again. Luxforge does not use OpenMP; it runs the Fujifilm strips on its own Rayon pool ([threading](../design/rawspeed-unpack.md#constraints-and-consequences)) and the other formats serially.
 
 ## How the pixels must be taken
 

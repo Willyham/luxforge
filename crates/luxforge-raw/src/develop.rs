@@ -259,6 +259,7 @@ pub(crate) fn develop_with(
     let mut executor_context = native_tiles::ExecutorContext {
         cancel,
         worker_limit,
+        most_lanes: native_tiles::MAX_LANES,
     };
     let executor = executor.then_some((
         native_tiles::execute as native_tiles::TileExecutor,

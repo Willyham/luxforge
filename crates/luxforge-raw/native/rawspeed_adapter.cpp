@@ -4,7 +4,11 @@
 // RawSpeed's camera data is the cameras.xml embedded at build time, parsed once
 // per process.
 #include "RawSpeed-API.h"
+#include "common/BayerPhase.h"
+#include "common/XTransPhase.h"
 #include "decoders/RawDecoderException.h"
+#include "decompressors/FujiDecompressor.h"
+#include "luxforge_parallel.h"
 #include "native_limits.h"
 #include <pugixml.hpp>
 #include <atomic>
@@ -23,6 +27,9 @@
 
 extern "C" {
 typedef int (*LfCancel)(void *);
+// Rust's native_tiles executor: 0 when every job ran, 2 when cancelled between
+// jobs, anything else on failure.
+typedef int (*LfExecutor)(void *context, size_t jobs, LfWorker worker, void *worker_context);
 // What RawSpeed decoded, reported whether or not it matched the caller's
 // expectation. Rust's RawSpeedImage has the same layout.
 struct LfRawSpeedImage {
@@ -105,6 +112,41 @@ const rawspeed::CameraMetaData &camera_metadata() {
   return *camera_data;
 }
 
+// The executor of the decode running on this thread, for luxforge::parallel_for.
+// A pool thread waiting on its own jobs may run another decode, so each scope
+// puts back the one it found.
+class ExecutorScope {
+public:
+  ExecutorScope(LfExecutor run, void *context) noexcept
+      : run_(run), context_(context), outer_(current) {
+    current = this;
+  }
+  ~ExecutorScope() { current = outer_; }
+  ExecutorScope(const ExecutorScope &) = delete;
+  ExecutorScope &operator=(const ExecutorScope &) = delete;
+
+  static bool parallel_for(size_t jobs, LfWorker worker, void *context) noexcept {
+    ExecutorScope *scope = current;
+    if (!scope || !scope->run_) {
+      for (size_t job = 0; job < jobs; ++job) worker(context, job);
+      return true;
+    }
+    const int status = scope->run_(scope->context_, jobs, worker, context);
+    if (status == 2) scope->cancelled_ = true;
+    return status == 0;
+  }
+  // Whether the executor stopped a job set because the decode was cancelled.
+  bool cancelled() const noexcept { return cancelled_; }
+
+private:
+  LfExecutor run_;
+  void *context_;
+  ExecutorScope *outer_;
+  bool cancelled_ = false;
+  static thread_local ExecutorScope *current;
+};
+thread_local ExecutorScope *ExecutorScope::current = nullptr;
+
 void error(char *dst, size_t len, const char *message) noexcept {
   if (!dst || !len) return;
   std::strncpy(dst, message, len - 1);
@@ -123,14 +165,15 @@ thread_local bool fail_next_decode = false;
 // RawSpeed returns uncorrected values (no linearization curve), uncropped, with
 // no bad-pixel interpolation and no stage-1 DNG opcodes, and refuses unknown
 // cameras. Cancellation is checked immediately before and immediately after
-// decodeRaw, which cannot be interrupted; a cancelled or failed decode writes
-// nothing to `dest`. `image` always receives what RawSpeed produced, so a
+// decodeRaw, and by `executor` between the jobs of a decoder that has them
+// (Fujifilm's strips, which run in order on this thread without one); nothing
+// else interrupts it. A cancelled or failed decode writes nothing to `dest`. `image` always receives what RawSpeed produced, so a
 // mismatch can be reported, and RawSpeed's image is released before this
 // returns.
 int decode_into(const uint8_t *bytes, size_t byte_length, uint16_t *dest, size_t stride,
                 uint32_t width, uint32_t height, const uint16_t *map, LfCancel cancel,
-                void *cancel_context, LfRawSpeedImage *image, char *err,
-                size_t err_len) noexcept {
+                void *cancel_context, LfExecutor executor, void *executor_context,
+                LfRawSpeedImage *image, char *err, size_t err_len) noexcept {
   if (!bytes || !byte_length || !dest || !image || byte_length > LF_MAX_SOURCE_BYTES ||
       byte_length > size_t(std::numeric_limits<int32_t>::max())) {
     error(err, err_len, "invalid or oversized RAW input");
@@ -142,6 +185,7 @@ int decode_into(const uint8_t *bytes, size_t byte_length, uint16_t *dest, size_t
     error(err, err_len, "RawSpeed mosaic size is outside the adapter limits or the buffer");
     return LF_STATUS_GEOMETRY;
   }
+  const ExecutorScope scope(executor, executor_context);
   try {
     const rawspeed::CameraMetaData &meta = camera_metadata();
     const rawspeed::Buffer buffer(bytes, static_cast<rawspeed::Buffer::size_type>(byte_length));
@@ -204,6 +248,10 @@ int decode_into(const uint8_t *bytes, size_t byte_length, uint16_t *dest, size_t
     error(err, err_len, "RawSpeed allocation failed");
     return LF_STATUS_ALLOCATION;
   } catch (const std::exception &e) {
+    if (scope.cancelled()) {
+      error(err, err_len, "cancelled");
+      return LF_STATUS_CANCELLED;
+    }
     error(err, err_len, e.what());
     return LF_STATUS_FAILED;
   } catch (...) {
@@ -212,6 +260,10 @@ int decode_into(const uint8_t *bytes, size_t byte_length, uint16_t *dest, size_t
   }
 }
 } // namespace
+
+bool luxforge::parallel_for(size_t jobs, LfWorker worker, void *context) noexcept {
+  return ExecutorScope::parallel_for(jobs, worker, context);
+}
 
 // Parse the embedded camera data if no call has yet, and report how many
 // camera entries it holds and how many times this process has parsed it.
@@ -252,7 +304,7 @@ extern "C" int lf_rawspeed_decode(const uint8_t *bytes, size_t byte_length, uint
     return LF_STATUS_GEOMETRY;
   }
   return decode_into(bytes, byte_length, dest, width, width, height, nullptr, nullptr, nullptr,
-                     image, err, err_len);
+                     nullptr, nullptr, image, err, err_len);
 }
 
 // The LibRaw adapter's substitute for a replaceable LibRaw decoder: decode with
@@ -262,9 +314,59 @@ extern "C" int lf_rawspeed_decode(const uint8_t *bytes, size_t byte_length, uint
 extern "C" int lf_rawspeed_unpack(const uint8_t *bytes, size_t byte_length, uint16_t *dest,
                                   size_t stride, uint32_t width, uint32_t height,
                                   const uint16_t *map, LfCancel cancel, void *cancel_context,
+                                  LfExecutor executor, void *executor_context,
                                   LfRawSpeedImage *image, char *err, size_t err_len) noexcept {
   return decode_into(bytes, byte_length, dest, stride, width, height, map, cancel,
-                     cancel_context, image, err, err_len);
+                     cancel_context, executor, executor_context, image, err, err_len);
+}
+
+// Test access to the compressed Fujifilm decoder alone: decode `bytes`, a
+// compressed RAF sensor block from its 16-byte header on, into `dest` of exactly
+// width x height samples, X-Trans when `xtrans` and RGGB Bayer when not. A strip
+// that fails keeps what it decoded, so `dest` is written on failure too.
+extern "C" int lf_rawspeed_fuji_probe(const uint8_t *bytes, size_t byte_length, uint16_t *dest,
+                                      uint32_t width, uint32_t height, int xtrans,
+                                      LfExecutor executor, void *executor_context, char *err,
+                                      size_t err_len) noexcept {
+  const ExecutorScope scope(executor, executor_context);
+  try {
+    const rawspeed::iPoint2D size(static_cast<int>(width), static_cast<int>(height));
+    rawspeed::RawImage raw = rawspeed::RawImage::create(size, rawspeed::RawImageType::UINT16, 1);
+    const rawspeed::iPoint2D period = xtrans ? rawspeed::iPoint2D(6, 6) : rawspeed::iPoint2D(2, 2);
+    raw->cfa.setSize(period);
+    const auto pattern = [&](int x, int y) {
+      return xtrans ? rawspeed::getAsCFAColors(rawspeed::XTransPhase(0, 0))[size_t(y * 6 + x)]
+                    : rawspeed::getAsCFAColors(rawspeed::BayerPhase::RGGB)[size_t(y * 2 + x)];
+    };
+    for (int y = 0; y < period.y; ++y)
+      for (int x = 0; x < period.x; ++x)
+        raw->cfa.setColorAt(rawspeed::iPoint2D(x, y), pattern(x, y));
+    const rawspeed::Buffer buffer(bytes, static_cast<rawspeed::Buffer::size_type>(byte_length));
+    const rawspeed::FujiDecompressor decoder(
+        raw, rawspeed::ByteStream(rawspeed::DataBuffer(buffer, rawspeed::Endianness::big)));
+    // RawSpeed's image starts uninitialized, and a strip that ends early leaves some of it so.
+    const rawspeed::Array2DRef<uint16_t> samples = raw->getU16DataAsUncroppedArray2DRef();
+    for (uint32_t row = 0; row < height; ++row)
+      std::memset(&samples(int(row), 0), 0, size_t(width) * 2);
+    const auto publish = [&] {
+      for (uint32_t row = 0; row < height; ++row)
+        std::memcpy(dest + size_t(row) * width, &samples(int(row), 0), size_t(width) * 2);
+    };
+    try {
+      decoder.decompress();
+    } catch (...) {
+      publish();
+      throw;
+    }
+    publish();
+    return LF_STATUS_OK;
+  } catch (const std::exception &e) {
+    error(err, err_len, scope.cancelled() ? "cancelled" : e.what());
+    return scope.cancelled() ? LF_STATUS_CANCELLED : LF_STATUS_FAILED;
+  } catch (...) {
+    error(err, err_len, "unknown RawSpeed failure");
+    return LF_STATUS_FAILED;
+  }
 }
 
 // Test observability for this thread: decodeRaw calls started, and a request

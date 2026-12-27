@@ -507,6 +507,7 @@ fn main() {
     println!("cargo:rerun-if-changed=patches/librtprocess-mosaic.patch");
     println!("cargo:rerun-if-changed=patches/libraw-arw6.patch");
     println!("cargo:rerun-if-changed=patches/sony_arw6.cpp");
+    println!("cargo:rerun-if-changed=patches/rawspeed-fuji-strips.patch");
     println!("cargo:rerun-if-changed=native/rawspeed_adapter.cpp");
     println!("cargo:rerun-if-changed=native/rawspeed");
     println!("cargo:rerun-if-changed={RAWSPEED}");
@@ -520,8 +521,12 @@ const PUGIXML: &str = "vendor/pugixml-1.16";
 /// The preprocessor settings every translation unit that includes a RawSpeed or pugixml header
 /// shares, so the vendored library and the adapter agree on every class layout and inline body.
 /// RawSpeed's own configuration is the hand-written `native/rawspeed/rawspeedconfig.h`.
-fn rawspeed_settings(build: &mut cc::Build, manifest: &Path, vendored_include: bool) {
-    let rawspeed = manifest.join(RAWSPEED);
+fn rawspeed_settings(
+    build: &mut cc::Build,
+    manifest: &Path,
+    rawspeed: &Path,
+    vendored_include: bool,
+) {
     let includes = [
         manifest.join("native/rawspeed"),
         rawspeed.join("src/librawspeed"),
@@ -555,8 +560,9 @@ fn rawspeed_settings(build: &mut cc::Build, manifest: &Path, vendored_include: b
 }
 
 /// Build RawSpeed with its pugixml, and the crate's RawSpeed adapter, as two static libraries.
-/// RawSpeed is C++20, generic-CPU (no `-march`), serial (no OpenMP) and has no zlib or libjpeg;
-/// no source file is patched. The adapter links first so its references resolve into RawSpeed.
+/// RawSpeed is C++20, generic-CPU (no `-march`), built without OpenMP and has no zlib or libjpeg;
+/// the staged copy carries the Fujifilm strip patch, whose jobs run on the caller's executor. The
+/// adapter links first so its references resolve into RawSpeed.
 fn rawspeed(manifest: &Path, out: &Path) {
     let xml = fs::read(manifest.join(RAWSPEED).join("data/cameras.xml")).expect("read cameras.xml");
     assert!(!xml.is_empty(), "bundled cameras.xml is empty");
@@ -570,8 +576,19 @@ fn rawspeed(manifest: &Path, out: &Path) {
     }
     fs::write(out.join("rawspeed_cameras_xml.inc"), embedded).expect("write embedded cameras.xml");
 
+    let staged = out.join("rawspeed-c835b05a");
+    if staged.exists() {
+        fs::remove_dir_all(&staged).expect("remove staged RawSpeed");
+    }
+    copy_tree(&manifest.join(RAWSPEED).join("src"), &staged.join("src"));
+    apply_patch(
+        &staged,
+        include_str!("patches/rawspeed-fuji-strips.patch"),
+        &["src/librawspeed/decompressors/FujiDecompressor.cpp"],
+    );
+
     let mut adapter = cc::Build::new();
-    rawspeed_settings(&mut adapter, manifest, true);
+    rawspeed_settings(&mut adapter, manifest, &staged, true);
     adapter
         .warnings(true)
         .include(out)
@@ -579,14 +596,14 @@ fn rawspeed(manifest: &Path, out: &Path) {
     adapter.compile("luxforge_rawspeed_adapter");
 
     let mut library = cc::Build::new();
-    rawspeed_settings(&mut library, manifest, false);
+    rawspeed_settings(&mut library, manifest, &staged, false);
     // Upstream builds with its own warning set; its warnings are not Luxforge's to fix here.
     library.warnings(false);
     // `common/Common.cpp` defines only `rawspeed::writeLog`, which prints to standard output; the
     // adapter defines its own, which prints to standard error.
     add_cpp_tree(
         &mut library,
-        &manifest.join(RAWSPEED).join("src/librawspeed"),
+        &staged.join("src/librawspeed"),
         "cpp",
         &["common/Common.cpp"],
     );

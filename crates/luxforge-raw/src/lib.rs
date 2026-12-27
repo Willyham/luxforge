@@ -505,6 +505,8 @@ unsafe extern "C" {
         unpacker: u32,
         cancel: CancelCallback,
         cancel_context: *mut c_void,
+        executor: Option<native_tiles::TileExecutor>,
+        executor_context: *mut c_void,
         meta: *mut NativeMetadata,
         err: *mut c_char,
         err_len: usize,
@@ -626,23 +628,31 @@ impl<'a> NativeHandle<'a> {
         Self::open_with(bytes, cancelled, token(cancel))
     }
 
-    /// Unpack once with `unpacker`, returning the complete metadata.
-    fn unpack_with(
+    /// Unpack once with `unpacker`, returning the complete metadata. RawSpeed's independent
+    /// jobs, a compressed Fujifilm frame's strips, run on the shared pool.
+    fn unpack(
         &mut self,
-        unpacker: u32,
-        cancel: CancelCallback,
-        context: *mut c_void,
+        unpacker: NativeUnpacker,
+        cancel: &AtomicBool,
     ) -> Result<Box<NativeMetadata>, RawError> {
+        let mut executor = native_tiles::ExecutorContext {
+            cancel,
+            worker_limit: 0,
+            most_lanes: native_tiles::UNPACK_LANES,
+        };
         let mut native = Box::new(RawSource::blank_native());
         let mut error = [0 as c_char; 256];
         // SAFETY: the guard owns the live handle and its borrowed bytes; metadata and error are
-        // writable for the synchronous call, and the context lives for the call.
+        // writable for the synchronous call, and both contexts live for the call, which joins
+        // every executor job before it returns.
         let code = unsafe {
             lf_raw_unpack(
                 self.handle,
-                unpacker,
-                cancel,
-                context,
+                unpacker as u32,
+                cancelled,
+                token(cancel),
+                Some(native_tiles::execute),
+                (&mut executor as *mut native_tiles::ExecutorContext<'_>).cast(),
                 &mut *native,
                 error.as_mut_ptr(),
                 error.len(),
@@ -650,14 +660,6 @@ impl<'a> NativeHandle<'a> {
         };
         native_result(code, &error)?;
         Ok(native)
-    }
-
-    fn unpack(
-        &mut self,
-        unpacker: NativeUnpacker,
-        cancel: &AtomicBool,
-    ) -> Result<Box<NativeMetadata>, RawError> {
-        self.unpack_with(unpacker as u32, cancelled, token(cancel))
     }
 
     /// Copy the unpacked mosaic, `samples.len()` values, without row padding.
@@ -1560,6 +1562,7 @@ mod tests {
             inner: native_tiles::ExecutorContext {
                 cancel,
                 worker_limit,
+                most_lanes: native_tiles::MAX_LANES,
             },
             caller: std::thread::current().id(),
             last_jobs: std::sync::Mutex::new(Vec::new()),
@@ -3737,6 +3740,8 @@ mod tests {
                 unpacker,
                 cancel,
                 context,
+                None,
+                std::ptr::null_mut(),
                 &mut *native,
                 error.as_mut_ptr(),
                 error.len(),
