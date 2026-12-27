@@ -32,9 +32,11 @@ pub struct DeviceKey(pub DeviceId);
 
 impl DeviceKey {
     pub fn parse(text: &str) -> Result<Self, crate::Error> {
-        DeviceId::from_hex(text)
-            .map(Self)
-            .ok_or_else(|| crate::Error::validation(format!("invalid device id {text}")))
+        DeviceId::from_hex(text).map(Self).ok_or_else(|| {
+            crate::Error::validation(format!(
+                "device id {text} is not 32 lowercase hexadecimal digits"
+            ))
+        })
     }
 
     pub fn to_hex(self) -> String {
