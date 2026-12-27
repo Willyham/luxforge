@@ -46,9 +46,9 @@ fn layered(effects: &[&str], payloads: &[Value], masks: &[Mask]) -> Recipe {
 /// links, the Basic layer's colour link and four spatial ones taking their scratch planes from one
 /// pool. Drags of every layer in turn, 22 ticks after the first, each one value a tick, change one
 /// link's words: the links before it run nothing, it runs the passes its words change, and every
-/// link after it, whose input moved, all of its own. A Texture drag runs 5 of its link's 20
-/// passes and a Clarity drag none, as one link alone does. A Dehaze drag runs all 20 when a later
-/// masked layer, which holds Dehaze's planes too, wrote that link's scratch since, and 19, as
+/// link after it, whose input moved, all of its own. A Texture drag runs 5 of its link's 21
+/// passes and a Clarity drag none, as one link alone does. A Dehaze drag runs all 21 when a later
+/// masked layer, which holds Dehaze's planes too, wrote that link's scratch since, and 20, as
 /// alone, for the third masked layer, after which only the global layer runs: it holds no Dehaze
 /// plane, so the textures of Dehaze's own classes are still the third layer's. Every tick's frame
 /// is the whole evaluation's, bit for bit, both reading one light, and so it is with the poison
@@ -98,27 +98,27 @@ fn gpu_presence_chained_masked_layers_dragged_in_turn_draw_what_a_whole_evaluati
     // crossing zero, which would change the plan's shape. Then each link's passes: the colour
     // link's none, then each Presence link's.
     let drags: [(usize, &str, f64, [u64; 5]); 22] = [
-        (1, "texture", 45.0, [0, 5, 20, 20, 13]),
-        (1, "texture", 50.0, [0, 5, 20, 20, 13]),
-        (2, "clarity", 40.0, [0, 0, 0, 20, 13]),
-        (2, "clarity", 30.0, [0, 0, 0, 20, 13]),
-        (3, "dehaze", -15.0, [0, 0, 0, 19, 13]),
-        (3, "dehaze", -5.0, [0, 0, 0, 19, 13]),
+        (1, "texture", 45.0, [0, 5, 21, 21, 14]),
+        (1, "texture", 50.0, [0, 5, 21, 21, 14]),
+        (2, "clarity", 40.0, [0, 0, 0, 21, 14]),
+        (2, "clarity", 30.0, [0, 0, 0, 21, 14]),
+        (3, "dehaze", -15.0, [0, 0, 0, 20, 14]),
+        (3, "dehaze", -5.0, [0, 0, 0, 20, 14]),
         (4, "texture", 35.0, [0, 0, 0, 0, 5]),
         (4, "texture", 45.0, [0, 0, 0, 0, 5]),
-        (0, "exposure", 0.6, [0, 20, 20, 20, 13]),
-        (0, "exposure", 0.8, [0, 20, 20, 20, 13]),
-        (1, "dehaze", 30.0, [0, 20, 20, 20, 13]),
-        (1, "dehaze", 40.0, [0, 20, 20, 20, 13]),
-        (3, "texture", 40.0, [0, 0, 0, 5, 13]),
-        (2, "dehaze", 45.0, [0, 0, 20, 20, 13]),
+        (0, "exposure", 0.6, [0, 21, 21, 21, 14]),
+        (0, "exposure", 0.8, [0, 21, 21, 21, 14]),
+        (1, "dehaze", 30.0, [0, 21, 21, 21, 14]),
+        (1, "dehaze", 40.0, [0, 21, 21, 21, 14]),
+        (3, "texture", 40.0, [0, 0, 0, 5, 14]),
+        (2, "dehaze", 45.0, [0, 0, 21, 21, 14]),
         (4, "clarity", 10.0, [0, 0, 0, 0, 0]),
         (4, "clarity", 5.0, [0, 0, 0, 0, 0]),
-        (1, "clarity", 10.0, [0, 0, 20, 20, 13]),
-        (2, "texture", -10.0, [0, 0, 5, 20, 13]),
-        (3, "clarity", -35.0, [0, 0, 0, 0, 13]),
-        (0, "exposure", 0.2, [0, 20, 20, 20, 13]),
-        (1, "texture", 20.0, [0, 5, 20, 20, 13]),
+        (1, "clarity", 10.0, [0, 0, 21, 21, 14]),
+        (2, "texture", -10.0, [0, 0, 5, 21, 14]),
+        (3, "clarity", -35.0, [0, 0, 0, 0, 14]),
+        (0, "exposure", 0.2, [0, 21, 21, 21, 14]),
+        (1, "texture", 20.0, [0, 5, 21, 21, 14]),
         (4, "texture", 30.0, [0, 0, 0, 0, 5]),
     ];
     let mut plans = vec![planned(&payloads)];
@@ -147,7 +147,7 @@ fn gpu_presence_chained_masked_layers_dragged_in_turn_draw_what_a_whole_evaluati
     }
     assert_eq!(
         passes[0],
-        [0, 20, 20, 20, 13],
+        [0, 21, 21, 21, 14],
         "the first tick runs every pass"
     );
     for (number, (_, _, _, wanted)) in drags.iter().enumerate() {
@@ -158,7 +158,7 @@ fn gpu_presence_chained_masked_layers_dragged_in_turn_draw_what_a_whole_evaluati
 /// The one pass count sharing the scratch moves: a Dehaze drag of the first of two masked Presence
 /// layers of every field, each through a radial of its own, on a tick after the second has run.
 /// The second link wrote every pool texture the first takes its scratch from, so the first runs
-/// all 20 of its passes, where alone, its scratch its own, it runs 19; the second runs all 20, its
+/// all 21 of its passes, where alone, its scratch its own, it runs 20; the second runs all 21, its
 /// input moved. Each light its light link's, computed from the whole stage; every frame the whole
 /// evaluation's, bit for bit, and so with the poison on.
 #[test]
@@ -216,13 +216,13 @@ fn gpu_presence_a_dehaze_drag_after_another_link_ran_reruns_what_that_link_wrote
             "one layer",
             vec![start.clone()],
             vec![dragged.clone()],
-            vec![19],
+            vec![20],
         ),
         (
             "two layers",
             vec![start.clone(), start.clone()],
             vec![dragged.clone(), start.clone()],
-            vec![20, 20],
+            vec![21, 21],
         ),
     ] {
         let ticks = vec![(planned(&before), None), (planned(&after), None)];
@@ -241,7 +241,7 @@ fn gpu_presence_a_dehaze_drag_after_another_link_ran_reruns_what_that_link_wrote
         );
         assert_eq!(
             passes[0],
-            vec![20; wanted.len()],
+            vec![21; wanted.len()],
             "{layers}: every pass first"
         );
         assert_eq!(passes[1], wanted, "{layers}");

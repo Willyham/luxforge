@@ -170,11 +170,11 @@ fn gpu_presence_after_detail_reruns_only_the_passes_a_tick_changes() {
         (
             "Detail",
             moved(0, json!({"sharpening": 70, "luminance": 20})),
-            17,
+            18,
         ),
-        ("the colour between", moved(1, json!({"exposure": 0.6})), 13),
+        ("the colour between", moved(1, json!({"exposure": 0.6})), 14),
     ];
-    assert_eq!(passes, [14, 13], "Detail's passes, then Presence's");
+    assert_eq!(passes, [14, 14], "Detail's passes, then Presence's");
     for (drag, stack, wanted) in drags {
         let (then, _, _) = plan_of(&stack);
         let (after, ran) = qualifier
