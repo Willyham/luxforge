@@ -21,9 +21,7 @@
 //! - `lf_store(at: vec2<i32>, value: vec4<f32>)`, which writes the pass's output plane.
 //!
 //! A **kernel**, `fn <kernel>(at: vec2<i32>, words: u32, block: u32)`, runs in a pass: once for
-//! every `span` texels of its output plane for [`PassShape::Texels`], `at` the first of them, once
-//! for every texel in aligned 8 × 8 workgroups that may share a neighbourhood for
-//! [`PassShape::Tile`], or on
+//! every `span` texels of its output plane for [`PassShape::Texels`], `at` the first of them, or on
 //! each of the 256 lanes of one workgroup for [`PassShape::Workgroup`], `at` the lane as
 //! `(lane, 0)`. It reads the pass's inputs as slots `0..` of `lf_plane`. An **apply**,
 //! `fn <apply>(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32>`,
@@ -1270,15 +1268,6 @@ pub fn pass_module(
             PARAM_SPAN + 1,
             PARAM_ORIGIN + 1
         )),
-        // Every lane reaches the kernel's barrier; `lf_store` writes only the pass's rectangle.
-        PassShape::Tile => source.push_str(&format!(
-            "\n@compute @workgroup_size({GROUP_SIDE}, {GROUP_SIDE})\n\
-             fn lf_pass(@builtin(global_invocation_id) id: vec3<u32>) {{\n    \
-             let corner = vec2<i32>(i32(lf_param({PARAM_ORIGIN}u)), i32(lf_param({}u)));\n    \
-             let at = corner + vec2<i32>(id.xy);\n    \
-             {call}\n}}\n",
-            PARAM_ORIGIN + 1
-        )),
         PassShape::Workgroup => source.push_str(&format!(
             "\n@compute @workgroup_size({WORKGROUP_LANES})\n\
              fn lf_pass(@builtin(local_invocation_index) lane: u32) {{\n    \
@@ -1306,7 +1295,7 @@ pub fn parameters(steps: &[GpuStep], places: &[Place]) -> Vec<u32> {
             slice[PARAM_WORDS] = mask_words + pass.words;
             let [x, y] = match pass.shape {
                 PassShape::Texels { span } => span,
-                PassShape::Tile | PassShape::Workgroup => [1, 1],
+                PassShape::Workgroup => [1, 1],
             };
             slice[PARAM_SPAN] = x;
             slice[PARAM_SPAN + 1] = y;
@@ -2700,20 +2689,7 @@ impl Groups {
                             ],
                         }
                     }
-                    PassShape::Tile if !covered.is_empty() => {
-                        let x0 = covered.x0 / GROUP_SIDE * GROUP_SIDE;
-                        let y0 = covered.y0 / GROUP_SIDE * GROUP_SIDE;
-                        Place {
-                            origin: [x0, y0],
-                            limit: covered,
-                            dispatch: [
-                                (covered.x1 - x0).div_ceil(GROUP_SIDE),
-                                (covered.y1 - y0).div_ceil(GROUP_SIDE),
-                                1,
-                            ],
-                        }
-                    }
-                    PassShape::Texels { .. } | PassShape::Tile => Place {
+                    PassShape::Texels { .. } => Place {
                         origin: [0, 0],
                         limit: covered,
                         dispatch: [0, 0, 0],

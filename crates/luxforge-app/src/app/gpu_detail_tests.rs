@@ -198,10 +198,7 @@ fn pass(kernel: &'static str, inputs: &[u32], output: u32, words: u32) -> GpuPas
         words,
         source: 0,
         reads_source: kernel.starts_with("lf_detail_test_load") || kernel == "lf_detail_lab",
-        shape: match kernel {
-            "lf_detail_shrink" | "lf_detail_shrink_held" | "lf_detail_sharpen_l" => PassShape::Tile,
-            _ => EACH,
-        },
+        shape: EACH,
         unit: 0,
     }
 }
