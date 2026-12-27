@@ -5,9 +5,9 @@
 //! d(p)      = min over channels of clamp(I_red_c(p) / A_c, 0, 1)
 //! dark(p)   = min over the (2*r_dark+1)^2 window of d
 //! t_raw     = 1 - omega * dark                       omega = OMEGA_MAX * |amount| / 100
-//! G         = encode(luminance(I_red))
-//! t_reduced = guided_filter(G, t_raw, r_guide, EPS_DEHAZE)
-//! t         = clamp(upsample(t_reduced, 4), T_FLOOR, 1)
+//! (a, b)    = guided_filter(encode(luminance(I_red)), t_raw, r_guide, EPS_DEHAZE)'s smoothed
+//!             coefficients
+//! t         = clamp(upsample(a, 4) * encode(luminance(I)) + upsample(b, 4), T_FLOOR, 1)
 //!
 //! amount > 0 :  out_c = (I_c - A_c) / t + A_c
 //! amount < 0 :  t_veil = t * (1 - VEIL_MAX * |amount| / 100)
@@ -18,11 +18,14 @@
 //! gamut clamp on pixel values: `d` in `[0, 1]` keeps a pixel brighter than `A` from reading as
 //! opaque haze, `T_FLOOR` bounds the recovery gain at 10, and the ceiling of 1 exists because the
 //! guided refinement can overshoot slightly past 1 beside a transition. The inverse branch itself
-//! is not clamped, so a recovered value may leave `[0, 1]` and is preserved.
+//! is not clamped, so a recovered value may leave `[0, 1]` and is preserved. The refinement's
+//! coefficients are upsampled and applied under the full-resolution pixel's own luminance: the
+//! refined map enlarged instead would run haze's transmission a few pixels into a dark object
+//! beside it, which the inverse branch divides by into a black outline.
 
 use super::filters::{
-    self, GUIDED_PLANES, Geometry, Plane, PlaneMut, Rect, Scratch, box_min, guided_filter,
-    reduced_frame, reduced_rect, upsample,
+    self, GUIDED_COEFFICIENT_PLANES, Geometry, Plane, PlaneMut, Rect, Scratch, box_min,
+    guided_coefficients, reduced_frame, reduced_rect, upsample_guided,
 };
 use crate::{
     Error,
@@ -200,7 +203,10 @@ impl Dehaze {
         let dark_buffer = scratch.take(raw_rect.pixels())?;
         let raw_buffer = scratch.take(raw_rect.pixels())?;
         let guide_buffer = scratch.take(raw_rect.pixels())?;
-        let refined_buffer = scratch.take(refined_rect.pixels())?;
+        let coefficient_buffers = [
+            scratch.take(refined_rect.pixels())?,
+            scratch.take(refined_rect.pixels())?,
+        ];
 
         // The 4x reduction of the operation's own input, block-averaged on the grid anchored at the
         // stage origin exactly as the host's own reduction is.
@@ -278,13 +284,17 @@ impl Dehaze {
                 rows[1][column] = filters::encoded_luminance(pixel);
             }
         });
+        let [mean_a, mean_b] = coefficient_buffers;
         self.finish(
             input,
             output,
             atmosphere,
             &guide.as_plane(),
             &raw.as_plane(),
-            PlaneMut::over(refined_buffer, reduced_geometry, refined_rect)?,
+            [
+                PlaneMut::over(mean_a, reduced_geometry, refined_rect)?,
+                PlaneMut::over(mean_b, reduced_geometry, refined_rect)?,
+            ],
             PlaneMut::over(transmission_buffer, geometry, out)?,
             &mut scratch,
             parallelism,
@@ -311,8 +321,9 @@ impl Dehaze {
         box_min(normalized, self.r_dark, dark, temp_buffer, parallelism)
     }
 
-    /// The transmission refined under the guide and upsampled, then the model inverted or run
-    /// forward over the output.
+    /// The transmission refined under the guide, its coefficients upsampled and applied to the
+    /// output's own encoded luminance into `transmission`, then the model inverted or run forward
+    /// over the output.
     #[allow(clippy::too_many_arguments)]
     fn finish(
         &self,
@@ -321,23 +332,24 @@ impl Dehaze {
         atmosphere: [f64; 3],
         guide: &Plane<'_>,
         raw: &Plane<'_>,
-        mut refined: PlaneMut<'_>,
+        [mut mean_a, mut mean_b]: [PlaneMut<'_>; 2],
         mut transmission: PlaneMut<'_>,
         scratch: &mut Scratch<'_>,
         parallelism: Parallelism,
     ) -> Result<(), Error> {
         let out = Rect::of(output.region());
-        guided_filter(
+        guided_coefficients(
             guide,
             raw,
             self.r_guide,
             EPS_DEHAZE,
-            &mut refined,
+            (&mut mean_a, &mut mean_b),
             scratch,
             parallelism,
         )?;
-        upsample(
-            &refined.as_plane(),
+        filters::encode(input, &mut transmission, parallelism);
+        upsample_guided(
+            [&mean_a.as_plane(), &mean_b.as_plane()],
             REDUCTION,
             &mut transmission,
             parallelism,
@@ -378,7 +390,7 @@ struct Rects {
     frame: Rect,
     out: Rect,
     reduced_frame: Rect,
-    /// The refined transmission: the output's blocks and one more for the upsample.
+    /// The refinement's coefficients: the output's blocks and one more for the upsample.
     refined: Rect,
     /// The raw transmission and the guide the guided filter reads around it.
     raw: Rect,
@@ -407,11 +419,11 @@ impl SpatialUnit for Dehaze {
     }
 
     /// The full-resolution transmission over the input region, the reduced grid's three colour
-    /// planes, its five estimator planes and the guided filter's own.
+    /// planes, its six estimator planes and the guided filter's own.
     fn scratch_bytes(&self, region: Stage) -> u64 {
         let full = filters::region_values(region);
         let reduced = filters::reduced_values(region, REDUCTION as u32)
-            .saturating_mul(8 + GUIDED_PLANES as u64);
+            .saturating_mul(9 + GUIDED_COEFFICIENT_PLANES as u64);
         filters::scratch_bytes(full.saturating_add(reduced))
     }
 

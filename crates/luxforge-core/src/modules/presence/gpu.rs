@@ -3,10 +3,11 @@
 //!
 //! Each description is the CPU unit's own structure, pass for pass: Texture's two self-guided
 //! smoothers of the encoded luminance at full resolution; Clarity's 4x reduction of it, one
-//! self-guided smoother there and the upsample; Dehaze's 4x reduction of the colour normalized by
-//! the atmospheric light its light link computes from the whole stage, the dark channel's box
-//! minimum, the transmission's guided refinement and the upsample. Every coefficient is a word
-//! holding the `f32` the CPU unit holds.
+//! self-guided smoother's coefficients there and their upsample under the pixel's own guide;
+//! Dehaze's 4x reduction of the colour normalized by the atmospheric light its light link computes
+//! from the whole stage, the dark channel's box minimum, the coefficients of the transmission's
+//! guided refinement and their upsample. Every coefficient the description writes is a word holding
+//! the `f32` the CPU unit holds.
 //!
 //! **Box means are running sums reseeded each [`RUN`] outputs.** Each invocation seeds its run with
 //! a direct sum over the window, then adds the entering value and subtracts the leaving one, in
@@ -40,10 +41,10 @@ const FORM_PLANE: u32 = 0;
 const FORM_SQUARE: u32 = 1;
 const FORM_ENCODED: u32 = 2;
 const FORM_GUIDED: u32 = 3;
+const FINISH_MEAN: u32 = 0;
 const FINISH_SELF: u32 = 1;
 const FINISH_GUIDED: u32 = 2;
 const FINISH_SMOOTH_ENCODED: u32 = 3;
-const FINISH_SMOOTH_PLANE: u32 = 4;
 const FINISH_BAND_ENCODED: u32 = 5;
 const REDUCE_ENCODED: u32 = 0;
 const REDUCE_DEHAZE: u32 = 1;
@@ -98,6 +99,9 @@ fn radius(r: i64) -> u32 {
 enum Last {
     /// The smoothed value.
     Smooth,
+    /// The smoothed coefficients `(mean a, mean b)`, for an apply to upsample under its own guide:
+    /// Clarity's, on its reduced grid.
+    Coefficients,
     /// The plane given less the smoothed value: Texture's band, so its coarse smoother is never
     /// held.
     BandFrom(usize),
@@ -111,6 +115,8 @@ enum Last {
 /// sums         = mean_x(I, I^2)          coefficients = finish_self(mean_y(sums))
 /// sums         = mean_x(coefficients)    output       = mean_y(sums).b + mean_y(sums).a * I
 /// ```
+///
+/// A smoother that ends in its coefficients stores the last `mean_y(sums)` itself.
 #[allow(clippy::too_many_arguments)]
 fn guided_self(
     words: &mut Words,
@@ -132,8 +138,12 @@ fn guided_self(
     let (finish, beside) = match (source, last) {
         (None, Last::Smooth) => (FINISH_SMOOTH_ENCODED, None),
         (None, Last::BandFrom(fine)) => (FINISH_BAND_ENCODED, Some(fine)),
-        (Some(plane), Last::Smooth) => (FINISH_SMOOTH_PLANE, Some(plane)),
-        (Some(_), Last::BandFrom(_)) => unreachable!("a band is taken of the encoded input"),
+        (Some(_), Last::Coefficients) => (FINISH_MEAN, None),
+        (None, Last::Coefficients) | (Some(_), _) => {
+            unreachable!(
+                "a smoother of the encoded input ends in a value, of a plane in coefficients"
+            )
+        }
     };
     let w = words.push(&[Word::U(form), Word::U(r), Word::U(RUN)]);
     // The encoded input's sums and the smoothing of it read the unit's input; the rest only
@@ -217,15 +227,16 @@ pub(super) fn texture(unit: &texture::Texture) -> GpuSpatialUnit {
     }
 }
 
-/// Clarity: the encoded input reduced 4x, one self-guided smoother there, the apply upsampling it.
+/// Clarity: the encoded input reduced 4x, one self-guided smoother's coefficients there, the apply
+/// upsampling them under the pixel's own encoded luminance.
 pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
     let s = clarity::REDUCTION as u32;
-    let (reduced, sums, coefficients, base) = (0, 1, 2, 3);
+    let (reduced, sums, coefficients, smoothed) = (0, 1, 2, 3);
     let planes = vec![
         plane(GpuPlaneFormat::Scalar, s, true),
         plane(GpuPlaneFormat::Pair, s, true),
         plane(GpuPlaneFormat::Pair, s, true),
-        plane(GpuPlaneFormat::Scalar, s, false),
+        plane(GpuPlaneFormat::Pair, s, false),
     ];
     let mut words = Words::default();
     let w = words.push(&[Word::U(REDUCE_ENCODED), Word::U(s)]);
@@ -238,8 +249,8 @@ pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
         clarity::EPS_CLARITY,
         sums,
         coefficients,
-        base,
-        Last::Smooth,
+        smoothed,
+        Last::Coefficients,
     );
     let apply = words.push(&[
         Word::F(unit.gain()),
@@ -253,9 +264,9 @@ pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
         passes,
         apply: GpuApply {
             function: "lf_presence_clarity",
-            planes: vec![base],
+            planes: vec![smoothed],
             words: apply,
-            // A zero gain returns the input before the base is read.
+            // A zero gain returns the input before the coefficients are read.
             identity: unit.gain() == 0.0,
         },
     }
@@ -263,8 +274,8 @@ pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
 
 /// Dehaze's planes: the light its light link writes, which none of its passes does, then on its 4x
 /// grid the reduced colour, the minima, the raw transmission and its guide, the guided filter's
-/// sums and coefficients, the smoothed coefficients and the refined transmission its apply reads.
-/// The light is plane 0 ([`DEHAZE_LIGHT`]).
+/// sums and coefficients, the coefficients' horizontal means and the smoothed coefficients its
+/// apply reads. The light is plane 0 ([`DEHAZE_LIGHT`]).
 fn dehaze_planes() -> Vec<GpuPlane> {
     let s = dehaze::REDUCTION as u32;
     vec![
@@ -280,7 +291,7 @@ fn dehaze_planes() -> Vec<GpuPlane> {
         plane(GpuPlaneFormat::Quad, s, true),
         plane(GpuPlaneFormat::Pair, s, true),
         plane(GpuPlaneFormat::Pair, s, true),
-        plane(GpuPlaneFormat::Scalar, s, false),
+        plane(GpuPlaneFormat::Pair, s, false),
     ]
 }
 
@@ -288,16 +299,17 @@ fn dehaze_planes() -> Vec<GpuPlane> {
 const DEHAZE_LIGHT: usize = 0;
 
 /// Dehaze's passes from the light on: the 4x reduction normalized by the light in plane
-/// [`DEHAZE_LIGHT`], the dark channel's box minimum and the raw transmission, and its guided
-/// refinement. Then its apply's words and the apply, which upsamples the refinement and leaves its
-/// input alone for an amount of 0, before it reads a plane.
+/// [`DEHAZE_LIGHT`], the dark channel's box minimum and the raw transmission, and the coefficients
+/// of its guided refinement. Then its apply's words and the apply, which upsamples them under the
+/// pixel's own encoded luminance and leaves its input alone for an amount of 0, before it reads a
+/// plane.
 fn dehaze_transmission(
     unit: &dehaze::Dehaze,
     words: &mut Words,
     passes: &mut Vec<GpuPass>,
 ) -> GpuApply {
     let s = dehaze::REDUCTION as u32;
-    let (light, reduced, minima, raw, sums, coefficients, smoothed, refined) =
+    let (light, reduced, minima, raw, sums, coefficients, means, smoothed) =
         (DEHAZE_LIGHT, 1, 2, 3, 4, 5, 6, 7);
     let w = words.push(&[Word::U(REDUCE_DEHAZE), Word::U(s)]);
     passes.push(pass("lf_presence_reduce", &[light], reduced, w, EACH, true));
@@ -341,21 +353,16 @@ fn dehaze_transmission(
     passes.push(pass(
         "lf_presence_sum_x",
         &[coefficients],
-        smoothed,
+        means,
         w,
         ACROSS,
         false,
     ));
-    let w = words.push(&[
-        Word::U(FINISH_SMOOTH_PLANE),
-        Word::U(r),
-        Word::U(RUN),
-        Word::F(0.0),
-    ]);
+    let w = words.push(&[Word::U(FINISH_MEAN), Word::U(r), Word::U(RUN), Word::F(0.0)]);
     passes.push(pass(
         "lf_presence_sum_y",
-        &[smoothed, raw],
-        refined,
+        &[means],
+        smoothed,
         w,
         DOWN,
         false,
@@ -374,7 +381,7 @@ fn dehaze_transmission(
     ]);
     GpuApply {
         function: "lf_presence_dehaze",
-        planes: vec![refined, light],
+        planes: vec![smoothed, light],
         words: apply,
         // An amount of 0 returns the input before the transmission or the light is read.
         identity: neutral,
@@ -385,8 +392,8 @@ fn dehaze_transmission(
 /// the plane the plan's light link writes ([`dehaze_light`]), which none of its passes writes and
 /// which marks it as the light link's ([`crate::render::gpu::GpuSpatial::light`]); the 4x
 /// reduction normalized by that light, the dark channel's box minimum and the raw transmission,
-/// its guided refinement, and the apply upsampling it, which leaves its input alone for an amount
-/// of 0.
+/// the coefficients of its guided refinement, and the apply upsampling them, which leaves its input
+/// alone for an amount of 0.
 pub(super) fn dehaze(unit: &dehaze::Dehaze) -> GpuSpatialUnit {
     let mut words = Words::default();
     let mut passes = Vec::new();

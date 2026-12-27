@@ -263,7 +263,7 @@ impl<'a> Scratch<'a> {
 }
 
 /// A frame and the sub-rectangle of it a plane holds.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Geometry {
     width: i64,
     height: i64,
@@ -462,6 +462,19 @@ pub(super) fn input_columns(input: &Planes<'_>, x0: i64, x1: i64) -> Range<usize
     );
     let first = i64::from(input.region().x0);
     (x0 - first) as usize..(x1 - first) as usize
+}
+
+/// The encoded luminance of `input` over the rectangle `plane` holds, read as row slices: its
+/// columns lie inside the stage, where no read clamps.
+pub(super) fn encode(input: &Planes<'_>, plane: &mut PlaneMut<'_>, parallelism: Parallelism) {
+    let rect = plane.rect();
+    let columns = input_columns(input, rect.x0, rect.x1);
+    plane.for_rows(parallelism, |y, row| {
+        let [red, green, blue] = input.row(y).map(|plane| &plane[columns.clone()]);
+        for (value, ((r, g), b)) in row.iter_mut().zip(red.iter().zip(green).zip(blue)) {
+            *value = encoded_luminance([*r, *g, *b]);
+        }
+    });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -752,10 +765,13 @@ pub(super) fn box_min(
     Ok(())
 }
 
-/// How many scratch values one [`guided_self`] call takes for an input rectangle of `pixels`
-/// pixels: the squared plane, the two means, the second coefficient mean and the box mean's
-/// horizontal temporary.
-pub(super) const GUIDED_SELF_PLANES: usize = 5;
+/// How many scratch values one [`guided_self_coefficients`] call takes for an input rectangle of
+/// `pixels` pixels: the squared plane, the two means and the box mean's horizontal temporary.
+pub(super) const SELF_COEFFICIENT_PLANES: usize = 4;
+
+/// How many one [`guided_self`] call takes: its coefficients' and the one coefficient mean the
+/// result does not hold.
+pub(super) const GUIDED_SELF_PLANES: usize = SELF_COEFFICIENT_PLANES + 1;
 
 /// The self-guided edge-preserving smoother (`G = I`), where `cov = var`, so `a = var/(var+eps)`
 /// and `b = (1-a)*mean` need no second set of box passes:
@@ -776,9 +792,37 @@ pub(super) fn guided_self(
     scratch: &mut Scratch<'_>,
     parallelism: Parallelism,
 ) -> Result<(), Error> {
-    let geometry = dst.geometry();
-    let frame = geometry.frame();
     let out = dst.rect();
+    let mut scratch = scratch.branch();
+    // `mean(b)` goes straight into the result and `mean(a)` into the one remaining plane, so the
+    // combination below needs no third buffer.
+    let mut mean_a = PlaneMut::over(scratch.take(out.pixels())?, dst.geometry(), out)?;
+    guided_self_coefficients(src, r, eps, (&mut mean_a, dst), &mut scratch, parallelism)?;
+    let mean_a = mean_a.as_plane();
+    dst.for_rows(parallelism, |y, row| {
+        let (mean_a, src) = (mean_a.span(y, out.x0, out.x1), src.span(y, out.x0, out.x1));
+        for ((value, a), i) in row.iter_mut().zip(mean_a).zip(src) {
+            *value += a * i;
+        }
+    });
+    Ok(())
+}
+
+/// The smoothed coefficients `mean(a)` and `mean(b)` of [`guided_self`], over the one rectangle
+/// both planes of `dst` hold: the smoother's value where its guide is `I` is
+/// `mean(a) * I + mean(b)`, which [`upsample_guided`] evaluates under a finer guide.
+pub(super) fn guided_self_coefficients(
+    src: &Plane<'_>,
+    r: i64,
+    eps: f32,
+    dst: (&mut PlaneMut<'_>, &mut PlaneMut<'_>),
+    scratch: &mut Scratch<'_>,
+    parallelism: Parallelism,
+) -> Result<(), Error> {
+    let (mean_a, mean_b) = dst;
+    let geometry = mean_b.geometry();
+    let frame = geometry.frame();
+    let out = mean_b.rect();
     if out.is_empty() {
         return Ok(());
     }
@@ -789,7 +833,6 @@ pub(super) fn guided_self(
     let squared_buffer = scratch.take(source.pixels())?;
     let mean_buffer = scratch.take(inner.pixels())?;
     let mean_squared_buffer = scratch.take(inner.pixels())?;
-    let coefficient_buffer = scratch.take(out.pixels())?;
     let temp_buffer = scratch.take(inner.expand_y(r).clip(frame).pixels())?;
 
     // Every pointwise loop here runs over a rectangle inside the frame (`source` and `inner` are
@@ -825,32 +868,23 @@ pub(super) fn guided_self(
         }
     });
 
-    // `mean(b)` goes straight into the result and `mean(a)` into the one remaining plane, so the
-    // combination below needs no third buffer.
-    box_mean(&mean.as_plane(), r, dst, temp_buffer, parallelism)?;
-    let mut mean_a = PlaneMut::over(coefficient_buffer, geometry, out)?;
+    box_mean(&mean.as_plane(), r, mean_b, temp_buffer, parallelism)?;
     box_mean(
         &mean_squared.as_plane(),
         r,
-        &mut mean_a,
+        mean_a,
         temp_buffer,
         parallelism,
-    )?;
-    let mean_a = mean_a.as_plane();
-    dst.for_rows(parallelism, |y, row| {
-        let (mean_a, src) = (mean_a.span(y, out.x0, out.x1), src.span(y, out.x0, out.x1));
-        for ((value, a), i) in row.iter_mut().zip(mean_a).zip(src) {
-            *value += a * i;
-        }
-    });
-    Ok(())
+    )
 }
 
-/// How many scratch values one [`guided_filter`] call takes for an input rectangle of `pixels`
-/// pixels.
-pub(super) const GUIDED_PLANES: usize = 8;
+/// How many scratch values one [`guided_coefficients`] call takes for an input rectangle of
+/// `pixels` pixels.
+pub(super) const GUIDED_COEFFICIENT_PLANES: usize = 7;
 
-/// The box-based guided filter of `input` under `guide` (He, Sun and Tang):
+/// The smoothed coefficients `mean(a)` and `mean(b)` of the box-based guided filter `q` of `input`
+/// under `guide` (He, Sun and Tang), over the one rectangle both planes of `dst` hold, for
+/// [`upsample_guided`] to apply under the full-resolution guide:
 ///
 /// ```text
 /// var = max(0, mean(G*G) - mean(G)^2)       cov = mean(G*I) - mean(G)*mean(I)
@@ -859,18 +893,19 @@ pub(super) const GUIDED_PLANES: usize = 8;
 /// ```
 ///
 /// Two sequential box passes of radius `r`, so the halo is `2r`.
-pub(super) fn guided_filter(
+pub(super) fn guided_coefficients(
     guide: &Plane<'_>,
     input: &Plane<'_>,
     r: i64,
     eps: f32,
-    dst: &mut PlaneMut<'_>,
+    dst: (&mut PlaneMut<'_>, &mut PlaneMut<'_>),
     scratch: &mut Scratch<'_>,
     parallelism: Parallelism,
 ) -> Result<(), Error> {
-    let geometry = dst.geometry();
+    let (mean_a, mean_b) = dst;
+    let geometry = mean_b.geometry();
     let frame = geometry.frame();
-    let out = dst.rect();
+    let out = mean_b.rect();
     if out.is_empty() {
         return Ok(());
     }
@@ -884,7 +919,6 @@ pub(super) fn guided_filter(
     let mean_input_buffer = scratch.take(inner.pixels())?;
     let mean_guide_squared_buffer = scratch.take(inner.pixels())?;
     let mean_guide_input_buffer = scratch.take(inner.pixels())?;
-    let coefficient_buffer = scratch.take(out.pixels())?;
     let temp_buffer = scratch.take(inner.expand_y(r).clip(frame).pixels())?;
 
     // As in `guided_self`, every pointwise loop runs over a rectangle inside the frame and reads its
@@ -956,26 +990,14 @@ pub(super) fn guided_filter(
         },
     );
 
-    box_mean(&mean_input.as_plane(), r, dst, temp_buffer, parallelism)?;
-    let mut mean_a = PlaneMut::over(coefficient_buffer, geometry, out)?;
+    box_mean(&mean_input.as_plane(), r, mean_b, temp_buffer, parallelism)?;
     box_mean(
         &mean_guide_input.as_plane(),
         r,
-        &mut mean_a,
+        mean_a,
         temp_buffer,
         parallelism,
-    )?;
-    let mean_a = mean_a.as_plane();
-    dst.for_rows(parallelism, |y, row| {
-        let (mean_a, guide) = (
-            mean_a.span(y, out.x0, out.x1),
-            guide.span(y, out.x0, out.x1),
-        );
-        for ((value, a), g) in row.iter_mut().zip(mean_a).zip(guide) {
-            *value += a * g;
-        }
-    });
-    Ok(())
+    )
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1014,20 +1036,30 @@ pub(super) fn downsample(
     });
 }
 
-/// Bilinear upsample from a reduced plane back to full resolution. A full pixel `x` samples the
-/// reduced coordinate `u = (x + 0.5)/s - 0.5`, blending reduced indices `floor(u)` and
-/// `floor(u) + 1`, each clamped to the reduced frame, so a full pixel reaches at most one reduced
-/// index beyond its own block.
+/// A guided filter's coefficients `[mean(a), mean(b)]`, smoothed on a grid reduced by `reduction`,
+/// upsampled and applied under the full-resolution guide `dst` holds, which the filter's value
+/// replaces (He and Sun's fast guided filter):
+///
+/// ```text
+/// q = upsample(mean(a)) * G + upsample(mean(b))
+/// ```
+///
+/// An edge finer than the reduced grid is then the guide's own; the filter's value enlarged from
+/// that grid would be a blur of the edge's two sides over the grid's step.
+///
+/// The upsample is bilinear: full pixel `x` samples reduced coordinate `u = (x + 0.5)/s - 0.5` and
+/// blends reduced indices `floor(u)` and `floor(u) + 1`, each clamped to the reduced frame, so a
+/// full pixel reaches at most one reduced index beyond its own block.
 ///
 /// Each output column's reduced index and weights are computed once per call, not once per pixel,
 /// into a table as wide as the output rectangle (16 bytes a column, so tens of KiB at most for the
 /// widest tile rectangle; it is a small heap allocation of its own, not part of the tile's
 /// declared scratch). The columns whose two reduced indices both lie inside the reduced frame read
-/// them from the two reduced rows as slices, one pair per reduced index; the columns at the frame
+/// them from the reduced rows as slices, one pair per reduced index; the columns at the frame
 /// edges, where an index clamps, read through [`Plane::get`]. Every value is the same products and
 /// sums of the same weights in the same order.
-pub(super) fn upsample(
-    reduced: &Plane<'_>,
+pub(super) fn upsample_guided(
+    coefficients: [&Plane<'_>; 2],
     reduction: i64,
     dst: &mut PlaneMut<'_>,
     parallelism: Parallelism,
@@ -1052,7 +1084,12 @@ pub(super) fn upsample(
     // The interior: the run of columns whose indices `i0` and `i0 + 1` need no clamp. `i0` never
     // decreases along a row, so it is one run; it ends early, leaving the rest to the clamped
     // reads, should it ever decrease. `runs[k]` counts its columns whose `i0` is `first + k`.
-    let reduced_width = reduced.geometry.width;
+    let geometry = coefficients[0].geometry;
+    assert!(
+        coefficients[1].geometry == geometry,
+        "a filter's two coefficients hold one rectangle"
+    );
+    let reduced_width = geometry.width;
     let inside = |sample: &Sample| sample.i0 >= 0 && sample.i0 + 1 < reduced_width;
     let start = columns.iter().position(inside).unwrap_or(columns.len());
     let mut end = start;
@@ -1068,10 +1105,11 @@ pub(super) fn upsample(
         for sample in &columns[start..end] {
             runs[(sample.i0 - first) as usize] += 1;
         }
-        (reduced.geometry.column(first), runs)
+        (geometry.column(first), runs)
     } else {
         (0, Vec::new())
     };
+    let applied = |guide: f32, [a, b]: [f32; 2]| a * guide + b;
     dst.for_rows(parallelism, |y, row| {
         let v = ((y as f32) + 0.5) / s - 0.5;
         let j0 = v.floor();
@@ -1080,17 +1118,19 @@ pub(super) fn upsample(
         let j0 = j0 as i64;
         let clamped = |sample: &Sample| {
             let (i0, fx, gx) = (sample.i0, sample.fx, sample.gx);
-            let top = reduced.get(i0, j0) * gx + reduced.get(i0 + 1, j0) * fx;
-            let bottom = reduced.get(i0, j0 + 1) * gx + reduced.get(i0 + 1, j0 + 1) * fx;
-            top * gy + bottom * fy
+            coefficients.map(|reduced| {
+                let top = reduced.get(i0, j0) * gx + reduced.get(i0 + 1, j0) * fx;
+                let bottom = reduced.get(i0, j0 + 1) * gx + reduced.get(i0 + 1, j0 + 1) * fx;
+                top * gy + bottom * fy
+            })
         };
         let (head, rest) = row.split_at_mut(start);
         let (body, tail) = rest.split_at_mut(end - start);
         for (value, sample) in head.iter_mut().zip(&columns[..start]) {
-            *value = clamped(sample);
+            *value = applied(*value, clamped(sample));
         }
         for (value, sample) in tail.iter_mut().zip(&columns[end..]) {
-            *value = clamped(sample);
+            *value = applied(*value, clamped(sample));
         }
         if runs.is_empty() {
             return;
@@ -1099,26 +1139,26 @@ pub(super) fn upsample(
         // The interior's reduced indices, from its first column's `i0` to one past its last
         // column's, in rows `j0` and `j0 + 1` (the rows clamped to the frame as `get` clamps
         // them): run `k` blends the values at `k` and `k + 1` of the two.
-        let upper = &reduced.row(j0)[first..first + count + 1];
-        let lower = &reduced.row(j0 + 1)[first..first + count + 1];
+        let upper = coefficients.map(|reduced| &reduced.row(j0)[first..first + count + 1]);
+        let lower = coefficients.map(|reduced| &reduced.row(j0 + 1)[first..first + count + 1]);
         let mut pixels = body.iter_mut().zip(&columns[start..end]);
-        for ((((&run, &a), &b), &c), &d) in runs
-            .iter()
-            .zip(&upper[..count])
-            .zip(&upper[1..])
-            .zip(&lower[..count])
-            .zip(&lower[1..])
-        {
+        for (k, &run) in runs.iter().enumerate() {
+            let corners: [[f32; 4]; 2] = std::array::from_fn(|n| {
+                [upper[n][k], upper[n][k + 1], lower[n][k], lower[n][k + 1]]
+            });
             for (value, sample) in pixels.by_ref().take(run) {
-                let top = a * sample.gx + b * sample.fx;
-                let bottom = c * sample.gx + d * sample.fx;
-                *value = top * gy + bottom * fy;
+                let blended = corners.map(|[a, b, c, d]| {
+                    let top = a * sample.gx + b * sample.fx;
+                    let bottom = c * sample.gx + d * sample.fx;
+                    top * gy + bottom * fy
+                });
+                *value = applied(*value, blended);
             }
         }
     });
 }
 
-/// Where one output column of [`upsample`] samples the reduced grid: the reduced index its sample
+/// Where one output column of [`upsample_guided`] samples the reduced grid: the reduced index its sample
 /// falls after, unclamped, and the weights of that index's right neighbour (`fx`) and of the index
 /// itself (`gx = 1 - fx`).
 struct Sample {

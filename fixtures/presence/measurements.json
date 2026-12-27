@@ -12,7 +12,7 @@
     },
     {
       "name": "clarity_step_high_plus100_overshoot",
-      "value": 0.13967401138892527
+      "value": 0.053129830347331986
     },
     {
       "name": "clarity_step_high_plus100_halo_px",
@@ -28,7 +28,7 @@
     },
     {
       "name": "clarity_step_high_minus100_overshoot",
-      "value": 0.12725451467459015
+      "value": 0.040613148701387825
     },
     {
       "name": "clarity_step_high_minus100_halo_px",
@@ -44,7 +44,7 @@
     },
     {
       "name": "clarity_step_low_plus100_overshoot",
-      "value": 0.062052882322299885
+      "value": 0.05121876987928975
     },
     {
       "name": "clarity_step_low_plus100_halo_px",
@@ -60,7 +60,7 @@
     },
     {
       "name": "clarity_step_low_minus100_overshoot",
-      "value": 0.047783170288526855
+      "value": 0.03909767604750747
     },
     {
       "name": "clarity_step_low_minus100_halo_px",
@@ -76,7 +76,7 @@
     },
     {
       "name": "clarity_step_vertical_plus100_overshoot",
-      "value": 0.13967401138892524
+      "value": 0.053129830347332124
     },
     {
       "name": "clarity_step_vertical_plus100_halo_px",
@@ -92,7 +92,7 @@
     },
     {
       "name": "clarity_step_vertical_minus100_overshoot",
-      "value": 0.12725451467459015
+      "value": 0.040613148701387825
     },
     {
       "name": "clarity_step_vertical_minus100_halo_px",
@@ -180,59 +180,59 @@
     },
     {
       "name": "clarity_band_gain_p8_plus100",
-      "value": 2.0311466628428683
+      "value": 2.030655184994272
     },
     {
       "name": "clarity_band_gain_p8_minus100",
-      "value": 0.2777343009760804
+      "value": 0.27810225544814954
     },
     {
       "name": "clarity_band_gain_p32_plus100",
-      "value": 2.0129406190026273
+      "value": 2.0128318102708693
     },
     {
       "name": "clarity_band_gain_p32_minus100",
-      "value": 0.2705883751450601
+      "value": 0.27066848850686015
     },
     {
       "name": "clarity_band_gain_p64_plus100",
-      "value": 2.0018697998323383
+      "value": 2.0018404569741506
     },
     {
       "name": "clarity_band_gain_p64_minus100",
-      "value": 0.2686215358362067
+      "value": 0.26864283835978514
     },
     {
       "name": "clarity_band_gain_p128_plus100",
-      "value": 1.955863474159484
+      "value": 1.9558563095954753
     },
     {
       "name": "clarity_band_gain_p128_minus100",
-      "value": 0.2908475107370203
+      "value": 0.2908517309849159
     },
     {
       "name": "clarity_band_gain_p256_plus100",
-      "value": 1.9206605435153767
+      "value": 1.9206587036124245
     },
     {
       "name": "clarity_band_gain_p256_minus100",
-      "value": 0.30940972265206124
+      "value": 0.30941110314816755
     },
     {
       "name": "clarity_band_gain_p512_plus100",
-      "value": 1.3980502198893805
+      "value": 1.3980500750677702
     },
     {
       "name": "clarity_band_gain_p512_minus100",
-      "value": 0.7014698016711706
+      "value": 0.7014698668385754
     },
     {
       "name": "clarity_band_gain_p1024_plus100",
-      "value": 1.1148982824857208
+      "value": 1.1148982789522695
     },
     {
       "name": "clarity_band_gain_p1024_minus100",
-      "value": 0.9138338922501363
+      "value": 0.9138338938397981
     },
     {
       "name": "ramp8_max_code_step_clarity_plus100",
@@ -248,19 +248,19 @@
     },
     {
       "name": "noise_0005_texture_plus100",
-      "value": 1.3990029191541509
+      "value": 1.3990029191541506
     },
     {
       "name": "noise_0005_texture_minus100",
-      "value": 0.9179246674060124
+      "value": 0.9179246674060126
     },
     {
       "name": "noise_0005_clarity_plus100",
-      "value": 2.0000372232981842
+      "value": 1.9999668049867787
     },
     {
       "name": "noise_0020_texture_plus100",
-      "value": 1.3897679326979182
+      "value": 1.3897679326979184
     },
     {
       "name": "noise_0020_texture_minus100",
@@ -268,11 +268,11 @@
     },
     {
       "name": "noise_0020_clarity_plus100",
-      "value": 1.9949949804069147
+      "value": 1.9939022319714568
     },
     {
       "name": "noise_0080_texture_plus100",
-      "value": 1.1445846554355963
+      "value": 1.144584655435596
     },
     {
       "name": "noise_0080_texture_minus100",
@@ -280,19 +280,19 @@
     },
     {
       "name": "noise_0080_clarity_plus100",
-      "value": 1.93202426849847
+      "value": 1.9196958279442238
     },
     {
       "name": "haze_flat_recovery_max_error",
-      "value": 6.328271240363392e-15
+      "value": 7.66053886991358e-15
     },
     {
       "name": "haze_ramp_recovery_max_error",
-      "value": 0.30349755831796743
+      "value": 0.30210659179149724
     },
     {
       "name": "haze_ramp_gentle_recovery_max_error",
-      "value": 0.01560159313469811
+      "value": 0.015745553356569686
     },
     {
       "name": "f32_guided_error_r_fine",

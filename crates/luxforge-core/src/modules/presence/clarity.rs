@@ -4,8 +4,8 @@
 //! ```text
 //! E      = encode(luminance(rgb))
 //! E_red  = downsample(E, 4)
-//! B_red  = guided_self(E_red, r_red, EPS_CLARITY)
-//! B      = upsample(B_red, 4)
+//! (a, b) = guided_self(E_red, r_red, EPS_CLARITY)'s smoothed coefficients
+//! B      = upsample(a, 4) * E + upsample(b, 4)
 //! delta  = soft_clip(gain_clarity(amount) * (E - B), E, LIMIT_CLARITY)
 //! out    = reconstruct(rgb, L, decode(E + delta))
 //! ```
@@ -13,11 +13,13 @@
 //! Frozen in `docs/design/presence-study.md`. The base is computed on the reduced grid because a
 //! full-resolution guided filter at 1.6% of the long side would need 321 x 321 window sums per
 //! pixel at 60 MP; the reduction cuts the work by sixteen and not the neighbourhood, so the halo is
-//! still roughly twice the full-resolution radius.
+//! still roughly twice the full-resolution radius. The filter's coefficients are upsampled rather
+//! than its value, which enlarged would be a blur of both sides of every edge and leave a rim
+//! along it.
 
 use super::filters::{
-    self, GUIDED_SELF_PLANES, Geometry, Plane, PlaneMut, Rect, Scratch, downsample, full_rect,
-    guided_self, reduced_frame, reduced_rect, upsample,
+    self, Geometry, Plane, PlaneMut, Rect, SELF_COEFFICIENT_PLANES, Scratch, downsample, full_rect,
+    guided_self_coefficients, reduced_frame, reduced_rect, upsample_guided,
 };
 use crate::{
     Error,
@@ -142,20 +144,25 @@ impl Clarity {
         let encoded_buffer = scratch.take(encoded_rect.pixels())?;
         let base_buffer = scratch.take(out.pixels())?;
         let reduced_buffer = scratch.take(reduced_source.pixels())?;
-        let base_reduced_buffer = scratch.take(base_rect.pixels())?;
+        let coefficient_buffers = [
+            scratch.take(base_rect.pixels())?,
+            scratch.take(base_rect.pixels())?,
+        ];
 
         let mut encoded = PlaneMut::over(encoded_buffer, geometry, encoded_rect)?;
-        encode(input, &mut encoded, parallelism);
+        filters::encode(input, &mut encoded, parallelism);
         let encoded: Plane<'_> = encoded.as_plane();
 
         let mut encoded_reduced = PlaneMut::over(reduced_buffer, reduced_geometry, reduced_source)?;
         downsample(&encoded, REDUCTION, &mut encoded_reduced, parallelism);
-        let mut base_reduced = PlaneMut::over(base_reduced_buffer, reduced_geometry, base_rect)?;
-        guided_self(
+        let [mean_a, mean_b] = coefficient_buffers;
+        let mut mean_a = PlaneMut::over(mean_a, reduced_geometry, base_rect)?;
+        let mut mean_b = PlaneMut::over(mean_b, reduced_geometry, base_rect)?;
+        guided_self_coefficients(
             &encoded_reduced.as_plane(),
             self.r_red,
             EPS_CLARITY,
-            &mut base_reduced,
+            (&mut mean_a, &mut mean_b),
             &mut scratch,
             parallelism,
         )?;
@@ -163,26 +170,29 @@ impl Clarity {
             input,
             output,
             &encoded,
-            &base_reduced.as_plane(),
+            [&mean_a.as_plane(), &mean_b.as_plane()],
             PlaneMut::over(base_buffer, geometry, out)?,
             parallelism,
         )
     }
 
-    /// The base upsampled into `base`, then the residual's compressive gain reapplied over the
-    /// output: `encoded` holds at least the output's encoded values, `base_reduced` the base on
-    /// the reduced grid around it.
+    /// The base's coefficients upsampled and applied to the encoded values into `base`, then the
+    /// residual's compressive gain reapplied over the output: `encoded` holds at least the
+    /// output's encoded values, `coefficients` the smoother's on the reduced grid around it.
     fn finish(
         &self,
         input: &Planes<'_>,
         output: &mut PlanesMut<'_>,
         encoded: &Plane<'_>,
-        base_reduced: &Plane<'_>,
+        coefficients: [&Plane<'_>; 2],
         mut base: PlaneMut<'_>,
         parallelism: Parallelism,
     ) -> Result<(), Error> {
         let out = Rect::of(output.region());
-        upsample(base_reduced, REDUCTION, &mut base, parallelism);
+        base.for_rows(parallelism, |y, row| {
+            row.copy_from_slice(encoded.span(y, out.x0, out.x1));
+        });
+        upsample_guided(coefficients, REDUCTION, &mut base, parallelism);
 
         let base = base.as_plane();
         let columns = filters::input_columns(input, out.x0, out.x1);
@@ -217,25 +227,13 @@ struct Rects {
     frame: Rect,
     out: Rect,
     reduced_frame: Rect,
-    /// The base on the reduced grid: the output's blocks and one more for the upsample.
+    /// The base's coefficients on the reduced grid: the output's blocks and one more for the
+    /// upsample.
     base_rect: Rect,
     /// The reduced source the guided filter reads around the base: the unit's reach in the grid.
     reduced_source: Rect,
     /// The full-resolution encoded values the reduced source is the block means of.
     encoded_rect: Rect,
-}
-
-/// The encoded luminance of `input` over the rectangle `plane` holds, read as row slices: its
-/// columns lie inside the stage, where no read clamps.
-fn encode(input: &Planes<'_>, plane: &mut PlaneMut<'_>, parallelism: Parallelism) {
-    let rect = plane.rect();
-    let columns = filters::input_columns(input, rect.x0, rect.x1);
-    plane.for_rows(parallelism, |y, row| {
-        let [red, green, blue] = input.row(y).map(|plane| &plane[columns.clone()]);
-        for (value, ((r, g), b)) in row.iter_mut().zip(red.iter().zip(green).zip(blue)) {
-            *value = filters::encoded_luminance([*r, *g, *b]);
-        }
-    });
 }
 
 impl SpatialUnit for Clarity {
@@ -255,12 +253,12 @@ impl SpatialUnit for Clarity {
         halo(self.long_side) as u32
     }
 
-    /// The encoded plane and the upsampled base over the input region, and the reduced grid's own
-    /// planes: the reduced source, the base and the guided filter's.
+    /// The encoded plane and the base over the input region, and the reduced grid's own planes:
+    /// the reduced source, the base's two coefficients and the guided filter's.
     fn scratch_bytes(&self, region: Stage) -> u64 {
         let full = filters::region_values(region).saturating_mul(2);
         let reduced = filters::reduced_values(region, REDUCTION as u32)
-            .saturating_mul(2 + GUIDED_SELF_PLANES as u64);
+            .saturating_mul(3 + SELF_COEFFICIENT_PLANES as u64);
         filters::scratch_bytes(full.saturating_add(reduced))
     }
 

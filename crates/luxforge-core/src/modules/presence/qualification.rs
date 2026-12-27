@@ -68,18 +68,28 @@ pub fn box_min(width: u32, height: u32, values: &[f32], r: u32) -> Vec<f32> {
     out
 }
 
-/// The self-guided smoother of radius `r` and regularization `eps`.
-pub fn guided_self(width: u32, height: u32, values: &[f32], r: u32, eps: f32) -> Vec<f32> {
+/// The smoothed coefficients `[mean(a), mean(b)]` of the self-guided smoother of radius `r` and
+/// regularization `eps`.
+pub fn guided_self_coefficients(
+    width: u32,
+    height: u32,
+    values: &[f32],
+    r: u32,
+    eps: f32,
+) -> [Vec<f32>; 2] {
     let mut source = values.to_vec();
-    let mut out = vec![0.0; values.len()];
-    let mut scratch = vec![0.0; values.len() * filters::GUIDED_SELF_PLANES];
+    let mut out = [vec![0.0; values.len()], vec![0.0; values.len()]];
+    let mut scratch = vec![0.0; values.len() * filters::SELF_COEFFICIENT_PLANES];
     let source = plane(&mut source, width, height);
-    let mut dst = plane(&mut out, width, height);
-    filters::guided_self(
+    let [mean_a, mean_b] = &mut out;
+    filters::guided_self_coefficients(
         &source.as_plane(),
         i64::from(r),
         eps,
-        &mut dst,
+        (
+            &mut plane(mean_a, width, height),
+            &mut plane(mean_b, width, height),
+        ),
         &mut Scratch::new(&mut scratch),
         Parallelism::Serial,
     )
@@ -87,27 +97,30 @@ pub fn guided_self(width: u32, height: u32, values: &[f32], r: u32, eps: f32) ->
     out
 }
 
-/// The guided filter of `input` under `guide`.
-pub fn guided_filter(
+/// The smoothed coefficients `[mean(a), mean(b)]` of the guided filter of `input` under `guide`.
+pub fn guided_coefficients(
     width: u32,
     height: u32,
     guide: &[f32],
     input: &[f32],
     r: u32,
     eps: f32,
-) -> Vec<f32> {
+) -> [Vec<f32>; 2] {
     let (mut guide, mut input) = (guide.to_vec(), input.to_vec());
-    let mut out = vec![0.0; guide.len()];
-    let mut scratch = vec![0.0; guide.len() * filters::GUIDED_PLANES];
+    let mut out = [vec![0.0; guide.len()], vec![0.0; guide.len()]];
+    let mut scratch = vec![0.0; guide.len() * filters::GUIDED_COEFFICIENT_PLANES];
     let guide = plane(&mut guide, width, height);
     let input = plane(&mut input, width, height);
-    let mut dst = plane(&mut out, width, height);
-    filters::guided_filter(
+    let [mean_a, mean_b] = &mut out;
+    filters::guided_coefficients(
         &guide.as_plane(),
         &input.as_plane(),
         i64::from(r),
         eps,
-        &mut dst,
+        (
+            &mut plane(mean_a, width, height),
+            &mut plane(mean_b, width, height),
+        ),
         &mut Scratch::new(&mut scratch),
         Parallelism::Serial,
     )
@@ -139,23 +152,26 @@ pub fn downsample(width: u32, height: u32, values: &[f32], s: u32) -> (u32, u32,
     (reduced_width as u32, reduced_height as u32, out)
 }
 
-/// The bilinear upsample by `s` of a `reduced_width × reduced_height` plane to `width × height`.
-pub fn upsample(
+/// A guided filter's `coefficients` on a `reduced_width × reduced_height` grid, upsampled by `s`
+/// and applied to the `width × height` `guide`.
+pub fn upsample_guided(
     width: u32,
     height: u32,
     reduced_width: u32,
     reduced_height: u32,
-    reduced: &[f32],
+    coefficients: [&[f32]; 2],
+    guide: &[f32],
     s: u32,
 ) -> Vec<f32> {
-    let mut source = reduced.to_vec();
-    let mut out = vec![0.0; (width * height) as usize];
-    let source = plane(&mut source, reduced_width, reduced_height);
-    let mut dst = plane(&mut out, width, height);
-    filters::upsample(
-        &source.as_plane(),
+    let [mut a, mut b] = coefficients.map(<[f32]>::to_vec);
+    let mut out = guide.to_vec();
+    filters::upsample_guided(
+        [
+            &plane(&mut a, reduced_width, reduced_height).as_plane(),
+            &plane(&mut b, reduced_width, reduced_height).as_plane(),
+        ],
         i64::from(s),
-        &mut dst,
+        &mut plane(&mut out, width, height),
         Parallelism::Serial,
     );
     out
