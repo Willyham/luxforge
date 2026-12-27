@@ -89,6 +89,14 @@ fn pass(kernel: &'static str, inputs: &[usize], output: usize, words: usize) -> 
     }
 }
 
+/// A pass of `kernel` whose workgroups each read their texels' 3 × 3 neighbourhoods once.
+fn tile(kernel: &'static str, inputs: &[usize], output: usize, words: usize) -> GpuPass {
+    GpuPass {
+        shape: GpuPassShape::Tile,
+        ..pass(kernel, inputs, output, words)
+    }
+}
+
 /// The pass that writes its unit's input in Oklab to `output`: the one that reads it.
 fn lab(output: usize, words: usize) -> GpuPass {
     GpuPass {
@@ -167,7 +175,7 @@ pub(super) fn denoise(
         // The first level has no change before it, which its first word says; it binds its
         // smoothing a second time so every level is the same module.
         let accumulated = if level > 0 { before } else { next };
-        passes.push(pass(
+        passes.push(tile(
             "lf_detail_shrink",
             &[current, next, accumulated],
             shared,
@@ -244,7 +252,7 @@ pub(super) fn denoise_held(
     all.extend(details.map(Word::F));
     let w = words.push(&all);
     let inputs = [bands, bands + 1, bands + 2];
-    passes.push(pass("lf_detail_shrink_held", &inputs, change, w));
+    passes.push(tile("lf_detail_shrink_held", &inputs, change, w));
     Some(GpuSpatialUnit {
         program: &DETAIL_PROGRAM,
         words: words.into_inner(),
@@ -287,7 +295,7 @@ pub(super) fn sharpen(
     passes.push(pass("lf_detail_smooth_x", &[oklab], across, w));
     let w = blur_and_guide(&mut words, &kernels[1], &guide[1])?;
     passes.push(pass("lf_detail_smooth_y", &[across], smoothed, w));
-    passes.push(pass(
+    passes.push(tile(
         "lf_detail_sharpen_l",
         &[oklab, smoothed],
         change,

@@ -148,6 +148,12 @@ pub enum PassShape {
     /// Once for every `span` texels of the output plane, `at` the first of them: `[1, 1]` for a
     /// pointwise kernel, a run along one axis for a running sum reseeded at each run's start.
     Texels { span: [u32; 2] },
+    /// Once for every texel of the output plane, `at` the texel, as `Texels` of span `[1, 1]`, in
+    /// workgroups of [`GROUP_SIDE`] by [`GROUP_SIDE`] texels aligned to multiples of it: every
+    /// lane runs the kernel, one past the plane's edge included, so a kernel may load its group's
+    /// neighbourhood into `lf_shared` once and share it across a barrier, its lane being
+    /// `at` modulo [`GROUP_SIDE`].
+    Tile,
     /// One workgroup of [`WORKGROUP_LANES`] lanes, for a reduction of a small plane to a few
     /// values.
     Workgroup,

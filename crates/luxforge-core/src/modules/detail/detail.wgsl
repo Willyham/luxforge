@@ -177,6 +177,33 @@ fn lf_detail_smooth_y(at: vec2<i32>, words: u32, block: u32) {
     lf_detail_smooth(at, words, vec2<i32>(0, 1), 1u);
 }
 
+// ---- A workgroup's neighbourhood ---------------------------------------------------------------
+
+// The kernels that read 3 x 3 neighbourhoods run in 8 x 8 workgroups (`PassShape::Tile`): the
+// lanes load the 10 x 10 texels around their group into `lf_shared` once, then each reads its own
+// nine from there. Every plane a kernel reads is read before its barrier or outside any branch.
+const lf_detail_tile_side: i32 = 10;
+const lf_detail_tile_texels: u32 = 100u;
+const lf_detail_tile_lanes: u32 = 64u;
+
+// The lane of the texel `at` within its workgroup.
+fn lf_detail_lane(at: vec2<i32>) -> u32 {
+    return u32((at.y & 7) * 8 + (at.x & 7));
+}
+
+// The plane texel that texel `slot` of the group's surroundings is, for a lane drawing `at`.
+fn lf_detail_tile_at(at: vec2<i32>, slot: u32) -> vec2<i32> {
+    let index = i32(slot);
+    let inner = vec2<i32>(index % lf_detail_tile_side, index / lf_detail_tile_side);
+    return at - (at & vec2<i32>(7)) + inner - vec2<i32>(1);
+}
+
+// Which texel of the group's surroundings is `at` moved by `offset`, each -1 to 1.
+fn lf_detail_tile_slot(at: vec2<i32>, offset: vec2<i32>) -> u32 {
+    let inner = (at & vec2<i32>(7)) + offset + vec2<i32>(1);
+    return u32(inner.y * lf_detail_tile_side + inner.x);
+}
+
 // ---- Noise reduction: one wavelet level --------------------------------------------------------
 
 // One channel kind's garrote of band value `d` whose squared magnitude is `squared`, gated by the
@@ -199,14 +226,22 @@ fn lf_detail_garrote(d: vec2<f32>, squared: f32, energy: f32, threshold: f32, de
 // (1) or not (0), 1 the luminance threshold, 2 the chroma threshold, 3 the luminance detail, 4 the
 // colour detail.
 fn lf_detail_shrink(at: vec2<i32>, words: u32, block: u32) {
+    // Two values a texel: the band's squared lightness and its squared chroma.
+    for (var slot = lf_detail_lane(at); slot < lf_detail_tile_texels; slot += lf_detail_tile_lanes) {
+        let near = lf_detail_tile_at(at, slot);
+        let d = lf_plane(0u, near).xyz - lf_plane(1u, near).xyz;
+        lf_shared[2u * slot] = d.x * d.x;
+        lf_shared[2u * slot + 1u] = d.y * d.y + d.z * d.z;
+    }
+    let before = lf_plane(2u, at).xyz;
+    workgroupBarrier();
     var luminance = 0.0;
     var chroma = 0.0;
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
-            let near = at + vec2<i32>(dx, dy);
-            let d = lf_plane(0u, near).xyz - lf_plane(1u, near).xyz;
-            luminance += d.x * d.x;
-            chroma += d.y * d.y + d.z * d.z;
+            let slot = lf_detail_tile_slot(at, vec2<i32>(dx, dy));
+            luminance += lf_shared[2u * slot];
+            chroma += lf_shared[2u * slot + 1u];
         }
     }
     luminance /= 9.0;
@@ -214,7 +249,7 @@ fn lf_detail_shrink(at: vec2<i32>, words: u32, block: u32) {
     let d = lf_plane(0u, at).xyz - lf_plane(1u, at).xyz;
     var delta = vec3<f32>(0.0);
     if lf_word(words) == 1u {
-        delta = lf_plane(2u, at).xyz;
+        delta = before;
     }
     let luminance_threshold = lf_f32(words + 1u);
     if luminance_threshold != 0.0 {
@@ -276,19 +311,43 @@ fn lf_detail_held_b(x: vec4<f32>, y: vec4<f32>, z: vec4<f32>) -> vec4<f32> {
 // summed from the first level to the last. Words: 0 to 3 the levels' luminance thresholds, 4 to 7
 // their chroma thresholds, 8 the luminance detail, 9 the colour detail.
 fn lf_detail_shrink_held(at: vec2<i32>, words: u32, block: u32) {
+    // Seven values a texel: three levels' squared lightness, then four levels' squared chroma.
+    for (var slot = lf_detail_lane(at); slot < lf_detail_tile_texels; slot += lf_detail_tile_lanes) {
+        let near = lf_detail_tile_at(at, slot);
+        let x = lf_plane(0u, near);
+        let y = lf_plane(1u, near);
+        let z = lf_plane(2u, near);
+        let l = lf_detail_held_l(x, y);
+        let a = lf_detail_held_a(x, y, z);
+        let b = lf_detail_held_b(x, y, z);
+        let chroma = a * a + b * b;
+        let base = 7u * slot;
+        lf_shared[base] = l.x * l.x;
+        lf_shared[base + 1u] = l.y * l.y;
+        lf_shared[base + 2u] = l.z * l.z;
+        lf_shared[base + 3u] = chroma.x;
+        lf_shared[base + 4u] = chroma.y;
+        lf_shared[base + 5u] = chroma.z;
+        lf_shared[base + 6u] = chroma.w;
+    }
+    workgroupBarrier();
     var luminance = vec4<f32>(0.0);
     var chroma = vec4<f32>(0.0);
     for (var dy = -1; dy <= 1; dy++) {
         for (var dx = -1; dx <= 1; dx++) {
-            let near = at + vec2<i32>(dx, dy);
-            let x = lf_plane(0u, near);
-            let y = lf_plane(1u, near);
-            let z = lf_plane(2u, near);
-            let l = lf_detail_held_l(x, y);
-            let a = lf_detail_held_a(x, y, z);
-            let b = lf_detail_held_b(x, y, z);
-            luminance += l * l;
-            chroma += a * a + b * b;
+            let base = 7u * lf_detail_tile_slot(at, vec2<i32>(dx, dy));
+            luminance += vec4<f32>(
+                lf_shared[base],
+                lf_shared[base + 1u],
+                lf_shared[base + 2u],
+                0.0,
+            );
+            chroma += vec4<f32>(
+                lf_shared[base + 3u],
+                lf_shared[base + 4u],
+                lf_shared[base + 5u],
+                lf_shared[base + 6u],
+            );
         }
     }
     luminance /= 9.0;
@@ -351,11 +410,21 @@ fn lf_detail_shrunk(
 // Words: 0 the gain, 1 the coring threshold squared, 2 the masking scale squared (0 admits every
 // edge).
 fn lf_detail_sharpen_l(at: vec2<i32>, words: u32, block: u32) {
+    // Three values a texel: the lightness, its blur and the guide.
+    for (var slot = lf_detail_lane(at); slot < lf_detail_tile_texels; slot += lf_detail_tile_lanes) {
+        let near = lf_detail_tile_at(at, slot);
+        let smoothed = lf_plane(1u, near).xy;
+        lf_shared[3u * slot] = lf_plane(0u, near).x;
+        lf_shared[3u * slot + 1u] = smoothed.x;
+        lf_shared[3u * slot + 2u] = smoothed.y;
+    }
+    workgroupBarrier();
+    let centre = 3u * lf_detail_tile_slot(at, vec2<i32>(0));
     let gain = lf_f32(words);
     let theta_squared = lf_f32(words + 1u);
     let mask_squared = lf_f32(words + 2u);
-    let l = lf_plane(0u, at).x;
-    let residual = l - lf_plane(1u, at).x;
+    let l = lf_shared[centre];
+    let residual = l - lf_shared[centre + 1u];
     let squared = residual * residual;
     var cored = 0.0;
     if residual != 0.0 {
@@ -364,8 +433,11 @@ fn lf_detail_sharpen_l(at: vec2<i32>, words: u32, block: u32) {
         let denominator = squared + theta_squared;
         cored = select(residual * squared / denominator, residual, denominator == 0.0);
     }
-    let dx = 0.5 * (lf_plane(1u, at + vec2<i32>(1, 0)).y - lf_plane(1u, at - vec2<i32>(1, 0)).y);
-    let dy = 0.5 * (lf_plane(1u, at + vec2<i32>(0, 1)).y - lf_plane(1u, at - vec2<i32>(0, 1)).y);
+    // The guide a texel to the right and left, then below and above.
+    let across = 3u;
+    let down = 3u * u32(lf_detail_tile_side);
+    let dx = 0.5 * (lf_shared[centre + across + 2u] - lf_shared[centre - across + 2u]);
+    let dy = 0.5 * (lf_shared[centre + down + 2u] - lf_shared[centre - down + 2u]);
     let energy = dx * dx + dy * dy;
     var mask = 1.0;
     if mask_squared != 0.0 {
@@ -376,7 +448,7 @@ fn lf_detail_sharpen_l(at: vec2<i32>, words: u32, block: u32) {
     var hi = l;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            let value = lf_plane(0u, at + vec2<i32>(x, y)).x;
+            let value = lf_shared[3u * lf_detail_tile_slot(at, vec2<i32>(x, y))];
             lo = min(lo, value);
             hi = max(hi, value);
         }

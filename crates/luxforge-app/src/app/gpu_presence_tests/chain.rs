@@ -198,7 +198,7 @@ fn gpu_presence_after_detail_reruns_only_the_passes_a_tick_changes() {
 /// A drafted noise reduction's ticks over Presence: moving a strength or a detail runs its one
 /// shrinkage pass, sharpening's four and Presence's, though Presence and sharpening have written
 /// the link's scratch since the bands were filled, and draws what every pass draws. Moving
-/// sharpening runs none of noise reduction's, and a change of its input runs them all.
+/// sharpening runs its own passes and none of noise reduction's; a change of the input runs all.
 #[test]
 #[slow]
 fn gpu_presence_after_a_drafted_noise_reduction_reruns_one_of_its_passes() {
@@ -234,7 +234,7 @@ fn gpu_presence_after_a_drafted_noise_reduction_reruns_one_of_its_passes() {
             plan_of(detail(20, 90, 40), 11),
             1 + 4 + 14,
         ),
-        ("Sharpening", plan_of(detail(20, 50, 70), 11), 1 + 14),
+        ("Sharpening", plan_of(detail(20, 50, 70), 11), 4 + 14),
         ("the input", plan_of(detail(20, 50, 40), 12), 13 + 4 + 14),
     ] {
         let (after, ran) = qualifier

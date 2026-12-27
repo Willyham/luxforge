@@ -22,6 +22,8 @@
 //!   the pass's inputs as planes `0..` through `lf_plane`, may read its unit's input through
 //!   `lf_source`, and writes its output through `lf_store`. A [`GpuPassShape::Texels`] pass runs it
 //!   once for every `span` texels of its output, `at` the first of them; a
+//!   [`GpuPassShape::Tile`] pass runs it once for every texel, in aligned 8 × 8 workgroups whose
+//!   lanes, `at` modulo 8, may load their surroundings into `lf_shared` once and share them; a
 //!   [`GpuPassShape::Workgroup`] pass runs it on the 256 lanes of one workgroup, `at` the lane as
 //!   `(lane, 0)`, which share `lf_shared`.
 //! - **An apply**, a unit's pointwise last step:
