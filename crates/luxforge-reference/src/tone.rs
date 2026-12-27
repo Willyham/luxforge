@@ -309,8 +309,9 @@ pub fn tone_luminance_in(l: f64, params: ToneParams, domain: Domain) -> f64 {
 }
 
 /// [`tone_pixel`] in `domain`: the luminance through [`tone_luminance_in`], RGB
-/// rebuilt by the luminance ratio with the near-black rule. All-neutral
-/// parameters return the input unchanged in every domain.
+/// rebuilt by the luminance ratio with the near-black rule, above the lifted
+/// black [`black_level`] where Blacks is positive. All-neutral parameters
+/// return the input unchanged in every domain.
 pub fn tone_pixel_in(rgb_linear: [f64; 3], params: ToneParams, domain: Domain) -> [f64; 3] {
     if params.is_neutral() {
         return rgb_linear;
@@ -329,12 +330,25 @@ pub fn tone_pixel_in(rgb_linear: [f64; 3], params: ToneParams, domain: Domain) -
             rgb_linear[2] + delta,
         ]
     } else {
-        let ratio = l_out / l_in;
+        let floor = black_level(params, domain);
+        let ratio = (l_out - floor) / l_in;
         [
-            rgb_linear[0] * ratio,
-            rgb_linear[1] * ratio,
-            rgb_linear[2] * ratio,
+            floor + rgb_linear[0] * ratio,
+            floor + rgb_linear[1] * ratio,
+            floor + rgb_linear[2] * ratio,
         ]
+    }
+}
+
+/// The linear luminance black is lifted to, which RGB is rebuilt above: the
+/// curve's own output at black for a positive Blacks, and exactly 0 otherwise,
+/// where nothing is lifted. A ratio over a lifted black would grow without
+/// bound as the pixel's luminance tends to zero.
+fn black_level(params: ToneParams, domain: Domain) -> f64 {
+    if params.blacks > 0.0 {
+        tone_luminance_in(0.0, params, domain)
+    } else {
+        0.0
     }
 }
 

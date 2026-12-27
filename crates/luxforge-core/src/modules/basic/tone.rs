@@ -21,13 +21,13 @@ use crate::{
     render::gpu::{GpuDescription, GpuProgram, GpuProgramKind},
 };
 
-/// The Tone unit's GPU program (`tone.wgsl`): Contrast's branch, the eight coefficients below and
-/// the four of its domain.
+/// The Tone unit's GPU program (`tone.wgsl`): Contrast's branch, the eight coefficients below, the
+/// four of its domain and the lifted black.
 pub(crate) static PROGRAM: GpuProgram = GpuProgram {
     entry: "lf_basic_tone",
     source: include_str!("tone.wgsl"),
     kind: GpuProgramKind::Colour,
-    words: 13,
+    words: 14,
     enabled: true,
 };
 
@@ -67,7 +67,7 @@ const K_HS: f64 = 1.5;
 
 /// Contrast, Highlights, Shadows, Whites and Blacks, composed Whites/Blacks, then
 /// Highlights/Shadows, then Contrast (the frozen order) on encoded sRGB luminance, with RGB
-/// reconstructed by the luminance ratio, in a domain: the linear luminances the curve's white
+/// reconstructed by the luminance ratio above the lifted black, in a domain: the linear luminances the curve's white
 /// stands for (`docs/design/basic-local-tone.md`). Basic compiles two of these, its scene part
 /// (Whites, Shadows, Highlights) in the scene white's domain and its rendered part (Blacks,
 /// Contrast) in the rendered domain, where the curve's white is linear 1 and this is the frozen
@@ -107,6 +107,10 @@ pub(super) struct Tone {
     inv_white: f32,
     to_shadows: f32,
     from_shadows: f32,
+    /// The linear luminance black is lifted to: the curve's own output at black for a positive
+    /// Blacks, exactly 0 otherwise. RGB is reconstructed above it, so the lift greys near-black
+    /// noise rather than scaling it by a ratio that grows as the floor over the luminance.
+    floor: f32,
 }
 
 /// The rendered domain: the curve's white is linear 1 for every stage.
@@ -178,7 +182,7 @@ impl Tone {
             wp
         };
 
-        Self {
+        let mut tone = Self {
             contrast,
             highlights,
             shadows,
@@ -198,7 +202,12 @@ impl Tone {
             inv_white: (1.0 / domain[0]) as f32,
             to_shadows: (domain[0] / domain[1]) as f32,
             from_shadows: (domain[1] / domain[0]) as f32,
+            floor: 0.0,
+        };
+        if blacks > 0.0 {
+            tone.floor = tone.tone_luminance(0.0);
         }
+        tone
     }
 
     /// Stage 1: Whites/Blacks, `y = (x - bp) / (wp - bp)`, both precomputed. A constant-slope
@@ -321,6 +330,7 @@ impl PointwiseColor for Tone {
                 self.inv_white,
                 self.to_shadows,
                 self.from_shadows,
+                self.floor,
             ]
             .map(|v| u64::from(v.to_bits())),
         )
@@ -330,7 +340,7 @@ impl PointwiseColor for Tone {
         for pixel in rgb {
             let l_in = luma::rec709(*pixel);
             let l_out = self.tone_luminance(l_in);
-            *pixel = luma::reconstruct(*pixel, l_in, l_out);
+            *pixel = luma::reconstruct_over_floor(*pixel, l_in, l_out, self.floor);
         }
     }
 
@@ -350,6 +360,7 @@ impl PointwiseColor for Tone {
             && self.highlights_exp_neg_k.is_finite()
             && self.blacks_bp.is_finite()
             && self.whites_blacks_inv_gap.is_finite()
+            && self.floor.is_finite()
             && self.domain.iter().all(|d| d.is_finite() && *d > 0.0)
             && [
                 self.white,
@@ -376,7 +387,7 @@ impl PointwiseColor for Tone {
     }
 
     /// Contrast's branch, decided by the stored value's sign as `contrast_stage` decides it, then
-    /// the twelve `f32` coefficients the CPU unit holds: all pure functions of the values the
+    /// the thirteen `f32` coefficients the CPU unit holds: all pure functions of the values the
     /// description writes.
     fn gpu(&self) -> Option<GpuDescription> {
         let branch: u32 = if self.contrast == 0.0 {
@@ -403,6 +414,7 @@ impl PointwiseColor for Tone {
                 self.inv_white,
                 self.to_shadows,
                 self.from_shadows,
+                self.floor,
             ]
             .map(f32::to_bits),
         );
@@ -450,7 +462,7 @@ mod tests {
     /// `fixtures/basic/tone-cases.json`, applied to the decoded linear inputs the fixture already
     /// carries.
     ///
-    /// Maximum observed error across all 89 committed cases and all three channels:
+    /// Maximum observed error across all 92 committed cases and all three channels:
     /// `~4.99e-7` (well inside the frozen `1e-5 + 1e-5 * |reference|` tolerance), measured by this
     /// test's own `max_error` tracking and printed with `cargo test -p luxforge-core --lib --
     /// --nocapture modules::basic::tone::tests::production_matches_the_frozen_oracle_fixture_within_tolerance`.
@@ -459,7 +471,7 @@ mod tests {
     fn production_matches_the_frozen_oracle_fixture_within_tolerance() {
         let raw = fs::read_to_string(fixture_path()).expect("the tone-cases fixture");
         let cases: Vec<ToneCase> = serde_json::from_str(&raw).expect("valid JSON");
-        assert!(cases.len() >= 89, "the committed fixture has 89 cases");
+        assert!(cases.len() >= 92, "the committed fixture has 92 cases");
         let mut max_error = 0.0_f64;
         for case in &cases {
             let unit = Tone::new(
@@ -707,6 +719,58 @@ mod tests {
         }
     }
 
+    /// A lifted black greys a near-black pixel instead of saturating it, over the range Auto tone
+    /// sets and at the slider's end; a grey still takes the curve's own value; and with nothing
+    /// lifted the reconstruction is the plain luminance ratio bit for bit.
+    #[test]
+    fn a_lifted_black_reconstructs_rgb_above_its_floor() {
+        use crate::colour::srgb::quantizer;
+
+        let deepest_blue = linear([0, 0, 1]);
+        // Auto tone sets Blacks up to the slider's +60.
+        let auto = super::super::response::strength("blacks", 60.0);
+        for blacks in [1.0, 25.0, auto, 100.0] {
+            let unit = Tone::new(0.0, 0.0, 0.0, 0.0, blacks, RENDERED);
+            assert_eq!(unit.floor, unit.tone_luminance(0.0));
+            let mut row = [deepest_blue];
+            unit.apply_row(0, 0, &mut row);
+            let [r, g, b] = row[0].map(|value| quantizer().rounded(f64::from(value)));
+            println!("blacks {blacks:+}: (0, 0, 1) becomes ({r}, {g}, {b})");
+            assert!(
+                r == g && b >= g && b - g <= 1,
+                "blacks {blacks:+}: ({r}, {g}, {b})"
+            );
+            for code in 0..=255 {
+                let grey = linear([code; 3]);
+                let mut row = [grey];
+                unit.apply_row(0, 0, &mut row);
+                let curve = unit.tone_luminance(luma::rec709(grey));
+                for value in row[0] {
+                    assert!(
+                        (value - curve).abs() <= 1e-6,
+                        "blacks {blacks:+}, grey {code}: {value} against {curve}"
+                    );
+                }
+            }
+        }
+        for blacks in [0.0, -0.0, -1.0, -60.0, -100.0] {
+            let unit = Tone::new(35.0, 0.0, 0.0, 0.0, blacks, RENDERED);
+            assert_eq!(unit.floor.to_bits(), 0.0_f32.to_bits());
+            for rgb in [[0, 0, 1], [3, 1, 0], [120, 60, 200], [255, 255, 255]] {
+                let rgb = linear(rgb);
+                let l_in = luma::rec709(rgb);
+                let mut row = [rgb];
+                unit.apply_row(0, 0, &mut row);
+                let ratio = luma::reconstruct(rgb, l_in, unit.tone_luminance(l_in));
+                assert_eq!(row[0].map(f32::to_bits), ratio.map(f32::to_bits));
+            }
+        }
+    }
+
+    fn linear(codes: [u8; 3]) -> [f32; 3] {
+        codes.map(|code| crate::colour::srgb::decode_u8(code) as f32)
+    }
+
     /// The GPU program's words are Contrast's branch and the coefficients the CPU unit holds, and
     /// two separately built units that describe themselves identically carry identical uniforms,
     /// at each slider's extremes, at zero of either sign and in combination.
@@ -765,6 +829,7 @@ mod tests {
                 f32::from_bits(description.words[8]),
                 unit.whites_blacks_inv_gap
             );
+            assert_eq!(f32::from_bits(description.words[13]), unit.floor);
             assert_eq!(description.program.entry, "lf_basic_tone");
         }
     }
