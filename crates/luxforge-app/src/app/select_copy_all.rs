@@ -1,6 +1,7 @@
 //! Copy all to folder… ([connected cameras](../../../../docs/design/connected-cameras.md#copying-everything-to-a-folder)):
 //! the title bar's and the connection notice's button opens the native folder dialog, and the folder
-//! it chose is sent to `device.sync` in an owner task, as any client sends it. The job's progress is
+//! it chose is sent to `device.sync` in an owner task, as any client sends it, with the selection or
+//! the view as its `targets` when the button offered those. The job's progress is
 //! the activity board's, its Cancel `job.cancel`, and its end reaches the desktop through its own
 //! `job.wait` reader (`app/long_work.rs`), so the notice comes even when the window was hidden.
 use crate::app::{
@@ -10,26 +11,29 @@ use crate::app::{
 };
 use crate::state::{
     select::Connected,
-    select_copy_all::{CopyAll, ended, refused},
+    select_copy_all::{CopyAll, Narrowed, dialog_title, ended, refused},
 };
 use iced::Task;
-use luxforge_core::{ClientId, OwnerHandle, catalog_types::DeviceKey};
+use luxforge_core::{
+    ClientId, OwnerHandle,
+    catalog_types::{DeviceKey, SyncTargets},
+};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-/// Ask for `device.sync` of everything on `device` into `folder`: its job.
+/// Ask for `device.sync` of everything on `device`, or of `targets`, into `folder`: its job.
 pub(crate) fn copy_all_now(
     owner: &OwnerHandle,
     client: ClientId,
     device: DeviceKey,
     folder: &Path,
+    targets: Option<&SyncTargets>,
 ) -> Result<String, String> {
-    let (started, _) = call(
-        owner,
-        client,
-        "device.sync",
-        json!({"device_id": device, "folder": folder}),
-    )?;
+    let mut params = json!({"device_id": device, "folder": folder});
+    if let Some(targets) = targets {
+        params["targets"] = json!(targets);
+    }
+    let (started, _) = call(owner, client, "device.sync", params)?;
     started["job_id"]
         .as_str()
         .map(str::to_owned)
@@ -38,12 +42,17 @@ pub(crate) fn copy_all_now(
 
 impl Editor {
     /// The native folder dialog, for where `device`'s files go.
-    pub(super) fn choose_copy_folder(&mut self, device: DeviceKey, name: String) -> Task<Message> {
+    pub(super) fn choose_copy_folder(
+        &mut self,
+        device: DeviceKey,
+        name: String,
+        narrowed: Option<Narrowed>,
+    ) -> Task<Message> {
         if self.view_state.picker_open || self.evidence.is_some() {
             return Task::none();
         }
         self.view_state.picker_open = true;
-        let title = format!("Copy Everything on {name} To");
+        let title = dialog_title(&name, narrowed.as_ref());
         Task::perform(
             async move {
                 rfd::AsyncFileDialog::new()
@@ -56,6 +65,7 @@ impl Editor {
                 Message::Select(SelectMessage::CopyAllPicked {
                     device_id: device,
                     name: name.clone(),
+                    narrowed: narrowed.clone(),
                     folder,
                 })
             },
@@ -68,6 +78,7 @@ impl Editor {
         &mut self,
         device: DeviceKey,
         name: String,
+        narrowed: Option<Narrowed>,
         folder: PathBuf,
     ) -> Task<Message> {
         let state = &mut self.select.state;
@@ -88,7 +99,10 @@ impl Editor {
         );
         let (owner, client) = (self.owner.clone(), self.client);
         owner_task(
-            move || copy_all_now(&owner, client, device, &folder),
+            move || {
+                let targets = narrowed.as_ref().map(|narrowed| &narrowed.targets);
+                copy_all_now(&owner, client, device, &folder, targets)
+            },
             move |result| {
                 Message::Select(SelectMessage::CopyAllStarted {
                     device_id: device,

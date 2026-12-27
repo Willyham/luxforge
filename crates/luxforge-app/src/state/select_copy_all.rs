@@ -1,12 +1,19 @@
 //! Copy all to folder… ([connected cameras](../../../../docs/design/connected-cameras.md#copying-everything-to-a-folder)):
-//! what Select's title bar offers for the connected camera or phone it shows, what it says while a
+//! what Select's title bar offers for the connected camera or phone it shows — everything on it, or
+//! the rows selected or left by the filter — what it says while a
 //! `device.sync` job copies, and the notice the job's end leaves. The owner does all of the copying
 //! and counting; this words its job's progress and its report.
 use super::{
     long_work::LongWorkState,
-    select::{ReadSource, SelectState, device_read, file_name, shown_path, thousands},
+    select::{
+        ReadSource, SelectState, SelectionModel, device_read, file_name, photographs, shown_path,
+        thousands,
+    },
 };
-use luxforge_core::catalog_types::{DeviceKey, SyncReport, ViewSource};
+use luxforge_core::{
+    SourceTag,
+    catalog_types::{DeviceKey, SyncReport, SyncTargets, ViewFilter, ViewSource},
+};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -14,6 +21,60 @@ use std::path::{Path, PathBuf};
 pub(crate) const COPY_ALL: &str = "Copy all to folder\u{2026}";
 /// A folder's name longer than this is cut short in the title bar and the notices.
 const MAX_FOLDER_CHARS: usize = 28;
+
+/// What a copy takes in place of everything: the rows selected, or, with none, those the filter
+/// leaves in the view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Narrowed {
+    /// `device.sync`'s `targets`: the selection or the view, which the owner resolves to files.
+    pub(crate) targets: SyncTargets,
+    /// The rows, each a photograph; a RAW+JPEG pair is one.
+    pub(crate) count: u32,
+    /// The filter keeps RAW files only, so no pair's JPEG is copied.
+    pub(crate) raw_only: bool,
+}
+
+/// The title bar button's label.
+pub(crate) fn offer_label(narrowed: Option<&Narrowed>) -> String {
+    match narrowed {
+        None => COPY_ALL.to_owned(),
+        Some(narrowed) => format!(
+            "Copy {} selected to folder\u{2026}",
+            thousands(narrowed.count)
+        ),
+    }
+}
+
+/// Its tooltip, over the device's name.
+pub(crate) fn offer_tooltip(name: &str, narrowed: Option<&Narrowed>) -> String {
+    let Some(narrowed) = narrowed else {
+        return format!(
+            "Copy every photograph and video on {name} to a folder, without adding them to the \
+             catalog"
+        );
+    };
+    let which = match narrowed.targets {
+        SyncTargets::View => "the filter shows",
+        SyncTargets::Selection | SyncTargets::Files { .. } => "selected",
+    };
+    let pairs = if narrowed.raw_only {
+        "RAW files only"
+    } else {
+        "a RAW+JPEG pair's both files"
+    };
+    format!(
+        "Copy the {} {which} on {name} to a folder, {pairs}, without adding them to the catalog",
+        photographs(narrowed.count)
+    )
+}
+
+/// The folder dialog's title.
+pub(crate) fn dialog_title(name: &str, narrowed: Option<&Narrowed>) -> String {
+    match narrowed {
+        None => format!("Copy Everything on {name} To"),
+        Some(narrowed) => format!("Copy {} Selected on {name} To", thousands(narrowed.count)),
+    }
+}
 
 /// A copy this desktop asked for and has not heard the end of.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,6 +92,8 @@ pub(crate) enum CopyAllModel {
     Offer {
         device_id: DeviceKey,
         name: String,
+        /// What it copies, when not everything.
+        narrowed: Option<Narrowed>,
     },
     Running {
         /// "Copying 120 of 2,587 to Backup".
@@ -53,7 +116,11 @@ pub(crate) struct CopiedNotice {
 
 /// The title bar's copy: the shown device's, running or offered while the device can be read;
 /// over any other source, a copy that runs.
-pub(crate) fn derive(state: &SelectState, work: &LongWorkState) -> Option<CopyAllModel> {
+pub(crate) fn derive(
+    state: &SelectState,
+    selection: &SelectionModel,
+    work: &LongWorkState,
+) -> Option<CopyAllModel> {
     let shown = match &state.reading {
         Some(ReadSource::Device { device_id, .. }) => Some(*device_id),
         Some(_) => None,
@@ -69,7 +136,11 @@ pub(crate) fn derive(state: &SelectState, work: &LongWorkState) -> Option<CopyAl
         if let Some(ReadSource::Device { device_id, name }) =
             state.connected_device(id).and_then(device_read)
         {
-            return Some(CopyAllModel::Offer { device_id, name });
+            return Some(CopyAllModel::Offer {
+                device_id,
+                name,
+                narrowed: narrowed(state, selection, id),
+            });
         }
     }
     state
@@ -77,6 +148,29 @@ pub(crate) fn derive(state: &SelectState, work: &LongWorkState) -> Option<CopyAl
         .values()
         .next()
         .map(|copy| running(copy, state, work))
+}
+
+/// The rows selected in the view of the device on screen, else those its filter leaves; `None` for
+/// everything. It reads the summary, the view the owner holds, not a query still on its way.
+fn narrowed(state: &SelectState, selection: &SelectionModel, id: DeviceKey) -> Option<Narrowed> {
+    let summary = state
+        .summary
+        .as_ref()
+        .filter(|_| state.reading.is_none())
+        .filter(|summary| summary.query.source == ViewSource::Device { device_id: id })?;
+    let filter = &summary.query.filter;
+    let (targets, count) = if selection.count > 0 {
+        (SyncTargets::Selection, selection.count)
+    } else if *filter != ViewFilter::default() {
+        (SyncTargets::View, summary.count)
+    } else {
+        return None;
+    };
+    Some(Narrowed {
+        targets,
+        count,
+        raw_only: filter.kinds == [SourceTag::Raw],
+    })
 }
 
 fn running(copy: &CopyAll, state: &SelectState, work: &LongWorkState) -> CopyAllModel {

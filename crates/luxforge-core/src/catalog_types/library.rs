@@ -90,6 +90,18 @@ impl Targets {
     }
 }
 
+/// The files of a connected device `device.sync` copies in place of all of them: files by index
+/// row, exactly those; or the rows selected in the calling session's view, or every row its filter
+/// leaves in it, each RAW file with the JPEG of its RAW+JPEG pair unless the view's filter keeps
+/// RAW files only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SyncTargets {
+    Files { file_ids: Vec<FileId> },
+    Selection,
+    View,
+}
+
 /// One library change as the journal lists it (`library_changes`). `undone_by` is not stored: it is
 /// the change whose `undoes` names this one, if any.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

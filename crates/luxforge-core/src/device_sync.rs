@@ -5,6 +5,8 @@
 //! - **What.** Every file the device's listing reports (the port's own, not the index's supported
 //!   kinds), photographs, videos and anything else, but names starting with `.`, each at its own
 //!   place on the device under the folder: `<folder>/DCIM/100_FUJI/DSCF0001.RAF`.
+//! - **Or only some.** The files the request's `targets` came to, resolved by the owner, in place of
+//!   all of them; one the device no longer lists is a failure, never left out silently.
 //! - **A sync.** A file already there with the device file's length is skipped without reading the
 //!   device. Anything else already there is a conflict: reported, never read, replaced or renamed
 //!   over.
@@ -32,6 +34,7 @@ use crate::{
 use luxforge_devices::{Device, DeviceError, DeviceFile, MAX_READ, Pending, Priority};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
     ffi::OsStr,
     io::{ErrorKind as IoErrorKind, Write},
     path::{Path, PathBuf},
@@ -51,7 +54,7 @@ const WITHDRAWN: Duration = Duration::from_secs(5);
 /// The most conflicts, and the most failures, a report names; it counts every one.
 pub(crate) const MAX_REPORTED: usize = 100;
 
-/// One sync: everything on `device` into `folder`.
+/// One sync: everything on `device`, or the files of `only`, into `folder`.
 pub(crate) struct DeviceSync {
     pub control: Arc<JobControl>,
     pub device: Device,
@@ -61,6 +64,8 @@ pub(crate) struct DeviceSync {
     /// Whether the device answers part reads, as the port last said; `None` before it said.
     pub part_reads: Option<bool>,
     pub folder: PathBuf,
+    /// The only files to copy, by their paths on the device; `None` copies every file.
+    pub only: Option<Arc<BTreeSet<String>>>,
 }
 
 /// What one file came to.
@@ -110,12 +115,18 @@ impl DeviceSync {
             .set_progress(None, &format!("Listing {}", self.label));
         let mut files = self.list()?;
         files.retain(|file| !file.name.starts_with('.'));
+        let mut gone = Vec::new();
+        if let Some(only) = &self.only {
+            files.retain(|file| only.contains(&file.path()));
+            let listed: BTreeSet<String> = files.iter().map(DeviceFile::path).collect();
+            gone.extend(only.difference(&listed).cloned());
+        }
         files.sort_by(|a, b| (&a.folder, &a.name).cmp(&(&b.folder, &b.name)));
 
         let mut report = SyncReport {
             device_id: self.key,
             folder: self.folder.clone(),
-            files: count(files.len()),
+            files: count(files.len() + gone.len()),
             copied: 0,
             skipped: 0,
             not_copied: 0,
@@ -126,6 +137,13 @@ impl DeviceSync {
             bytes: 0,
             stopped: None,
         };
+        for path in gone {
+            failed(
+                &mut report,
+                path,
+                format!("it is no longer on {}", self.label),
+            );
+        }
         let mut wanted = Vec::new();
         for file in files {
             self.control.checkpoint()?;

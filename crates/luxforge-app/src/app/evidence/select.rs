@@ -217,8 +217,11 @@ impl Editor {
         }
         let changed = match &step {
             DeviceStep::CopyAll(folder) => {
-                let Some(CopyAllModel::Offer { device_id, name }) =
-                    self.workspace.select.title.copy_all.clone()
+                let Some(CopyAllModel::Offer {
+                    device_id,
+                    name,
+                    narrowed,
+                }) = self.workspace.select.title.copy_all.clone()
                 else {
                     return self.fail_step("the title bar offers no Copy all to folder\u{2026}");
                 };
@@ -227,6 +230,7 @@ impl Editor {
                 let task = self.update(Message::Select(SelectMessage::CopyAllPicked {
                     device_id,
                     name,
+                    narrowed,
                     folder: Some(folder.clone()),
                 }));
                 if let Some(evidence) = &mut self.evidence {

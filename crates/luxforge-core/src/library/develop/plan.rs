@@ -248,17 +248,7 @@ pub(crate) fn plan(
     );
     let moments = moments(&frames);
     // Each RAW file's JPEG of a RAW+JPEG pair, by the RAW file's item.
-    let companions: HashMap<ViewItem, FilePlace> = organize::pairs(&frames.frames, |frame| {
-        frames.kinds.get(&frame.item).copied()
-    })
-    .into_iter()
-    .map(|(raw, jpeg)| {
-        (
-            frames.frames[raw].item,
-            place_of(frames.path(&frames.frames[jpeg])),
-        )
-    })
-    .collect();
+    let companions = companions_in(&frames);
     let planned_paths: HashSet<FilePlace> = files.iter().map(|file| file.place.clone()).collect();
     // Each frame's event and its position in the events' order.
     let mut placed = vec![(usize::MAX, usize::MAX); frames.frames.len()];
@@ -504,6 +494,38 @@ fn moments(frames: &Frames) -> HashMap<ViewItem, MomentId> {
         }
     }
     of
+}
+
+/// The JPEG of each RAW+JPEG pair among `frames`, by its RAW file's item.
+fn companions_in(frames: &Frames) -> HashMap<ViewItem, FilePlace> {
+    organize::pairs(&frames.frames, |frame| {
+        frames.kinds.get(&frame.item).copied()
+    })
+    .into_iter()
+    .map(|(raw, jpeg)| {
+        (
+            frames.frames[raw].item,
+            place_of(frames.path(&frames.frames[jpeg])),
+        )
+    })
+    .collect()
+}
+
+/// The JPEGs of the RAW+JPEG pairs whose RAW file is among the listed `files`, by the index's rows
+/// of their folders.
+pub(crate) fn companions(
+    index: &Connection,
+    files: &[NamedPlace],
+) -> Result<Vec<FilePlace>, Error> {
+    let folders: Vec<PathBuf> = files
+        .iter()
+        .map(|file| parent(&organized(&file.place)).to_path_buf())
+        .collect();
+    let mut companions = companions_in(&frames::frames(index, &folders, &[])?);
+    Ok(files
+        .iter()
+        .filter_map(|file| companions.remove(&ViewItem::File(file.file_id?)))
+        .collect())
 }
 
 /// The parent folder of a path.

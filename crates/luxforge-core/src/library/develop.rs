@@ -51,7 +51,7 @@ pub(crate) use filing::{Destination, file_one, made_from};
     reason = "`plan.rs` reads frames through its module; nothing outside `develop` reads it"
 )]
 pub(crate) use frames::{Frames, frames};
-pub(crate) use plan::{Plan, PlannedFile, destinations, plan};
+pub(crate) use plan::{Plan, PlannedFile, companions, destinations, plan};
 pub(crate) use read::{
     CopySource, FileSource, JpegProfiles, ReadFile, header_of, interpret, read, read_source,
     read_with, verified_copy,

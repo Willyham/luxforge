@@ -569,7 +569,8 @@ fn connected_camera_copies_everything_to_a_chosen_folder() {
         editor.workspace.select.title.copy_all,
         Some(CopyAllModel::Offer {
             device_id: key,
-            name: CAMERA.into()
+            name: CAMERA.into(),
+            narrowed: None,
         })
     );
 
@@ -578,6 +579,7 @@ fn connected_camera_copies_everything_to_a_chosen_folder() {
         Message::Select(SelectMessage::CopyAllPicked {
             device_id: key,
             name: CAMERA.into(),
+            narrowed: None,
             folder,
         })
     };
@@ -585,7 +587,7 @@ fn connected_camera_copies_everything_to_a_chosen_folder() {
     assert!(editor.select.state.copying.is_empty());
 
     let _ = editor.update(picked(Some(folder.clone())));
-    let started = copy_all_now(&editor.owner, editor.client, key, &folder);
+    let started = copy_all_now(&editor.owner, editor.client, key, &folder, None);
     let job = started.clone().unwrap();
     let _ = editor.update(Message::Select(SelectMessage::CopyAllStarted {
         device_id: key,
@@ -622,5 +624,103 @@ fn connected_camera_copies_everything_to_a_chosen_folder() {
     let editor = &mut devices.scene.editor;
     let _ = editor.update(Message::Select(SelectMessage::DismissCopied));
     assert_eq!(editor.workspace.select.copied, None);
+    finish(devices.scene);
+}
+
+/// The title bar's button says what it copies and sends it as `device.sync`'s `targets`:
+/// everything, what a filter shows, or the selection, which wins over the filter.
+#[test]
+fn connected_camera_offers_to_copy_the_selection_or_what_the_filter_shows() {
+    use crate::app::select_copy_all::copy_all_now;
+    use crate::state::select::QueryChange;
+    use crate::state::select_copy_all::{CopyAllModel, Narrowed, offer_label};
+    use luxforge_core::{SourceTag, catalog_types::SyncTargets};
+    let mut devices = devices_scene("copy-selected", true);
+    // Its first JPEG is a RAW file's pair.
+    let raw = ScriptedFile::new(
+        &format!("{FOLDER}/DSCF0001.RAF"),
+        b"not a raw file".to_vec(),
+    );
+    let id = devices.port.connect(camera().file(raw));
+    wait_listed(&devices.scene.client, id);
+    assert!(woken(&mut devices.scene.editor));
+    let key = DeviceKey(id);
+    let backup = devices.scene.dir.join("Backup");
+    let editor = &mut devices.scene.editor;
+    let source = ReadSource::Device {
+        device_id: key,
+        name: CAMERA.into(),
+    };
+    browse(editor, source);
+    let offered = |editor: &Editor| match &editor.workspace.select.title.copy_all {
+        Some(CopyAllModel::Offer { narrowed, .. }) => narrowed.clone(),
+        other => panic!("no offer: {other:?}"),
+    };
+    // What the button's request leaves in a folder of its own.
+    let copied = |editor: &Editor, narrowed: &Narrowed, name: &str| {
+        let folder = backup.join(name);
+        let targets = Some(&narrowed.targets);
+        let job = copy_all_now(&editor.owner, editor.client, key, &folder, targets).unwrap();
+        assert_eq!(wait_job(editor, &job)["status"], "ready");
+        let mut names: Vec<String> = fs::read_dir(folder.join(FOLDER))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    let select = |editor: &mut Editor| {
+        let cell = editor.select.layout.cell(0);
+        let _ = editor.update(Message::Select(SelectMessage::Press(
+            luxforge_ui::GridPress {
+                cell: cell.cell,
+                item: cell.item,
+                span: cell.span,
+                modifiers: luxforge_ui::PressModifiers::default(),
+                double: false,
+            },
+        )));
+    };
+
+    assert_eq!(offered(editor), None);
+    assert_eq!(offer_label(None), "Copy all to folder\u{2026}");
+
+    let _ = editor.update(Message::Select(SelectMessage::Change(QueryChange::Kind(
+        Some(SourceTag::Raw),
+    ))));
+    evaluate(editor);
+    let filtered = Narrowed {
+        targets: SyncTargets::View,
+        count: 1,
+        raw_only: true,
+    };
+    assert_eq!(offered(editor), Some(filtered.clone()));
+    assert_eq!(
+        offer_label(Some(&filtered)),
+        "Copy 1 selected to folder\u{2026}"
+    );
+    assert_eq!(copied(editor, &filtered, "raw"), ["DSCF0001.RAF"]);
+
+    let _ = editor.update(Message::Select(SelectMessage::Change(QueryChange::Kind(
+        Some(SourceTag::Jpeg),
+    ))));
+    evaluate(editor);
+    assert_eq!(offered(editor).map(|narrowed| narrowed.count), Some(4));
+    select(editor);
+    let selected = Narrowed {
+        targets: SyncTargets::Selection,
+        count: 1,
+        raw_only: false,
+    };
+    assert_eq!(offered(editor), Some(selected.clone()));
+    assert_eq!(copied(editor, &selected, "selection").len(), 1);
+
+    assert_eq!(
+        offer_label(Some(&Narrowed {
+            count: 2587,
+            ..filtered
+        })),
+        "Copy 2,587 selected to folder\u{2026}"
+    );
     finish(devices.scene);
 }

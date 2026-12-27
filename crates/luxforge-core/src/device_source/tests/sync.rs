@@ -109,6 +109,15 @@ fn device_sync_refuses_what_it_cannot_copy() {
         (&started["job_id"], &json!(true))
     );
     assert_eq!(refused(sync(id, &rig.dir.join("Other"))), "conflict");
+    // Everything being copied is not the answer to a request for one file.
+    rig.ok(
+        "browse.view",
+        json!({"source": {"kind": "device", "device_id": DeviceKey(id)}}),
+    );
+    let row = &rig.ok("browse.rows", json!({"from": 0, "count": 1}))["rows"][0];
+    let mut one = sync(id, &folder);
+    one["targets"] = json!({"kind": "files", "file_ids": [row["file_id"]]});
+    assert_eq!(refused(one), "conflict");
     rig.ok("job.cancel", json!({"job_id": started["job_id"]}));
     gate.open();
     assert_eq!(rig.finished(&started["job_id"])["status"], "cancelled");
@@ -117,4 +126,110 @@ fn device_sync_refuses_what_it_cannot_copy() {
     let (code, message) = off.refused("device.sync", sync(id, &folder));
     assert_eq!(code, "not-ready");
     assert!(message.contains("sources.devices"), "{message}");
+}
+
+/// With `targets` a sync copies those files alone: listed files exactly; a selection's rows with
+/// their pairs' JPEGs; a view's files as its filter shows them, a RAW-only one without its JPEGs.
+/// Nothing, no view, and files that are not the device's are refused.
+#[test]
+fn device_sync_copies_what_its_targets_name() {
+    let (shots, hidden) = shots();
+    let rig = Rig::new("sync-targets", true);
+    let id = rig.port().connect(camera("X100VI", &shots, &hidden));
+    rig.listed(id);
+    let device = DeviceKey(id);
+    let sync = |folder: &Path, targets: Value| json!({"device_id": device, "folder": folder, "targets": targets});
+    let copied = |name: &str, targets: Value| {
+        let folder = rig.dir.join(name);
+        let started = rig.ok("device.sync", sync(&folder, targets));
+        let job = rig.finished(&started["job_id"]);
+        assert_eq!(job["status"], "ready", "{job}");
+        assert_eq!(job["result"]["files"], job["result"]["copied"], "{job}");
+        let mut names: Vec<String> = std::fs::read_dir(folder.join(FOLDER))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    };
+    let refused =
+        |targets: Value| rig.refused("device.sync", sync(&rig.dir.join("Refused"), targets));
+
+    assert_eq!(refused(json!({"kind": "view"})).0, "validation");
+    let view = |filter: Value| {
+        rig.ok(
+            "browse.view",
+            json!({"source": {"kind": "device", "device_id": device}, "filter": filter}),
+        );
+        rig.ok("browse.rows", json!({"from": 0, "count": 100}))["rows"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let rows = view(json!({}));
+    let raw = rows
+        .iter()
+        .find(|row| row["file_name"] == "DSC_0001.NEF")
+        .expect("the RAW file's row");
+    assert_eq!(raw["pair"]["file_name"], "DSC_0001.JPG");
+    assert_eq!(
+        copied(
+            "files",
+            json!({"kind": "files", "file_ids": [raw["file_id"]]})
+        ),
+        ["DSC_0001.NEF"]
+    );
+    let (code, message) = refused(json!({"kind": "selection"}));
+    assert_eq!(code, "validation");
+    assert!(message.contains("name nothing"), "{message}");
+    let select = |position: &Value| {
+        rig.ok(
+            "browse.select",
+            json!({"range": {"start": position, "len": 1}}),
+        );
+    };
+    select(&raw["position"]);
+    assert_eq!(
+        copied("selection", json!({"kind": "selection"})),
+        ["DSC_0001.JPG", "DSC_0001.NEF"]
+    );
+    // Whatever else narrows the view, its RAW file brings its JPEG.
+    view(json!({"text": ".nef"}));
+    assert_eq!(
+        copied("text", json!({"kind": "view"})),
+        ["DSC_0001.JPG", "DSC_0001.NEF"]
+    );
+    let raws = view(json!({"kinds": ["raw"]}));
+    assert_eq!(copied("raw", json!({"kind": "view"})), ["DSC_0001.NEF"]);
+    select(&raws[0]["position"]);
+    assert_eq!(
+        copied("raw-selection", json!({"kind": "selection"})),
+        ["DSC_0001.NEF"]
+    );
+    let jpegs: Vec<&str> = shots
+        .iter()
+        .map(|shot| shot.name)
+        .filter(|name| name.ends_with(".JPG"))
+        .collect();
+    view(json!({"kinds": ["jpeg"]}));
+    assert_eq!(copied("jpeg", json!({"kind": "view"})), jpegs);
+
+    // The files of a folder on disk are no files of the camera.
+    let disk = on_disk(&rig.dir.join("disk"), &shots);
+    let listed = rig.ok(
+        "index.refresh",
+        json!({"source": {"kind": "folder", "path": disk}}),
+    );
+    assert_eq!(rig.finished(&listed["job_id"])["status"], "ready");
+    rig.ok(
+        "browse.view",
+        json!({"source": {"kind": "folder", "path": disk}, "filter": {"kinds": ["raw"]}}),
+    );
+    let (code, message) = refused(json!({"kind": "view"}));
+    assert_eq!(code, "validation");
+    assert!(
+        message.contains("DSC_0001.NEF is not a file of X100VI"),
+        "{message}"
+    );
+    assert!(!rig.dir.join("Refused").exists());
 }

@@ -722,17 +722,22 @@ impl Editor {
                 let params = model::folder_params(&path, &request());
                 return self.library_now(LibraryGesture::RemoveFolder, params);
             }
-            SelectMessage::CopyAll { device_id, name } => {
-                return self.choose_copy_folder(device_id, name);
+            SelectMessage::CopyAll {
+                device_id,
+                name,
+                narrowed,
+            } => {
+                return self.choose_copy_folder(device_id, name, narrowed);
             }
             SelectMessage::CopyAllPicked {
                 device_id,
                 name,
+                narrowed,
                 folder,
             } => {
                 self.view_state.picker_open = false;
                 if let Some(folder) = folder {
-                    return self.copy_all(device_id, name, folder);
+                    return self.copy_all(device_id, name, narrowed, folder);
                 }
             }
             SelectMessage::CopyAllStarted { device_id, result } => {
@@ -2378,7 +2383,10 @@ impl Editor {
                 "summary": model.title.summary,
                 "picks": model.title.picks,
                 "copy_all": model.title.copy_all.as_ref().map(|copy| match copy {
-                    CopyAllModel::Offer { device_id, .. } => json!({"offer": device_id}),
+                    CopyAllModel::Offer { device_id, narrowed, .. } => json!({
+                        "offer": device_id,
+                        "targets": narrowed.as_ref().map(|narrowed| &narrowed.targets),
+                    }),
                     CopyAllModel::Running { label, job, .. } => json!({"running": label, "job": job}),
                 }),
             },

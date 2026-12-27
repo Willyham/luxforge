@@ -30,7 +30,7 @@ use crate::{
             RowChoice, SelectMenu, SelectModel, SelectPanel, SelectStatus, SelectTitle,
             SelectionModel, Shown, SourceIcon, SourcePress, SourceRow, SourcesModel, StripModel,
         },
-        select_copy_all::{COPY_ALL, CopiedNotice, CopyAllModel},
+        select_copy_all::{COPY_ALL, CopiedNotice, CopyAllModel, offer_label, offer_tooltip},
         select_merge,
     },
     view::state_panel,
@@ -412,7 +412,7 @@ fn title_bar<'a>(
     }
 }
 
-/// Copy all to folder… of the device shown; while a copy runs, how far it is, and Cancel.
+/// Copy all to folder… of the device shown, or Copy N selected to folder…; while a copy runs, how far it is, and Cancel.
 fn copy_all(model: &CopyAllModel) -> Element<'_, Message> {
     let button = |label: &str, icon, enabled, message| {
         labelled_button(
@@ -429,22 +429,30 @@ fn copy_all(model: &CopyAllModel) -> Element<'_, Message> {
         )
     };
     match model {
-        CopyAllModel::Offer { device_id, name } => with_tooltip(
-            button(
-                COPY_ALL,
-                Some(Icon::Camera),
-                true,
-                Some(Message::Select(SelectMessage::CopyAll {
-                    device_id: *device_id,
-                    name: name.clone(),
-                })),
-            ),
-            format!(
-                "Copy every photograph and video on {name} to a folder, without adding them to \
-                 the catalog"
-            ),
-            tooltip::Position::Bottom,
-        ),
+        CopyAllModel::Offer {
+            device_id,
+            name,
+            narrowed,
+        } => {
+            // A filter that shows nothing leaves nothing to copy.
+            let some = narrowed.as_ref().is_none_or(|narrowed| narrowed.count > 0);
+            with_tooltip(
+                button(
+                    &offer_label(narrowed.as_ref()),
+                    Some(Icon::Camera),
+                    some,
+                    some.then(|| {
+                        Message::Select(SelectMessage::CopyAll {
+                            device_id: *device_id,
+                            name: name.clone(),
+                            narrowed: narrowed.clone(),
+                        })
+                    }),
+                ),
+                offer_tooltip(name, narrowed.as_ref()),
+                tooltip::Position::Bottom,
+            )
+        }
         CopyAllModel::Running {
             label,
             tooltip: whole,
@@ -717,6 +725,7 @@ fn card_notice(model: &CardNotice) -> Element<'_, Message> {
             Message::Select(SelectMessage::CopyAll {
                 device_id: *device_id,
                 name: name.clone(),
+                narrowed: None,
             }),
         ));
     }

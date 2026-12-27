@@ -53,6 +53,7 @@ impl Rig {
             label: "X100VI".into(),
             part_reads: None,
             folder: self.dir.clone(),
+            only: None,
         }
     }
 
@@ -221,6 +222,24 @@ fn device_sync_without_part_reads_fetches_whole_files() {
         rig.asked(),
         [RAW, VIDEO].map(|path| ScriptedRequest::Download { path: path.into() })
     );
+}
+
+/// A sync of named files copies those alone, and one the device no longer holds is a failure.
+#[test]
+fn device_sync_copies_only_the_files_it_is_given() {
+    let rig = Rig::new("only", camera(b"a video"));
+    let gone = "DCIM/100_FUJI/DSCF0009.RAF";
+    let mut sync = rig.sync(&JobControl::new());
+    sync.only = Some(Arc::new([RAW, gone].map(str::to_owned).into()));
+    let report = sync.run().unwrap();
+    assert_eq!(
+        (report.files, report.copied, report.not_copied),
+        (2, 1, 1),
+        "{report:?}"
+    );
+    assert_eq!(report.failed[0].path, gone);
+    assert_eq!(report.failed[0].error, "it is no longer on X100VI");
+    assert_eq!(rig.files(), [RAW]);
 }
 
 #[test]

@@ -1949,7 +1949,8 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> SelectModel {
         inputs.view_state.fullscreen,
     );
     if model.shown == Shown::Select {
-        model.title.copy_all = super::select_copy_all::derive(inputs.select, inputs.long_work);
+        model.title.copy_all =
+            super::select_copy_all::derive(inputs.select, &model.selection, inputs.long_work);
     }
     model
 }

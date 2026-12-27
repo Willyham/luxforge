@@ -80,15 +80,18 @@ pub(crate) enum SelectMessage {
     AskForget(Option<PathBuf>),
     /// The confirmation's Remove: `index.remove-folder` of the folder it names.
     Forget,
-    /// Copy all to folder… of a connected device: the native folder dialog.
+    /// Copy all to folder…, or Copy N selected to folder…, of a connected device: the native folder
+    /// dialog.
     CopyAll {
         device_id: DeviceKey,
         name: String,
+        narrowed: Option<crate::state::select_copy_all::Narrowed>,
     },
     /// The folder the dialog chose, or none when it was dismissed: `device.sync` into it.
     CopyAllPicked {
         device_id: DeviceKey,
         name: String,
+        narrowed: Option<crate::state::select_copy_all::Narrowed>,
         folder: Option<PathBuf>,
     },
     /// `device.sync` answered with its job, or refused.

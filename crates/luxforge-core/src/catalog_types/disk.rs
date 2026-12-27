@@ -261,7 +261,8 @@ pub struct IndexReport {
 pub struct SyncReport {
     pub device_id: DeviceKey,
     pub folder: PathBuf,
-    /// The files the device's listing reported, but names starting with `.`.
+    /// The files the device's listing reported, but names starting with `.`; or, when the request
+    /// named targets, those.
     pub files: u32,
     pub copied: u32,
     /// Files already at their place with the device file's length.
