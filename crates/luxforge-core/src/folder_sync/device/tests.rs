@@ -1,5 +1,6 @@
 //! Copying everything off a scripted device into a folder, without an owner.
 use super::*;
+use crate::{ErrorKind, catalog_types::SyncReport, jobs::JobControl};
 use luxforge_devices::{
     DeviceId, DevicePort,
     scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest},
@@ -8,7 +9,11 @@ use luxforge_test_macros::slow;
 use luxforge_testbase::Gate;
 use std::{
     fs,
-    sync::mpsc::{Receiver, sync_channel},
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        mpsc::{Receiver, sync_channel},
+    },
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -46,20 +51,25 @@ impl Rig {
         }
     }
 
-    fn sync(&self, control: &Arc<JobControl>) -> DeviceSync {
-        DeviceSync {
+    fn sync(&self, control: &Arc<JobControl>) -> FolderSync {
+        FolderSync {
             control: control.clone(),
-            device: self.port.device(self.id).expect("connected"),
-            key: DeviceKey(self.id),
             label: "X100VI".into(),
-            part_reads: None,
             folder: self.dir.clone(),
             only: None,
         }
     }
 
+    fn device(&self) -> DeviceFiles {
+        DeviceFiles {
+            device: self.port.device(self.id).expect("connected"),
+            key: DeviceKey(self.id),
+            part_reads: None,
+        }
+    }
+
     fn run(&self) -> SyncReport {
-        self.sync(&JobControl::new()).run().unwrap()
+        self.sync(&JobControl::new()).run(self.device()).unwrap()
     }
 
     /// Every file under the folder, hidden ones included, by its path in it.
@@ -174,8 +184,8 @@ fn device_sync_a_cancel_leaves_no_partial_file() {
         }
         let rig = Rig::new(&format!("cancel-{part_reads}"), device);
         let control = JobControl::new();
-        let sync = rig.sync(&control);
-        let running = std::thread::spawn(move || sync.run());
+        let (sync, device) = (rig.sync(&control), rig.device());
+        let running = std::thread::spawn(move || sync.run(device));
         gate.wait_reached(1, "the video's second range");
         control.cancel("the test");
         gate.open();
@@ -232,7 +242,7 @@ fn device_sync_copies_only_the_files_it_is_given() {
     let gone = "DCIM/100_FUJI/DSCF0009.RAF";
     let mut sync = rig.sync(&JobControl::new());
     sync.only = Some(Arc::new([RAW, gone].map(str::to_owned).into()));
-    let report = sync.run().unwrap();
+    let report = sync.run(rig.device()).unwrap();
     assert_eq!(
         (report.files, report.copied, report.not_copied),
         (2, 1, 1),
@@ -243,14 +253,6 @@ fn device_sync_copies_only_the_files_it_is_given() {
     assert_eq!(rig.files(), [RAW]);
 }
 
-#[test]
-fn device_sync_groups_its_counts() {
-    assert_eq!(grouped(0), "0");
-    assert_eq!(grouped(120), "120");
-    assert_eq!(grouped(2587), "2,587");
-    assert_eq!(grouped(1_000_000), "1,000,000");
-}
-
 /// What is to be copied is decided from the whole listing: a sync of a device still reporting its
 /// files copies nothing until it has reported them all, then everything; a cancel ends the wait.
 #[test]
@@ -258,8 +260,8 @@ fn device_sync_groups_its_counts() {
 fn device_sync_waits_for_the_whole_listing() {
     let rig = Rig::new("growing", camera(&bytes(3, 100)).reporting(1));
     let cancelled = JobControl::new();
-    let waiting = rig.sync(&cancelled);
-    let thread = std::thread::spawn(move || waiting.run());
+    let (waiting, device) = (rig.sync(&cancelled), rig.device());
+    let thread = std::thread::spawn(move || waiting.run(device));
     cancelled.cancel("not now");
     assert_eq!(
         thread.join().unwrap().unwrap_err().kind,
@@ -267,8 +269,8 @@ fn device_sync_waits_for_the_whole_listing() {
     );
 
     let control = JobControl::new();
-    let sync = rig.sync(&control);
-    let thread = std::thread::spawn(move || sync.run());
+    let (sync, device) = (rig.sync(&control), rig.device());
+    let thread = std::thread::spawn(move || sync.run(device));
     rig.port.report(rig.id, 1);
     assert_eq!(rig.files(), Vec::<String>::new());
     rig.port.complete(rig.id);

@@ -1861,6 +1861,86 @@ fn a_card_connected_while_select_runs_is_offered_by_its_notice() {
     assert_eq!(state.card_notice, None);
 }
 
+/// A card shown is offered to be copied as a device is, by its volume's name, and `card.sync` is
+/// what the button sends: everything; what the filter shows; or the selection, which wins. The
+/// notice of a card just connected offers everything, and a card taken out offers nothing.
+#[test]
+fn card_copy_offers_everything_the_filter_or_the_selection() {
+    use crate::state::{
+        long_work::LongWorkState,
+        select_copy_all::{CopyAllModel, copy_request, derive, offer_label},
+    };
+    let mut state = SelectState {
+        shown: Shown::Select,
+        ..SelectState::default()
+    };
+    state.take_cards(Cards::default());
+    let untitled = card("UNTITLED CARD", Some(612), None);
+    state.take_cards(Cards {
+        cards: vec![untitled.clone()],
+    });
+    let volume = untitled.volume.id.clone();
+    let read = ReadSource::Card {
+        volume_id: volume.clone(),
+        name: "UNTITLED CARD".into(),
+    };
+    assert_eq!(card_notice(&state).unwrap().copy_all, Some(read));
+
+    // The button's label and the request it sends, over this filter and selection.
+    let offered = |state: &mut SelectState, kinds: Vec<SourceTag>, selected: u32| {
+        let mut query = ViewQuery::of(ViewSource::Card {
+            volume_id: volume.clone(),
+        });
+        query.filter.kinds = kinds;
+        state.query = Some(query.clone());
+        state.summary = Some(ViewSummary {
+            query,
+            ..summary(306, GroupLayout::default())
+        });
+        let selection = SelectionModel {
+            count: selected,
+            ..SelectionModel::default()
+        };
+        match derive(state, &selection, &LongWorkState::default()) {
+            Some(CopyAllModel::Offer {
+                source,
+                name,
+                narrowed,
+            }) => {
+                assert_eq!(name, "UNTITLED CARD");
+                let targets = narrowed.as_ref().map(|narrowed| &narrowed.targets);
+                let (method, params) = copy_request(&source, Path::new("/Backup"), targets);
+                assert_eq!(method, "card.sync");
+                Some((offer_label(narrowed.as_ref()), params))
+            }
+            _ => None,
+        }
+    };
+    assert_eq!(
+        offered(&mut state, Vec::new(), 0),
+        Some((
+            "Copy all to folder\u{2026}".into(),
+            json!({"volume_id": volume, "folder": "/Backup"})
+        ))
+    );
+    assert_eq!(
+        offered(&mut state, vec![SourceTag::Raw], 0),
+        Some((
+            "Copy 306 selected to folder\u{2026}".into(),
+            json!({"volume_id": volume, "folder": "/Backup", "targets": {"kind": "view"}})
+        ))
+    );
+    assert_eq!(
+        offered(&mut state, vec![SourceTag::Raw], 2),
+        Some((
+            "Copy 2 selected to folder\u{2026}".into(),
+            json!({"volume_id": volume, "folder": "/Backup", "targets": {"kind": "selection"}})
+        ))
+    );
+    state.take_cards(Cards::default());
+    assert_eq!(offered(&mut state, Vec::new(), 0), None);
+}
+
 /// A photograph sent back says its file is picked again, not that Cmd+Z takes it back; a refusal
 /// naming a photograph sent back, or one that cannot be, says the core's own reason.
 #[test]

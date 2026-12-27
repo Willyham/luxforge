@@ -24,7 +24,7 @@
 //!   and the bytes to copy are held to its volume's free space.
 //!
 //! Nothing here writes, renames or deletes anything but files it made in the folder copied to.
-//! Copying everything off a connected device (`device_sync.rs`) writes its files through the same
+//! Copying everything off a connected device or a card (`folder_sync.rs`) writes its files through the same
 //! [`Partial`], [`preflight_folder`] and verification.
 use super::read::CopySource;
 use crate::{

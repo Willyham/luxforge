@@ -321,3 +321,88 @@ fn develop_copy_leave_them_on_the_card_develops_from_the_card() {
     );
     finish_card(scene, card);
 }
+
+/// Copy all to folder… over a card shown in Select: the title bar offers it, `card.sync` copies the
+/// card's files into the chosen folder and none of what the volume carries of its own, the notice
+/// says how many, the card is unchanged and the catalog empty. A folder on the card is refused.
+#[test]
+#[slow]
+fn card_copy_copies_a_card_shown_to_a_chosen_folder() {
+    use crate::app::select_copy_all::copy_all_now;
+    use crate::state::{
+        select::{Connected, ReadSource},
+        select_copy_all::CopyAllModel,
+    };
+    use luxforge_core::catalog_types::{ViewQuery, ViewSource};
+    let (mut scene, card) = card_scene("copy-all", false);
+    let before: Vec<String> = scene.files.iter().map(|file| sha(file)).collect();
+    let cards: luxforge_core::catalog_types::Cards =
+        serde_json::from_value(scene.client.ok("card.list", json!({}))).unwrap();
+    let id = cards
+        .cards
+        .iter()
+        .find(|card| card.volume.label == CARD)
+        .expect("the card")
+        .volume
+        .id
+        .clone();
+    let folder = scene.dir.join("Backup");
+    let editor = &mut scene.editor;
+    editor.select.state.take_cards(cards);
+    let shown = ReadSource::Card {
+        volume_id: id.clone(),
+        name: CARD.into(),
+    };
+    let listed = refresh_now(&editor.owner, editor.client, &shown).unwrap();
+    wait_until("the card listed", || {
+        let read = scene.client.ok("job.read", json!({"job_id": listed}));
+        !matches!(read["status"].as_str(), Some("queued" | "running"))
+    });
+    let _ = editor.evaluate(ViewQuery::of(ViewSource::Card {
+        volume_id: id.clone(),
+    }));
+    evaluate(editor);
+    let source = Connected::Card(id);
+    assert_eq!(
+        editor.workspace.select.title.copy_all,
+        Some(CopyAllModel::Offer {
+            source: source.clone(),
+            name: CARD.into(),
+            narrowed: None,
+        })
+    );
+    let _ = editor.update(Message::Select(SelectMessage::CopyAllPicked {
+        source: source.clone(),
+        name: CARD.into(),
+        narrowed: None,
+        folder: Some(folder.clone()),
+    }));
+    let job = copy_all_now(&editor.owner, editor.client, &source, &folder, None).unwrap();
+    let _ = editor.update(Message::Select(SelectMessage::CopyAllStarted {
+        source: source.clone(),
+        result: Ok(job.clone()),
+    }));
+    let client = &scene.client;
+    let record = luxforge_testbase::wait_for("the card's copy to end", || {
+        let record = client.ok("job.read", json!({"job_id": job}));
+        (!matches!(record["status"].as_str(), Some("queued" | "running"))).then_some(record)
+    });
+    let _ = editor.update(Message::Select(SelectMessage::CopyAllEnded {
+        job,
+        result: Ok(record),
+    }));
+    let notice = editor.workspace.select.copied.clone().expect("the notice");
+    assert_eq!(notice.title, "3 files copied to Backup");
+    assert!(!notice.error);
+    for (file, sum) in scene.files.iter().zip(&before) {
+        let copy = folder.join("DCIM/100NZ8_1").join(file.file_name().unwrap());
+        assert_eq!((sha(file), sha(&copy)), (sum.clone(), sum.clone()));
+    }
+    let on_card = card.mount.join("Backup");
+    let refused = copy_all_now(&editor.owner, editor.client, &source, &on_card, None).unwrap_err();
+    assert!(refused.contains("itself"), "{refused}");
+    assert!(!on_card.exists());
+    let counts = scene.client.ok("catalog.info", json!({}))["counts"].clone();
+    assert_eq!(counts["photographs"], 0, "{counts}");
+    finish_card(scene, card);
+}

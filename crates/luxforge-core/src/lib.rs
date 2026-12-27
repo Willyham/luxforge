@@ -18,7 +18,6 @@ pub mod catalog_types;
 pub mod colour;
 mod cpu_proxy;
 pub mod device_source;
-mod device_sync;
 mod draft;
 mod editor;
 mod error;
@@ -26,6 +25,7 @@ mod error;
 mod export;
 mod file_metadata;
 pub mod flags;
+mod folder_sync;
 /// The index of the files Luxforge browses, beside the catalog.
 mod index;
 pub mod inference;

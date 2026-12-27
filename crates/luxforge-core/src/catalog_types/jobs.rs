@@ -39,6 +39,14 @@ pub const DEVICE_SYNC: CatalogJob = CatalogJob {
     activity: "device.sync",
     label: "Copying from device",
 };
+/// Copying everything off a camera card into a folder, outside the catalog and the index
+/// (`card.sync`).
+pub const CARD_SYNC: CatalogJob = CatalogJob {
+    kind: JobKind::CardSync,
+    job_kind: "card-sync",
+    activity: "card.sync",
+    label: "Copying from card",
+};
 /// Extracting embedded previews into the grid and loupe tiers (`preview.read` of a file).
 pub const PREVIEW_EXTRACT: CatalogJob = CatalogJob {
     kind: JobKind::PreviewExtract,
@@ -131,9 +139,10 @@ pub const MERGE_PREVIEW: CatalogJob = CatalogJob {
 };
 
 /// Every catalog job kind.
-pub const CATALOG_JOBS: [CatalogJob; 14] = [
+pub const CATALOG_JOBS: [CatalogJob; 15] = [
     INDEX_REFRESH,
     DEVICE_SYNC,
+    CARD_SYNC,
     PREVIEW_EXTRACT,
     PREVIEW_REGION,
     PREVIEW_RENDER,

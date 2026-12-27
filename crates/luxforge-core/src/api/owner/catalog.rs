@@ -104,7 +104,7 @@ impl Owner {
         match kind {
             JobKind::IndexRefresh => files::cancelled(self, job_id),
             // Its thread stops at the next range through its control, and reports its end.
-            JobKind::DeviceSync => {}
+            JobKind::DeviceSync | JobKind::CardSync => {}
             JobKind::PreviewExtract | JobKind::PreviewRegion | JobKind::PreviewRender => {
                 self.catalog.previews.cancelled(job_id, &mut self.jobs)
             }

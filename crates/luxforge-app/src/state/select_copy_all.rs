@@ -1,20 +1,20 @@
 //! Copy all to folder… ([connected cameras](../../../../docs/design/connected-cameras.md#copying-everything-to-a-folder)):
-//! what Select's title bar offers for the connected camera or phone it shows — everything on it, or
-//! the rows selected or left by the filter — what it says while a
-//! `device.sync` job copies, and the notice the job's end leaves. The owner does all of the copying
-//! and counting; this words its job's progress and its report.
+//! what Select's title bar offers for the connected camera or phone, or the card, it shows —
+//! everything on it, or the rows selected or left by the filter — what it says while a
+//! `device.sync` or `card.sync` job copies, and the notice the job's end leaves. The owner does all
+//! of the copying and counting; this words its job's progress and its report.
 use super::{
     long_work::LongWorkState,
     select::{
-        ReadSource, SelectState, SelectionModel, device_copied, file_name, photographs, shown_path,
-        thousands,
+        Connected, ReadSource, SelectState, SelectionModel, card_read, device_copied, file_name,
+        photographs, shown_path, thousands,
     },
 };
 use luxforge_core::{
     SourceTag,
-    catalog_types::{DeviceKey, SyncReport, SyncTargets, ViewFilter, ViewSource},
+    catalog_types::{SyncReport, SyncTargets, ViewFilter, ViewSource},
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
 /// The button's label, in the title bar and in the connection notice.
@@ -26,7 +26,7 @@ const MAX_FOLDER_CHARS: usize = 28;
 /// leaves in the view.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Narrowed {
-    /// `device.sync`'s `targets`: the selection or the view, which the owner resolves to files.
+    /// The request's `targets`: the selection or the view, which the owner resolves to files.
     pub(crate) targets: SyncTargets,
     /// The rows, each a photograph; a RAW+JPEG pair is one.
     pub(crate) count: u32,
@@ -45,7 +45,7 @@ pub(crate) fn offer_label(narrowed: Option<&Narrowed>) -> String {
     }
 }
 
-/// Its tooltip, over the device's name.
+/// Its tooltip, over the device's or card's name.
 pub(crate) fn offer_tooltip(name: &str, narrowed: Option<&Narrowed>) -> String {
     let Some(narrowed) = narrowed else {
         return format!(
@@ -76,13 +76,29 @@ pub(crate) fn dialog_title(name: &str, narrowed: Option<&Narrowed>) -> String {
     }
 }
 
+/// The request that copies everything on `source`, or `targets`, into `folder`.
+pub(crate) fn copy_request(
+    source: &Connected,
+    folder: &Path,
+    targets: Option<&SyncTargets>,
+) -> (&'static str, Value) {
+    let (method, mut params) = match source {
+        Connected::Device(id) => ("device.sync", json!({"device_id": id, "folder": folder})),
+        Connected::Card(id) => ("card.sync", json!({"volume_id": id, "folder": folder})),
+    };
+    if let Some(targets) = targets {
+        params["targets"] = json!(targets);
+    }
+    (method, params)
+}
+
 /// A copy this desktop asked for and has not heard the end of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct CopyAll {
-    /// The device's name.
+    /// The device's or card's name.
     pub(crate) name: String,
     pub(crate) folder: PathBuf,
-    /// Its `device.sync` job, once the request is answered.
+    /// Its `device.sync` or `card.sync` job, once the request is answered.
     pub(crate) job: Option<String>,
 }
 
@@ -90,7 +106,7 @@ pub(crate) struct CopyAll {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum CopyAllModel {
     Offer {
-        device_id: DeviceKey,
+        source: Connected,
         name: String,
         /// What it copies, when not everything.
         narrowed: Option<Narrowed>,
@@ -98,7 +114,7 @@ pub(crate) enum CopyAllModel {
     Running {
         /// "Copying 120 of 2,587 to Backup".
         label: String,
-        /// The device and the whole folder.
+        /// The device or card and the whole folder.
         tooltip: String,
         /// What Cancel stops, once the request is answered.
         job: Option<String>,
@@ -114,7 +130,7 @@ pub(crate) struct CopiedNotice {
     pub(crate) error: bool,
 }
 
-/// The title bar's copy: the shown device's, running or offered while the device can be read;
+/// The title bar's copy: the shown device's or card's, running or offered while it can be read;
 /// over any other source, a copy that runs.
 pub(crate) fn derive(
     state: &SelectState,
@@ -122,24 +138,22 @@ pub(crate) fn derive(
     work: &LongWorkState,
 ) -> Option<CopyAllModel> {
     let shown = match &state.reading {
-        Some(ReadSource::Device { device_id, .. }) => Some(*device_id),
-        Some(_) => None,
-        None => match state.query.as_ref().map(|query| &query.source) {
-            Some(ViewSource::Device { device_id }) => Some(*device_id),
-            _ => None,
-        },
+        Some(reading) => reading.connected().map(|(source, _)| source),
+        None => (state.query.as_ref()).and_then(|query| viewed(&query.source)),
     };
-    if let Some(id) = shown {
-        if let Some(copy) = state.copying.get(&id) {
+    if let Some(source) = shown {
+        if let Some(copy) = state.copying.get(&source) {
             return Some(running(copy, state, work));
         }
-        if let Some(ReadSource::Device { device_id, name }) =
-            state.connected_device(id).and_then(device_copied)
-        {
+        let offered = match &source {
+            Connected::Device(id) => state.connected_device(*id).and_then(device_copied),
+            Connected::Card(volume) => state.mounted_card(volume).map(card_read),
+        };
+        if let Some((_, name)) = offered.as_ref().and_then(ReadSource::connected) {
             return Some(CopyAllModel::Offer {
-                device_id,
-                name,
-                narrowed: narrowed(state, selection, id),
+                name: name.to_owned(),
+                narrowed: narrowed(state, selection, &source),
+                source,
             });
         }
     }
@@ -150,14 +164,27 @@ pub(crate) fn derive(
         .map(|copy| running(copy, state, work))
 }
 
-/// The rows selected in the view of the device on screen, else those its filter leaves; `None` for
-/// everything. It reads the summary, the view the owner holds, not a query still on its way.
-fn narrowed(state: &SelectState, selection: &SelectionModel, id: DeviceKey) -> Option<Narrowed> {
+/// The device or card a view is of.
+fn viewed(source: &ViewSource) -> Option<Connected> {
+    match source {
+        ViewSource::Device { device_id } => Some(Connected::Device(*device_id)),
+        ViewSource::Card { volume_id } => Some(Connected::Card(volume_id.clone())),
+        _ => None,
+    }
+}
+
+/// The rows selected in the view of the device or card on screen, else those its filter leaves;
+/// `None` for everything. It reads the summary, the view the owner holds, not a query still on its way.
+fn narrowed(
+    state: &SelectState,
+    selection: &SelectionModel,
+    shown: &Connected,
+) -> Option<Narrowed> {
     let summary = state
         .summary
         .as_ref()
         .filter(|_| state.reading.is_none())
-        .filter(|summary| summary.query.source == ViewSource::Device { device_id: id })?;
+        .filter(|summary| viewed(&summary.query.source).as_ref() == Some(shown))?;
     let filter = &summary.query.filter;
     let (targets, count) = if selection.count > 0 {
         (SyncTargets::Selection, selection.count)
@@ -319,7 +346,7 @@ mod tests {
 
     fn report(copied: u32, skipped: u32) -> SyncReport {
         serde_json::from_value(serde_json::json!({
-            "device_id": DeviceKey(luxforge_devices::DeviceId::derive("test", "X100VI")), "folder": "/Volumes/Backup", "files": copied + skipped,
+            "device_id": luxforge_core::catalog_types::DeviceKey(luxforge_devices::DeviceId::derive("test", "X100VI")), "folder": "/Volumes/Backup", "files": copied + skipped,
             "copied": copied, "skipped": skipped, "not_copied": 0, "conflict_count": 0,
             "conflicts": [], "failed_count": 0, "failed": [], "bytes": 0
         }))

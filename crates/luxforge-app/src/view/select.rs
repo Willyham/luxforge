@@ -25,9 +25,9 @@ use crate::{
         performance::PerformanceModel,
         select::{
             Availability, CELL_WIDTH_MAX, CELL_WIDTH_MIN, CELL_WIDTH_STEP, CardNotice, ChipModel,
-            Count, Dot, FilterBarModel, ForgetSheet, GridContent, InfoModel, ItemInfo, MenuChoice,
-            PAIR_NOTE, PickBand, PickFilter, PickToast, QueryChange, ReadSource, RowCache,
-            RowChoice, SelectMenu, SelectModel, SelectPanel, SelectStatus, SelectTitle,
+            Connected, Count, Dot, FilterBarModel, ForgetSheet, GridContent, InfoModel, ItemInfo,
+            MenuChoice, PAIR_NOTE, PickBand, PickFilter, PickToast, QueryChange, ReadSource,
+            RowCache, RowChoice, SelectMenu, SelectModel, SelectPanel, SelectStatus, SelectTitle,
             SelectionModel, Shown, SourceIcon, SourcePress, SourceRow, SourcesModel, StripModel,
         },
         select_copy_all::{COPY_ALL, CopiedNotice, CopyAllModel, offer_label, offer_tooltip},
@@ -412,7 +412,7 @@ fn title_bar<'a>(
     }
 }
 
-/// Copy all to folder… of the device shown, or Copy N selected to folder…; while a copy runs, how far it is, and Cancel.
+/// Copy all to folder… of the device or card shown, or Copy N selected to folder…; while a copy runs, how far it is, and Cancel.
 fn copy_all(model: &CopyAllModel) -> Element<'_, Message> {
     let button = |label: &str, icon, enabled, message| {
         labelled_button(
@@ -430,7 +430,7 @@ fn copy_all(model: &CopyAllModel) -> Element<'_, Message> {
     };
     match model {
         CopyAllModel::Offer {
-            device_id,
+            source,
             name,
             narrowed,
         } => {
@@ -439,11 +439,14 @@ fn copy_all(model: &CopyAllModel) -> Element<'_, Message> {
             with_tooltip(
                 button(
                     &offer_label(narrowed.as_ref()),
-                    Some(Icon::Camera),
+                    Some(match source {
+                        Connected::Device(_) => Icon::Camera,
+                        Connected::Card(_) => Icon::Drive,
+                    }),
                     some,
                     some.then(|| {
                         Message::Select(SelectMessage::CopyAll {
-                            device_id: *device_id,
+                            source: source.clone(),
                             name: name.clone(),
                             narrowed: narrowed.clone(),
                         })
@@ -692,7 +695,7 @@ fn forget_sheet(model: &ForgetSheet) -> Element<'_, Message> {
     .into()
 }
 
-/// What copying everything off a device came to, until it is dismissed.
+/// What copying everything off a device or card came to, until it is dismissed.
 fn copied_notice(model: &CopiedNotice) -> Element<'_, Message> {
     notice_card(
         &NoticeCardModel {
@@ -713,18 +716,18 @@ fn copied_notice(model: &CopiedNotice) -> Element<'_, Message> {
 }
 
 /// A connected card's or device's notice: what its listing found, with Not now and, while it can
-/// be read, Browse, and for a device Copy all to folder….
+/// be read, Copy all to folder… and Browse.
 fn card_notice(model: &CardNotice) -> Element<'_, Message> {
     let mut buttons = vec![(
         "Not now".to_owned(),
         Message::Select(SelectMessage::DismissCard),
     )];
-    if let Some(ReadSource::Device { device_id, name }) = &model.copy_all {
+    if let Some((source, name)) = model.copy_all.as_ref().and_then(ReadSource::connected) {
         buttons.push((
             COPY_ALL.to_owned(),
             Message::Select(SelectMessage::CopyAll {
-                device_id: *device_id,
-                name: name.clone(),
+                source,
+                name: name.to_owned(),
                 narrowed: None,
             }),
         ));

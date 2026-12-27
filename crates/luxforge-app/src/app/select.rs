@@ -730,25 +730,25 @@ impl Editor {
                 return self.library_now(LibraryGesture::RemoveFolder, params);
             }
             SelectMessage::CopyAll {
-                device_id,
+                source,
                 name,
                 narrowed,
             } => {
-                return self.choose_copy_folder(device_id, name, narrowed);
+                return self.choose_copy_folder(source, name, narrowed);
             }
             SelectMessage::CopyAllPicked {
-                device_id,
+                source,
                 name,
                 narrowed,
                 folder,
             } => {
                 self.view_state.picker_open = false;
                 if let Some(folder) = folder {
-                    return self.copy_all(device_id, name, narrowed, folder);
+                    return self.copy_all(source, name, narrowed, folder);
                 }
             }
-            SelectMessage::CopyAllStarted { device_id, result } => {
-                self.copy_all_started(device_id, result);
+            SelectMessage::CopyAllStarted { source, result } => {
+                self.copy_all_started(source, result);
             }
             SelectMessage::CopyAllEnded { job, result } => self.copy_all_ended(&job, result),
             SelectMessage::DismissCopied => self.select.state.copied = None,
@@ -2404,8 +2404,11 @@ impl Editor {
                 "summary": model.title.summary,
                 "picks": model.title.picks,
                 "copy_all": model.title.copy_all.as_ref().map(|copy| match copy {
-                    CopyAllModel::Offer { device_id, narrowed, .. } => json!({
-                        "offer": device_id,
+                    CopyAllModel::Offer { source, narrowed, .. } => json!({
+                        "offer": match source {
+                            Connected::Device(id) => json!(id),
+                            Connected::Card(id) => json!(id),
+                        },
                         "targets": narrowed.as_ref().map(|narrowed| &narrowed.targets),
                     }),
                     CopyAllModel::Running { label, job, .. } => json!({"running": label, "job": job}),

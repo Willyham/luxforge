@@ -57,6 +57,15 @@ host_params! {
 }
 
 host_params! {
+    /// `card.sync`.
+    pub(crate) struct CardSyncParams {
+        volume_id: super::VolumeId = string(64).notes("a mounted card's volume, as card.list answers it"),
+        folder: PathBuf = path().notes("an absolute folder not on the card, made when it is not there, the card's own folders are mirrored under"),
+        targets: Option<super::SyncTargets> = json("{kind: files, file_ids: [...]}, exactly those files; {kind: selection}, the caller's selection in its current view; or {kind: view}, every file the caller's current view shows, its filter applied: a selection's or a view's RAW file brings the JPEG of its RAW+JPEG pair unless the view's filter keeps kinds [raw] only; every one a listed file of this card, at most 50,000 items; default every file on the card, videos included"),
+    }
+}
+
+host_params! {
     /// `disk.folders`.
     pub(crate) struct DiskFoldersParams {
         path: PathBuf = path().notes("an absolute folder, such as a volume's mount point from volume.list"),
@@ -606,6 +615,13 @@ mod contract_table {
             "copies every file off a connected device, or only the files targets names, into a folder, in the device's own folders, skipping what is there already and replacing nothing; the catalog and the index are not touched",
         )
         .starts(&jobs::DEVICE_SYNC),
+        method::<CardSyncParams>(
+            "card.sync",
+            "SyncReport",
+            &[Validation, SourceUnavailable, FileAccess, ResourceLimit, Conflict, Cancelled],
+            "copies every file off a mounted card, or only the files targets names, into a folder that is not on the card, in the card's own folders, skipping what is there already and replacing nothing; the card, the catalog and the index are not changed",
+        )
+        .starts(&jobs::CARD_SYNC),
         method::<IndexRefresh>(
             "index.refresh",
             "IndexReport",

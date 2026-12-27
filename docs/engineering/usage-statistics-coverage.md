@@ -85,6 +85,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `browse.select` | Exempt (internal) | The grid's selection: a click, not a completed operation; what is done with the selection is recorded by that operation. |
 | `browse.view` | Exempt (internal) | Reads a view's summary, which every refresh and scroll asks again; the desktop records `browse-view` when a person chooses another source, filter, sort or grouping. |
 | `card.list` | Exempt (read) | Lists cards. |
+| `card.sync` | Exempt (internal) | Copies a card's files to a folder outside the catalog; no event is approved for it. |
 | `catalog.empty-removed` | `interaction` removed-empty | When it changed something (announced in the event log): never for a no-op, a refusal or a retry. |
 | `catalog.info` | Exempt (read) | Reads catalog counts. |
 | `collection.add` | `interaction` collection-add | When it changed something (announced in the event log): never for a no-op, a refusal or a retry. |

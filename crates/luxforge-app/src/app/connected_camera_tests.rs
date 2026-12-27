@@ -14,7 +14,7 @@ use crate::app::{
 };
 use crate::state::{
     develop::{breadcrumb, decimal_bytes},
-    select::{Count, InfoModel, ReadSource, SourceIcon, SourcePress},
+    select::{Connected, Count, InfoModel, ReadSource, SourceIcon, SourcePress},
 };
 use luxforge_core::{
     catalog_types::{ConnectedState, DeviceKey, DeviceList, DeviceLocator, FilePlace, IndexSource},
@@ -618,7 +618,7 @@ fn connected_camera_copies_everything_to_a_chosen_folder() {
     assert_eq!(
         editor.workspace.select.title.copy_all,
         Some(CopyAllModel::Offer {
-            device_id: key,
+            source: Connected::Device(key),
             name: CAMERA.into(),
             narrowed: None,
         })
@@ -627,7 +627,7 @@ fn connected_camera_copies_everything_to_a_chosen_folder() {
     // Dismissing the dialog starts nothing.
     let picked = |folder| {
         Message::Select(SelectMessage::CopyAllPicked {
-            device_id: key,
+            source: Connected::Device(key),
             name: CAMERA.into(),
             narrowed: None,
             folder,
@@ -637,10 +637,16 @@ fn connected_camera_copies_everything_to_a_chosen_folder() {
     assert!(editor.select.state.copying.is_empty());
 
     let _ = editor.update(picked(Some(folder.clone())));
-    let started = copy_all_now(&editor.owner, editor.client, key, &folder, None);
+    let started = copy_all_now(
+        &editor.owner,
+        editor.client,
+        &Connected::Device(key),
+        &folder,
+        None,
+    );
     let job = started.clone().unwrap();
     let _ = editor.update(Message::Select(SelectMessage::CopyAllStarted {
-        device_id: key,
+        source: Connected::Device(key),
         result: started,
     }));
     assert!(
@@ -710,7 +716,14 @@ fn connected_camera_offers_to_copy_the_selection_or_what_the_filter_shows() {
     let copied = |editor: &Editor, narrowed: &Narrowed, name: &str| {
         let folder = backup.join(name);
         let targets = Some(&narrowed.targets);
-        let job = copy_all_now(&editor.owner, editor.client, key, &folder, targets).unwrap();
+        let job = copy_all_now(
+            &editor.owner,
+            editor.client,
+            &Connected::Device(key),
+            &folder,
+            targets,
+        )
+        .unwrap();
         assert_eq!(wait_job(editor, &job)["status"], "ready");
         let mut names: Vec<String> = fs::read_dir(folder.join(FOLDER))
             .unwrap()

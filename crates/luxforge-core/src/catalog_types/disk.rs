@@ -265,23 +265,27 @@ pub struct IndexReport {
     pub listing_complete: Option<bool>,
 }
 
-/// A `device.sync` job's result: what copying everything off a device into `folder` came to. Every
+/// A `device.sync` or `card.sync` job's result: what copying everything off a device or a card into
+/// `folder` came to. It names the device by `device_id` or the card by `volume_id`. Every
 /// file is counted once: copied, skipped, or not copied (`not_copied`: the conflicts, the failures
 /// and what `stopped` left).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SyncReport {
-    pub device_id: DeviceKey,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<DeviceKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_id: Option<VolumeId>,
     pub folder: PathBuf,
-    /// The files the device's listing reported, but names starting with `.`; or, when the request
+    /// The files the source's listing reported, but names starting with `.`; or, when the request
     /// named targets, those.
     pub files: u32,
     pub copied: u32,
-    /// Files already at their place with the device file's length.
+    /// Files already at their place with the source file's length.
     pub skipped: u32,
     pub not_copied: u32,
     /// Files whose place holds something else, left as it is, and the first of their paths on the
-    /// device.
+    /// source.
     pub conflict_count: u32,
     pub conflicts: Vec<String>,
     /// Files that could not be copied, and the first of them with why.
@@ -289,13 +293,13 @@ pub struct SyncReport {
     pub failed: Vec<SyncFailure>,
     /// The bytes copied.
     pub bytes: u64,
-    /// Why the copy ended before every file was reached, when it did: the device was disconnected
-    /// or locked, or the folder's volume filled up or went away.
+    /// Why the copy ended before every file was reached, when it did: the device or card was
+    /// disconnected, the device locked, or the folder's volume filled up or went away.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stopped: Option<String>,
 }
 
-/// One file `device.sync` could not copy: its path on the device, and why.
+/// One file a sync could not copy: its path on the device or card, and why.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SyncFailure {

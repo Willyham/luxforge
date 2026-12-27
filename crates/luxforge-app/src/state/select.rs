@@ -203,8 +203,9 @@ pub(crate) struct SelectState {
     /// Each device as the last answer that listed it described it, kept after it leaves, so a view
     /// of it still names it and says how many items it does not show.
     pub(crate) known_devices: BTreeMap<DeviceKey, ConnectedDevice>,
-    /// The copies of everything on a device this desktop asked for and has not heard the end of.
-    pub(crate) copying: BTreeMap<DeviceKey, super::select_copy_all::CopyAll>,
+    /// The copies of everything on a device or card this desktop asked for and has not heard the
+    /// end of.
+    pub(crate) copying: BTreeMap<Connected, super::select_copy_all::CopyAll>,
     /// What the last of them came to, until it is dismissed or another begins.
     pub(crate) copied: Option<super::select_copy_all::CopiedNotice>,
     /// What the last `P` that met a photograph already in the catalog says over the grid, with the
@@ -327,6 +328,12 @@ impl SelectState {
             .devices
             .iter()
             .find(|device| device.device.id == id)
+    }
+
+    /// The card `id` as `card.list` answers it now, when it is mounted.
+    pub(crate) fn mounted_card(&self, id: &VolumeId) -> Option<&Card> {
+        let cards = &self.cards.as_ref()?.cards;
+        cards.iter().find(|card| card.volume.id == *id)
     }
 
     /// The name the device `id` gave the last time it was listed.
@@ -1670,6 +1677,15 @@ impl ReadSource {
         }
     }
 
+    /// The card or device it is, with its name; none for a folder.
+    pub(crate) fn connected(&self) -> Option<(Connected, &str)> {
+        match self {
+            Self::Folder(_) => None,
+            Self::Card { volume_id, name } => Some((Connected::Card(volume_id.clone()), name)),
+            Self::Device { device_id, name } => Some((Connected::Device(*device_id), name)),
+        }
+    }
+
     /// What the first look's progress sheet calls it: a folder's own name, or the card's.
     pub(crate) fn sheet_name(&self) -> String {
         match self {
@@ -1683,8 +1699,8 @@ impl ReadSource {
 }
 
 /// What the connection notice offers: a card mounted, or a camera or phone connected, while
-/// Luxforge ran.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Luxforge ran; and what a copy of everything reads.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Connected {
     Card(VolumeId),
     Device(DeviceKey),
@@ -2216,12 +2232,7 @@ fn card_notice(state: &SelectState) -> Option<CardNotice> {
         Connected::Card(volume) => volume,
         Connected::Device(id) => return device_notice(state.connected_device(*id)?),
     };
-    let card: &Card = state
-        .cards
-        .as_ref()?
-        .cards
-        .iter()
-        .find(|card| &card.volume.id == volume)?;
+    let card = state.mounted_card(volume)?;
     let name = card
         .cameras
         .first()
@@ -2235,11 +2246,8 @@ fn card_notice(state: &SelectState) -> Option<CardNotice> {
         icon: SourceIcon::Drive,
         title: format!("{name} card connected"),
         body: format!("{found}Nothing is copied or changed."),
-        browse: Some(ReadSource::Card {
-            volume_id: card.volume.id.clone(),
-            name: card.volume.label.clone(),
-        }),
-        copy_all: None,
+        browse: Some(card_read(card)),
+        copy_all: Some(card_read(card)),
     })
 }
 
@@ -2300,6 +2308,14 @@ fn locked_words(device: &ConnectedDevice) -> String {
 /// Reading a connected device, while it can be read: from its first files on.
 fn device_read(device: &ConnectedDevice) -> Option<ReadSource> {
     device_copied(device).filter(|_| device.readable)
+}
+
+/// Reading a mounted card, or copying everything off it.
+pub(crate) fn card_read(card: &Card) -> ReadSource {
+    ReadSource::Card {
+        volume_id: card.volume.id.clone(),
+        name: card.volume.label.clone(),
+    }
 }
 
 /// Copying everything off a connected device, which waits for its whole listing by itself.
@@ -2397,11 +2413,8 @@ fn card_rows(state: &SelectState, is: &impl Fn(&ViewSource) -> bool) -> Vec<Sour
                 }),
                 ..SourceRow::plain(
                     SourceIcon::Drive,
-                    name.clone(),
-                    Some(SourcePress::Read(ReadSource::Card {
-                        volume_id: card.volume.id.clone(),
-                        name,
-                    })),
+                    name,
+                    Some(SourcePress::Read(card_read(card))),
                 )
             }
         })

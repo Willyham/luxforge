@@ -218,7 +218,7 @@ impl Editor {
         let changed = match &step {
             DeviceStep::CopyAll(folder) => {
                 let Some(CopyAllModel::Offer {
-                    device_id,
+                    source,
                     name,
                     narrowed,
                 }) = self.workspace.select.title.copy_all.clone()
@@ -228,7 +228,7 @@ impl Editor {
                 // The button's press opens the native dialog, which a script cannot answer: this
                 // is its answer.
                 let task = self.update(Message::Select(SelectMessage::CopyAllPicked {
-                    device_id,
+                    source,
                     name,
                     narrowed,
                     folder: Some(folder.clone()),

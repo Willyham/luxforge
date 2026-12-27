@@ -1,8 +1,8 @@
 //! Copy all to folder… ([connected cameras](../../../../docs/design/connected-cameras.md#copying-everything-to-a-folder)):
 //! the title bar's and the connection notice's button opens the native folder dialog, and the folder
-//! it chose is sent to `device.sync` in an owner task, as any client sends it, with the selection or
-//! the view as its `targets` when the button offered those. The job's progress is
-//! the activity board's, its Cancel `job.cancel`, and its end reaches the desktop through its own
+//! it chose is sent to `device.sync`, or `card.sync` for a card, in an owner task, as any client
+//! sends it, with the selection or the view as its `targets` when the button offered those. The
+//! job's progress is the activity board's, its Cancel `job.cancel`, and its end reaches the desktop through its own
 //! `job.wait` reader (`app/long_work.rs`), so the notice comes even when the window was hidden.
 use crate::app::{
     Editor,
@@ -11,40 +11,34 @@ use crate::app::{
 };
 use crate::state::{
     select::Connected,
-    select_copy_all::{CopyAll, Narrowed, dialog_title, ended, refused},
+    select_copy_all::{CopyAll, Narrowed, copy_request, dialog_title, ended, refused},
 };
 use iced::Task;
-use luxforge_core::{
-    ClientId, OwnerHandle,
-    catalog_types::{DeviceKey, SyncTargets},
-};
-use serde_json::{Value, json};
+use luxforge_core::{ClientId, OwnerHandle, catalog_types::SyncTargets};
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// Ask for `device.sync` of everything on `device`, or of `targets`, into `folder`: its job.
+/// Send [`copy_request`]: its job.
 pub(crate) fn copy_all_now(
     owner: &OwnerHandle,
     client: ClientId,
-    device: DeviceKey,
+    source: &Connected,
     folder: &Path,
     targets: Option<&SyncTargets>,
 ) -> Result<String, String> {
-    let mut params = json!({"device_id": device, "folder": folder});
-    if let Some(targets) = targets {
-        params["targets"] = json!(targets);
-    }
-    let (started, _) = call(owner, client, "device.sync", params)?;
+    let (method, params) = copy_request(source, folder, targets);
+    let (started, _) = call(owner, client, method, params)?;
     started["job_id"]
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| format!("device.sync answered no job: {started}"))
+        .ok_or_else(|| format!("{method} answered no job: {started}"))
 }
 
 impl Editor {
-    /// The native folder dialog, for where `device`'s files go.
+    /// The native folder dialog, for where `source`'s files go.
     pub(super) fn choose_copy_folder(
         &mut self,
-        device: DeviceKey,
+        source: Connected,
         name: String,
         narrowed: Option<Narrowed>,
     ) -> Task<Message> {
@@ -63,7 +57,7 @@ impl Editor {
             },
             move |folder| {
                 Message::Select(SelectMessage::CopyAllPicked {
-                    device_id: device,
+                    source: source.clone(),
                     name: name.clone(),
                     narrowed: narrowed.clone(),
                     folder,
@@ -72,25 +66,25 @@ impl Editor {
         )
     }
 
-    /// Send `device.sync` for the folder the dialog chose. Choosing one answers the notice that
-    /// offered the device.
+    /// Send the copy into the folder the dialog chose. Choosing one answers the notice that offered
+    /// its source.
     pub(super) fn copy_all(
         &mut self,
-        device: DeviceKey,
+        source: Connected,
         name: String,
         narrowed: Option<Narrowed>,
         folder: PathBuf,
     ) -> Task<Message> {
         let state = &mut self.select.state;
-        if state.copying.contains_key(&device) {
+        if state.copying.contains_key(&source) {
             return Task::none();
         }
-        if state.card_notice == Some(Connected::Device(device)) {
+        if state.card_notice.as_ref() == Some(&source) {
             state.card_notice = None;
         }
         state.copied = None;
         state.copying.insert(
-            device,
+            source.clone(),
             CopyAll {
                 name,
                 folder: folder.clone(),
@@ -98,30 +92,31 @@ impl Editor {
             },
         );
         let (owner, client) = (self.owner.clone(), self.client);
+        let asked = source.clone();
         owner_task(
             move || {
                 let targets = narrowed.as_ref().map(|narrowed| &narrowed.targets);
-                copy_all_now(&owner, client, device, &folder, targets)
+                copy_all_now(&owner, client, &asked, &folder, targets)
             },
             move |result| {
                 Message::Select(SelectMessage::CopyAllStarted {
-                    device_id: device,
+                    source: source.clone(),
                     result,
                 })
             },
         )
     }
 
-    pub(super) fn copy_all_started(&mut self, device: DeviceKey, result: Result<String, String>) {
+    pub(super) fn copy_all_started(&mut self, source: Connected, result: Result<String, String>) {
         let state = &mut self.select.state;
         match result {
             Ok(job) => {
-                if let Some(copy) = state.copying.get_mut(&device) {
+                if let Some(copy) = state.copying.get_mut(&source) {
                     copy.job = Some(job);
                 }
             }
             Err(error) => {
-                if let Some(copy) = state.copying.remove(&device) {
+                if let Some(copy) = state.copying.remove(&source) {
                     state.copied = Some(refused(&copy, &error));
                 }
             }
@@ -130,12 +125,12 @@ impl Editor {
 
     pub(super) fn copy_all_ended(&mut self, job: &str, result: Result<Value, String>) {
         let state = &mut self.select.state;
-        let device = state
+        let source = state
             .copying
             .iter()
             .find(|(_, copy)| copy.job.as_deref() == Some(job))
-            .map(|(device, _)| *device);
-        if let Some(copy) = device.and_then(|device| state.copying.remove(&device)) {
+            .map(|(source, _)| source.clone());
+        if let Some(copy) = source.and_then(|source| state.copying.remove(&source)) {
             state.copied = Some(ended(&copy, &result));
         }
     }

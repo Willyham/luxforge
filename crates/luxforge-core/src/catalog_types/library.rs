@@ -90,7 +90,8 @@ impl Targets {
     }
 }
 
-/// The files of a connected device `device.sync` copies in place of all of them: files by index
+/// The files of a connected device `device.sync`, or of a card `card.sync`, copies in place of all
+/// of them: files by index
 /// row, exactly those; or the rows selected in the calling session's view, or every row its filter
 /// leaves in it, each RAW file with the JPEG of its RAW+JPEG pair unless the view's filter keeps
 /// RAW files only.
