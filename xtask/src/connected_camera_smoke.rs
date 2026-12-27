@@ -388,6 +388,8 @@ pub fn plan(expected: &Value) -> Result<Plan> {
         develop("confirm", DevelopStep::Picks),
         develop("developed", DevelopStep::Confirm),
         key("select", "g"),
+        // The clicked frame is still selected, and Copy would offer only that.
+        key("unselected", "Command+D"),
         device("copied", DeviceStep::CopyAll(copies.into())),
         device("disconnected", DeviceStep::Disconnect(CAMERA.into())),
         device("growing", DeviceStep::Connect(GROWING.into())),
@@ -549,7 +551,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 .as_str()
                 .is_some_and(|summary| summary.contains(&hidden))
             && state["card_notice"].is_null()
-            && state["title"]["copy_all"] == json!({"offer": id})
+            && state["title"]["copy_all"] == json!({"offer": id, "targets": null})
             && camera_row(browsed).is_some_and(|row| row["selected"] == true),
         format!("browsed: Select shows {state}"),
     )?;
@@ -653,7 +655,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         notice["title"] == format!("{} files copied to {COPIES}", FILES + HIDDEN)
             && notice["error"] == false
-            && select(copied)["title"]["copy_all"] == json!({"offer": id})
+            && select(copied)["title"]["copy_all"] == json!({"offer": id, "targets": null})
             && held.len() == FILES + HIDDEN
             && sums.iter().all(|(path, sum)| {
                 held.get(&format!("{copies}/{path}"))
