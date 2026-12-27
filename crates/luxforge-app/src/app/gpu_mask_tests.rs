@@ -1445,6 +1445,80 @@ fn gpu_mask_a_moved_radial_is_evaluated_where_its_bounds_were_and_are() {
     assert!(mean < 0.25, "a move changes about the radial's own area");
 }
 
+/// A small hard-edged radial moved five pixels right and down a tick, so the edges of what each
+/// tick changes stand at every place in a sixteen-texel run on both axes: a masked Basic layer
+/// of it, then one global Presence layer, whose passes run around that change alone. A change
+/// reaches a halo before itself and, since a run carries its rounding to its end, up to a run
+/// further after itself, and a pass reads the other way round
+/// (`GpuSpatial::changed_around`, `GpuSpatial::read_around`): a rectangle a texel short on any
+/// side leaves an earlier tick's value there or, the poison on, reads NaN. Every tick's frame is
+/// the frame a whole evaluation of the same plan draws, bit for bit ([`held_to_whole`]).
+#[test]
+#[slow]
+fn gpu_mask_a_small_change_is_drawn_whole_at_every_place_in_a_run() {
+    let test = "gpu_mask_a_small_change_is_drawn_whole_at_every_place_in_a_run";
+    let Some(qualifier) = super::gpu_qualification::headless(test) else {
+        return;
+    };
+    let (width, height) = (480u32, 400u32);
+    let (_, pixels) = photograph(width, height);
+    let held_boundary = boundary(width, height, 1, &pixels).expect("a boundary");
+    let full = stage(width, height);
+    let request = GpuPlanRequest::fit(0, full, full).qualifying();
+    for payload in [
+        json!({"texture": 80.0}),
+        json!({"clarity": 80.0}),
+        json!({"texture": -60.0, "clarity": 60.0}),
+    ] {
+        let plans: Vec<_> = (0..17)
+            .map(|tick| {
+                let at =
+                    |first: u32, side: u32| (f64::from(first + 5 * tick) + 0.5) / f64::from(side);
+                let mask = mask_of(
+                    &[(
+                        "radial",
+                        ComponentMode::Add,
+                        false,
+                        json!({"x": at(200, width), "y": at(160, height), "radius_x": 0.03,
+                               "radius_y": 0.03, "angle": 0.0, "feather": 0.0}),
+                    )],
+                    false,
+                    100.0,
+                );
+                let mut recipe = masked_recipe(&mask, &StrokeTable::default());
+                recipe
+                    .layers
+                    .push(Layer::new(luxforge_core::PRESENCE_EFFECT, payload.clone()));
+                planned(&recipe, request)
+            })
+            .collect();
+        let ticks: Vec<_> = plans
+            .iter()
+            .enumerate()
+            .map(|(number, plan)| {
+                let inside = (number > 0).then(|| match plan.changes_since(&plans[number - 1]) {
+                    luxforge_core::GpuChange::Inside(rect) => [
+                        rect.x0,
+                        rect.y0,
+                        rect.x0 + rect.width,
+                        rect.y0 + rect.height,
+                    ],
+                    other => panic!("tick {number}: {other:?}"),
+                });
+                let converted = surface_plan(plan, held_boundary.clone()).expect("a runnable plan");
+                (converted, inside)
+            })
+            .collect();
+        let whole: Vec<_> = ticks
+            .iter()
+            .map(|(plan, _)| qualifier.evaluate(plan).expect("a readback"))
+            .collect();
+        held_to_whole(&qualifier, &ticks, &whole, &|number| {
+            format!("{payload}: tick {number} over {:?}", ticks[number].1)
+        });
+    }
+}
+
 /// A masked Presence layer whose mask lies nearer the boundary's left edge than its passes reach,
 /// so its pass rectangle runs out to that edge, after a masked Basic layer painted along that edge:
 /// the Basic stroke changes the Presence layer's input between its mask and the edge, then the

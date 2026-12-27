@@ -1,7 +1,16 @@
 //! A TIFF export's strips: RGB rows taken from opaque RGBA bands as they arrive, each strip written
 //! as soon as its last row is, uncompressed or as one zlib (Deflate) stream of horizontally
-//! differenced rows. It holds one RGB row, the Deflate state and its 64 KiB output buffer, and the
-//! strip tables (8 bytes a strip), whatever the bands' sizes, never a band or a strip.
+//! differenced rows.
+//!
+//! The strips that lie whole in one band are independent streams, so they are compressed side by
+//! side on the shared Rayon pool and written in order; the rows of a strip that crosses two bands
+//! go through the one held stream as they arrive. The bytes are the same either way, each stream
+//! being fed the same rows one at a time.
+//!
+//! It holds one RGB row, the Deflate state and its 64 KiB output buffer, and the strip tables
+//! (8 bytes a strip), whatever the bands' sizes, never a band; and while it compresses strips side
+//! by side, at most [`STRIPS_IN_FLIGHT`] compressed strips and one more row and Deflate state for
+//! each pool task.
 //!
 //! This file names only the crate root's `Error` and `tiles` and its own dependencies, so a test
 //! binary of its own compiles it with a counting allocator (`tests/tiff_strips`).
@@ -11,6 +20,7 @@ use crate::{
     tiles::{Depth, PixelRows},
 };
 use flate2::{Compress, Compression, FlushCompress, Status};
+use rayon::prelude::*;
 use std::io::Write;
 
 /// The uncompressed bytes a strip aims at: large enough that Deflate's 32 KiB window and a strip's
@@ -23,6 +33,14 @@ const DEFLATE_LEVEL: u32 = 6;
 
 /// The compressed bytes written at a time.
 const DEFLATE_CHUNK: usize = 64 * 1024;
+
+/// The most strips compressed before the first of them is written: 16 MiB of compressed strips at
+/// [`STRIP_BYTES`] each.
+pub(crate) const STRIPS_IN_FLIGHT: usize = 64;
+
+/// The strips compressed side by side for each pool thread, so that a slow core's strip holds up
+/// the write of the group by a fraction of it; bounded by [`STRIPS_IN_FLIGHT`].
+const STRIPS_PER_THREAD: usize = 4;
 
 /// Bytes a pixel of a TIFF export: three samples of `depth`.
 pub(crate) const fn pixel_bytes(depth: Depth) -> usize {
@@ -66,10 +84,7 @@ impl Strips {
             height,
             depth,
             rows_per_strip,
-            deflate: compress.then(|| Deflate {
-                stream: Compress::new(Compression::new(DEFLATE_LEVEL), true),
-                chunk: vec![0; DEFLATE_CHUNK].into_boxed_slice(),
-            }),
+            deflate: compress.then(Deflate::new),
             row: Vec::with_capacity(width as usize * pixel_bytes(depth)),
             rows: 0,
             at,
@@ -99,10 +114,11 @@ impl Strips {
     }
 
     /// Write `rows` rows of `pixels` (RGBA, alpha dropped) to `out`, the next of the image, ending
-    /// each strip as its last row is written. `before_strip` runs before each strip's first row
-    /// with the rows written so far; its error stops the writing and is returned as it is. Pixels
-    /// that are not `rows` whole rows of the image's depth, or rows past its last, are refused as
-    /// `internal` before anything is written; a failure to write is `file-access`.
+    /// each strip as its last row is written. `before_strip` runs once a strip, before any of it is
+    /// written, with the rows written so far; of strips compressed side by side, the first's runs
+    /// before the group is compressed. Its error stops the writing and is returned as it is.
+    /// Pixels that are not `rows` whole rows of the image's depth, or rows past its last, are
+    /// refused as `internal` before anything is written; a failure to write is `file-access`.
     pub(crate) fn write_rows<W: Write>(
         &mut self,
         out: &mut W,
@@ -126,7 +142,16 @@ impl Strips {
                 "a band runs past the TIFF export's last row",
             ));
         }
-        for index in 0..rows as usize {
+        let mut index = 0;
+        while index < rows as usize {
+            let at = index * stride;
+            let strips = self.strips_side_by_side(rows - index as u32);
+            if strips > 1 {
+                let from = self.rows;
+                self.write_strips(out, strips, pixels, at, before_strip)?;
+                index += (self.rows - from) as usize;
+                continue;
+            }
             if self.rows.is_multiple_of(self.rows_per_strip) {
                 before_strip(self.rows)?;
                 self.strip_start = self.at;
@@ -134,12 +159,7 @@ impl Strips {
                     deflate.stream.reset();
                 }
             }
-            let samples = index * stride..(index + 1) * stride;
-            let predict = self.deflate.is_some();
-            match pixels {
-                PixelRows::Eight(rgba) => rgb8(&mut self.row, &rgba[samples], predict),
-                PixelRows::Sixteen(rgba) => rgb16(&mut self.row, &rgba[samples], predict),
-            }
+            rgb_row(&mut self.row, pixels, at, stride, self.deflate.is_some());
             match &mut self.deflate {
                 Some(deflate) => {
                     self.at += deflate.feed(out, &self.row, FlushCompress::None)?;
@@ -154,15 +174,98 @@ impl Strips {
                 if let Some(deflate) = &mut self.deflate {
                     self.at += deflate.feed(out, &[], FlushCompress::Finish)?;
                 }
-                self.offsets.push(self.strip_start as u32);
-                self.byte_counts.push((self.at - self.strip_start) as u32);
+                self.end_strip();
             }
+            index += 1;
+        }
+        Ok(())
+    }
+
+    /// Record the strip that ends at `at`.
+    fn end_strip(&mut self) {
+        self.offsets.push(self.strip_start as u32);
+        self.byte_counts.push((self.at - self.strip_start) as u32);
+    }
+
+    /// How many strips [`Self::write_strips`] takes of a band's `rows` remaining rows: those that
+    /// begin and end in them, up to a group; none unless the next row begins a strip, compression
+    /// is on and the pool has a thread to share it with.
+    fn strips_side_by_side(&self, rows: u32) -> usize {
+        let threads = rayon::current_num_threads();
+        if self.deflate.is_none() || threads < 2 || !self.rows.is_multiple_of(self.rows_per_strip) {
+            return 0;
+        }
+        let whole = if rows == self.height - self.rows {
+            // The image's last strip may hold fewer rows.
+            rows.div_ceil(self.rows_per_strip)
+        } else {
+            rows / self.rows_per_strip
+        };
+        (whole as usize).min((threads * STRIPS_PER_THREAD).min(STRIPS_IN_FLIGHT))
+    }
+
+    /// Compress the next `strips` strips on the shared Rayon pool, their rows from sample `from` of
+    /// `pixels` on, and write them in order.
+    fn write_strips<W: Write>(
+        &mut self,
+        out: &mut W,
+        strips: usize,
+        pixels: PixelRows<'_>,
+        from: usize,
+        before_strip: &mut dyn FnMut(u32) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        before_strip(self.rows)?;
+        let stride = self.width as usize * 4;
+        let (first, height, rows_per_strip) = (self.rows, self.height, self.rows_per_strip);
+        let rows_of = |strip: usize| {
+            let start = first + strip as u32 * rows_per_strip;
+            start..(start + rows_per_strip).min(height)
+        };
+        let row_bytes = self.width as usize * pixel_bytes(self.depth);
+        let compressed: Vec<Result<Vec<u8>, Error>> = (0..strips)
+            .into_par_iter()
+            .map_init(
+                || (Deflate::new(), Vec::with_capacity(row_bytes)),
+                |(deflate, row), strip| {
+                    let rows = rows_of(strip);
+                    // Deflate's worst case, a stored strip, so the buffer never grows past it.
+                    let raw = rows.len() * row_bytes;
+                    let mut bytes = Vec::with_capacity(raw + raw / 1024 + 64);
+                    deflate.stream.reset();
+                    for y in rows {
+                        let at = from + (y - first) as usize * stride;
+                        rgb_row(row, pixels, at, stride, true);
+                        deflate.feed(&mut bytes, row, FlushCompress::None)?;
+                    }
+                    deflate.feed(&mut bytes, &[], FlushCompress::Finish)?;
+                    Ok(bytes)
+                },
+            )
+            .collect();
+        for (strip, bytes) in compressed.into_iter().enumerate() {
+            let rows = rows_of(strip);
+            if strip > 0 {
+                before_strip(rows.start)?;
+            }
+            let bytes = bytes?;
+            self.strip_start = self.at;
+            out.write_all(&bytes).map_err(written)?;
+            self.at += bytes.len() as u64;
+            self.rows = rows.end;
+            self.end_strip();
         }
         Ok(())
     }
 }
 
 impl Deflate {
+    fn new() -> Self {
+        Self {
+            stream: Compress::new(Compression::new(DEFLATE_LEVEL), true),
+            chunk: vec![0; DEFLATE_CHUNK].into_boxed_slice(),
+        }
+    }
+
     /// Compress `input` into the strip's stream, writing what Deflate produces to `out`; with
     /// `Finish`, end the stream. Returns the bytes written.
     fn feed<W: Write>(
@@ -201,6 +304,14 @@ impl Deflate {
                 return Err(Error::internal("Deflate made no progress"));
             }
         }
+    }
+}
+
+/// The `stride` RGBA samples of `pixels` from sample `at` on as one row to write.
+fn rgb_row(row: &mut Vec<u8>, pixels: PixelRows<'_>, at: usize, stride: usize, predict: bool) {
+    match pixels {
+        PixelRows::Eight(rgba) => rgb8(row, &rgba[at..at + stride], predict),
+        PixelRows::Sixteen(rgba) => rgb16(row, &rgba[at..at + stride], predict),
     }
 }
 

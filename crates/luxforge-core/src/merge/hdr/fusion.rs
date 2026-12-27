@@ -23,16 +23,28 @@
 //! With a motion selection of input `k` at confidence `c`, the pixel is
 //! `(1 − c) · fused + c · s_k · x_k`. The arithmetic is `f64` in input order, rounded once to
 //! `f32`, so one rectangle's result is bit-identical on every run and independent of how the
-//! frame is split into rectangles.
+//! frame is split into rectangles. A rectangle is itself split into bands of rows on the shared
+//! Rayon pool ([`band_rows`]).
 
 use super::exposure::ResolvedExposures;
 use super::frame::{FrameRect, MAX_INPUTS, MIN_INPUTS, MotionSelection, SensorLevel, view_len};
 use crate::Error;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::ops::Range;
 
 /// The most pixels one fusion rectangle may hold: a 1024 × 1024 chunk, whose nine inputs' samples
 /// and levels (126 MiB) and output (12 MiB) stay inside the merge's 256 MiB scratch.
 pub const MAX_FUSION_PIXELS: usize = 1 << 20;
+
+/// The pixels one pool task resamples or fuses: a full chunk is 32 tasks, each a millisecond or so
+/// of work at tens of nanoseconds a pixel and an input. A rectangle of one band runs on its caller.
+const BAND_PIXELS: usize = 32 * 1024;
+
+/// The rows of one band of a `width`-pixel-wide rectangle, at least one.
+pub(super) fn band_rows(width: usize) -> usize {
+    (BAND_PIXELS / width.max(1)).max(1)
+}
 
 /// The weight parameters a merge records with its result.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -203,7 +215,7 @@ impl FusionDiagnostics {
 /// Fuse one rectangle: `inputs` in request order, each aligned to the reference over the same
 /// `width × height`, with `exposures` resolved for the same request. On an error (mismatched
 /// views, a non-finite sample, an output beyond float32) the output is partially written and
-/// must be discarded.
+/// must be discarded; the error is the first band's that has one, whichever ended first.
 pub fn fuse_rect(
     exposures: &ResolvedExposures,
     parameters: &FusionParameters,
@@ -218,7 +230,7 @@ pub fn fuse_rect(
             "HDR fusion takes one rectangle per resolved input",
         ));
     }
-    let (width, height) = (output.width, output.height);
+    let (width, height, stride) = (output.width, output.height, output.stride);
     if width
         .checked_mul(height)
         .is_none_or(|pixels| pixels > MAX_FUSION_PIXELS)
@@ -233,8 +245,8 @@ pub fn fuse_rect(
             return Err(Error::validation("HDR fusion rectangles differ in size"));
         }
     }
-    let need = view_len(width, height, output.stride)
-        .filter(|_| output.stride >= width)
+    let need = view_len(width, height, stride)
+        .filter(|_| stride >= width)
         .ok_or_else(|| Error::validation("HDR output stride is narrower than a row"))?;
     if output.rgb.iter().any(|plane| plane.len() < need)
         || output
@@ -270,86 +282,131 @@ pub fn fuse_rect(
                 .then(a.cmp(&b))
         })
         .unwrap_or(reference);
-    let mut diagnostics = FusionDiagnostics::default();
-    let mut samples = [[0.0_f64; 3]; MAX_INPUTS];
-    let mut weights = [0.0_f64; MAX_INPUTS];
-    let mut highlight = [0.0_f64; MAX_INPUTS];
-    let mut fractions = [0.0_f64; MAX_INPUTS];
-    for y in 0..height {
-        for x in 0..width {
-            let mut limits = 0_u8;
-            let mut sum = 0.0_f64;
-            let mut acc = [0.0_f64; 3];
-            for (i, input) in inputs.iter().enumerate() {
-                let (rgb, level) = input.at(x, y);
-                if !rgb.iter().all(|value| value.is_finite()) {
-                    return Err(Error::validation("HDR input sample is not finite"));
-                }
-                let normalized = rgb.map(|value| scale[i] * f64::from(value));
-                highlight[i] = parameters.highlight_weight(level);
-                let w = exposure[i] * highlight[i];
-                samples[i] = normalized;
-                weights[i] = w;
-                fractions[i] = level.fraction();
-                if w > 0.0 {
-                    sum += w;
-                    for c in 0..3 {
-                        acc[c] += w * normalized[c];
+    let fuse_band = |band: Band<'_>| -> Result<FusionDiagnostics, Error> {
+        let Band {
+            rows,
+            mut rgb,
+            limits: mut flags,
+        } = band;
+        let mut diagnostics = FusionDiagnostics::default();
+        let mut samples = [[0.0_f64; 3]; MAX_INPUTS];
+        let mut weights = [0.0_f64; MAX_INPUTS];
+        let mut highlight = [0.0_f64; MAX_INPUTS];
+        let mut fractions = [0.0_f64; MAX_INPUTS];
+        let top = rows.start;
+        for y in rows {
+            for x in 0..width {
+                let mut limits = 0_u8;
+                let mut sum = 0.0_f64;
+                let mut acc = [0.0_f64; 3];
+                for (i, input) in inputs.iter().enumerate() {
+                    let (rgb, level) = input.at(x, y);
+                    if !rgb.iter().all(|value| value.is_finite()) {
+                        return Err(Error::validation("HDR input sample is not finite"));
                     }
-                    diagnostics.contributing[i] += 1;
-                }
-            }
-            let mut fused = if sum > 0.0 {
-                acc.map(|value| value / sum)
-            } else {
-                limits |= PixelLimits::ALL_INVALID;
-                diagnostics.all_invalid += 1;
-                samples[shortest]
-            };
-            if highlight[reference] < 1.0
-                && (0..n).any(|i| exposures.inputs[i].offset_ev < 0.0 && weights[i] > 0.0)
-            {
-                diagnostics.highlight_extended += 1;
-            }
-            if fractions[reference] < parameters.shadow_level
-                && (0..n).any(|i| {
-                    exposures.inputs[i].offset_ev > 0.0
-                        && weights[i] > 0.0
-                        && fractions[i] >= parameters.shadow_level
-                })
-            {
-                diagnostics.shadow_extended += 1;
-            }
-            if let Some(motion) = motion {
-                let m = y * motion.stride + x;
-                let c = f64::from(motion.confidence[m]);
-                if c > 0.0 {
-                    let k = usize::from(motion.selected[m]);
-                    limits |= PixelLimits::MOTION;
-                    diagnostics.motion += 1;
-                    diagnostics.motion_selected[k] += 1;
-                    if weights[k] == 0.0 {
-                        limits |= PixelLimits::MOTION_SELECTION_INVALID;
-                        diagnostics.motion_selection_invalid += 1;
-                    }
-                    for (channel, value) in fused.iter_mut().enumerate() {
-                        *value = (1.0 - c) * *value + c * samples[k][channel];
+                    let normalized = rgb.map(|value| scale[i] * f64::from(value));
+                    highlight[i] = parameters.highlight_weight(level);
+                    let w = exposure[i] * highlight[i];
+                    samples[i] = normalized;
+                    weights[i] = w;
+                    fractions[i] = level.fraction();
+                    if w > 0.0 {
+                        sum += w;
+                        for c in 0..3 {
+                            acc[c] += w * normalized[c];
+                        }
+                        diagnostics.contributing[i] += 1;
                     }
                 }
-            }
-            let o = y * output.stride + x;
-            for (channel, plane) in output.rgb.iter_mut().enumerate() {
-                let value = fused[channel] as f32;
-                if !value.is_finite() {
-                    return Err(Error::validation("HDR fused value exceeds float32"));
+                let mut fused = if sum > 0.0 {
+                    acc.map(|value| value / sum)
+                } else {
+                    limits |= PixelLimits::ALL_INVALID;
+                    diagnostics.all_invalid += 1;
+                    samples[shortest]
+                };
+                if highlight[reference] < 1.0
+                    && (0..n).any(|i| exposures.inputs[i].offset_ev < 0.0 && weights[i] > 0.0)
+                {
+                    diagnostics.highlight_extended += 1;
                 }
-                plane[o] = value;
+                if fractions[reference] < parameters.shadow_level
+                    && (0..n).any(|i| {
+                        exposures.inputs[i].offset_ev > 0.0
+                            && weights[i] > 0.0
+                            && fractions[i] >= parameters.shadow_level
+                    })
+                {
+                    diagnostics.shadow_extended += 1;
+                }
+                if let Some(motion) = motion {
+                    let m = y * motion.stride + x;
+                    let c = f64::from(motion.confidence[m]);
+                    if c > 0.0 {
+                        let k = usize::from(motion.selected[m]);
+                        limits |= PixelLimits::MOTION;
+                        diagnostics.motion += 1;
+                        diagnostics.motion_selected[k] += 1;
+                        if weights[k] == 0.0 {
+                            limits |= PixelLimits::MOTION_SELECTION_INVALID;
+                            diagnostics.motion_selection_invalid += 1;
+                        }
+                        for (channel, value) in fused.iter_mut().enumerate() {
+                            *value = (1.0 - c) * *value + c * samples[k][channel];
+                        }
+                    }
+                }
+                let o = (y - top) * stride + x;
+                for (channel, plane) in rgb.iter_mut().enumerate() {
+                    let value = fused[channel] as f32;
+                    if !value.is_finite() {
+                        return Err(Error::validation("HDR fused value exceeds float32"));
+                    }
+                    plane[o] = value;
+                }
+                if let Some(out) = flags.as_deref_mut() {
+                    out[o] = PixelLimits(limits);
+                }
+                diagnostics.pixels += 1;
             }
-            if let Some(out) = output.limits.as_deref_mut() {
-                out[o] = PixelLimits(limits);
-            }
-            diagnostics.pixels += 1;
         }
+        Ok(diagnostics)
+    };
+    let step = band_rows(width);
+    let samples = (step * stride).max(1);
+    let mut planes = output
+        .rgb
+        .each_mut()
+        .map(|plane| plane[..need].chunks_mut(samples));
+    let mut flags = output
+        .limits
+        .as_deref_mut()
+        .map(|limits| limits[..need].chunks_mut(samples));
+    let mut bands = Vec::with_capacity(height.div_ceil(step));
+    while let [Some(red), Some(green), Some(blue)] = planes.each_mut().map(Iterator::next) {
+        let top = bands.len() * step;
+        bands.push(Band {
+            rows: top..(top + step).min(height),
+            rgb: [red, green, blue],
+            limits: flags.as_mut().and_then(Iterator::next),
+        });
+    }
+    let parts: Vec<Result<FusionDiagnostics, Error>> = if bands.len() > 1 {
+        bands.into_par_iter().map(fuse_band).collect()
+    } else {
+        bands.into_iter().map(fuse_band).collect()
+    };
+    let mut diagnostics = FusionDiagnostics::default();
+    for part in parts {
+        diagnostics.add(&part?);
     }
     Ok(diagnostics)
+}
+
+/// The rows of a [`FusedRect`] one task fuses: its three planes and its limits from the first of
+/// `rows` on, at the rectangle's stride.
+struct Band<'a> {
+    rows: Range<usize>,
+    rgb: [&'a mut [f32]; 3],
+    limits: Option<&'a mut [PixelLimits]>,
 }

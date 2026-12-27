@@ -277,14 +277,20 @@ impl Rect {
     /// This rectangle grown by `by` texels on every side, within a boundary of `size`; empty
     /// stays empty.
     pub fn grown(&self, by: u32, size: (u32, u32)) -> Rect {
+        self.grown_apart([by; 2], [by; 2], size)
+    }
+
+    /// This rectangle grown by `before` texels across and down on its low sides and `after` on its
+    /// high ones, within a boundary of `size`; empty stays empty.
+    fn grown_apart(&self, before: [u32; 2], after: [u32; 2], size: (u32, u32)) -> Rect {
         if self.is_empty() {
             return *self;
         }
         Rect {
-            x0: self.x0.saturating_sub(by),
-            y0: self.y0.saturating_sub(by),
-            x1: self.x1.saturating_add(by).min(size.0),
-            y1: self.y1.saturating_add(by).min(size.1),
+            x0: self.x0.saturating_sub(before[0]),
+            y0: self.y0.saturating_sub(before[1]),
+            x1: self.x1.saturating_add(after[0]).min(size.0),
+            y1: self.y1.saturating_add(after[1]).min(size.1),
         }
     }
 
@@ -497,23 +503,55 @@ impl GpuSpatial {
     /// How far, in boundary texels, unit `unit`'s apply depends on the unit's input when its
     /// passes run over part of the boundary and keep, bit for bit, what they give over the whole:
     /// its halo; for each pass that runs along an axis, the texels before its own where a run
-    /// starts, which its sums read, in its plane's blocks; and two of the unit's largest blocks,
-    /// which a reduced plane's texels round a rectangle out to. `u32::MAX` for a unit the operation
+    /// starts, which its sums read, in its plane's blocks ([`GpuSpatial::lead`]); and two of the
+    /// unit's largest blocks, which a reduced plane's texels round a rectangle out to. The reach on
+    /// whichever side is the longer; [`GpuSpatial::read_around`] and
+    /// [`GpuSpatial::changed_around`] tell the sides apart. `u32::MAX` for a unit the operation
     /// names no halo for.
     pub fn reach(&self, unit: usize) -> u32 {
-        let Some(&halo) = self.halos.get(unit) else {
-            return u32::MAX;
-        };
+        let [across, down] = self.lead(unit);
+        self.near_reach(unit).saturating_add(across.max(down))
+    }
+
+    /// Unit `unit`'s halo and what a reduced plane's texels round a rectangle out to: its reach on
+    /// the side no run starts on. `u32::MAX` with no named halo.
+    fn near_reach(&self, unit: usize) -> u32 {
+        self.halos
+            .get(unit)
+            .map_or(u32::MAX, |halo| halo.saturating_add(self.apply_reach(unit)))
+    }
+
+    /// How many boundary texels before its own, on each axis, a texel of unit `unit`'s apply
+    /// planes may owe its rounding to: a run is summed forward from its first texel, so a value
+    /// depends on everything read since, at most a span less one before it. Every pass's summed, as
+    /// if each read the last.
+    fn lead(&self, unit: usize) -> [u32; 2] {
         let mut along = [0u32; 2];
         for pass in self.unit_passes(unit) {
             let s = self.block(pass);
             if let PassShape::Texels { span } = pass.shape {
-                along[0] = along[0].saturating_add(span[0].saturating_sub(1).saturating_mul(s));
-                along[1] = along[1].saturating_add(span[1].saturating_sub(1).saturating_mul(s));
+                for (along, span) in along.iter_mut().zip(span) {
+                    *along = along.saturating_add(span.saturating_sub(1).saturating_mul(s));
+                }
             }
         }
-        halo.saturating_add(along[0].max(along[1]))
-            .saturating_add(self.apply_reach(unit))
+        along
+    }
+
+    /// The texels of unit `unit`'s input, within a boundary of `size`, that its apply over `rect`
+    /// depends on: its halo on every side and, before `rect` alone, its runs' lead, since a run
+    /// sums forward from its start and reads nothing past its last output's own window.
+    pub fn read_around(&self, unit: usize, rect: &Rect, size: (u32, u32)) -> Rect {
+        let (near, lead) = (self.near_reach(unit), self.lead(unit));
+        rect.grown_apart(lead.map(|lead| near.saturating_add(lead)), [near; 2], size)
+    }
+
+    /// The texels unit `unit`'s apply, within a boundary of `size`, can change at when its input
+    /// changes over `rect`: the other way round, its halo on every side and, after `rect` alone,
+    /// its runs' lead, since a run carries what it has read to its last output.
+    pub fn changed_around(&self, unit: usize, rect: &Rect, size: (u32, u32)) -> Rect {
+        let (near, lead) = (self.near_reach(unit), self.lead(unit));
+        rect.grown_apart([near; 2], lead.map(|lead| near.saturating_add(lead)), size)
     }
 
     /// How far around a pixel unit `unit`'s apply reads its planes, in boundary texels: two of the
@@ -1711,6 +1749,21 @@ impl PlanesKey {
         })
     }
 
+    /// Whether planes laid out as `held` can hold this layout's: the same planes over a boundary of
+    /// the same size, each kept texture at the extent it has there, wherever in the stage the two
+    /// boundaries lie.
+    pub fn fits(&self, held: &PlanesKey) -> bool {
+        self.planes == held.planes
+            && self.locations == held.locations
+            && self.filled == held.filled
+            && self.layout == held.layout
+            && self.passes == held.passes
+            && self.size == held.size
+            && self.kept.iter().all(|plane| {
+                plane.extent(self.origin, self.size) == plane.extent(held.origin, held.size)
+            })
+    }
+
     /// Where plane `plane` of step `step` is held.
     pub fn location(&self, step: usize, plane: u32) -> Option<PlaneTexture> {
         self.locations
@@ -1887,7 +1940,9 @@ const LIGHT_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
 ///
 /// - **Fitting.** Before any link's planes, the pool is fitted to every link of the plan: a texture
 ///   the plan needs beyond what it holds is charged, then created, and changes no binding; one
-///   past the need is handed back to retire; a new boundary size or origin replaces them all.
+///   past the need is handed back to retire; a new boundary size, or an origin that gives any of
+///   them another extent, replaces them all; and one that gives each the extent it has keeps them,
+///   their records forgotten.
 /// - **Generation.** Removing or replacing a texture bumps it. A link whose groups were built
 ///   under another generation rebuilds them and forgets what its planes hold ([`Groups`]).
 /// - **Records.** Each texture's record is who last wrote it and what: the holder of the
@@ -1940,9 +1995,30 @@ const POOL_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
     .union(wgpu::TextureUsages::COPY_DST);
 
 impl Pool {
+    /// Whether the pool holds exactly what `key` lays out, each scratch texture at the extent it
+    /// needs, so fitting it creates and retires nothing.
+    pub fn holds(&self, key: &PoolKey) -> bool {
+        self.keeps_extents(key)
+            && self.lights.len() == key.lights as usize
+            && self.textures.len() == key.textures.len()
+            && self
+                .textures
+                .iter()
+                .all(|(class, textures)| textures.len() == key.count(*class))
+    }
+
+    /// Whether every scratch texture it holds has the extent `key`'s boundary gives its class.
+    fn keeps_extents(&self, key: &PoolKey) -> bool {
+        self.size == key.size
+            && self
+                .textures
+                .iter()
+                .all(|(class, _)| class.extent(self.origin, self.size) == key.extent(*class))
+    }
+
     /// Make the pool hold what `key` lays out, before any link's planes are fitted: when `key`
-    /// covers another boundary size or origin, every scratch texture is handed to `retire` with its
-    /// bytes; so is each texture of a class past what `key` needs, the last of the class first; and
+    /// covers a boundary that gives a scratch texture it holds another extent, every one is handed
+    /// to `retire` with its bytes; so is each texture of a class past what `key` needs, the last of the class first; and
     /// for each class `key` needs more of, the missing textures' bytes are passed to `charge` before
     /// they are created. The light planes follow `key`'s count alike, whatever the boundary.
     /// Removing or replacing a texture bumps the generation; adding one leaves every texture where
@@ -1955,16 +2031,19 @@ impl Pool {
         charge: &mut dyn FnMut(u64) -> Result<(), E>,
         retire: &mut dyn FnMut(Vec<PoolTexture>, u64),
     ) -> Result<(), E> {
-        // Another boundary: every texture takes another extent.
+        // Another boundary: what every texture holds is another's, and one at another extent, a
+        // reduced plane's under a new size or a new alignment to its blocks, replaces them all.
         if (self.size, self.origin) != (key.size, key.origin) {
-            let replaced: Vec<PoolTexture> = self
-                .textures
-                .drain(..)
-                .flat_map(|(_, textures)| textures)
-                .collect();
-            if !replaced.is_empty() {
-                retire(replaced, std::mem::take(&mut self.bytes));
-                self.generation += 1;
+            if !self.keeps_extents(key) {
+                let replaced: Vec<PoolTexture> = self
+                    .textures
+                    .drain(..)
+                    .flat_map(|(_, textures)| textures)
+                    .collect();
+                if !replaced.is_empty() {
+                    retire(replaced, std::mem::take(&mut self.bytes));
+                    self.generation += 1;
+                }
             }
             self.records.clear();
             (self.size, self.origin) = (key.size, key.origin);
@@ -2375,6 +2454,14 @@ impl Planes {
             self.textures.iter().map(|(texture, _)| texture).collect(),
             &self.parameters,
         )
+    }
+
+    /// These planes under `key`, which they fit ([`PlanesKey::fits`]): the same textures over a
+    /// boundary elsewhere in the stage. What they hold is the old boundary's.
+    pub fn moved_to(mut self, key: PlanesKey) -> Self {
+        debug_assert!(key.fits(&self.key));
+        self.key = key;
+        self
     }
 
     /// Whether the passes of `steps` take other places in their plan than the last ones did,

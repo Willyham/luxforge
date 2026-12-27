@@ -645,15 +645,15 @@ fn a_lifted_black_never_inverts_a_channel_about_the_floor() {
 }
 
 #[test]
-fn a_curve_through_basic_black_and_white_points_matches_basic_when_black_is_not_lifted() {
+fn a_curve_through_basic_black_and_white_points_matches_basic() {
     let mut rng = SplitMix64(0xba51c);
     let mut settings: Vec<(f64, f64)> = Vec::new();
     for whites in [0.0, 25.0, 50.0, 100.0] {
-        for blacks in [0.0, -25.0, -50.0, -100.0] {
+        for blacks in [0.0, -25.0, -50.0, -100.0, 25.0, 60.0, 100.0] {
             settings.push((whites, blacks));
         }
     }
-    settings.extend((0..32).map(|_| (rng.next_range(0.0, 100.0), rng.next_range(-100.0, 0.0))));
+    settings.extend((0..32).map(|_| (rng.next_range(0.0, 100.0), rng.next_range(-100.0, 100.0))));
     let mut compared = 0usize;
     let mut largest = 0.0_f64;
     for (whites, blacks) in settings {
@@ -666,11 +666,17 @@ fn a_curve_through_basic_black_and_white_points_matches_basic_when_black_is_not_
             blacks,
             ..ToneParams::NEUTRAL
         };
-        let reference = CurvePoints::new(&[[bp, 0.0], [wp, 1.0]]);
+        // A lifted black puts the first point on the curve's left edge, at the lift.
+        let first = if bp < 0.0 {
+            [0.0, -bp / (wp - bp)]
+        } else {
+            [bp, 0.0]
+        };
+        let reference = CurvePoints::new(&[first, [wp, 1.0]]);
         for _ in 0..2000 {
             let rgb = random_colour(&mut rng, 0.0, 1.0);
             let x = srgb::encode_extended(luminance(rgb));
-            if !(bp..=wp).contains(&x) {
+            if !(first[0]..=wp).contains(&x) {
                 continue;
             }
             compared += 1;

@@ -154,6 +154,7 @@ impl Message {
                     | V::Fit
                     | V::HundredPercent
                     | V::ApplyZoom
+                    | V::ZoomToggle(_)
                     | V::EditZoom
             ),
             Self::Palette(message) => matches!(message, palette::PaletteMessage::Open),

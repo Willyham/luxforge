@@ -5,8 +5,9 @@ use super::Segment;
 use crate::{
     Error,
     mask_field::MaskField,
-    modules::{ColorOperation, ExactGeometry, Processing, Region, Stage},
+    modules::{ColorOperation, ExactGeometry, PointwiseColor, Processing, Region, Stage},
 };
+use std::sync::Arc;
 
 /// A frame row chunk holds at most this many bytes of float scratch, so the peak is the worker
 /// count times this and nothing scales with the image. Rayon runs at most one chunk per worker:
@@ -46,9 +47,29 @@ pub(crate) struct ColorRun<'a> {
     /// This segment's cut output lies here in its original, uncut stage. Masks still read local
     /// coordinates through their geometry suffix; only pointwise units receive this origin.
     origin: (u32, u32),
+    /// Whether the pixels this run is handed already hold its first operation's first unit
+    /// ([`Self::after_first_unit`]).
+    first_unit_applied: bool,
 }
 
 impl<'a> ColorRun<'a> {
+    /// This run's first unit where a pass can fold it into the tables it decodes through: each
+    /// channel depends on itself alone, and no mask blends the operation against its input.
+    pub(super) fn channelwise_first_unit(self) -> Option<&'a dyn PointwiseColor> {
+        let (_, operation) = self.colour_operations().next()?;
+        let unit = operation.units().first()?;
+        (operation.mask().is_none() && unit.channelwise()).then_some(&**unit)
+    }
+
+    /// The rest of this run, for pixels that already hold [`Self::channelwise_first_unit`]'s
+    /// output, which the caller has checked is finite.
+    pub(super) fn after_first_unit(self) -> Self {
+        Self {
+            first_unit_applied: true,
+            ..self
+        }
+    }
+
     /// This run's colour operations in evaluation order, each with its index in the segment's
     /// operation list.
     #[inline]
@@ -108,6 +129,7 @@ impl<'a> Iterator for ColorRuns<'a> {
                 operations: self.operations,
                 stage: self.stage,
                 origin: self.origin,
+                first_unit_applied: false,
             });
         }
         None
@@ -244,7 +266,10 @@ pub(super) fn apply_units(
 ) -> Result<(), Error> {
     for (index, operation) in run.colour_operations() {
         match operation.mask() {
-            None => apply_operation(operation, y, x0, run.origin, pixels)?,
+            None => {
+                let applied = usize::from(run.first_unit_applied && index == run.start);
+                apply_unit_slice(&operation.units()[applied..], y, x0, run.origin, pixels)?;
+            }
             Some(mask) => {
                 let placement = MaskPlacement::new(run, index, mask);
                 apply_masked_operation(operation, &placement, y, x0, run.origin, pixels, scratch)?;
@@ -254,16 +279,16 @@ pub(super) fn apply_units(
     Ok(())
 }
 
-/// Every unit of one operation, in order, over the whole slice it is given.
+/// Every one of `units`, in order, over the whole slice it is given.
 #[inline]
-fn apply_operation(
-    operation: &ColorOperation,
+fn apply_unit_slice(
+    units: &[Arc<dyn PointwiseColor>],
     y: u32,
     x0: u32,
     origin: (u32, u32),
     pixels: &mut [[f32; 3]],
 ) -> Result<(), Error> {
-    for unit in operation.units() {
+    for unit in units {
         unit.try_apply_row(y + origin.1, x0 + origin.0, pixels)?;
         // The conjunction over every channel, without the short circuit `all` would take: the
         // answer is the same, and a scan that never exits early vectorises.
@@ -345,7 +370,8 @@ fn apply_masked_operation(
                 .position(|pixel| !evaluated(pixel))
                 .map_or(span.len(), |length| first + length);
             let stretch = &mut span[first..last];
-            apply_operation(operation, y, x0 + (at + first) as u32, origin, stretch)?;
+            let x = x0 + (at + first) as u32;
+            apply_unit_slice(operation.units(), y, x, origin, stretch)?;
             for (output, held) in stretch.iter_mut().zip(&snapshot[first..last]) {
                 for (value, input) in output.iter_mut().zip(held.input) {
                     *value = (1.0 - held.coverage) * input + held.coverage * *value;

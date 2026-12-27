@@ -529,6 +529,141 @@ fn tiles_in_flight_read_back_what_each_draws_alone() {
     eprintln!("{test}: {figures:?}");
 }
 
+/// A spatial step's program for the slot's planes: its input into a scratch plane at full
+/// resolution, that plane's 4 x 4 blocks averaged into a kept one, and an apply mixing the two.
+const PLANES_PROGRAM: &str = "
+fn lf_tilestest_copy(at: vec2<i32>, words: u32, block: u32) {
+    lf_store(at, vec4<f32>(lf_source(at), 1.0));
+}
+
+fn lf_tilestest_blocks(at: vec2<i32>, words: u32, block: u32) {
+    let first = lf_origin() / 4;
+    var sum = vec4<f32>(0.0);
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            sum += lf_plane(0u, (first + at) * 4 - lf_origin() + vec2<i32>(x, y));
+        }
+    }
+    lf_store(at, sum / 16.0);
+}
+
+fn lf_tilestest_mix(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
+    let texel = (lf_origin() + at) / 4 - lf_origin() / 4;
+    return 0.5 * rgb + 0.5 * lf_plane(planes, texel).xyz;
+}
+";
+
+/// [`cut_plan`] through a step of [`PLANES_PROGRAM`].
+fn planes_plan(source: &GpuSource, origin: (u32, u32), version: u64) -> GpuPlan {
+    use luxforge_gpu_types::PlaneSize as Extent;
+    use spatial::{GpuApply, GpuPass, GpuPlane, GpuSpatial, PassShape, PlaneFormat, PlaneSize};
+    let plane = |s| GpuPlane {
+        format: PlaneFormat::Quad,
+        size: PlaneSize::Extent(Extent::Reduced(s)),
+    };
+    let pass = |kernel: &'static str, inputs: &[u32], output| GpuPass {
+        kernel: kernel.into(),
+        inputs: inputs.to_vec(),
+        output,
+        words: 0,
+        source: 0,
+        reads_source: inputs.is_empty(),
+        shape: PassShape::Texels { span: [1, 1] },
+        unit: 0,
+    };
+    GpuPlan {
+        steps: vec![GpuStep::Spatial(Box::new(GpuSpatial {
+            program: super::super::GpuProgram {
+                words: vec![0],
+                ..super::super::GpuProgram::new("lf_tilestest", PLANES_PROGRAM)
+            },
+            planes: vec![plane(1), plane(4)],
+            passes: vec![
+                pass("lf_tilestest_copy", &[], 0),
+                pass("lf_tilestest_blocks", &[0], 1),
+            ],
+            applies: vec![GpuApply {
+                function: "lf_tilestest_mix".into(),
+                planes: vec![1],
+                words: 0,
+                identity: false,
+            }],
+            clamps: false,
+            mask: None,
+            halos: vec![3],
+            contained: false,
+            resident: Vec::new(),
+            resident_key: 0,
+            reads: None,
+        }))],
+        ..cut_plan(source, origin, (SIDE, SIDE), version)
+    }
+}
+
+/// Two tiles in flight are charged everything they hold: tiles whose spatial planes fit the slot's
+/// share them, kept planes and scratch pool alike, and the slot is counted once; a tile whose
+/// reduced plane takes another extent, its window lying elsewhere against the plane's blocks, takes
+/// a slot of its own, and the tile still in flight is charged the whole slot it drew into. Each
+/// still draws what it draws alone, its passes starting from NaN in the pool.
+#[test]
+fn tiles_in_flight_are_charged_the_planes_they_hold() {
+    let test = "tiles_in_flight_are_charged_the_planes_they_hold";
+    let (Some(mut runner), Some(mut alone)) = (runner(test), runner(test)) else {
+        return;
+    };
+    let (width, height) = (300u32, 200u32);
+    let source =
+        GpuSource::codes(1, Arc::new(codes(width, height)), width, height).expect("a source");
+    let band = [0, 40, width, 120];
+    let plans = [(0, 48), (64, 48), (130, 50)].map(|origin| planes_plan(&source, origin, 1));
+    let expected = plans.each_ref().map(|plan| {
+        let codes = run_codes(&mut alone, plan, &source, band);
+        alone.release();
+        codes
+    });
+    let charges = plans.each_ref().map(|plan| {
+        runner
+            .charge(plan, &source, band, TileEnd::Codes)
+            .expect("a charge")
+    });
+    let window = u64::from(band[2] * band[3] * 4);
+    let readback = u64::from(padded(SIDE * 4) * SIDE);
+    // The planes a tile holds: 16 bytes a texel of the scratch plane and of the kept one's blocks.
+    let planes = u64::from(SIDE * SIDE + (SIDE / 4) * (SIDE / 4)) * 16;
+    assert!(charges[0] > window + readback + planes);
+    let codes = |pixels| match pixels {
+        Ok(TilePixels::Codes(codes)) => codes,
+        other => panic!("{test}: {other:?}"),
+    };
+    runner.set_poison(true);
+    let submit = |runner: &mut TileRunner, at: usize| {
+        let ticket = runner
+            .submit(&plans[at], &source, band, TileEnd::Codes)
+            .unwrap_or_else(|failure| panic!("tile {at}: {failure:?}"));
+        (ticket, runner.figures())
+    };
+    let (first, _) = submit(&mut runner, 0);
+    let (second, two) = submit(&mut runner, 1);
+    assert_eq!(two.slots, 1, "one slot serves both");
+    assert_eq!(two.in_use, charges[0] + readback, "and is counted once");
+    assert_eq!(codes(runner.finish(first)), expected[0]);
+    let third = runner
+        .submit(&plans[2], &source, band, TileEnd::Codes)
+        .expect("a tile at another alignment");
+    let moved = runner.figures();
+    assert_eq!(moved.slots, 2, "its planes take a slot of their own");
+    assert_eq!(
+        moved.in_use,
+        charges[2] + (charges[1] - window),
+        "beside the whole slot of the tile still in flight"
+    );
+    assert!(moved.peak >= moved.in_use);
+    assert_eq!(codes(runner.finish(second)), expected[1]);
+    assert_eq!(codes(runner.finish(third)), expected[2]);
+    assert_eq!(window_held(&runner), window);
+    eprintln!("{test}: {moved:?}");
+}
+
 /// A device lost while the runner holds a window answers `device-lost` from then on, whether the
 /// loss reached the runner's lost callback before the run began or the run itself met it: no run
 /// waits for a recovery, and the window it held is let go with the device.

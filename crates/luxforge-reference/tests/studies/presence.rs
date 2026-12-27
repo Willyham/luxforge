@@ -994,6 +994,59 @@ fn step_edge_overshoot_stays_inside_the_frozen_limits() {
     }
 }
 
+/// The encoded values either side of a neutral step between two 8-bit codes, in codes: the 12
+/// pixels up to the edge, then the 12 after it.
+fn around_a_step(low: u32, high: u32, p: PresenceParams) -> [Vec<f64>; 2] {
+    let spec = ImageSpec::Step {
+        width: 1024,
+        height: 8,
+        low: code_to_linear(low),
+        high: code_to_linear(high),
+        vertical: false,
+    };
+    let (_, output) = apply(&spec, p, MEASURE_LONG_SIDE);
+    let row: Vec<f64> = encoded_row(&output, 4)
+        .iter()
+        .map(|value| value * 255.0)
+        .collect();
+    [row[500..512].to_vec(), row[512..524].to_vec()]
+}
+
+/// Clarity's excursion beside a step is its filter's own halo, a ramp of under a code per
+/// pixel up to the edge. The pixels whose reduced-grid samples straddle the edge, the last two
+/// either side, are no exception: a base enlarged from the reduced grid would jump there by 2 to
+/// 14 codes.
+#[test]
+fn clarity_adds_no_rim_to_a_step_edge() {
+    for (low, high) in [(77, 128), (77, 153), (64, 192)] {
+        for amount in [100.0, -100.0] {
+            for side in around_a_step(low, high, params(0.0, amount, 0.0)) {
+                println!("clarity {amount:+} {low}|{high}: {side:.1?}");
+                assert!(
+                    side.windows(2).all(|pair| (pair[1] - pair[0]).abs() <= 1.0),
+                    "clarity {amount:+} {low}|{high}: a rim in {side:.1?}"
+                );
+            }
+        }
+    }
+}
+
+/// A dark object against bright haze keeps most of its own tone to its last pixel: haze's
+/// transmission enlarged from the reduced grid into the object would be divided by there and drive
+/// the pixel to black.
+#[test]
+fn dehaze_draws_no_black_outline_round_a_dark_object() {
+    for amount in [50.0, 75.0] {
+        let [object, haze] = around_a_step(85, 205, params(0.0, 0.0, amount));
+        println!("dehaze {amount:+} 85|205: object {object:.1?} haze {haze:.1?}");
+        let (plateau, last) = (object[0], object[11]);
+        assert!(
+            last >= 0.7 * plateau,
+            "dehaze {amount:+}: the object at {plateau:.1} ends in {object:.1?}"
+        );
+    }
+}
+
 #[test]
 fn texture_is_a_medium_frequency_band() {
     let peak = band_gain(10.0, params(100.0, 0.0, 0.0), 512);

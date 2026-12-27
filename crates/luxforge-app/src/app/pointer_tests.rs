@@ -336,8 +336,6 @@ fn a_canvas_pick_fills_the_located_content_coordinate_without_committing() {
     let (mut editor, catalog, entry_id) = picking();
     let (action, x, y) = pick_fields(&editor);
     let log = attach_log(&mut editor);
-    let _ = editor.update(Message::Pointer(PointerMessage::Moved(Some((7, 9)))));
-    assert_eq!(editor.hover.pointer, Some((7, 9)));
     // The click itself fills nothing: which content pixel it is is the core's answer.
     let _ = editor.update(Message::Pointer(PointerMessage::Picked { x: 7, y: 9 }));
     assert_eq!(editor.controls.fields.get(&action, &x), Some("0"));

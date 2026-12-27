@@ -282,6 +282,11 @@ pub(crate) struct ViewState {
     /// The session's pan: scroll events arrive faster than round trips complete, so one request is
     /// in flight and only the newest position waits.
     pub(crate) pan: Coalesce<(f32, f32)>,
+    /// Where the pointer is over the canvas, which the canvas writes as the pointer moves so that
+    /// a zoom key can read it without a message for every move.
+    pub(crate) pointer: std::rc::Rc<std::cell::Cell<Option<(f32, f32)>>>,
+    /// Space is held in a mode whose canvas takes the presses, so a drag pans instead.
+    pub(crate) pan_held: bool,
 }
 
 impl ViewState {
@@ -304,6 +309,8 @@ impl ViewState {
             picker_open: false,
             local_pan: (0.0, 0.0),
             pan: Coalesce::default(),
+            pointer: Default::default(),
+            pan_held: false,
         }
     }
 
@@ -338,14 +345,6 @@ impl ViewState {
         self.interface_size = size;
         self.scale_factor = self.system_scale_factor * self.interface_scale();
     }
-}
-
-/// The pointer over the photograph: where it is, in image pixels. Nothing is read there; a pick
-/// commits nothing.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Hover {
-    /// The last pointer position over the photo in image pixels.
-    pub(crate) pointer: Option<(u32, u32)>,
 }
 
 /// Everything the models are derived from, borrowed for one derivation.
@@ -432,8 +431,6 @@ pub(crate) struct Inputs<'a> {
     pub(crate) compare_held: bool,
     /// This desktop's own view state: window, zoom, menu.
     pub(crate) view_state: &'a ViewState,
-    /// The pointer's position over the photograph.
-    pub(crate) hover: &'a Hover,
     /// The command palette.
     pub(crate) palette: &'a palette::Palette,
     /// The Settings sheet.
@@ -839,7 +836,6 @@ mod tests {
         analysis: Option<histogram::Analysis>,
         analysis_updating: bool,
         view_state: ViewState,
-        hover: Hover,
         presets: presets::PresetLibrary,
         preset_form: presets::PresetForm,
         /// An open slider gesture's (action, parameter, conflicted).
@@ -895,7 +891,6 @@ mod tests {
                     system_scale_factor: 2.0,
                     ..ViewState::new((1440.0, 900.0))
                 },
-                hover: Hover::default(),
                 presets: presets::PresetLibrary::default(),
                 preset_form: presets::PresetForm::default(),
                 slider_draft: None,
@@ -1028,7 +1023,6 @@ mod tests {
                 developer: self.developer,
                 compare_held: false,
                 view_state: &self.view_state,
-                hover: &self.hover,
                 palette: &self.palette,
                 settings: &self.settings,
                 usage: &self.usage,

@@ -186,6 +186,14 @@ pub trait PointwiseColor: Send + Sync {
         self.apply_row(y, x0, rgb);
         Ok(())
     }
+    /// Whether each output channel is a function of the same input channel alone, at every position
+    /// and in every row, so [`Self::apply_row`] over a pass's decode table is the unit over every
+    /// pixel that decodes through it: a pass that reads codes then folds the unit into its tables
+    /// (`render::byte`). `false`, the default, is always correct; a unit that answers `true` wrongly
+    /// renders other pixels than a sample reads.
+    fn channelwise(&self) -> bool {
+        false
+    }
     /// Whether this unit's own coefficients are finite. Compilation refuses a unit that says no,
     /// so a non-finite parameter fails before a frame is touched.
     fn is_finite(&self) -> bool;

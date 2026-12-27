@@ -80,6 +80,17 @@ pub fn handle_center(width: f32, radius: f32, fraction: f64) -> f32 {
     radius + (width - 2.0 * radius).max(0.0) * fraction.clamp(0.0, 1.0) as f32
 }
 
+/// The rail fraction whose handle is drawn centred at `x` points from the rail's left edge: the
+/// inverse of [`handle_center`], clamped to the rail. A pointer is read through it, so a press
+/// puts the handle exactly under the pointer.
+pub fn fraction_at(width: f32, radius: f32, x: f32) -> f64 {
+    let travel = f64::from(width - 2.0 * radius);
+    if travel <= 0.0 || !x.is_finite() {
+        return 0.0;
+    }
+    (f64::from(x - radius) / travel).clamp(0.0, 1.0)
+}
+
 /// The zero tick's rail fraction for a slider whose fill grows from `zero`, or `None` for a
 /// unipolar slider: one with no zero, or a zero at either end of the rail (a fill from the minimum
 /// has no midpoint to mark).
@@ -133,6 +144,17 @@ mod tests {
         assert_eq!(handle_center(276.0, 7.0, 1.0), 269.0);
         assert_eq!(handle_center(276.0, 7.0, 0.5), 138.0);
         assert_eq!(handle_center(276.0, 7.0, 2.0), 269.0, "clamped to the rail");
+    }
+
+    #[test]
+    fn a_pointer_reads_the_fraction_whose_handle_is_under_it() {
+        for fraction in [0.0, 0.25, 0.5, 0.75, 1.0] {
+            let x = handle_center(276.0, 7.0, fraction);
+            assert!((fraction_at(276.0, 7.0, x) - fraction).abs() < 1e-6);
+        }
+        assert_eq!(fraction_at(276.0, 7.0, 2.0), 0.0);
+        assert_eq!(fraction_at(276.0, 7.0, 275.0), 1.0);
+        assert_eq!(fraction_at(10.0, 7.0, 5.0), 0.0, "no travel");
     }
 
     /// The 18 pt halo reaches 3 pt above and below the 12 pt rail line; a line taller than the

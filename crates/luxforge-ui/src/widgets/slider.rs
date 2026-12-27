@@ -2,7 +2,8 @@
 //!
 //! The row is two lines: the label line (the label, and the value right-aligned in a fixed box)
 //! and the rail line (the rail, its fill, the zero tick and the handle). Iced's slider draws only
-//! the handle and owns the pointer; the rail under it is drawn here from
+//! the handle and answers the arrow keys; the pointer belongs to the
+//! [guard](super::slider_guard) around it. The rail under the handle is drawn here from
 //! [`geometry::rail_geometry`], on the same scale Iced places the handle on, so the fill always
 //! meets the handle and the tick always sits where the handle rests at zero.
 
@@ -54,7 +55,7 @@ pub struct SliderModel {
 
 /// The callback receives a rail fraction. The host maps it to a declared value, applies its
 /// declared step and display precision, and owns validation. Double-clicking the label or an
-/// enabled rail publishes `on_reset`; the rail wrapper sees the press before Iced's slider
+/// enabled rail publishes `on_reset`; the rail wrapper sees the press before the rail's guard
 /// captures it.
 #[allow(clippy::too_many_arguments)]
 pub fn slider<'a, M: Clone + 'a>(
@@ -141,13 +142,12 @@ pub(crate) fn rail_line<'a, M: Clone + 'a>(
     // declared value mapping and validation remain entirely in the host.
     let on_change: Rc<dyn Fn(f64) -> M + 'a> = Rc::new(on_change);
     let slider_change = Rc::clone(&on_change);
-    let fine_change = Rc::clone(&on_change);
+    let guard_change = Rc::clone(&on_change);
     let handle = iced_slider(soft_min..=soft_max, value, move |v| {
         slider_change(geometry::fraction_from_value(soft_min, soft_max, v))
     })
     .step(rail.step)
     .shift_step(rail.shift_step)
-    .on_release(on_release.clone())
     .height(theme::SLIDER_RAIL_HEIGHT)
     .style(theme::slider_style(rail.dragging));
     let handle = decorate(
@@ -157,9 +157,11 @@ pub(crate) fn rail_line<'a, M: Clone + 'a>(
             value,
             min: soft_min,
             max: soft_max,
+            step: rail.step,
+            shift_step: rail.shift_step,
             fine_step: rail.fine_step,
-            on_fine: Box::new(move |v| {
-                fine_change(geometry::fraction_from_value(soft_min, soft_max, v))
+            on_value: Box::new(move |v| {
+                guard_change(geometry::fraction_from_value(soft_min, soft_max, v))
             }),
             on_release,
         },

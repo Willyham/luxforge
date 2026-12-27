@@ -24,8 +24,8 @@
 //! finer. Sharpening holds three planes of one or two channels that half precision holds: the
 //! lightness, the blur and guide's horizontal pass and then the change of lightness its apply
 //! reads, and the blur and guide smoothed. In one operation they take the three noise reduction
-//! leaves free, so the two units together hold 32 bytes a pixel; sharpening alone takes `r32float`
-//! and `rg32float` planes of its own, 20 bytes a pixel, since half precision saves nothing under
+//! leaves free beside the plane of its own its apply reads, so the two units together hold 48 bytes a pixel; sharpening alone takes `r32float`
+//! and `rg32float` planes of its own, 28 bytes a pixel, since half precision saves nothing under
 //! three channels. Every plane at half precision moves the units' figures against the CPU from a
 //! mean ΔE00 of 0.0001 to about 0.03, far inside the spatial limits
 //! (`gpu_detail_plane_precision_is_measured`, `docs/specs/performance.md`, "Plane precision").
@@ -52,6 +52,7 @@ pub static DETAIL_PROGRAM: GpuProgram = GpuProgram {
 // The smoothing passes' forms, as `detail.wgsl` names them.
 const FORM_EVERY: u32 = 0;
 const FORM_PAIR: u32 = 1;
+const FORM_SAME: u32 = 2;
 
 const EACH: GpuPassShape = GpuPassShape::Texels { span: [1, 1] };
 
@@ -105,6 +106,16 @@ fn smoothing(words: &mut Words, form: u32, kernels: &[&Kernel]) -> Option<usize>
     Some(words.push(&all))
 }
 
+/// The words of one of sharpening's smoothing passes: the blur's kernel and the guide's, or that one
+/// kernel once where they are the same, as at Radius 1, so the pass smooths once for both.
+fn blur_and_guide(words: &mut Words, blur: &Kernel, guide: &Kernel) -> Option<usize> {
+    if blur.same(guide) {
+        smoothing(words, FORM_SAME, &[blur])
+    } else {
+        smoothing(words, FORM_PAIR, &[blur, guide])
+    }
+}
+
 /// Noise reduction: the input in Oklab, then for each level its two smoothing passes and its
 /// shrinkage, and the apply adding the accumulated change. `kernels` and `thresholds` are the
 /// unit's per level, `details` its luminance and colour detail.
@@ -130,6 +141,13 @@ pub(super) fn denoise(
     ];
     let mut words = Words::default();
     let mut passes = Vec::with_capacity(1 + 3 * levels);
+    // Whether any level shrinks, which the apply reads alone, then the Oklab pass's own word: a
+    // strength leaving zero changes neither what that pass writes nor its key.
+    let shrinks = thresholds
+        .iter()
+        .flatten()
+        .any(|threshold| *threshold != 0.0);
+    let apply = words.push(&[Word::U(u32::from(shrinks))]);
     let first = words.push(&[Word::U(0)]);
     passes.push(lab(a, first));
     for (level, (pair, threshold)) in kernels.iter().zip(thresholds).enumerate() {
@@ -161,19 +179,18 @@ pub(super) fn denoise(
         words: words.into_inner(),
         planes,
         passes,
-        // A zero threshold is the identity through the change its passes write, not through its
-        // apply, so a tick never skips them.
         apply: GpuApply {
             function: "lf_detail_denoise",
             planes: vec![last],
-            words: first,
-            identity: false,
+            words: apply,
+            // With every threshold zero the input returns before the change is read.
+            identity: !shrinks,
         },
     })
 }
 
 /// Capture sharpening: the input in Oklab, the blur (`kernels`) and the guide (`guide`) of its
-/// lightness smoothed together, the change of lightness, and the apply adding it. `gain`,
+/// lightness smoothed together, or once where they are one kernel, the change of lightness, and the apply adding it. `gain`,
 /// `theta_squared` and `mask_squared` are the unit's.
 pub(super) fn sharpen(
     kernels: &[Kernel; 2],
@@ -195,9 +212,9 @@ pub(super) fn sharpen(
     let mut words = Words::default();
     let first = words.push(&[Word::F(gain), Word::F(theta_squared), Word::F(mask_squared)]);
     let mut passes = vec![lab(oklab, first)];
-    let w = smoothing(&mut words, FORM_PAIR, &[&kernels[0], &guide[0]])?;
+    let w = blur_and_guide(&mut words, &kernels[0], &guide[0])?;
     passes.push(pass("lf_detail_smooth_x", &[oklab], across, w));
-    let w = smoothing(&mut words, FORM_PAIR, &[&kernels[1], &guide[1]])?;
+    let w = blur_and_guide(&mut words, &kernels[1], &guide[1])?;
     passes.push(pass("lf_detail_smooth_y", &[across], smoothed, w));
     passes.push(pass(
         "lf_detail_sharpen_l",
@@ -210,13 +227,12 @@ pub(super) fn sharpen(
         words: words.into_inner(),
         planes,
         passes,
-        // A zero gain is the identity through the change its passes write, not through its apply,
-        // so a tick never skips them.
         apply: GpuApply {
             function: "lf_detail_sharpen",
             planes: vec![change],
             words: first,
-            identity: false,
+            // A zero gain returns the input before the change is read.
+            identity: gain == 0.0,
         },
     })
 }
@@ -382,6 +398,24 @@ mod tests {
         }
     }
 
+    /// Where the blur and the guide are one kernel on an axis, as at Radius 1, that axis' pass
+    /// smooths it once; where they differ, both.
+    #[test]
+    fn one_kernel_is_smoothed_once() {
+        for (radius, at, forms) in [
+            (1.0, scale(1.0, 1.0), [FORM_SAME, FORM_SAME]),
+            (1.0, scale(0.29, 0.31), [FORM_SAME, FORM_SAME]),
+            (1.4, scale(1.0, 1.0), [FORM_PAIR, FORM_PAIR]),
+        ] {
+            let unit = sharpen_unit(40.0, radius, 25.0, 0.0, at);
+            let taken: Vec<u32> = unit.passes[1..3]
+                .iter()
+                .map(|pass| unit.words[pass.words])
+                .collect();
+            assert_eq!(taken, forms, "radius {radius} at {at:?}");
+        }
+    }
+
     /// A drag changes words and no module: every setting of a unit's structure, at every scale,
     /// describes the same passes of the same kernels over the same planes. Only crossing a
     /// strength's zero changes the structure (a unit, or Colour's fourth level).
@@ -488,21 +522,31 @@ mod tests {
                         .iter()
                         .map(|pass| (pass.kernel, pass.inputs.clone(), pass.output))
                         .collect();
-                    (unit.planes.clone(), passes, unit.apply.clone())
+                    // Whether an apply is the identity is the tick's, as its words are.
+                    let apply = &unit.apply;
+                    let applied = (apply.function, apply.planes.clone(), apply.words);
+                    (unit.planes.clone(), passes, applied)
                 })
                 .collect::<Vec<_>>()
+        };
+        let identities = |units: &[GpuSpatialUnit]| -> Vec<bool> {
+            units.iter().map(|unit| unit.apply.identity).collect()
         };
         for at in [scale(1.0, 1.0), scale(0.29, 0.31)] {
             let neutral = described(&compile(json!({}), true, at));
             assert_eq!(neutral.len(), 2, "noise reduction and sharpening");
-            for payload in [
-                json!({"sharpening": 40}),
-                json!({"luminance": 30}),
-                json!({"colour": 30}),
-                json!({"sharpening": 150, "luminance": 100, "colour": 100, "radius": 3}),
+            for (payload, identity) in [
+                (json!({"sharpening": 40}), [true, false]),
+                (json!({"luminance": 30}), [false, true]),
+                (json!({"colour": 30}), [false, true]),
+                (
+                    json!({"sharpening": 150, "luminance": 100, "colour": 100, "radius": 3}),
+                    [false, false],
+                ),
             ] {
                 let shaped = described(&compile(payload.clone(), true, at));
                 assert_eq!(structure(&shaped), structure(&neutral), "{payload}");
+                assert_eq!(identities(&shaped), identity, "{payload}");
             }
             // Every threshold and the gain are zero: no level shrinks and nothing is sharpened.
             let [denoise, sharpen] = [&neutral[0], &neutral[1]];
@@ -516,9 +560,10 @@ mod tests {
                 assert_eq!(denoise.words[pass.words + 1..pass.words + 3], [0, 0]);
             }
             assert_eq!(sharpen.words[sharpen.apply.words], 0.0_f32.to_bits());
-            // Each is the identity through the change its passes write, which a tick must run,
-            // never through its apply.
-            assert!(neutral.iter().all(|unit| !unit.apply.identity));
+            // Each is the identity through its apply's own word, which says so before the apply
+            // reads the change its passes write.
+            assert_eq!(identities(&neutral), [true, true]);
+            assert_eq!(denoise.words[denoise.apply.words], 0);
             // The CPU's shape: nothing at zero, one unit for one strength, and three levels
             // without Colour.
             assert!(compile(json!({}), false, at).is_empty());

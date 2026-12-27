@@ -667,6 +667,8 @@ impl Presentation {
             object_pick: None,
             corrections: None,
             draft: None,
+            pointer: None,
+            follow_pointer: false,
             gpu: None,
             gpu_hold: false,
             gpu_tag: None,

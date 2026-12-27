@@ -13,6 +13,20 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 - **Connected cameras and phones** (the `sources.devices` experiment, off by default, macOS) lists a camera or phone connected by cable in Select beside cards. You browse and pick from it in place while the Mac is still reading it, and Develop N copies the picks to the originals folder. Nothing on the camera is ever changed. A camera held to USB 2 speed by its cable or a hub says so, since a USB 3 cable may copy several times faster. It has been checked against one camera, a Fujifilm X100VI; phones are untested.
 
+### Controls
+
+- Pressing a slider's handle no longer changes its value, and holding Option (Alt) while dragging moves it at a tenth of the speed.
+- Zoom keys, stops and typed percentages keep your place instead of jumping to the photograph's top-left corner. Cmd/Ctrl+wheel zooms at the pointer, a double-click goes between Fit and 100%, and dragging the photograph pans it.
+
+### Image quality
+
+- Clarity and Dehaze no longer draw bright or dark rims along strong edges, and raising Blacks no longer turns shadow noise into coloured speckle. Existing edits that use Clarity, Dehaze or a positive Blacks look slightly different.
+
+### Performance
+
+- Painting a mask that uses Clarity, Texture or Dehaze redraws only what the stroke can change, so it keeps up better on heavily masked photographs.
+- Machines without a usable GPU render Basic edits faster. Air 2S lens corrections, HDR merges and compressed TIFF exports take less time.
+
 ## 0.2.2
 
 ### Security

@@ -43,10 +43,12 @@ const lf_detail_neutral_chroma_snap: f32 = 1e-6;
 // implementation is asked for an exponent it cannot represent.
 const lf_detail_tanh_bound: f32 = 16.0;
 
-// The smoothing passes' forms: every channel through one kernel (a level of noise reduction), or
-// two kernels over one channel each (sharpening's blur into x and guide into y).
+// The smoothing passes' forms: every channel through one kernel (a level of noise reduction), two
+// kernels over one channel each (sharpening's blur into x and guide into y), or one kernel that is
+// both the blur's and the guide's, smoothed once into both.
 const lf_detail_form_every: u32 = 0u;
 const lf_detail_form_pair: u32 = 1u;
+const lf_detail_form_same: u32 = 2u;
 
 // ---- The shared colour equations ---------------------------------------------------------------
 
@@ -146,8 +148,9 @@ fn lf_detail_next_slot(slot: u32) -> u32 {
 }
 
 // One pass of a separable smoothing along `axis`. Words: 0 the form, then the kernel slots it
-// reads. Every channel through the first kernel; or, for the pair form, the first kernel over
-// channel x into x and the second over channel `second` into y.
+// reads. Every channel through the first kernel; for the pair form, the first kernel over channel x
+// into x and the second over channel `second` into y; or, where those two are one kernel, that
+// kernel over channel x into both, which the other axis' pair form then reads as its two channels.
 fn lf_detail_smooth(at: vec2<i32>, words: u32, axis: vec2<i32>, second: u32) {
     let first = words + 1u;
     if lf_word(words) == lf_detail_form_every {
@@ -155,6 +158,10 @@ fn lf_detail_smooth(at: vec2<i32>, words: u32, axis: vec2<i32>, second: u32) {
         return;
     }
     let blurred = lf_detail_kernel(first, at, axis).x;
+    if lf_word(words) == lf_detail_form_same {
+        lf_store(at, vec4<f32>(blurred, blurred, 0.0, 0.0));
+        return;
+    }
     let guide = lf_detail_kernel(lf_detail_next_slot(first), at, axis)[second];
     lf_store(at, vec4<f32>(blurred, guide, 0.0, 0.0));
 }
@@ -287,8 +294,13 @@ fn lf_detail_sharpen_l(at: vec2<i32>, words: u32, block: u32) {
 // ---- The applies -------------------------------------------------------------------------------
 
 // Noise reduction: the change every level accumulated, in plane `planes`, added to the input's
-// Oklab.
+// Oklab. Words: 0 whether any level has a threshold; with none the input returns before the change
+// is read, as a change of zero would leave it: a tick need not run the passes that write it, so the
+// plane may hold anything.
 fn lf_detail_denoise(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
+    if lf_word(words) == 0u {
+        return rgb;
+    }
     let delta = lf_plane(planes, at).xyz;
     if all(delta == vec3<f32>(0.0)) {
         return rgb;
@@ -297,7 +309,12 @@ fn lf_detail_denoise(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, plan
 }
 
 // Capture sharpening: the change of lightness alone, in plane `planes`, added to the input's L.
+// Words: 0 the gain, and a gain of 0 returns the input before the change is read, as noise
+// reduction's does.
 fn lf_detail_sharpen(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
+    if lf_f32(words) == 0.0 {
+        return rgb;
+    }
     let change = lf_plane(planes, at).x;
     if change == 0.0 {
         return rgb;

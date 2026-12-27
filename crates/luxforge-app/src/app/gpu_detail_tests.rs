@@ -214,6 +214,7 @@ fn show(plane: u32) -> GpuApply {
 /// The smoothing passes' forms, as `detail.wgsl` names them.
 const FORM_EVERY: u32 = 0;
 const FORM_PAIR: u32 = 1;
+const FORM_SAME: u32 = 2;
 
 /// Words of the operation, each pass's first word recorded as it is appended.
 #[derive(Default)]
@@ -445,7 +446,8 @@ fn gpu_detail_smoothing_matches_the_cpu_kernels() {
 }
 
 /// Sharpening's blur and guide of the lightness, smoothed together by the pair form, against the
-/// CPU's two smoothings: every radius's ends at full resolution and at proxy scales.
+/// CPU's two smoothings: every radius's ends at full resolution and at proxy scales. Where the two
+/// are one kernel, as at Radius 1, smoothing it once gives the pair form's texels, bit for bit.
 #[test]
 fn gpu_detail_blur_and_guide_match_the_cpu_kernels() {
     let test = "gpu_detail_blur_and_guide_match_the_cpu_kernels";
@@ -468,27 +470,37 @@ fn gpu_detail_blur_and_guide_match_the_cpu_kernels() {
             Smoothing::Gaussian(radius * sy),
         ];
         let guide = [Smoothing::Gaussian(sx), Smoothing::Gaussian(sy)];
-        let mut words = Words::default();
-        let load = words.load(0, 0, 1.0);
-        let across = words.smoothing(FORM_PAIR, &[blur[0], guide[0]]);
-        let down = words.smoothing(FORM_PAIR, &[blur[1], guide[1]]);
-        let gpu = run_step(
-            &qualifier,
-            (width, height),
-            &values,
-            words,
-            vec![
-                full(PlaneFormat::Quad),
-                full(PlaneFormat::Quad),
-                full(PlaneFormat::Quad),
-            ],
-            vec![
-                pass("lf_detail_test_load", &[], 0, load),
-                pass("lf_detail_smooth_x", &[0], 1, across),
-                pass("lf_detail_smooth_y", &[1], 2, down),
-            ],
-            show(2),
-        );
+        let smoothed = |form: u32, across: &[Smoothing], down: &[Smoothing]| {
+            let mut words = Words::default();
+            let load = words.load(0, 0, 1.0);
+            let across = words.smoothing(form, across);
+            let down = words.smoothing(form, down);
+            run_step(
+                &qualifier,
+                (width, height),
+                &values,
+                words,
+                vec![
+                    full(PlaneFormat::Quad),
+                    full(PlaneFormat::Quad),
+                    full(PlaneFormat::Quad),
+                ],
+                vec![
+                    pass("lf_detail_test_load", &[], 0, load),
+                    pass("lf_detail_smooth_x", &[0], 1, across),
+                    pass("lf_detail_smooth_y", &[1], 2, down),
+                ],
+                show(2),
+            )
+        };
+        let gpu = smoothed(FORM_PAIR, &[blur[0], guide[0]], &[blur[1], guide[1]]);
+        if radius == 1.0 {
+            let once = smoothed(FORM_SAME, &blur[..1], &blur[1..]);
+            let bits = |texels: &[[f32; 4]]| -> Vec<[u32; 4]> {
+                texels.iter().map(|texel| texel.map(f32::to_bits)).collect()
+            };
+            assert_eq!(bits(&once), bits(&gpu), "one kernel at ({sx}, {sy})");
+        }
         let blurred = cpu::smooth(width, height, &lightness, blur[0], blur[1]);
         let guided = cpu::smooth(width, height, &lightness, guide[0], guide[1]);
         let difference = largest(&gpu.iter().map(|t| t[0]).collect::<Vec<_>>(), &blurred).max(
@@ -697,6 +709,8 @@ fn gpu_detail_reconstruction_matches_the_cpu() {
         ] {
             let mut words = Words::default();
             let load = words.load(3, -2, scale);
+            // Both applies return their input at a strength of 0.
+            let strength = words.push(&[1.0f32.to_bits()]);
             let gpu = run_step(
                 &qualifier,
                 (width, height),
@@ -707,7 +721,7 @@ fn gpu_detail_reconstruction_matches_the_cpu() {
                 GpuApply {
                     function: Cow::Borrowed(apply),
                     planes: vec![0],
-                    words: 0,
+                    words: strength,
                     identity: false,
                 },
             );

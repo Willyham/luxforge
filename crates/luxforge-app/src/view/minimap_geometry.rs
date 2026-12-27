@@ -731,6 +731,8 @@ mod tests {
             object_pick: None,
             corrections: None,
             draft: Some(&draft),
+            pointer: None,
+            follow_pointer: false,
             gpu: None,
             gpu_hold: false,
             gpu_tag: None,

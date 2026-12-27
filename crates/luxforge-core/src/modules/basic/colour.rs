@@ -13,7 +13,7 @@
 //! byte to linear light through `luxforge_reference::srgb`, the one shared sRGB oracle, which is
 //! not part of that comparison.
 use crate::{
-    colour::oklab::{Oklab, chroma, from_oklab, hue_degrees, to_oklab},
+    colour::oklab::{Oklab, chroma, hue_degrees, round_trip},
     modules::PointwiseColor,
     render::gpu::{GpuDescription, GpuProgram, GpuProgramKind},
 };
@@ -209,8 +209,7 @@ impl PointwiseColor for ColourAdjust {
         // the hue alone wherever it lies certainly outside the skin-like band
         // (`vibrance_weight_of`).
         let vibrance_neutral = self.vibrance_gain == 0.0;
-        for pixel in rgb {
-            let lab = to_oklab(*pixel);
+        round_trip(rgb, |lab| {
             let vibrance_k = if vibrance_neutral {
                 1.0
             } else {
@@ -226,12 +225,12 @@ impl PointwiseColor for ColourAdjust {
                 1.0 + self.vibrance_gain * weight
             };
             let k = vibrance_k * self.saturation_k;
-            *pixel = from_oklab(Oklab {
+            Oklab {
                 l: lab.l,
                 a: lab.a * k,
                 b: lab.b * k,
-            });
-        }
+            }
+        });
     }
 
     fn is_finite(&self) -> bool {
@@ -265,6 +264,7 @@ impl PointwiseColor for ColourAdjust {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::colour::oklab::{from_oklab, to_oklab};
     use luxforge_reference::srgb;
     use serde::Deserialize;
     use std::{fs, path::PathBuf};

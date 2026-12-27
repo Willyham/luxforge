@@ -3,10 +3,11 @@
 //!
 //! Each description is the CPU unit's own structure, pass for pass: Texture's two self-guided
 //! smoothers of the encoded luminance at full resolution; Clarity's 4x reduction of it, one
-//! self-guided smoother there and the upsample; Dehaze's 4x reduction of the colour normalized by
-//! the atmospheric light its light link computes from the whole stage, the dark channel's box
-//! minimum, the transmission's guided refinement and the upsample. Every coefficient is a word
-//! holding the `f32` the CPU unit holds.
+//! self-guided smoother's coefficients there and their upsample under the pixel's own guide;
+//! Dehaze's 4x reduction of the colour normalized by the atmospheric light its light link computes
+//! from the whole stage, the dark channel's box minimum, the coefficients of the transmission's
+//! guided refinement and their upsample. Every coefficient the description writes is a word holding
+//! the `f32` the CPU unit holds.
 //!
 //! **Box means are running sums reseeded each [`RUN`] outputs.** Each invocation seeds its run with
 //! a direct sum over the window, then adds the entering value and subtracts the leaving one, in
@@ -38,13 +39,12 @@ pub(crate) const RUN: u32 = 16;
 // The kernels' forms and finishes, as `presence.wgsl` names them.
 const FORM_PLANE: u32 = 0;
 const FORM_SQUARE: u32 = 1;
-const FORM_ENCODED: u32 = 2;
 const FORM_GUIDED: u32 = 3;
+const FINISH_MEAN: u32 = 0;
 const FINISH_SELF: u32 = 1;
 const FINISH_GUIDED: u32 = 2;
-const FINISH_SMOOTH_ENCODED: u32 = 3;
-const FINISH_SMOOTH_PLANE: u32 = 4;
-const FINISH_BAND_ENCODED: u32 = 5;
+const FINISH_SMOOTH_OFFSET: u32 = 3;
+const FINISH_BAND: u32 = 5;
 const REDUCE_ENCODED: u32 = 0;
 const REDUCE_DEHAZE: u32 = 1;
 /// The colour's block means beside each block's channel minimum over the whole stage's grid: a
@@ -96,26 +96,31 @@ fn radius(r: i64) -> u32 {
 /// What the last pass of a self-guided smoother stores.
 #[derive(Clone, Copy)]
 enum Last {
-    /// The smoothed value.
-    Smooth,
-    /// The plane given less the smoothed value: Texture's band, so its coarse smoother is never
-    /// held.
+    /// The smoothed value less `lf_presence_fine_offset`, for the band to add back: Texture's fine
+    /// smoother.
+    SmoothOffset,
+    /// The smoothed coefficients `(mean a, mean b)`, for an apply to upsample under its own guide:
+    /// Clarity's, on its reduced grid.
+    Coefficients,
+    /// The plane given, held less that offset, less the smoothed value: Texture's band, so its
+    /// coarse smoother is never held.
     BandFrom(usize),
 }
 
-/// The four passes of one self-guided smoother of radius `r`, from the horizontal pass over
-/// `source` (the encoded input, or a plane) to `output`, through the planes `sums` and
-/// `coefficients`:
+/// The four passes of one self-guided smoother of radius `r`, from the horizontal pass over the
+/// plane `source` to `output`, through the planes `sums` and `coefficients`:
 ///
 /// ```text
 /// sums         = mean_x(I, I^2)          coefficients = finish_self(mean_y(sums))
 /// sums         = mean_x(coefficients)    output       = mean_y(sums).b + mean_y(sums).a * I
 /// ```
+///
+/// A smoother that ends in its coefficients stores the last `mean_y(sums)` itself.
 #[allow(clippy::too_many_arguments)]
 fn guided_self(
     words: &mut Words,
     passes: &mut Vec<GpuPass>,
-    source: Option<usize>,
+    source: usize,
     r: u32,
     eps: f32,
     sums: usize,
@@ -123,23 +128,15 @@ fn guided_self(
     output: usize,
     last: Last,
 ) {
-    // The horizontal pass reads the source plane, when there is one; the last pass reads, beside
-    // its sums, the guide plane or the plane its band is taken from.
-    let (form, inputs) = match source {
-        None => (FORM_ENCODED, Vec::new()),
-        Some(plane) => (FORM_SQUARE, vec![plane]),
+    // The last pass reads, beside its sums, the guide plane and the plane its band is taken from,
+    // or neither where it ends in the coefficients.
+    let (finish, beside) = match last {
+        Last::SmoothOffset => (FINISH_SMOOTH_OFFSET, vec![source]),
+        Last::Coefficients => (FINISH_MEAN, Vec::new()),
+        Last::BandFrom(fine) => (FINISH_BAND, vec![source, fine]),
     };
-    let (finish, beside) = match (source, last) {
-        (None, Last::Smooth) => (FINISH_SMOOTH_ENCODED, None),
-        (None, Last::BandFrom(fine)) => (FINISH_BAND_ENCODED, Some(fine)),
-        (Some(plane), Last::Smooth) => (FINISH_SMOOTH_PLANE, Some(plane)),
-        (Some(_), Last::BandFrom(_)) => unreachable!("a band is taken of the encoded input"),
-    };
-    let w = words.push(&[Word::U(form), Word::U(r), Word::U(RUN)]);
-    // The encoded input's sums and the smoothing of it read the unit's input; the rest only
-    // planes.
-    let encoded = source.is_none();
-    passes.push(pass("lf_presence_sum_x", &inputs, sums, w, ACROSS, encoded));
+    let w = words.push(&[Word::U(FORM_SQUARE), Word::U(r), Word::U(RUN)]);
+    passes.push(pass("lf_presence_sum_x", &[source], sums, w, ACROSS, false));
     let w = words.push(&[Word::U(FINISH_SELF), Word::U(r), Word::U(RUN), Word::F(eps)]);
     passes.push(pass(
         "lf_presence_sum_y",
@@ -161,20 +158,24 @@ fn guided_self(
     let w = words.push(&[Word::U(finish), Word::U(r), Word::U(RUN), Word::F(0.0)]);
     let mut smooth = vec![sums];
     smooth.extend(beside);
-    passes.push(pass("lf_presence_sum_y", &smooth, output, w, DOWN, encoded));
+    passes.push(pass("lf_presence_sum_y", &smooth, output, w, DOWN, false));
 }
 
-/// Texture: the fine and coarse self-guided smoothers of the encoded input at full resolution, the
-/// apply reading their band. The fine smoother is held; the coarse one never is, since its last
-/// pass writes the band itself, into a one-channel plane that only that pass writes. The operation
-/// holds four full-resolution planes, 24 bytes a pixel, and keeps only the band's 4: the running
-/// sums, the coefficients and the fine smoother are scratch. All but the running sums are planes
-/// half precision holds, which take `rg32float` and `r32float` of their own since `rgba16float`
-/// saves nothing under three channels; the running sums stay `f32` in any case, since the variance
-/// the vertical pass takes from them cancels.
+/// Texture: the encoded luminance of the input, which one pass writes and every later one reads, so
+/// the input and the applies of the units before it are evaluated once a pixel; the fine and coarse
+/// self-guided smoothers of it at full resolution; and the apply reading their band. The fine
+/// smoother is held; the coarse one never is, since its last pass writes the band itself, into a
+/// one-channel plane that only that pass writes. The operation holds five full-resolution planes, 28 bytes a pixel, and keeps only the band's 4: the encoded
+/// input, the running sums, the coefficients and the fine smoother are scratch. The coefficients,
+/// the fine smoother and the band are planes half precision holds, which take `rg32float` and
+/// `r32float` of their own since `rgba16float` saves nothing under three channels; the encoded input
+/// and its running sums stay `f32` in any case, since the variance the vertical pass takes from
+/// the sums cancels.
 pub(super) fn texture(unit: &texture::Texture) -> GpuSpatialUnit {
-    let (sums, coefficients, fine, band) = (0, 1, 2, 3);
+    let (encoded, sums, coefficients, fine, band) = (0, 1, 2, 3, 4);
     let planes = vec![
+        // The input's encoded luminance.
+        plane(GpuPlaneFormat::Scalar, 1, true),
         // The running sums' horizontal means, which the vertical pass's variance cancels.
         plane(GpuPlaneFormat::Pair, 1, true),
         // The coefficients of each smoother, then the fine smoother.
@@ -184,15 +185,24 @@ pub(super) fn texture(unit: &texture::Texture) -> GpuSpatialUnit {
         plane(GpuPlaneFormat::HalfScalar, 1, false),
     ];
     let mut words = Words::default();
-    let mut passes = Vec::new();
+    // Its kernel reads no words; it names one of its own, so no other's change runs it again.
+    let w = words.push(&[Word::U(0)]);
+    let mut passes = vec![pass(
+        "lf_presence_encode_input",
+        &[],
+        encoded,
+        w,
+        EACH,
+        true,
+    )];
     for (r, output, last) in [
-        (unit.fine(), fine, Last::Smooth),
+        (unit.fine(), fine, Last::SmoothOffset),
         (unit.coarse(), band, Last::BandFrom(fine)),
     ] {
         guided_self(
             &mut words,
             &mut passes,
-            None,
+            encoded,
             radius(r),
             texture::EPS_TEXTURE,
             sums,
@@ -217,15 +227,16 @@ pub(super) fn texture(unit: &texture::Texture) -> GpuSpatialUnit {
     }
 }
 
-/// Clarity: the encoded input reduced 4x, one self-guided smoother there, the apply upsampling it.
+/// Clarity: the encoded input reduced 4x, one self-guided smoother's coefficients there, the apply
+/// upsampling them under the pixel's own encoded luminance.
 pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
     let s = clarity::REDUCTION as u32;
-    let (reduced, sums, coefficients, base) = (0, 1, 2, 3);
+    let (reduced, sums, coefficients, smoothed) = (0, 1, 2, 3);
     let planes = vec![
         plane(GpuPlaneFormat::Scalar, s, true),
         plane(GpuPlaneFormat::Pair, s, true),
         plane(GpuPlaneFormat::Pair, s, true),
-        plane(GpuPlaneFormat::Scalar, s, false),
+        plane(GpuPlaneFormat::Pair, s, false),
     ];
     let mut words = Words::default();
     let w = words.push(&[Word::U(REDUCE_ENCODED), Word::U(s)]);
@@ -233,13 +244,13 @@ pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
     guided_self(
         &mut words,
         &mut passes,
-        Some(reduced),
+        reduced,
         radius(unit.reduced_radius()),
         clarity::EPS_CLARITY,
         sums,
         coefficients,
-        base,
-        Last::Smooth,
+        smoothed,
+        Last::Coefficients,
     );
     let apply = words.push(&[
         Word::F(unit.gain()),
@@ -253,9 +264,9 @@ pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
         passes,
         apply: GpuApply {
             function: "lf_presence_clarity",
-            planes: vec![base],
+            planes: vec![smoothed],
             words: apply,
-            // A zero gain returns the input before the base is read.
+            // A zero gain returns the input before the coefficients are read.
             identity: unit.gain() == 0.0,
         },
     }
@@ -263,8 +274,8 @@ pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
 
 /// Dehaze's planes: the light its light link writes, which none of its passes does, then on its 4x
 /// grid the reduced colour, the minima, the raw transmission and its guide, the guided filter's
-/// sums and coefficients, the smoothed coefficients and the refined transmission its apply reads.
-/// The light is plane 0 ([`DEHAZE_LIGHT`]).
+/// sums and coefficients, the coefficients' horizontal means and the smoothed coefficients its
+/// apply reads. The light is plane 0 ([`DEHAZE_LIGHT`]).
 fn dehaze_planes() -> Vec<GpuPlane> {
     let s = dehaze::REDUCTION as u32;
     vec![
@@ -280,7 +291,7 @@ fn dehaze_planes() -> Vec<GpuPlane> {
         plane(GpuPlaneFormat::Quad, s, true),
         plane(GpuPlaneFormat::Pair, s, true),
         plane(GpuPlaneFormat::Pair, s, true),
-        plane(GpuPlaneFormat::Scalar, s, false),
+        plane(GpuPlaneFormat::Pair, s, false),
     ]
 }
 
@@ -288,16 +299,17 @@ fn dehaze_planes() -> Vec<GpuPlane> {
 const DEHAZE_LIGHT: usize = 0;
 
 /// Dehaze's passes from the light on: the 4x reduction normalized by the light in plane
-/// [`DEHAZE_LIGHT`], the dark channel's box minimum and the raw transmission, and its guided
-/// refinement. Then its apply's words and the apply, which upsamples the refinement and leaves its
-/// input alone for an amount of 0, before it reads a plane.
+/// [`DEHAZE_LIGHT`], the dark channel's box minimum and the raw transmission, and the coefficients
+/// of its guided refinement. Then its apply's words and the apply, which upsamples them under the
+/// pixel's own encoded luminance and leaves its input alone for an amount of 0, before it reads a
+/// plane.
 fn dehaze_transmission(
     unit: &dehaze::Dehaze,
     words: &mut Words,
     passes: &mut Vec<GpuPass>,
 ) -> GpuApply {
     let s = dehaze::REDUCTION as u32;
-    let (light, reduced, minima, raw, sums, coefficients, smoothed, refined) =
+    let (light, reduced, minima, raw, sums, coefficients, means, smoothed) =
         (DEHAZE_LIGHT, 1, 2, 3, 4, 5, 6, 7);
     let w = words.push(&[Word::U(REDUCE_DEHAZE), Word::U(s)]);
     passes.push(pass("lf_presence_reduce", &[light], reduced, w, EACH, true));
@@ -341,21 +353,16 @@ fn dehaze_transmission(
     passes.push(pass(
         "lf_presence_sum_x",
         &[coefficients],
-        smoothed,
+        means,
         w,
         ACROSS,
         false,
     ));
-    let w = words.push(&[
-        Word::U(FINISH_SMOOTH_PLANE),
-        Word::U(r),
-        Word::U(RUN),
-        Word::F(0.0),
-    ]);
+    let w = words.push(&[Word::U(FINISH_MEAN), Word::U(r), Word::U(RUN), Word::F(0.0)]);
     passes.push(pass(
         "lf_presence_sum_y",
-        &[smoothed, raw],
-        refined,
+        &[means],
+        smoothed,
         w,
         DOWN,
         false,
@@ -374,7 +381,7 @@ fn dehaze_transmission(
     ]);
     GpuApply {
         function: "lf_presence_dehaze",
-        planes: vec![refined, light],
+        planes: vec![smoothed, light],
         words: apply,
         // An amount of 0 returns the input before the transmission or the light is read.
         identity: neutral,
@@ -385,8 +392,8 @@ fn dehaze_transmission(
 /// the plane the plan's light link writes ([`dehaze_light`]), which none of its passes writes and
 /// which marks it as the light link's ([`crate::render::gpu::GpuSpatial::light`]); the 4x
 /// reduction normalized by that light, the dark channel's box minimum and the raw transmission,
-/// its guided refinement, and the apply upsampling it, which leaves its input alone for an amount
-/// of 0.
+/// the coefficients of its guided refinement, and the apply upsampling them, which leaves its input
+/// alone for an amount of 0.
 pub(super) fn dehaze(unit: &dehaze::Dehaze) -> GpuSpatialUnit {
     let mut words = Words::default();
     let mut passes = Vec::new();
@@ -567,7 +574,7 @@ mod tests {
         }
     }
 
-    /// Texture's planes take 24 bytes a pixel and keep 4: the band its apply reads is a plane of
+    /// Texture's planes take 28 bytes a pixel and keep 4: the band its apply reads is a plane of
     /// one channel that only the coarse smoother's last pass writes, and every other plane is
     /// scratch.
     #[test]
@@ -586,7 +593,7 @@ mod tests {
                     .map(|plane| plane.format.texel_bytes())
                     .sum()
             };
-            assert_eq!((bytes(false), bytes(true)), (24, 4), "{amount}");
+            assert_eq!((bytes(false), bytes(true)), (28, 4), "{amount}");
             let [band] = unit.apply.planes[..] else {
                 panic!("the apply reads one plane");
             };

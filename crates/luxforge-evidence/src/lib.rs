@@ -1454,7 +1454,9 @@ pub enum SliderDraftStep {
     Reapply,
 }
 
-/// The zoom: `{"zoom": "fit"}` or `{"zoom": 100.0}`, a percentage from 10 to 1600.
+/// The zoom: `{"zoom": "fit"}` or `{"zoom": 100.0}`, a percentage from 10 to 1600. A percentage from
+/// Fit shows the photograph's top-left corner and one from another keeps the pan's offset, unlike
+/// the zoom controls, which keep the view's centre or the pointer's pixel.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "ViewWire", into = "ViewWire")]
 pub enum ViewStep {

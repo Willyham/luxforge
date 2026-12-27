@@ -560,7 +560,7 @@ pub(crate) mod oklab {
     /// from an earlier unit can produce.
     macro_rules! lab {
         ($name:ident, $float:ty, $m1:expr, $m2:expr, $matvec:ident, $cbrt:ident) => {
-            #[inline]
+            #[inline(always)]
             pub(crate) fn $name(rgb: [$float; 3]) -> [$float; 3] {
                 let lms = $matvec(&$m1, rgb);
                 let lms_root = [$cbrt(lms[0]), $cbrt(lms[1]), $cbrt(lms[2])];
@@ -579,10 +579,33 @@ pub(crate) mod oklab {
         pub(crate) b: f32,
     }
 
-    #[inline]
+    /// Inlined always, with the cube root and the matrix products it is made of, so that a loop
+    /// over it that writes planes vectorizes in the crate that holds the loop.
+    #[inline(always)]
     pub(crate) fn to_oklab(rgb: [f32; 3]) -> Oklab {
         let [l, a, b] = lab_f32(rgb);
         Oklab { l, a, b }
+    }
+
+    /// The pixels [`round_trip`] converts to Oklab at a time.
+    const RUN: usize = 64;
+
+    /// Each of `rgb` through Oklab and back around `stage`: `from_oklab(stage(to_oklab(pixel)))`,
+    /// in place. The conversion runs over [`RUN`] pixels at a time into planes on the stack, where
+    /// its three cube roots a pixel vectorize whatever `stage` does; the arithmetic is the
+    /// pixel-at-a-time one.
+    #[inline]
+    pub(crate) fn round_trip(rgb: &mut [[f32; 3]], stage: impl Fn(Oklab) -> Oklab) {
+        let [mut l, mut a, mut b] = [[0.0_f32; RUN]; 3];
+        for run in rgb.chunks_mut(RUN) {
+            for (((pixel, l), a), b) in run.iter().zip(&mut l).zip(&mut a).zip(&mut b) {
+                let lab = to_oklab(*pixel);
+                (*l, *a, *b) = (lab.l, lab.a, lab.b);
+            }
+            for (((pixel, &l), &a), &b) in run.iter_mut().zip(&l).zip(&a).zip(&b) {
+                *pixel = from_oklab(stage(Oklab { l, a, b }));
+            }
+        }
     }
 
     /// Oklab to linear sRGB. An achromatic colour (`a = b = 0`, either sign of zero) reconstructs
@@ -650,7 +673,7 @@ pub(crate) mod mat3 {
     macro_rules! matvec {
         ($name:ident, $float:ty) => {
             /// The matrix-vector product `m · v`, each row summed left to right.
-            #[inline]
+            #[inline(always)]
             pub(crate) fn $name(m: &[[$float; 3]; 3], v: [$float; 3]) -> [$float; 3] {
                 [
                     m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],
@@ -664,19 +687,55 @@ pub(crate) mod mat3 {
     matvec!(matvec_f32, f32);
     matvec!(matvec_f64, f64);
 
-    macro_rules! signed_cbrt {
-        ($name:ident, $float:ty) => {
-            /// The signed cube root `sign(x) * |x|^(1/3)`, finite for every finite `x` including a
-            /// negative one: `powf(1/3)` is NaN for a negative base.
-            #[inline]
-            pub(crate) fn $name(x: $float) -> $float {
-                x.signum() * x.abs().cbrt()
-            }
-        };
+    /// The signed cube root `sign(x) * |x|^(1/3)`, finite for every finite `x` including a
+    /// negative one: `powf(1/3)` is NaN for a negative base.
+    #[inline]
+    pub(crate) fn signed_cbrt_f64(x: f64) -> f64 {
+        x.signum() * x.abs().cbrt()
     }
 
-    signed_cbrt!(signed_cbrt_f32, f32);
-    signed_cbrt!(signed_cbrt_f64, f64);
+    /// [`signed_cbrt_f64`] at `f32`. **This function, not the host's `cbrtf`, is the definition of
+    /// the `f32` cube root in every Oklab conversion**, so a pixel's Oklab is the same bits on
+    /// every platform: it returns the `f32` nearest the exact root for every input (a test below
+    /// checks that in integer arithmetic), which a platform's `cbrtf` need not, and it evaluates
+    /// only additions, multiplications and divisions, which IEEE 754 rounds alike everywhere.
+    ///
+    /// The method is Kahan's, as FreeBSD's and musl's `cbrtf` have it: a third of the bits as an
+    /// integer is the root to 5 bits, and two Halley steps in `f64` take it past what `f32` holds.
+    /// It is written without a branch or a call so that a loop over it vectorizes: a subnormal is
+    /// scaled by `2^24` for the integer step alone, the division by 3 is its multiply and shift,
+    /// and zero, infinity and NaN, which the steps do not carry, are selected at the end.
+    #[inline(always)]
+    pub(crate) fn signed_cbrt_f32(x: f32) -> f32 {
+        const TWO_24: f32 = 16_777_216.0;
+        /// `(127 - 127/3 - 0.03306235651) * 2^23`, and the same less `24/3 * 2^23`.
+        const BIAS: u32 = 709_958_130;
+        const SUBNORMAL_BIAS: u32 = 642_849_266;
+        let magnitude = x.abs();
+        let subnormal = magnitude < f32::MIN_POSITIVE;
+        let scaled = if subnormal {
+            magnitude * TWO_24
+        } else {
+            magnitude
+        };
+        let bias = if subnormal { SUBNORMAL_BIAS } else { BIAS };
+        // `bits / 3`, exact for every `u32`.
+        let third = ((u64::from(scaled.to_bits()) * 0xAAAA_AAAB) >> 33) as u32;
+        let value = f64::from(magnitude);
+        let halley = |root: f64| {
+            let cube = root * root * root;
+            root * (value + value + cube) / (value + cube + cube)
+        };
+        let root = halley(halley(f64::from(f32::from_bits(third.wrapping_add(bias))))) as f32;
+        let root = if magnitude == 0.0 { 0.0 } else { root };
+        // Infinity and NaN are their own roots.
+        let root = if magnitude < f32::INFINITY {
+            root
+        } else {
+            magnitude
+        };
+        root.copysign(x)
+    }
 
     /// The matrix product `a · b`.
     pub(crate) fn mul(a: &Mat3, b: &Mat3) -> Mat3 {
@@ -1196,6 +1255,45 @@ mod tests {
                 "{value:?}"
             );
         }
+    }
+
+    /// The `f32` cube root is the correctly rounded one, held to the definition of rounding rather
+    /// than to a host's `cbrt`: `y` is nearest the root of `x` when `x` lies between the cubes of
+    /// the midpoints on either side of `y`. Over `[1, 8)`, whose roots are `[1, 2]`, every one of
+    /// those is an integer below 2^75 once scaled, so each `f32` there is checked exactly. A power
+    /// of 8 scales a value and a power of 2 its root without rounding, so any other value is held
+    /// to the one it scales to: every subnormal and a stride through every normal binade.
+    #[test]
+    #[slow]
+    fn the_f32_cube_root_is_correctly_rounded() {
+        use mat3::signed_cbrt_f32 as cbrt;
+        for bits in 1.0_f32.to_bits()..8.0_f32.to_bits() {
+            let x = f32::from_bits(bits);
+            let root = cbrt(x);
+            let value = u128::from((f64::from(x) * f64::from(1 << 23)) as u64) << 49;
+            let twice = (f64::from(root) * f64::from(1 << 24)) as u128;
+            let (below, above) = (twice - 1, twice + 1);
+            assert!(
+                below * below * below < value && value < above * above * above,
+                "{x:e}: {root:e}"
+            );
+        }
+        let subnormal = 1..f32::MIN_POSITIVE.to_bits();
+        let normal = (f32::MIN_POSITIVE.to_bits()..f32::INFINITY.to_bits()).step_by(977);
+        for bits in subnormal.chain(normal).chain([f32::MAX.to_bits()]) {
+            let x = f32::from_bits(bits);
+            let exponent = (f64::from(x).to_bits() >> 52) as i32 - 1023;
+            let third = exponent.div_euclid(3);
+            let scaled = (f64::from(x) * 8.0_f64.powi(-third)) as f32;
+            assert!((1.0..8.0).contains(&scaled), "{x:e}");
+            let expected = f64::from(cbrt(scaled)) * 2.0_f64.powi(third);
+            assert_eq!(f64::from(cbrt(x)), expected, "{x:e}");
+            assert_eq!(cbrt(-x).to_bits(), (-cbrt(x)).to_bits(), "{x:e}");
+        }
+        for fixed in [0.0, -0.0, f32::INFINITY, f32::NEG_INFINITY] {
+            assert_eq!(cbrt(fixed).to_bits(), fixed.to_bits());
+        }
+        assert!(cbrt(f32::NAN).is_nan());
     }
 
     #[test]
