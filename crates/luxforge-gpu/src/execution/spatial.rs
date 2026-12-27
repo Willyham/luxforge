@@ -277,14 +277,20 @@ impl Rect {
     /// This rectangle grown by `by` texels on every side, within a boundary of `size`; empty
     /// stays empty.
     pub fn grown(&self, by: u32, size: (u32, u32)) -> Rect {
+        self.grown_apart([by; 2], [by; 2], size)
+    }
+
+    /// This rectangle grown by `before` texels across and down on its low sides and `after` on its
+    /// high ones, within a boundary of `size`; empty stays empty.
+    fn grown_apart(&self, before: [u32; 2], after: [u32; 2], size: (u32, u32)) -> Rect {
         if self.is_empty() {
             return *self;
         }
         Rect {
-            x0: self.x0.saturating_sub(by),
-            y0: self.y0.saturating_sub(by),
-            x1: self.x1.saturating_add(by).min(size.0),
-            y1: self.y1.saturating_add(by).min(size.1),
+            x0: self.x0.saturating_sub(before[0]),
+            y0: self.y0.saturating_sub(before[1]),
+            x1: self.x1.saturating_add(after[0]).min(size.0),
+            y1: self.y1.saturating_add(after[1]).min(size.1),
         }
     }
 
@@ -497,23 +503,55 @@ impl GpuSpatial {
     /// How far, in boundary texels, unit `unit`'s apply depends on the unit's input when its
     /// passes run over part of the boundary and keep, bit for bit, what they give over the whole:
     /// its halo; for each pass that runs along an axis, the texels before its own where a run
-    /// starts, which its sums read, in its plane's blocks; and two of the unit's largest blocks,
-    /// which a reduced plane's texels round a rectangle out to. `u32::MAX` for a unit the operation
+    /// starts, which its sums read, in its plane's blocks ([`GpuSpatial::lead`]); and two of the
+    /// unit's largest blocks, which a reduced plane's texels round a rectangle out to. The reach on
+    /// whichever side is the longer; [`GpuSpatial::read_around`] and
+    /// [`GpuSpatial::changed_around`] tell the sides apart. `u32::MAX` for a unit the operation
     /// names no halo for.
     pub fn reach(&self, unit: usize) -> u32 {
-        let Some(&halo) = self.halos.get(unit) else {
-            return u32::MAX;
-        };
+        let [across, down] = self.lead(unit);
+        self.near_reach(unit).saturating_add(across.max(down))
+    }
+
+    /// Unit `unit`'s halo and what a reduced plane's texels round a rectangle out to: its reach on
+    /// the side no run starts on. `u32::MAX` with no named halo.
+    fn near_reach(&self, unit: usize) -> u32 {
+        self.halos
+            .get(unit)
+            .map_or(u32::MAX, |halo| halo.saturating_add(self.apply_reach(unit)))
+    }
+
+    /// How many boundary texels before its own, on each axis, a texel of unit `unit`'s apply
+    /// planes may owe its rounding to: a run is summed forward from its first texel, so a value
+    /// depends on everything read since, at most a span less one before it. Every pass's summed, as
+    /// if each read the last.
+    fn lead(&self, unit: usize) -> [u32; 2] {
         let mut along = [0u32; 2];
         for pass in self.unit_passes(unit) {
             let s = self.block(pass);
             if let PassShape::Texels { span } = pass.shape {
-                along[0] = along[0].saturating_add(span[0].saturating_sub(1).saturating_mul(s));
-                along[1] = along[1].saturating_add(span[1].saturating_sub(1).saturating_mul(s));
+                for (along, span) in along.iter_mut().zip(span) {
+                    *along = along.saturating_add(span.saturating_sub(1).saturating_mul(s));
+                }
             }
         }
-        halo.saturating_add(along[0].max(along[1]))
-            .saturating_add(self.apply_reach(unit))
+        along
+    }
+
+    /// The texels of unit `unit`'s input, within a boundary of `size`, that its apply over `rect`
+    /// depends on: its halo on every side and, before `rect` alone, its runs' lead, since a run
+    /// sums forward from its start and reads nothing past its last output's own window.
+    pub fn read_around(&self, unit: usize, rect: &Rect, size: (u32, u32)) -> Rect {
+        let (near, lead) = (self.near_reach(unit), self.lead(unit));
+        rect.grown_apart(lead.map(|lead| near.saturating_add(lead)), [near; 2], size)
+    }
+
+    /// The texels unit `unit`'s apply, within a boundary of `size`, can change at when its input
+    /// changes over `rect`: the other way round, its halo on every side and, after `rect` alone,
+    /// its runs' lead, since a run carries what it has read to its last output.
+    pub fn changed_around(&self, unit: usize, rect: &Rect, size: (u32, u32)) -> Rect {
+        let (near, lead) = (self.near_reach(unit), self.lead(unit));
+        rect.grown_apart([near; 2], lead.map(|lead| near.saturating_add(lead)), size)
     }
 
     /// How far around a pixel unit `unit`'s apply reads its planes, in boundary texels: two of the

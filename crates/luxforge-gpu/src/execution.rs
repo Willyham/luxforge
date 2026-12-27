@@ -1187,11 +1187,13 @@ impl SpatialSlot {
     /// rectangle its mask needs, or every pass the applies need runs over the whole boundary once
     /// — a mask that grew, as a painted one does — after which they hold them everywhere. Then
     /// each unit's passes run only around where its apply can change — the change so far grown by
-    /// the unit's reach ([`spatial::GpuSpatial::reach`]) — and, while the planes hold the step's
+    /// the unit's halo, and by its runs' lead on the sides they run toward
+    /// ([`spatial::GpuSpatial::changed_around`]) — and, while the planes hold the step's
     /// values only where its mask needs them, only there, reading what the planes hold beyond it:
     /// the pass that writes a plane the apply reads over that rectangle alone, so the plane keeps
-    /// its values everywhere else, and every other pass over it grown by the reach once more, so
-    /// what that pass reads there is this tick's. Answers how many passes ran, and on an
+    /// its values everywhere else, and every other pass over it grown by the halo once more, the
+    /// lead now on the sides its runs start from ([`spatial::GpuSpatial::read_around`]), so what
+    /// that pass reads there is this tick's. Answers how many passes ran, and on an
     /// incremental tick the rectangle the step's output can have changed in: its input's change
     /// and, where its mask covers anything, its last unit's.
     ///
@@ -1263,18 +1265,16 @@ impl SpatialSlot {
             // Where the mask can cover anything: the applies read the planes nowhere else, so no
             // pass runs, and the output does not change, past what that needs.
             let bounds = spatial.mask_rect(texels, size, 0);
-            let reaches: Vec<u32> = (0..spatial.applies.len())
-                .map(|unit| spatial.reach(unit))
-                .collect();
-            // Each unit's apply can change where the change so far grown by its reach does.
-            let mut changes = Vec::with_capacity(reaches.len());
+            let units = spatial.applies.len();
+            // Each unit's apply can change where the change so far reaches through its passes.
+            let mut changes = Vec::with_capacity(units);
             let mut reached = dirty;
-            for reach in &reaches {
-                reached = reached.grown(*reach, size);
+            for unit in 0..units {
+                reached = spatial.changed_around(unit, &reached, size);
                 changes.push(reached);
             }
             // The frame reads the last apply's planes around each pixel.
-            let read = spatial.apply_reach(reaches.len().saturating_sub(1));
+            let read = spatial.apply_reach(units.saturating_sub(1));
             let output = dirty.union(&reached.grown(read, size).intersect(&bounds.grown(1, size)));
             let rects = if !self.valid.is_some_and(|valid| valid.contains(&rect)) {
                 // The planes do not hold what the applies now need — a mask that grew, as a
@@ -1320,7 +1320,7 @@ impl SpatialSlot {
                     } else {
                         changes[unit]
                     };
-                    let reads = writes.grown(reaches[unit], size);
+                    let reads = spatial.read_around(unit, &writes, size);
                     for (number, pass) in spatial.passes.iter().enumerate() {
                         if pass.unit as usize == unit {
                             rects[number] = if apply.planes.contains(&pass.output) {
