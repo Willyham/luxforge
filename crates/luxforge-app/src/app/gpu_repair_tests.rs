@@ -36,6 +36,7 @@ fn step(gpu: &RepairGpu, clamps: bool) -> GpuStep {
         .map(|&(width, height)| GpuPlane {
             format: PlaneFormat::Quad,
             size: PlaneSize::Extent(PlaneExtent::Fixed { width, height }),
+            kept: false,
         })
         .collect();
     let passes = gpu

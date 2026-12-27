@@ -42,7 +42,11 @@ fn program() -> GpuProgram {
 }
 
 fn plane(format: PlaneFormat, size: PlaneSize) -> GpuPlane {
-    GpuPlane { format, size }
+    GpuPlane {
+        format,
+        size,
+        kept: false,
+    }
 }
 
 fn pass(kernel: &'static str, inputs: &[u32], output: u32, shape: PassShape) -> GpuPass {

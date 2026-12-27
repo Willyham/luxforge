@@ -19,6 +19,8 @@ pub(super) struct Denoise {
     thresholds: Vec<[f32; 2]>,
     kernels: Vec<[Kernel; 2]>,
     halo: u32,
+    /// Its GPU description holds the levels' bands across a drag's ticks ([`Self::every_level`]).
+    held: bool,
 }
 impl Denoise {
     pub fn new(
@@ -41,7 +43,9 @@ impl Denoise {
 
     /// The unit with every level it can hold, a level whose thresholds are zero changing nothing:
     /// its GPU shape (`CompileStage::gpu_shape`), whose passes do not change as Colour leaves or
-    /// returns to zero. No CPU frame runs it; the CPU's own shape is [`Self::new`]'s.
+    /// returns to zero, and which hold every level's band, so a tick that moves only a strength or
+    /// a detail runs one pass ([`super::gpu::denoise_held`]). No CPU frame runs it; the CPU's own
+    /// shape is [`Self::new`]'s.
     pub fn every_level(
         luminance: f64,
         luminance_detail: f64,
@@ -49,14 +53,17 @@ impl Denoise {
         colour_detail: f64,
         scale: SamplingScale,
     ) -> Self {
-        Self::with_levels(
-            luminance,
-            luminance_detail,
-            colour,
-            colour_detail,
-            scale,
-            BAND_NOISE.len(),
-        )
+        Self {
+            held: true,
+            ..Self::with_levels(
+                luminance,
+                luminance_detail,
+                colour,
+                colour_detail,
+                scale,
+                BAND_NOISE.len(),
+            )
+        }
     }
 
     fn with_levels(
@@ -104,6 +111,7 @@ impl Denoise {
             thresholds,
             kernels,
             halo,
+            held: false,
         }
     }
 
@@ -244,11 +252,12 @@ impl SpatialUnit for Denoise {
         finish(input, output, lab, delta, geometry, parallelism, cancel)
     }
     fn gpu(&self) -> Option<GpuSpatialUnit> {
-        super::gpu::denoise(
-            &self.kernels,
-            &self.thresholds,
-            [self.luminance_detail, self.colour_detail],
-        )
+        let details = [self.luminance_detail, self.colour_detail];
+        if self.held {
+            super::gpu::denoise_held(&self.kernels, &self.thresholds, details)
+        } else {
+            super::gpu::denoise(&self.kernels, &self.thresholds, details)
+        }
     }
     fn is_finite(&self) -> bool {
         self.thresholds.iter().flatten().all(|v| v.is_finite())

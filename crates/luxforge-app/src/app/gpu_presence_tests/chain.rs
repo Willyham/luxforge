@@ -194,3 +194,58 @@ fn gpu_presence_after_detail_reruns_only_the_passes_a_tick_changes() {
         );
     }
 }
+
+/// A drafted noise reduction's ticks over Presence: moving a strength or a detail runs its one
+/// shrinkage pass, sharpening's four and Presence's, though Presence and sharpening have written
+/// the link's scratch since the bands were filled, and draws what every pass draws. Moving
+/// sharpening runs its own passes and none of noise reduction's.
+#[test]
+#[slow]
+fn gpu_presence_after_a_drafted_noise_reduction_reruns_one_of_its_passes() {
+    let test = "gpu_presence_after_a_drafted_noise_reduction_reruns_one_of_its_passes";
+    let Some(qualifier) = crate::app::gpu_qualification::headless(test) else {
+        return;
+    };
+    let registry = ModuleRegistry::builtin();
+    let (width, height) = (480, 320);
+    let plan_of = |detail: Value| {
+        let stack = chained(detail, json!({"texture": 40, "clarity": 30}), false);
+        let request = GpuPlanRequest::exact(0, Stage { width, height })
+            .qualifying()
+            .linear()
+            .drafted(0);
+        let Ok(GpuAnswer::Plan(plan)) = gpu_plan(&registry, &stack, request) else {
+            panic!("a plan");
+        };
+        let pixels = photograph(width, height, 11);
+        let held =
+            luxforge_gpu::qualification::boundary(width, height, 1, &pixels).expect("a boundary");
+        crate::app::gpu_plan::surface_plan(&plan, held).expect("a runnable plan")
+    };
+    let detail = |luminance: u32, kept: u32, sharpening: u32| {
+        json!({"sharpening": sharpening, "luminance": luminance, "luminance-detail": kept,
+               "colour": 25})
+    };
+    let first = plan_of(detail(20, 50, 40));
+    for (drag, then, wanted) in [
+        ("Luminance", plan_of(detail(60, 50, 40)), 1 + 4 + 14),
+        ("Luminance detail", plan_of(detail(20, 90, 40)), 1 + 4 + 14),
+        ("Sharpening", plan_of(detail(20, 50, 70)), 4 + 14),
+    ] {
+        let (after, ran) = qualifier
+            .evaluate_after(&first, &then)
+            .expect("a readback after the first");
+        let whole = qualifier.evaluate(&then).expect("a readback of every pass");
+        eprintln!("{test}: {drag}: {ran} passes");
+        assert_eq!(ran, wanted, "{drag}");
+        let differing = after
+            .iter()
+            .zip(&whole)
+            .filter(|(after, whole)| after.map(f32::to_bits) != whole.map(f32::to_bits))
+            .count();
+        assert_eq!(
+            differing, 0,
+            "{drag}: texels that differ from every pass run"
+        );
+    }
+}

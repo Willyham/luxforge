@@ -560,6 +560,7 @@ fn planes_plan(source: &GpuSource, origin: (u32, u32), version: u64) -> GpuPlan 
     let plane = |s| GpuPlane {
         format: PlaneFormat::Quad,
         size: PlaneSize::Extent(Extent::Reduced(s)),
+        kept: false,
     };
     let pass = |kernel: &'static str, inputs: &[u32], output| GpuPass {
         kernel: kernel.into(),

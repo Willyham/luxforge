@@ -75,10 +75,12 @@ pub(super) fn test_spatial() -> GpuSpatial {
             GpuPlane {
                 format: PlaneFormat::Colour,
                 size: PlaneSize::Extent(PlaneExtent::Reduced(1)),
+                kept: false,
             },
             GpuPlane {
                 format: PlaneFormat::Quad,
                 size: PlaneSize::Extent(PlaneExtent::Reduced(1)),
+                kept: false,
             },
             GpuPlane {
                 format: PlaneFormat::Quad,
@@ -86,6 +88,7 @@ pub(super) fn test_spatial() -> GpuSpatial {
                     width: 1,
                     height: 1,
                 }),
+                kept: false,
             },
         ],
         passes: vec![
@@ -304,6 +307,7 @@ fn a_reduced_plane_holds_the_stage_blocks_its_boundary_reaches() {
     let plane = |s| GpuPlane {
         format: PlaneFormat::Scalar,
         size: PlaneSize::Extent(PlaneExtent::Reduced(s)),
+        kept: false,
     };
     assert_eq!(plane(1).extent((0, 0), (37, 21)), (37, 21));
     assert_eq!(plane(4).extent((0, 0), (37, 21)), (10, 6));
@@ -317,6 +321,7 @@ fn a_reduced_plane_holds_the_stage_blocks_its_boundary_reaches() {
             width: 1,
             height: 1,
         }),
+        kept: false,
     };
     assert_eq!(
         (
@@ -744,6 +749,7 @@ fn pass_pipelines_depend_on_their_kernel_and_shape_alone() {
             GpuPlane {
                 format: PlaneFormat::Quad,
                 size: PlaneSize::Extent(PlaneExtent::Reduced(1)),
+                kept: false,
             },
         );
         let lead = lead as u32;
@@ -988,6 +994,7 @@ fn blurred(radius_x: u32, radius_y: u32, amount: f32) -> GpuSpatial {
     let plane = |format| GpuPlane {
         format,
         size: PlaneSize::Extent(PlaneExtent::Reduced(1)),
+        kept: false,
     };
     let pass = |kernel: &'static str, inputs: Vec<u32>, output: u32, words: u32| GpuPass {
         kernel: Cow::Borrowed(kernel),
@@ -1581,7 +1588,11 @@ const FULL: u64 = 37 * 21;
 const QUARTER: u64 = 10 * 6;
 
 fn plane(format: PlaneFormat, size: PlaneSize) -> GpuPlane {
-    GpuPlane { format, size }
+    GpuPlane {
+        format,
+        size,
+        kept: false,
+    }
 }
 
 const R1: PlaneSize = PlaneSize::Extent(PlaneExtent::Reduced(1));

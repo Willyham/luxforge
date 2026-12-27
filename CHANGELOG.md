@@ -27,6 +27,7 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 - Painting a mask that uses Clarity, Texture or Dehaze redraws only what the stroke can change, so it keeps up better on heavily masked photographs.
 - Lossless compressed Fujifilm RAW files and Canon CR3 files open faster: their sensor data unpacks on several processor cores at once.
+- Dragging Detail's noise-reduction sliders redraws less each frame, so it keeps up better at 100%.
 - Machines without a usable GPU render Basic edits faster. Air 2S lens corrections, HDR merges and compressed TIFF exports take less time.
 
 ## 0.2.2

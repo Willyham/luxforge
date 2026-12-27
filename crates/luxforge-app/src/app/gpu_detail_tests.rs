@@ -182,6 +182,7 @@ fn full(format: PlaneFormat) -> GpuPlane {
     GpuPlane {
         format,
         size: PlaneSize::Extent(PlaneExtent::Reduced(1)),
+        kept: false,
     }
 }
 
@@ -599,6 +600,94 @@ fn gpu_detail_shrinkage_matches_the_cpu() {
         }
     }
     eprintln!("{test}: {cases} cases, worst {worst_case:.3e}");
+    assert!(
+        worst_case < 1.0e-6,
+        "the shrinkage differs by {worst_case:.3e}"
+    );
+}
+
+/// Every level's shrinkage over held bands, packed by the program's own passes, against the CPU's
+/// levels in turn: the smoothings are the boundary moved by a pixel a level, so bands fall on both
+/// sides of every threshold.
+#[test]
+#[slow]
+fn gpu_detail_held_shrinkage_matches_the_cpu() {
+    let test = "gpu_detail_held_shrinkage_matches_the_cpu";
+    let Some(qualifier) = crate::app::gpu_qualification::headless(test) else {
+        return;
+    };
+    let (width, height) = (192, 128);
+    let values = lab_planes(width, height, 0x5301, 0.03);
+    let planar = |shift: i64| -> Vec<f32> {
+        let values = &values;
+        (0..3)
+            .flat_map(|c| {
+                (0..height).flat_map(move |y| {
+                    (0..width).map(move |x| {
+                        let x = (i64::from(x) + shift).clamp(0, i64::from(width) - 1) as u32;
+                        values[(y * width + x) as usize][c]
+                    })
+                })
+            })
+            .collect()
+    };
+    let smoothings: Vec<Vec<f32>> = (0..5).map(planar).collect();
+    let len = (width * height) as usize;
+    let mut worst_case = 0.0_f64;
+    for (luminance, colour) in [(40.0, 40.0), (100.0, 100.0), (60.0, 0.0), (0.0, 70.0)] {
+        let levels = cpu::thresholds(luminance, 1.0_f64.max(colour));
+        for details in [[0.0_f32, 0.0], [0.5, 0.5], [1.0, 0.2]] {
+            let thresholds: Vec<[f32; 2]> = levels
+                .iter()
+                .map(|level| [level[0], if colour == 0.0 { 0.0 } else { level[1] }])
+                .collect();
+            assert_eq!(thresholds.len(), 4);
+            let mut words = Words::default();
+            let mut passes = Vec::new();
+            for shift in 0..5 {
+                let load = words.load(shift, 0, 1.0);
+                passes.push(pass("lf_detail_test_load", &[], shift as u32, load));
+            }
+            for which in 0..3 {
+                let w = words.push(&[which]);
+                passes.push(pass(
+                    "lf_detail_pack",
+                    &[which, which + 1, which + 2],
+                    5 + which,
+                    w,
+                ));
+            }
+            let all: Vec<u32> = (0..2)
+                .flat_map(|kind| thresholds.iter().map(move |level| level[kind].to_bits()))
+                .chain(details.map(f32::to_bits))
+                .collect();
+            let w = words.push(&all);
+            passes.push(pass("lf_detail_shrink_held", &[5, 6, 7], 8, w));
+            let gpu = run_step(
+                &qualifier,
+                (width, height),
+                &values,
+                words,
+                vec![full(PlaneFormat::Quad); 9],
+                passes,
+                show(8),
+            );
+            let mut cpu = vec![0.0; 3 * len];
+            for (level, threshold) in thresholds.iter().enumerate() {
+                let band: Vec<f32> = smoothings[level]
+                    .iter()
+                    .zip(&smoothings[level + 1])
+                    .map(|(c, n)| c - n)
+                    .collect();
+                cpu = cpu::shrink(width, height, &band, &cpu, *threshold, details);
+            }
+            for c in 0..3 {
+                let gpu: Vec<f32> = gpu.iter().map(|texel| texel[c]).collect();
+                worst_case = worst_case.max(largest(&gpu, &cpu[c * len..(c + 1) * len]));
+            }
+        }
+    }
+    eprintln!("{test}: worst {worst_case:.3e}");
     assert!(
         worst_case < 1.0e-6,
         "the shrinkage differs by {worst_case:.3e}"
@@ -1255,8 +1344,9 @@ fn gpu_detail_planes_are_charged_to_the_budget() {
 
 /// A drafted layer's GPU shape — both units and every level of noise reduction, one at zero its
 /// identity through its words — draws what the CPU's shape of the same values draws: a layer at
-/// zero everywhere draws its input bit for bit, and so does every stack whose noise reduction runs
-/// in both shapes, its fourth level at zero included. Sharpening alone runs after noise reduction's
+/// zero everywhere draws its input bit for bit. A drafted noise reduction holds its levels' bands at
+/// half precision where the CPU's shape holds the smoothings they are the differences of, so the
+/// two differ by a rounding. Sharpening alone runs after noise reduction's
 /// identity in the drafted shape and reads its input through that unit's apply, in pass and frame
 /// modules of their own, where Metal's fast math compiles the same arithmetic a little differently,
 /// and its planes are the half-precision ones noise reduction leaves free, where the CPU's shape
@@ -1291,11 +1381,11 @@ fn gpu_detail_the_drafted_shape_draws_what_the_cpus_does() {
             drafted(json!({})).input,
             "{request:?}: a neutral layer draws its input"
         );
-        for (payload, first) in [
-            (json!({"luminance": 40}), true),
-            (json!({"colour": 30}), true),
-            (moderate(), true),
-            (json!({"sharpening": 60}), false),
+        for payload in [
+            json!({"luminance": 40}),
+            json!({"colour": 30}),
+            moderate(),
+            json!({"sharpening": 60}),
         ] {
             let drawn = drafted(payload.clone());
             eprintln!(
@@ -1306,9 +1396,6 @@ fn gpu_detail_the_drafted_shape_draws_what_the_cpus_does() {
                 drawn.largest,
                 drawn.code
             );
-            if first {
-                assert_eq!(drawn.values, 0, "{request:?}: {payload}");
-            }
             // A half's step of lightness held about zero, through the reconstruction: 4.6e-4 at
             // most on the M4.
             assert!(
