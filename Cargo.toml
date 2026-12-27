@@ -47,7 +47,7 @@ tiff = { version = "=0.11.3", default-features = false, features = ["deflate"] }
 jsonschema = { version = "=0.60.1", default-features = false }
 # The official MCP Rust SDK as an independent client of `luxforge-mcp`, in one integration test
 # only: no server, macros or HTTP transports, only the client and its child-process transport.
-rmcp = { version = "=3.9.0", default-features = false, features = ["client", "transport-child-process"] }
+rmcp = { version = "=3.17.0", default-features = false, features = ["client", "transport-child-process"] }
 iced = { version = "=0.14.0", default-features = false, features = ["advanced", "wgpu", "canvas", "image-without-codecs", "sysinfo", "tokio", "x11", "wayland"] }
 # The exact runtime Iced uses, pinned for the desktop's visible clocks. The core also enables
 # rt/net/io-util for one event loop on each existing loopback connection thread, so an indefinite
@@ -80,10 +80,10 @@ idna_adapter = "=1.0.0"
 # The macOS Keychain for module secrets. Only the keychain item APIs are used, so no TLS feature is
 # asked for.
 security-framework = { version = "=3.7.0", default-features = false }
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 # `float_roundtrip` reads a stored `f64` back bit-exact: without it, some 17-digit doubles a RAW
 # tint or a recipe field stores parse one ulp off.
-serde_json = { version = "=1.0.149", features = ["float_roundtrip"] }
+serde_json = { version = "=1.0.157", features = ["float_roundtrip"] }
 # Pinned to 0.10.9, not 0.11: 0.11 would drop `{:x}` on a digest (its `hybrid-array` output has no
 # `LowerHex`), which 83 call sites in 36 files use. 0.10.9 builds its aarch64 SHA-2 backend only
 # with the `asm` feature, so every crate that names `sha2` also turns `asm` on for aarch64 outside
@@ -97,7 +97,7 @@ sha2 = "=0.10.9"
 # writer is not in the lockfile), so it adds no package. It enters the shipped binary, and the
 # package inventory keeps its licence with every other crate's.
 toml_edit = { version = "=0.25.15", default-features = false, features = ["parse"] }
-url = "=2.5.8"
+url = "=2.5.9"
 # The update feed (`luxforge-update`): Ed25519 signing and verification through `ring`, the version
 # `rustls` already builds, with the same default features, so it adds no package and no feature;
 # standard base64 for keys and signatures, the version `ureq` already builds, with the same `std`
@@ -124,7 +124,7 @@ dispatch2 = { version = "=0.3.1", default-features = false, features = ["std"] }
 # inotify, `poll` and `eventfd` for the folder watcher on Linux, already in the lockfile through the
 # desktop's Wayland and X11 windowing and pinned to that version. They are safe calls, so the Linux watcher
 # writes no `unsafe`.
-rustix = { version = "=1.1.5", default-features = false, features = ["std", "fs", "event"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "fs", "event"] }
 # The exact `wgpu` Iced 0.14 resolves to, for the photo surface's own shader primitive. Iced 0.14
 # does not re-export it (`iced::widget::renderer` is hidden), so it is named here and pinned to the
 # version already in the lockfile; Cargo unifies it with Iced's own, so there is one `wgpu` in the
@@ -153,13 +153,14 @@ iced_wgpu = { version = "=0.14.0", default-features = false }
 # f16 tensors. No `ndarray`, `tracing` or `copy-dylibs`. Each platform's provider (`coreml`,
 # `directml`) is a feature `luxforge-onnx` adds under its own target.
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "download-binaries", "tls-native", "api-24", "half"] }
-# The WebAssembly engine external adjustment modules run in, named only by `luxforge-wasm`: 49.0.5,
-# whose MSRV is the workspace's 1.96 and which carries the fixes for every advisory against earlier
-# releases. Only what the host uses: Cranelift, the
+# The WebAssembly engine external adjustment modules run in, named only by `luxforge-wasm`: 48.0.12,
+# from Wasmtime's long-term support line, which gets security fixes for 24 months where other
+# releases get two, and whose MSRV is within the workspace's 1.96. Stay on an LTS line (a major
+# version divisible by 12) and take its patch releases. Only what the host uses: Cranelift, the
 # runtime and the component model with its bindings macro. No async, fibers, GC, threads, pooling
 # allocator, profiling, debug information, WAT text, parallel compilation or Wasmtime's own code
 # cache: `luxforge-wasm` caches compiled code itself.
-wasmtime = { version = "=49.0.5", default-features = false, features = ["cranelift", "runtime", "component-model", "std"] }
+wasmtime = { version = "=48.0.12", default-features = false, features = ["cranelift", "runtime", "component-model", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

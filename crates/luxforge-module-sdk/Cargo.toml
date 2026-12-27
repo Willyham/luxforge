@@ -31,10 +31,10 @@ luxforge-core = { path = "../luxforge-core", optional = true }
 # The host's probe patches, so the harness and `module-check` run a module over the pixels the
 # host probes its GPU program on.
 luxforge-gpu-types = { path = "../luxforge-gpu-types", optional = true }
-# The core module to component step, from the wasm-tools release Wasmtime 49 reads (0.258), so the
+# The core module to component step, from the wasm-tools release Wasmtime 48 reads (0.254), so the
 # parser and encoder are the ones Wasmtime already builds.
-wit-component = { version = "=0.258.3", optional = true }
-wit-parser = { version = "=0.258.3", optional = true }
+wit-component = { version = "=0.254.2", optional = true }
+wit-parser = { version = "=0.254.2", optional = true }
 # Cargo's JSON build messages, to find the module's `.wasm` artifact.
 serde_json = { workspace = true, optional = true }
 
