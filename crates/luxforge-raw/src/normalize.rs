@@ -1,12 +1,12 @@
-//! The development's sensor normalization and output scale, on the development executor.
+//! The development's sensor normalization, on the development executor.
 //!
 //! Each site's black level is subtracted, the result scaled so sensor white is [`SENSOR_SCALE`],
 //! and multiplied by its colour's white-balance gain. [`Normalization::sensor_sites`] gives the
 //! native demosaic the per-site tables to compute that as it reads each site of the retained
 //! mosaic; [`Normalization::run`] writes it into a float mosaic instead, for a development whose
-//! sensor stage rewrites the normalized values. [`scale_planes`] divides the demosaiced planes by
-//! the same scale. [`BlackLevels`] is the one per-site black model, shared with the neutral
-//! picker.
+//! sensor stage rewrites the normalized values. [`crate::highlights::finish_planes`] divides the
+//! demosaiced planes by the same scale. [`BlackLevels`] is the one per-site black model, shared
+//! with the neutral picker.
 
 use crate::{MosaicCorrection, RawError, RawMetadata, native_tiles};
 use std::{
@@ -17,11 +17,10 @@ use std::{
 /// Sensor white in the normalized mosaic, the numerical contract of both native demosaics. The
 /// developed planes are divided by it, so sensor white develops to 1.
 ///
-/// Normalization clamps nothing, but the pinned RCD reads each Bayer site as
-/// `LIM01(value / 65536)`: a gained site is clipped to [0, 65536/65535] of sensor white before
-/// interpolation, except in the 9 px border band the border pass fills from this unclamped input.
-/// Markesteijn has no input clamp, so X-Trans keeps both under-black and over-white values
-/// (`bayer_input_clips_at_sensor_white_after_gain_and_x_trans_does_not` pins this).
+/// Normalization clamps nothing, and neither demosaic limits a value above white, so each channel
+/// keeps its sensor's whole range at its gain. RCD reads an under-black Bayer site as zero, except
+/// in the 9 px border band the border pass fills; Markesteijn keeps it
+/// (`demosaics_keep_values_above_sensor_white` pins this).
 pub(crate) const SENSOR_SCALE: f32 = 65535.0;
 
 /// Rows in one normalization or output-scale job: about 124 thousand sites or values on the
@@ -307,8 +306,7 @@ impl Normalization<'_> {
 
 impl Normalization<'_> {
     /// The share of the sites in `rect`, `[x, y, width, height]` in sensor coordinates, whose
-    /// normalized value is at least `fraction` of sensor white: the sites the Bayer demosaic's
-    /// input clamp cuts, or nearly cuts, at these gains. It normalizes the whole mosaic as a
+    /// normalized value, its gain included, is at least `fraction` of sensor white. It normalizes the whole mosaic as a
     /// development does, repairs included, and counts; it keeps nothing.
     pub(crate) fn share_at_or_above(
         &self,
@@ -339,35 +337,6 @@ impl Normalization<'_> {
             .sum();
         Ok(clipped as f64 / (width * height) as f64)
     }
-}
-
-/// Divide the demosaiced planes, whole rows of `width` values, by [`SENSOR_SCALE`] in place, in
-/// [`JOB_ROWS`]-row jobs on the development executor with `lanes` at once. Every value is divided
-/// the same way, so the three contiguous planes are one pass. The first cancellation stops the
-/// queue.
-pub(crate) fn scale_planes(
-    planes: &mut [f32],
-    width: usize,
-    lanes: usize,
-    cancel: &AtomicBool,
-) -> Result<(), RawError> {
-    native_tiles::refill_each(
-        lanes,
-        planes.chunks_mut(width.max(1) * JOB_ROWS),
-        |values| {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(RawError::Cancelled);
-            }
-            for value in values {
-                *value /= SENSOR_SCALE;
-            }
-            Ok(())
-        },
-    )?;
-    if cancel.load(Ordering::Relaxed) {
-        return Err(RawError::Cancelled);
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -478,7 +447,7 @@ mod tests {
     }
 
     /// Invalid calibration, CFA or repairs fail before any mosaic is allocated, and a cancelled
-    /// token stops the normalization, before and within its rows, and the output scale.
+    /// token stops the normalization, before and within its rows.
     #[test]
     fn invalid_inputs_and_cancellation_return_no_mosaic() {
         let samples = vec![2048_u16; 64 * 32];
@@ -523,12 +492,5 @@ mod tests {
             valid.rows(&sites, 0, &mut rows, &cancelled),
             Err(RawError::Cancelled)
         );
-        let mut planes = vec![1.0_f32; 64 * 32 * 3];
-        assert_eq!(
-            scale_planes(&mut planes, 64, 4, &cancelled),
-            Err(RawError::Cancelled)
-        );
-        scale_planes(&mut planes, 64, 4, &never).unwrap();
-        assert!(planes.iter().all(|value| *value == 1.0 / SENSOR_SCALE));
     }
 }

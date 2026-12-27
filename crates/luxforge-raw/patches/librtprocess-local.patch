@@ -405,7 +405,18 @@
                  const int rowStart = tr * tileSizeN;
                  const int rowEnd = std::min(rowStart + tileSize, height);
                  if(rowStart + rcdBorder == rowEnd - rcdBorder) {
-@@ -309,33 +363,23 @@
+@@ -121,7 +175,9 @@
+                     const int c0 = fc(cfarray, row, colStart);
+                     const int c1 = fc(cfarray, row, colStart + 1);
+                     for (int col = colStart, indx = (row - rowStart) * tileSize; col < colEnd; ++col, ++indx) {
+-                        cfa[indx] = rgb[c0][indx] = rgb[c1][indx] = LIM01(rawData[row][col] / scale);
++                        // Luxforge: no upper limit, so red and blue keep the range their
++                        // white-balance gain lifts above white; only under-black is cut.
++                        cfa[indx] = rgb[c0][indx] = rgb[c1][indx] = std::max(0.f, rawData[row][col] / scale);
+                     }
+                 }
+ 
+@@ -309,33 +365,23 @@
                      }
                  }
  

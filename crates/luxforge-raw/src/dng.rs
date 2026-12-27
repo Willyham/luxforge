@@ -1156,6 +1156,29 @@ impl DngCorrection {
         Ok(value)
     }
 
+    /// What the sensor stage multiplied sensor site `(x, y)`'s white by, or `None` outside the
+    /// active area, which it leaves alone.
+    pub(crate) fn sensor_lift(&self, x: usize, y: usize) -> Result<Option<f64>, RawError> {
+        let (Some(ax), Some(ay)) = (
+            x.checked_sub(self.active.x as usize),
+            y.checked_sub(self.active.y as usize),
+        ) else {
+            return Ok(None);
+        };
+        let (width, height) = (self.active.width as usize, self.active.height as usize);
+        if ax >= width || ay >= height {
+            return Ok(None);
+        }
+        let mut lift = match &self.sensor_vignette {
+            Some(radial) => radial.gain(ax as f64, ay as f64, width, height)?,
+            None => 1.0,
+        };
+        for map in &self.sensor_gains {
+            lift *= map.gain(x as f64, y as f64, 0, self.active)?;
+        }
+        Ok(Some(lift))
+    }
+
     pub(crate) fn changes_normalization(&self) -> bool {
         !self.sensor_gains.is_empty() || self.sensor_vignette.is_some()
     }
@@ -1261,12 +1284,6 @@ impl DngCorrection {
     /// A value that overflows `f32` becomes infinite rather than an error
     /// here: like the development before it, this checks no finiteness, and
     /// the one check is the caller's, where it adopts the converted planes.
-    /// Whether any correction runs on the demosaiced planes (a gain map, a vignette or a warp),
-    /// so the developed planes no longer share the demosaic's one clip ceiling.
-    pub(crate) fn corrects_after_demosaic(&self) -> bool {
-        !self.stages.is_empty()
-    }
-
     pub(crate) fn apply(&self, rgb: &mut PlanarRgb, cancel: &AtomicBool) -> Result<(), RawError> {
         // Photo-sized active areas run their row jobs on the development executor at the pool's
         // width; smaller ones run in order on the caller. A row owns its output; stages and

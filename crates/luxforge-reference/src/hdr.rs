@@ -1,6 +1,6 @@
 //! Independent f64 reference for HDR exposure merges (`docs/design/hdr-merge.md`, "Exposure
 //! resolution and fusion equations"): an idealized RAW camera that records a known linear scene
-//! at a chosen exposure, with sensor white, the Bayer demosaic's input ceiling and optional
+//! at a chosen exposure, with sensor white, the Bayer demosaic's floor at black and optional
 //! noise, and the fusion equations written from the design.
 //!
 //! The camera is per pixel: every pixel is a fully sampled site, developed as the RAW contract
@@ -77,22 +77,14 @@ pub fn code_fraction(code: u16) -> f64 {
 pub struct Camera {
     pub camera_to_srgb: Mat3,
     pub gains: [f64; 3],
-    /// Bayer: the demosaic clips each gained site at `65536/65535` of sensor white.
+    /// Bayer: the demosaic reads an under-black site as zero.
     pub bayer: bool,
 }
 
 impl Camera {
-    /// Each channel's ceiling in developed units: the gained sensor white, capped for Bayer by the
-    /// demosaic's input ceiling.
+    /// Each channel's ceiling in developed units: the gained sensor white.
     pub fn ceiling(&self) -> [f64; 3] {
-        let input_ceiling = 65536.0 / 65535.0;
-        self.gains.map(|gain| {
-            if self.bayer {
-                gain.min(input_ceiling)
-            } else {
-                gain
-            }
-        })
+        self.gains
     }
 }
 
@@ -153,7 +145,7 @@ pub fn expose(
                 }
                 let mut value = sensor * camera.gains[c];
                 if camera.bayer {
-                    value = value.clamp(0.0, 65536.0 / 65535.0);
+                    value = value.max(0.0);
                 }
                 if value >= ceiling[c] {
                     value = ceiling[c];
