@@ -36,6 +36,8 @@ pub(crate) mod capabilities;
 #[cfg(test)]
 mod capabilities_tests;
 pub(crate) mod compare_after;
+#[cfg(test)]
+mod connected_camera_tests;
 pub(crate) mod controls;
 #[cfg(test)]
 mod controls_tests;
@@ -216,6 +218,7 @@ pub(crate) mod residency;
 #[cfg(test)]
 mod residency_tests;
 // Consumed by the usage statistics supervisor, which a later task adds.
+pub(crate) mod device_fixture;
 mod external_modules;
 #[cfg(test)]
 mod external_modules_tests;
@@ -771,6 +774,7 @@ impl Editor {
             let queue = std::mem::take(&mut config.files);
             let mut evidence = Evidence::new(dir, queue, std::mem::take(&mut config.script));
             evidence.gpu_identity = config.gpu_identity.then(Default::default);
+            evidence.devices = config.evidence_devices.take();
             evidence
         });
         let visibility = visibility::WindowVisibility::new(config.hidden, evidence.is_some());

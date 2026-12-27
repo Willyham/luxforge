@@ -69,6 +69,8 @@ pub(super) fn host_config(config: &Config, tiles: Arc<GpuTiles>) -> HostConfig {
         preferences_dir: paths.map(|paths| paths.config.clone()),
         config_dir: paths.map(Paths::module_config),
         resource_dir: paths.map(Paths::module_resources),
+        // An evidence run's and a `--data-root` run's are inside their own root.
+        originals_default: paths.map(|paths| paths.originals.clone()),
         secrets,
         // A Linux release build's payload updater reads its feed and archives over the system
         // transport; every other launch gets an unavailable port naming why.
@@ -201,6 +203,8 @@ pub(crate) fn run(mut config: Config, size: (f32, f32)) -> Result<(), String> {
     };
     // An evidence launch's scripted update port, in place of the platform's (`--update-fixture`).
     let host = super::update_fixture::installed(config.update_fixture.as_ref(), host);
+    // An evidence launch's scripted cameras, in place of the platform's (`--evidence-devices`).
+    let host = super::device_fixture::installed(config.evidence_devices.as_ref(), host);
     // The notice and the Privacy tab exist exactly where the host can act on them.
     config.usage_eligible = host.usage_consent.eligibility().is_eligible();
     // The process's statistics supervisor, for an eligible launch only, registered before the
@@ -229,7 +233,7 @@ pub(crate) fn run(mut config: Config, size: (f32, f32)) -> Result<(), String> {
     // A refused evidence run that was given no choice for the sheet says so here, after its window.
     let problem = Arc::new(Mutex::new(None));
     let start = match own(&prepared, &catalog) {
-        Ok((owner, join)) => Start::Editor(boot(prepared, owner, join, &catalog)),
+        Ok((owner, join)) => Start::Editor(Box::new(boot(prepared, owner, join, &catalog))),
         Err(error) => {
             let offered = prepared
                 .config
@@ -239,7 +243,7 @@ pub(crate) fn run(mut config: Config, size: (f32, f32)) -> Result<(), String> {
             match offered {
                 // The remembered or default catalog is refused as another version's: the window
                 // opens on the sheet instead of the launch failing.
-                Some(refusal) => Start::Unsupported(refusal, prepared),
+                Some(refusal) => Start::Unsupported(refusal, Box::new(prepared)),
                 None => return Err(refused(&catalog, &error)),
             }
         }
@@ -254,11 +258,11 @@ pub(crate) fn run(mut config: Config, size: (f32, f32)) -> Result<(), String> {
             .expect("the shell boots once")
         {
             Start::Editor(boot) => {
-                let (editor, task) = Editor::new(boot);
+                let (editor, task) = Editor::new(*boot);
                 (Shell::Editor(Box::new(editor)), task)
             }
             Start::Unsupported(refusal, prepared) => {
-                let (sheet, task) = Unsupported::new(refusal, prepared, exit.clone());
+                let (sheet, task) = Unsupported::new(refusal, *prepared, exit.clone());
                 (Shell::Unsupported(Box::new(sheet)), task)
             }
         },
@@ -296,8 +300,8 @@ pub(crate) fn run(mut config: Config, size: (f32, f32)) -> Result<(), String> {
 /// What the window boots into: the editor over the catalog the launch opened, or the
 /// unsupported-catalog sheet over the one it could not.
 enum Start {
-    Editor(Boot),
-    Unsupported(Refusal, Prepared),
+    Editor(Box<Boot>),
+    Unsupported(Refusal, Box<Prepared>),
 }
 
 /// What a launch holds before its catalog opens: its configuration, registry, capability host and

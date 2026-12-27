@@ -132,7 +132,23 @@ pub struct HostConfig {
     /// `luxforge-json` give theirs under the data root. The default has no store, so every
     /// lifecycle write is refused `not-ready`.
     pub modules: crate::module_store::ModuleHost,
+    /// The folder Develop copies picks from cameras and cards into while the person has chosen
+    /// none (the `originals_folder` preference): the desktop and `luxforge-json` give the Pictures
+    /// folder's `Luxforge`, or `originals` under an explicit data root or evidence directory, and
+    /// tests a folder of their own, so no automated run writes into the person's pictures. `None` refuses a copying
+    /// Develop with `not-ready` until the preference names a folder.
+    pub originals_default: Option<PathBuf>,
+    /// How much room the volume that holds a folder has, which a copying Develop checks before
+    /// its first copy: the platform's own figure everywhere but in a test that sets one.
+    pub free_space: FreeSpace,
+    /// The connected cameras and phones (`docs/design/connected-cameras.md`): `None` is the
+    /// platform's, which is asked for only once the `sources.devices` flag is on, since asking
+    /// starts its browsing. A test gives a scripted port.
+    pub devices: Option<Arc<dyn luxforge_devices::DevicePort>>,
 }
+
+/// The bytes free on the file system that holds a path ([`HostConfig::free_space`]).
+pub type FreeSpace = Arc<dyn Fn(&std::path::Path) -> std::io::Result<u64> + Send + Sync>;
 
 impl HostConfig {
     /// No directories, no secure store, no transport and no GPU provider: every settings,
@@ -159,6 +175,9 @@ impl HostConfig {
             usage_consent: Arc::new(crate::usage::consent::Usage::headless()),
             updates: None,
             modules: crate::module_store::ModuleHost::default(),
+            originals_default: None,
+            free_space: Arc::new(luxforge_watch::free_space),
+            devices: None,
         }
     }
 }
@@ -193,6 +212,8 @@ impl std::fmt::Debug for HostConfig {
                 &self.updates.as_ref().map(|port| port.status().updater),
             )
             .field("modules", &self.modules)
+            .field("originals_default", &self.originals_default)
+            .field("devices", &self.devices.is_some())
             .finish()
     }
 }
@@ -388,6 +409,30 @@ pub(crate) struct CapabilityHost {
 }
 
 impl CapabilityHost {
+    /// The originals folder nobody chose ([`HostConfig::originals_default`]).
+    pub(crate) fn originals_default(&self) -> Option<&std::path::Path> {
+        self.config.originals_default.as_deref()
+    }
+
+    /// How much room a folder's volume has ([`HostConfig::free_space`]).
+    pub(crate) fn free_space(&self) -> FreeSpace {
+        self.config.free_space.clone()
+    }
+
+    /// The folder a copying Develop copies into now: the person's choice, else the host's
+    /// default. `not-ready` when there is neither.
+    pub(crate) fn originals_folder(&self) -> Result<PathBuf, Error> {
+        match self.preferences.read()?.originals_folder {
+            Some(chosen) => Ok(chosen),
+            None => self.config.originals_default.clone().ok_or_else(|| {
+                Error::not_ready(
+                    "no originals folder is set: preferences.set originals_folder names the \
+                     folder picks from cameras and cards are copied to",
+                )
+            }),
+        }
+    }
+
     pub(crate) fn new(config: HostConfig) -> Self {
         let runtime = Runtime::new(
             config.inference.clone(),
@@ -448,6 +493,24 @@ impl CapabilityHost {
     /// What the desktop's launch resolved for each launch flag.
     pub(crate) fn launch_flags(&self) -> &crate::flags::LaunchFlags {
         &self.config.launch_flags
+    }
+
+    /// Whether connected cameras and phones are sources now (the `sources.devices` flag).
+    pub(crate) fn devices_on(&self) -> bool {
+        crate::flags::live_toggle(
+            &self.preferences,
+            self.launch_flags(),
+            crate::flags::SOURCES_DEVICES,
+        )
+    }
+
+    /// The device port ([`HostConfig::devices`]): the host's, else the platform's, whose first
+    /// use starts its browsing. Only asked for while [`Self::devices_on`].
+    pub(crate) fn device_port(&self) -> Arc<dyn luxforge_devices::DevicePort> {
+        self.config
+            .devices
+            .clone()
+            .unwrap_or_else(luxforge_devices::platform)
     }
 
     /// The installed external modules' store, engine and launch record ([`HostConfig::modules`]).

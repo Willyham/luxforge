@@ -12,9 +12,9 @@ use super::{
 use crate::{
     EditorService, Error,
     catalog_types::{
-        FileAvailability, FrameFacts, GroupLayout, Grouping, Moment, MomentProbe, RowCopy, RowPair,
-        RowStack, SortKey, Thresholds, ViewFilter, ViewItem, ViewQuery, ViewSelection, ViewSort,
-        ViewSource, ViewStamp,
+        FileAvailability, FileLocation, FrameFacts, GroupLayout, Grouping, Moment, MomentProbe,
+        RowCopy, RowPair, RowStack, SortKey, Thresholds, ViewFilter, ViewItem, ViewQuery,
+        ViewSelection, ViewSort, ViewSource, ViewStamp,
     },
     organize,
 };
@@ -285,11 +285,13 @@ fn collapse(
                 let folder = &candidates.names.folders[fact.folder.0 as usize];
                 Some(RowCopy {
                     file_id,
-                    path: Path::new(folder).join(&*fact.name),
+                    path: FileLocation::stored(
+                        &Path::new(folder).join(&*fact.name).to_string_lossy(),
+                    ),
                 })
             })
             .collect();
-        rows.sort_unstable_by(|a, b| a.path.cmp(&b.path));
+        rows.sort_unstable_by(|a, b| a.path.text().cmp(&b.path.text()));
         copies.insert(facts[keep].item, rows);
     }
     let gone: HashSet<ViewItem> = copied.iter().copied().collect();

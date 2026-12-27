@@ -55,6 +55,10 @@ pub(crate) enum Phase {
     Hashed,
     /// Verified, before the owner commits.
     Verified,
+    /// About to copy the next chunk of a pick into the originals folder (`develop::copy`).
+    Copying,
+    /// A copy written and flushed, before it is read back.
+    Copied,
     /// A batch job is about to take its next photograph (`super::batch`).
     NextPhotograph,
 }

@@ -43,7 +43,7 @@ host_params! {
 host_params! {
     /// `index.refresh`.
     pub(crate) struct IndexRefresh {
-        source: IndexSource = json("{kind: indexed-folder, path}, {kind: card, volume_id}, {kind: folder, path} or {kind: all-indexed}: what to list again"),
+        source: IndexSource = json("{kind: indexed-folder, path}, {kind: card, volume_id}, {kind: device, device_id}, {kind: folder, path} or {kind: all-indexed}: what to list again"),
     }
 }
 
@@ -107,8 +107,9 @@ host_params! {
         into: Vec<DevelopInto> = json("[{event_id?, folder: {kind: place, name} or {kind: existing, folder_id, days?} or {kind: new, name, parent_id?}}]: one per event of the plan; [] takes the plan's proposals"),
         mutation: MutationRequest,
         targets: Option<Targets> = json("the picks to develop; default every pick in the caller's view"),
-        use_copies: Option<bool> = boolean().default(false).notes("develop a card's pick from its fingerprint-verified copy in an indexed folder"),
-        confirm_removable: Option<bool> = boolean().default(false).notes("develop picks with no copy from removable media, pointing the catalog at the card"),
+        use_copies: Option<bool> = boolean().default(false).notes("develop a card's or a connected device's pick from its fingerprint-verified copy in an indexed folder"),
+        confirm_removable: Option<bool> = boolean().default(false).notes("develop picks with no copy from removable media, pointing the catalog at the card; it covers no pick on a connected device, whose files have no path"),
+        copy_to_originals: Option<bool> = boolean().default(false).notes("copy each pick on removable media or a connected device into the originals folder (the originals_folder preference), verified, and develop the copy; with confirm_removable a card's picks stay on the card instead and a device's are still copied"),
     }
 }
 
@@ -450,7 +451,7 @@ host_params! {
 host_params! {
     /// `browse.view`: a [`ViewQuery`] as fields.
     pub(crate) struct BrowseView {
-        source: ViewSource = json("{kind: event, event_id}, {kind: folder, path, subfolders?}, {kind: card, volume_id}, {kind: all-photographs}, {kind: recently-developed, days?}, {kind: catalog-folder, folder_id, subfolders?}, {kind: collection, collection_id}, {kind: missing-originals} or {kind: removed}"),
+        source: ViewSource = json("{kind: event, event_id}, {kind: folder, path, subfolders?}, {kind: card, volume_id}, {kind: device, device_id}, {kind: all-photographs}, {kind: recently-developed, days?}, {kind: catalog-folder, folder_id, subfolders?}, {kind: collection, collection_id}, {kind: missing-originals} or {kind: removed}"),
         filter: Option<ViewFilter> = json("{text?, picked?, without_pick?, cameras?, lenses?, kinds?, edited?, dates?: {from, to}, places?}"),
         sort: Option<ViewSort> = json("{key: capture-time | date-developed | file-name | last-edited, descending?}"),
         grouping: Option<Grouping> = enumeration(Grouping::ALL.map(Grouping::as_str)).default("day-camera-moment"),
@@ -583,6 +584,12 @@ mod contract_table {
             &[ResourceLimit, CatalogError],
             "mounted volumes with a DCIM folder",
         ),
+        method::<NoParams>(
+            "device.list",
+            "DeviceList",
+            &[ResourceLimit, CatalogError],
+            "the cameras and phones connected by cable, each with its state and what its last listing found; none while the sources.devices flag is off",
+        ),
         method::<IndexRefresh>(
             "index.refresh",
             "IndexReport",
@@ -660,13 +667,13 @@ mod contract_table {
             "pick.plan",
             "DevelopPlan",
             &[Validation, CatalogError],
-            "what developing these picks would do: the picks by event with their capture days and undated count, each event's proposed catalog folder (the one an earlier Develop of it made, with day folders, or its place, filed Year › Place › Day) and the picks on removable media with or without a copy of the same name and size",
+            "what developing these picks would do: the picks by event with their capture days and undated count, each event's proposed catalog folder (the one an earlier Develop of it made, with day folders, or its place, filed Year › Place › Day) and the picks on removable media (kind card) and connected devices (kind device) with or without a copy of the same name and size, with their bytes and the folders a copying Develop would put them in; offline counts the picks on a volume or device that is not connected",
         ),
         method::<PickDevelop>(
             "pick.develop",
             "DevelopReport",
             &[Validation, SourceUnavailable, ResourceLimit, Conflict, CatalogError, Cancelled],
-            "brings the picks into the catalog folders into names, in batches, each a library change: a place files each photograph under its capture year, the place and its day (\"2026 › Konstanz › 12 Sep\"), each folder found by name or made by the batch; an identical file links, a missing original relinks on a fingerprint match, a card's pick uses its verified copy when use_copies is set and needs confirm_removable otherwise; committed picks are cleared; each developed pick names folder_id, the catalog folder its photograph is in after the Develop (a linked or relinked photograph's own), and chosen_folder_id, the folder its choice named (the place or existing folder over its day folder, else folder_id), which the desktop's Develop holds after it; a cancelled or failed job keeps what it committed and nothing partial",
+            "brings the picks into the catalog folders into names, in batches, each a library change: a place files each photograph under its capture year, the place and its day (\"2026 › Konstanz › 12 Sep\"), each folder found by name or made by the batch; an identical file links, a missing original relinks on a fingerprint match, a card's or a connected device's pick uses its verified copy when use_copies is set, and otherwise is copied into the originals folder with copy_to_originals or, a card's only, developed from the card with confirm_removable; picks that none of these covers are refused conflict with {volume_id, label, kind, count, with_copy, bytes, with_copy_bytes}; a device that leaves mid-copy fails that pick source-unavailable and it stays picked; committed picks are cleared; each developed pick names folder_id, the catalog folder its photograph is in after the Develop (a linked or relinked photograph's own), and chosen_folder_id, the folder its choice named (the place or existing folder over its day folder, else folder_id), which the desktop's Develop holds after it; a cancelled or failed job keeps what it committed and nothing partial",
         )
         .starts(&jobs::DEVELOP_PICKS),
         method::<NoParams>(

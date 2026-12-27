@@ -7,8 +7,8 @@
 //! most [`MAX_LIBRARY_BATCH`] items, never split silently. Library changes sit beside each
 //! photograph's history, never inside it.
 use super::{
-    CatalogFolderId, CollectionId, EventId, FileId, FileSignature, LibraryChangeSeq, MergeId,
-    ViewQuery, VolumeId,
+    CatalogFolderId, CollectionId, EventId, FileId, FileLocation, FileSignature, LibraryChangeSeq,
+    MergeId, ViewQuery, VolumeId,
 };
 use crate::{AssetId, Error, JobId, MutationOutcome};
 use serde::{Deserialize, Serialize};
@@ -31,7 +31,8 @@ pub const MAX_PICK_PAGE: usize = 5000;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pick {
-    pub path: PathBuf,
+    /// The picked file: its path, or its locator on a connected device.
+    pub path: FileLocation,
     pub signature: FileSignature,
     pub volume_id: VolumeId,
     pub actor: String,
@@ -129,7 +130,7 @@ pub struct LibraryChange {
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum LibraryItem {
     Pick {
-        path: PathBuf,
+        path: FileLocation,
     },
     AssetFolder {
         asset_id: AssetId,
@@ -195,7 +196,8 @@ impl LibraryItem {
     /// The row's `item_key`: what an intervening change to the same item is found by.
     pub fn key(&self) -> String {
         match self {
-            Self::Pick { path } | Self::IndexedFolder { path } => path.to_string_lossy().into(),
+            Self::Pick { path } => path.text().into_owned(),
+            Self::IndexedFolder { path } => path.to_string_lossy().into(),
             Self::AssetFolder { asset_id }
             | Self::AssetRemoval { asset_id }
             | Self::AssetSource { asset_id }
@@ -214,7 +216,9 @@ impl LibraryItem {
     pub fn from_row(kind: &str, key: &str) -> Result<Self, Error> {
         let path = || PathBuf::from(key);
         Ok(match kind {
-            "pick" => Self::Pick { path: path() },
+            "pick" => Self::Pick {
+                path: FileLocation::stored(key),
+            },
             "indexed-folder" => Self::IndexedFolder { path: path() },
             "asset-folder" => Self::AssetFolder {
                 asset_id: AssetId::parse(key)?,
@@ -586,15 +590,44 @@ pub struct DevelopInto {
     pub folder: FolderChoice,
 }
 
-/// Picks on a removable volume: how many, and how many have a file of the same name and size in an
-/// indexed folder (a copied card), which the develop job confirms by fingerprint before using it.
+/// Picks on a removable volume or a connected device: how many, and how many have a file of the
+/// same name and size in an indexed folder (a copied card), which the develop job confirms by
+/// fingerprint before using it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemovablePicks {
     pub volume_id: VolumeId,
     pub label: String,
+    /// What the picks are on: a card or other removable volume, or a connected camera or phone.
+    pub kind: RemovableKind,
     pub count: u32,
     pub with_copy: u32,
+    /// The bytes of these picks, each RAW file's paired JPEG with it: what a Develop that copies
+    /// them all (`copy_to_originals`) writes at most.
+    pub bytes: u64,
+    /// The bytes of the picks counted in `with_copy`, which a Develop with `use_copies` develops
+    /// from their copies and does not copy again.
+    pub with_copy_bytes: u64,
+    /// The folders in the originals folder a copying Develop would put these picks in, by the
+    /// capture day the index knows for each, sorted; empty on a host with no originals folder.
+    pub copy_to: Vec<PathBuf>,
+}
+
+impl RemovablePicks {
+    /// The originals folder `copy_to`'s folders are in, or `None` on a host with none.
+    pub fn originals(&self) -> Option<&std::path::Path> {
+        crate::library::develop::copy::originals_of(self.copy_to.first()?)
+    }
+}
+
+/// What picks that are not on a fixed disk are on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RemovableKind {
+    /// A card or other removable volume, which the catalog may point at.
+    Card,
+    /// A camera or phone connected by cable, whose files have no path.
+    Device,
 }
 
 /// One event's share of a Develop, as `pick.plan` proposes it.
@@ -655,10 +688,15 @@ pub enum DevelopOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DevelopedPick {
-    pub path: PathBuf,
+    /// The pick: its path, or its locator on a connected device.
+    pub path: FileLocation,
     /// The file actually used: a verified copy in an indexed folder instead of a card's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used: Option<PathBuf>,
+    /// The copy of a camera's or card's file in the originals folder that the photograph is made
+    /// of: one this Develop wrote, or one with the same bytes already there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_to: Option<PathBuf>,
     pub asset_id: AssetId,
     pub outcome: DevelopOutcome,
     /// The catalog folder the photograph is in after the Develop: the one it was filed in, or a
@@ -674,7 +712,8 @@ pub struct DevelopedPick {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ItemFailure {
-    pub path: PathBuf,
+    /// The pick: its path, or its locator on a connected device.
+    pub path: FileLocation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_id: Option<AssetId>,
     pub code: String,
@@ -847,7 +886,7 @@ pub struct BatchReport {
 pub struct PickPage {
     pub picks: Vec<Pick>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_after: Option<PathBuf>,
+    pub next_after: Option<FileLocation>,
 }
 
 /// What `folder.create` answers: the change and the folder it made. `deduplicated` repeats the

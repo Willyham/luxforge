@@ -185,8 +185,9 @@ fn develop(service: &mut EditorService, files: Vec<ReadFile>) -> (Vec<AssetId>, 
     let developed = files
         .into_iter()
         .map(|file| Developed {
-            pick: file.path.clone(),
+            pick: file.path.clone().into(),
             used: None,
+            copied_to: None,
             file,
             moment: None,
         })

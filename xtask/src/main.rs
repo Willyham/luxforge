@@ -10,6 +10,7 @@ mod catalog_probes;
 /// copied, so `editor-acceptance` records the evidence of exactly the checks `cargo test` makes.
 #[path = "../../crates/luxforge-core/tests/modules/conformance/mod.rs"]
 mod conformance;
+mod connected_camera_smoke;
 mod controls_smoke;
 mod copy_settings_smoke;
 mod corrections_raw_smoke;
@@ -21,6 +22,7 @@ mod detail_grid_performance;
 mod detail_performance;
 mod detail_smoke;
 mod develop_picks_smoke;
+mod device_probe;
 mod diagnostics;
 mod editor_acceptance;
 mod editor_latency;
@@ -439,6 +441,19 @@ fn main_result() -> Result {
             ensure(a.0.len() == 1, "Usage: module-check FILE [--json NEW_FILE]")?;
             let package = absolute(&root, Path::new(&a.0.remove(0)));
             module_check::run(&package, json.as_deref())?;
+        }
+        "device-probe" => {
+            let out = absolute(&root, &a.path("--output")?);
+            let report = a
+                .value("--compare")?
+                .map(|p| absolute(&root, Path::new(&p)));
+            let card = a.value("--card")?.map(|p| absolute(&root, Path::new(&p)));
+            a.done()?;
+            match (report, card) {
+                (None, None) => device_probe::run(&out)?,
+                (Some(report), Some(card)) => device_probe::run_compare(&report, &card, &out)?,
+                _ => return Err("--compare REPORT and --card DIR go together".into()),
+            }
         }
         "inspect-dng" => {
             let source = absolute(&root, &a.path("--source")?);

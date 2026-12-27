@@ -65,9 +65,9 @@ use iced::{Size, Task};
 use luxforge_core::{
     ClientId, ClientSession, OwnerHandle,
     catalog_types::{
-        Cards, CatalogCounts, CatalogInfo, DiskFolders, Facets, IndexFolderAnswer, IndexFolders,
-        ItemRef, LibraryAnswer, LibraryChange, LibraryJournal, MergeKind, RowItem, Targets,
-        ViewQuery, ViewRows, ViewSource, ViewSummary, Volumes,
+        Cards, CatalogCounts, CatalogInfo, DeviceList, DiskFolders, Facets, IndexFolderAnswer,
+        IndexFolders, ItemRef, LibraryAnswer, LibraryChange, LibraryJournal, MergeKind, RowItem,
+        Targets, ViewQuery, ViewRows, ViewSource, ViewSummary, Volumes,
     },
 };
 use luxforge_ui::{
@@ -124,6 +124,8 @@ pub(crate) struct Select {
     pub(crate) worded: Option<String>,
     /// `card.list`, `volume.list` and `index.folders`: one read in flight, one waiting.
     pub(crate) disks: Coalesce<()>,
+    /// The newest read of the sources asked `device.list` too, connected devices being on then.
+    pub(crate) devices_asked: bool,
     /// A folder this desktop is adding: its `index.add-folder` in flight, then its first listing
     /// until it ends.
     pub(crate) adding: Option<Adding>,
@@ -236,6 +238,7 @@ impl Default for Select {
             stale_while_reading: false,
             worded: None,
             disks: Coalesce::default(),
+            devices_asked: false,
             adding: None,
             counts: Coalesce::default(),
             listing: BTreeSet::new(),
@@ -441,15 +444,39 @@ pub(crate) fn job_now(owner: &OwnerHandle, client: ClientId, job: &str) -> Resul
     Ok(record)
 }
 
-/// `card.list`, `volume.list` and `index.folders`, for the sources panel's Cards and On disk.
+/// What the sources panel's Cameras and cards and On disk are drawn from.
+#[derive(Clone, Debug)]
+pub(crate) struct Disks {
+    pub(crate) cards: Cards,
+    pub(crate) volumes: Volumes,
+    pub(crate) indexed: IndexFolders,
+    /// `device.list`'s answer; `None` when it was not asked, connected devices being off.
+    pub(crate) devices: Option<DeviceList>,
+}
+
+/// `card.list`, `volume.list` and `index.folders`, for the sources panel's Cameras and cards and
+/// On disk, and `device.list` with them when `devices` says the `sources.devices` flag is on:
+/// with it off the desktop asks for no device.
 pub(crate) fn disks_now(
     owner: &OwnerHandle,
     client: ClientId,
-) -> Result<Box<(Cards, Volumes, IndexFolders)>, String> {
+    devices: bool,
+) -> Result<Box<Disks>, String> {
     let (cards, _) = call(owner, client, "card.list", json!({}))?;
     let (volumes, _) = call(owner, client, "volume.list", json!({}))?;
     let (indexed, _) = call(owner, client, "index.folders", json!({}))?;
-    Ok(Box::new((parse(cards)?, parse(volumes)?, parse(indexed)?)))
+    let devices = if devices {
+        let (devices, _) = call(owner, client, "device.list", json!({}))?;
+        Some(parse(devices)?)
+    } else {
+        None
+    };
+    Ok(Box::new(Disks {
+        cards: parse(cards)?,
+        volumes: parse(volumes)?,
+        indexed: parse(indexed)?,
+        devices,
+    }))
 }
 
 /// `index.add-folder` of a folder, as this desktop's actor: the body of its owner task. The core
@@ -612,8 +639,14 @@ impl Editor {
                 self.select.disks.answered();
                 match result {
                     Ok(answer) => {
-                        let (cards, volumes, indexed) = *answer;
+                        let Disks {
+                            cards,
+                            volumes,
+                            indexed,
+                            devices,
+                        } = *answer;
                         self.select.state.take_cards(cards);
+                        self.select.state.take_devices(devices);
                         self.select.state.volumes = Some(volumes);
                         self.select.state.indexed = Some(indexed);
                     }
@@ -979,9 +1012,9 @@ impl Editor {
         }
         match &source {
             ReadSource::Folder(path) => self.select.state.folder = Some(path.clone()),
-            // Browsing the card its notice offers answers the notice.
-            ReadSource::Card { volume_id, .. } => {
-                if self.select.state.card_notice.as_ref() == Some(volume_id) {
+            // Browsing the card or device its notice offers answers the notice.
+            ReadSource::Card { .. } | ReadSource::Device { .. } => {
+                if self.select.state.card_notice.as_ref() == source.volume() {
                     self.select.state.card_notice = None;
                 }
             }
@@ -1021,7 +1054,8 @@ impl Editor {
         )
     }
 
-    /// Ask `card.list`, `volume.list` and `index.folders` again.
+    /// Ask `card.list`, `volume.list` and `index.folders` again, and `device.list` while
+    /// connected devices are on.
     pub(crate) fn read_disks(&mut self) -> Task<Message> {
         self.select.disks.offer(());
         self.start_disks()
@@ -1031,11 +1065,42 @@ impl Editor {
         if self.select.disks.start().is_none() {
             return Task::none();
         }
+        let devices = self.devices_on();
+        self.select.devices_asked = devices;
         let (owner, client) = (self.owner.clone(), self.client);
         owner_task(
-            move || disks_now(&owner, client),
+            move || disks_now(&owner, client, devices),
             |result| Message::Select(SelectMessage::Disks(result)),
         )
+    }
+
+    /// The `sources.devices` flag is on, as the flags were last read: the desktop asks for the
+    /// connected devices only then.
+    pub(crate) fn devices_on(&self) -> bool {
+        crate::state::settings::toggle_on(
+            self.settings.flags.as_ref(),
+            luxforge_core::flags::SOURCES_DEVICES,
+        )
+    }
+
+    /// The connected devices changed, as the owner's event says (`device-watch`), or the flags
+    /// were read again: while Select is shown, the sources are read again when devices are on or
+    /// the last read asked for them, so a device connected, unlocked or taken away, and the flag
+    /// turned on or off, reach the section. Nothing is read while the flag stays off.
+    pub(crate) fn select_devices_changed(&mut self) -> Task<Message> {
+        if !self.select_shown() || !(self.devices_on() || self.select.devices_asked) {
+            return Task::none();
+        }
+        self.read_disks()
+    }
+
+    /// The flags were read: the sources are read again when what they say of connected devices is
+    /// not what the last read of the sources went by.
+    pub(crate) fn select_follow_flags(&mut self) -> Task<Message> {
+        if !self.select_shown() || self.devices_on() == self.select.devices_asked {
+            return Task::none();
+        }
+        self.read_disks()
     }
 
     /// Ask `catalog.info` again for the Catalog sources' counts, and the catalog's folders and
@@ -1112,23 +1177,16 @@ impl Editor {
             Some("ready") => {
                 self.select.reading = None;
                 self.select.stale_while_reading = false;
-                let source = match reading.source {
-                    // The folder as the index listed it — its canonical path, which a symbolic
-                    // link in the chosen one resolves to — is the one its files are indexed under.
-                    ReadSource::Folder(chosen) => {
-                        let path = record["result"]["roots"][0]
-                            .as_str()
-                            .map_or(chosen, PathBuf::from);
-                        self.select.state.folder = Some(path.clone());
-                        ViewSource::Folder {
-                            path,
-                            subfolders: true,
-                        }
-                    }
-                    ReadSource::Card { volume_id, .. } => ViewSource::Card { volume_id },
-                };
-                // A listed card now says how many files it holds.
-                let disks = if matches!(source, ViewSource::Card { .. }) {
+                // The folder as the index listed it — its canonical path, which a symbolic link
+                // in the chosen one resolves to — is the one its files are indexed under.
+                let listed = record["result"]["roots"][0].as_str().map(PathBuf::from);
+                let source = reading.source.view(listed);
+                if let ViewSource::Folder { path, .. } = &source {
+                    self.select.state.folder = Some(path.clone());
+                }
+                // A listed card or device now says how many files it holds.
+                let disks = if matches!(source, ViewSource::Card { .. } | ViewSource::Device { .. })
+                {
                     self.read_disks()
                 } else {
                     Task::none()
@@ -2185,10 +2243,14 @@ impl Editor {
                 "open": row.disclosure.as_ref().map(|(open, _)| open),
                 "selected": row.selected,
                 "secondary": row.secondary,
+                "dimmed": row.dimmed,
+                "pressable": row.press.is_some(),
+                "note": row.note,
             })
         };
         let panel = &model.sources;
         let sources = json!({
+            "devices": panel.devices.iter().map(row).collect::<Vec<_>>(),
             "cards": panel.cards.iter().map(row).collect::<Vec<_>>(),
             "on_disk": panel.on_disk.iter().map(row).collect::<Vec<_>>(),
             "indexed": panel.indexed.iter().map(row).collect::<Vec<_>>(),
@@ -2265,6 +2327,7 @@ impl Editor {
             "revision": summary.map(|summary| summary.revision),
             "count": summary.map(|summary| summary.count),
             "picked": summary.map(|summary| summary.picked),
+            "unavailable": summary.map(|summary| summary.unavailable),
             "groups": summary.map(|summary| json!({
                 "days": summary.groups.days.len(),
                 "cameras": summary.groups.cameras.len(),

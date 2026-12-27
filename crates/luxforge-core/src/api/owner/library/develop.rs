@@ -7,24 +7,27 @@ use super::{Call, ClientId, Commit, JobContext, Owner, Task, change, retried, se
 use crate::{
     Error, ErrorKind, JobId, MutationRequest,
     api::{Origin, methods::value},
+    capabilities::host::FreeSpace,
     catalog_types::{
-        DevelopOutcome, DevelopReport, FileId, Targets, ViewItem, Volume, VolumeId,
+        DevelopOutcome, DevelopReport, FileId, FileLocation, RemovableKind, Targets, ViewItem,
+        Volume, VolumeId,
         api::{AssetTargets, PickDevelop, PickPlan},
         jobs::DEVELOP_PICKS,
     },
     editor::{library_rows, now_ms, upsert_volume},
     library::{
         develop::{
-            self, BATCH_FILES, BATCH_TIME, Decided, Destination, Developed, Plan, PlannedFile,
-            send_back,
+            self, BATCH_FILES, BATCH_TIME, Decided, Destination, Developed, Devices, Plan,
+            PlannedFile, Removable, copy, send_back,
         },
         folders::counted,
         journal::{self, Request},
         targets::{self, NamedFile},
     },
 };
+use luxforge_devices::{DeviceId, DevicePort};
 use serde_json::{Value, json};
-use std::{collections::HashMap, path::PathBuf, time::Instant};
+use std::{collections::HashMap, sync::Arc, time::Instant};
 
 /// `pick.plan`: what developing the files `targets` names — or, with none, every pick in the
 /// caller's view — would do, answering a [`DevelopPlan`](crate::catalog_types::DevelopPlan).
@@ -39,12 +42,15 @@ pub(in crate::api) fn pick_plan(
     };
     let files = files(owner, call.client, params.targets.as_ref(), in_view)?;
     let mut volumes = HashMap::new();
-    let plan = planned(owner, files, &mut volumes)?;
-    value(plan.answer(&volumes))
+    let (plan, _) = planned(owner, files, &mut volumes)?;
+    // The folder a copying Develop would copy into, when the host has one.
+    let originals = owner.host.originals_folder().ok();
+    value(plan.answer(&volumes, originals.as_deref()))
 }
 
 /// `pick.develop`: plan as `pick.plan` does, take each event's folder from `into`, refuse picks on
-/// removable media that nothing covers, and start a `develop-picks` job that reads the files on
+/// removable media and connected devices that nothing covers ([`uncovered`]), and start a
+/// `develop-picks` job that reads the files on
 /// the lane's worker and commits them in batches, answering a
 /// [`DevelopReport`](crate::catalog_types::DevelopReport). A retry of a Develop that committed is
 /// answered, after a restart too, as a finished job with the report its recorded changes give.
@@ -62,23 +68,52 @@ pub(in crate::api) fn pick_develop(
         return Err(Error::validation("there are no picks to develop"));
     }
     let mut volumes = HashMap::new();
-    let plan = planned(owner, files, &mut volumes)?;
+    let (plan, connected) = planned(owner, files, &mut volumes)?;
     let (destinations, of_event) =
         develop::destinations(&owner.service.connection, &plan, &params.into, now_ms())?;
     let use_copies = params.use_copies.unwrap_or(false);
     let confirm_removable = params.confirm_removable.unwrap_or(false);
-    if !confirm_removable {
-        uncovered(&plan, &volumes, use_copies)?;
+    let copy_to_originals = params.copy_to_originals.unwrap_or(false);
+    let covering = Covering {
+        use_copies,
+        confirm_removable,
+        copy_to_originals,
+    };
+    uncovered(&plan, &volumes, covering)?;
+    // The originals folder is read only when some pick is copied into it, so a Develop of files
+    // on a fixed disk needs none.
+    let mut removable = Removable {
+        use_copies,
+        confirm_removable,
+        copy_to: None,
+    };
+    let copied =
+        |file: &PlannedFile| on_removable(file) && (file.on_device() || !confirm_removable);
+    if copy_to_originals && plan.files.iter().any(copied) {
+        removable.copy_to = Some(owner.host.originals_folder()?);
     }
+    // The connected devices the picks are on, which the worker reads them through. The port is
+    // asked for only then: a device is connected only while the flag is on.
+    let devices: Vec<(VolumeId, DeviceId)> = connected
+        .into_iter()
+        .filter(|(volume, _)| {
+            let on = |file: &PlannedFile| file.removable.as_ref() == Some(&volume.id);
+            plan.files.iter().any(on)
+        })
+        .map(|(volume, id)| (volume.id, id))
+        .collect();
+    let port = (!devices.is_empty()).then(|| owner.host.device_port());
     let count = plan.files.len();
     let origin = call.origin.clone();
-    let resolved = json!({"files":plan.files,"destinations":destinations,"of_event":of_event,"use_copies":use_copies,"confirm_removable":confirm_removable});
+    let resolved = json!({"files":plan.files,"destinations":destinations,"of_event":of_event,"use_copies":use_copies,"confirm_removable":confirm_removable,"copy_to":removable.copy_to});
     let job = DevelopJob {
         files: plan.files,
         of_event,
         destinations,
-        use_copies,
-        confirm_removable,
+        removable,
+        port,
+        devices,
+        free_space: owner.host.free_space(),
         method: call.request.method.clone(),
         mutation: params.mutation,
         origin: origin.clone(),
@@ -150,64 +185,140 @@ fn files(
     Ok(picked)
 }
 
-/// The plan of `files`, reading the catalog and the index.
+/// The plan of `files`, reading the catalog and the index, with the devices connected and
+/// unlocked now, as the index lane last reported them: a pick on any other device is offline.
 fn planned(
     owner: &Owner,
     files: Vec<NamedFile>,
     volumes: &mut HashMap<VolumeId, Volume>,
-) -> Result<Plan, Error> {
+) -> Result<(Plan, Vec<(Volume, DeviceId)>), Error> {
     let index = owner.service.index()?;
-    develop::plan(
+    let connected = owner.catalog.files.ready_devices();
+    let devices: Vec<Volume> = connected.iter().map(|(volume, _)| volume.clone()).collect();
+    let plan = develop::plan(
         &owner.service.connection,
         index.connection(),
         files,
         volumes,
-    )
+        &devices,
+    )?;
+    Ok((plan, connected))
 }
 
-/// Refuse a Develop with picks on a removable volume that nothing covers: not offline, and with no
-/// copy to verify when `use_copies` is set. `conflict`, naming the first such volume and how many
-/// picks it holds, and what would develop them.
+/// Whether a planned file is on removable media, or a device, that is connected.
+fn on_removable(file: &PlannedFile) -> bool {
+    file.removable.is_some() && file.offline.is_none()
+}
+
+/// What a `pick.develop` request said of its picks on removable media and connected devices.
+#[derive(Clone, Copy)]
+struct Covering {
+    use_copies: bool,
+    confirm_removable: bool,
+    copy_to_originals: bool,
+}
+
+impl Covering {
+    /// Whether something develops `file`, a pick on a connected card or device: a copy to verify
+    /// in an indexed folder with `use_copies`, a copy made in the originals folder with
+    /// `copy_to_originals`, or, for a card's pick only, the card itself with `confirm_removable`.
+    fn covers(self, file: &PlannedFile) -> bool {
+        (self.use_copies && !file.copies.is_empty())
+            || self.copy_to_originals
+            || (self.confirm_removable && !file.on_device())
+    }
+}
+
+/// Refuse a Develop with picks on a removable volume or a connected device that nothing covers
+/// ([`Covering::covers`]); offline picks are not among them. `conflict`, naming the first such
+/// volume, how many of its picks are uncovered and their bytes, how many of those have a copy in
+/// an indexed folder and theirs, and what would develop them. A device's picks are never
+/// developed where they are, so `confirm_removable` alone leaves them uncovered.
 fn uncovered(
     plan: &Plan,
     volumes: &HashMap<VolumeId, Volume>,
-    use_copies: bool,
+    covering: Covering,
 ) -> Result<(), Error> {
-    let mut on: Vec<(&VolumeId, u32, u32)> = Vec::new();
+    struct On<'a> {
+        volume: &'a VolumeId,
+        count: u32,
+        with_copy: u32,
+        bytes: u64,
+        with_copy_bytes: u64,
+    }
+    let mut on: Vec<On<'_>> = Vec::new();
     for file in &plan.files {
         let Some(volume) = &file.removable else {
             continue;
         };
-        if use_copies && !file.copies.is_empty() {
+        if covering.covers(file) {
             continue;
         }
-        let copied = u32::from(!file.copies.is_empty());
-        match on.iter_mut().find(|(known, ..)| *known == volume) {
-            Some((_, count, with_copy)) => {
-                *count += 1;
-                *with_copy += copied;
+        let at = match on.iter().position(|known| known.volume == volume) {
+            Some(at) => at,
+            None => {
+                on.push(On {
+                    volume,
+                    count: 0,
+                    with_copy: 0,
+                    bytes: 0,
+                    with_copy_bytes: 0,
+                });
+                on.len() - 1
             }
-            None => on.push((volume, 1, copied)),
+        };
+        let group = &mut on[at];
+        group.count += 1;
+        group.bytes += file.copy_bytes();
+        if !file.copies.is_empty() {
+            group.with_copy += 1;
+            group.with_copy_bytes += file.copy_bytes();
         }
     }
-    let Some((volume, count, with_copy)) = on.first() else {
+    let Some(first) = on.first() else {
         return Ok(());
     };
     let label = volumes
-        .get(*volume)
-        .map_or_else(|| volume.to_string(), |known| known.label.clone());
-    let picks = counted(*count as usize, "pick is", "picks are");
-    let remedy = if *with_copy > 0 {
-        "use_copies develops them from their copies in indexed folders, confirm_removable from the \
-         volume itself"
+        .get(first.volume)
+        .map_or_else(|| first.volume.to_string(), |known| known.label.clone());
+    let picks = counted(first.count as usize, "pick is", "picks are");
+    let device = first.volume.is_device();
+    let (kind, place) = if device {
+        (RemovableKind::Device, "connected device")
     } else {
-        "they have no copy in an indexed folder; confirm_removable develops them from the volume \
-         itself"
+        (RemovableKind::Card, "removable volume")
+    };
+    let remedy = match (device, first.with_copy > 0) {
+        (true, true) => {
+            "use_copies develops them from their copies in indexed folders, copy_to_originals \
+             from copies it makes in the originals folder; confirm_removable does not apply to a \
+             device, whose files have no path"
+        }
+        (true, false) => {
+            "they have no copy in an indexed folder; copy_to_originals copies them to the \
+             originals folder; confirm_removable does not apply to a device, whose files have no \
+             path"
+        }
+        (false, true) => {
+            "use_copies develops them from their copies in indexed folders, copy_to_originals \
+             from copies it makes in the originals folder, confirm_removable from the volume \
+             itself"
+        }
+        (false, false) => {
+            "they have no copy in an indexed folder; copy_to_originals copies them to the \
+             originals folder, confirm_removable develops them from the volume itself"
+        }
     };
     Err(
-        Error::conflict(format!("{picks} on the removable volume {label}: {remedy}")).with_data(
-            json!({"volume_id": volume, "label": label, "count": count, "with_copy": with_copy}),
-        ),
+        Error::conflict(format!("{picks} on the {place} {label}: {remedy}")).with_data(json!({
+            "volume_id": first.volume,
+            "label": label,
+            "kind": kind,
+            "count": first.count,
+            "with_copy": first.with_copy,
+            "bytes": first.bytes,
+            "with_copy_bytes": first.with_copy_bytes,
+        })),
     )
 }
 
@@ -218,8 +329,12 @@ struct DevelopJob {
     /// Each event's folder: an index into `destinations`.
     of_event: Vec<usize>,
     destinations: Vec<Destination>,
-    use_copies: bool,
-    confirm_removable: bool,
+    removable: Removable,
+    /// The host's device port and the connected devices the picks are on, when any is on one.
+    port: Option<Arc<dyn DevicePort>>,
+    devices: Vec<(VolumeId, DeviceId)>,
+    /// How much room the originals folder's volume has, asked before the first copy.
+    free_space: FreeSpace,
     method: String,
     mutation: MutationRequest,
     origin: Origin,
@@ -241,6 +356,51 @@ impl DevelopJob {
     /// and ends the job cancelled, keeping every batch committed so far.
     fn develop(self, job: &JobContext<'_>) -> Result<DevelopReport, Error> {
         let total = self.files.len();
+        // The picks copied into the originals folder, unless a copy in an indexed folder stands
+        // for one: their folder and its room are checked before anything is copied.
+        let copied: Vec<&PlannedFile> = self
+            .files
+            .iter()
+            .filter(|file| self.removable.copies(file))
+            .collect();
+        if let Some(originals) = self
+            .removable
+            .copy_to
+            .as_deref()
+            .filter(|_| !copied.is_empty())
+        {
+            let mut names = Vec::new();
+            for file in copied
+                .iter()
+                .filter(|file| !self.removable.may_use_copy(file))
+            {
+                let dir = copy::folder(originals, file.day);
+                for (path, len) in std::iter::once((&file.path, file.bytes))
+                    .chain(file.pair.iter().map(|pair| (&pair.path, pair.bytes)))
+                {
+                    if let Some(name) = path.file_name() {
+                        names.push((dir.clone(), name.into_owned(), len));
+                    }
+                }
+            }
+            let wanted: Vec<copy::Wanted<'_>> = names
+                .iter()
+                .map(|(dir, name, len)| copy::Wanted {
+                    dir: dir.clone(),
+                    name: name.as_ref(),
+                    len: *len,
+                })
+                .collect();
+            copy::preflight(originals, &wanted, &self.free_space)?;
+        }
+        // Each device's request queue, for as long as the job reads from it.
+        let devices = match &self.port {
+            Some(port) => Devices::open(port.as_ref(), &self.devices, job.shared_control()),
+            None => Devices::default(),
+        };
+        let copies = copied.len();
+        drop(copied);
+        let mut copying = 0;
         // A Develop of one file is what opening a file is: what it reads is kept for the
         // preparation that follows. A larger one keeps nothing, holding one file at a time.
         let keep = total == 1;
@@ -253,14 +413,16 @@ impl DevelopJob {
             if batch.is_empty() {
                 gathering = Instant::now();
             }
-            match develop::develop_file(
-                file,
-                self.use_copies,
-                self.confirm_removable,
-                keep,
-                job.control,
-                &|phase| job.pause(phase),
-            ) {
+            if self.removable.copies(file) {
+                copying += 1;
+                job.control.set_progress(
+                    Some(at as f64 / total.max(1) as f64),
+                    &format!("Copying {copying} of {copies}"),
+                );
+            }
+            let pause = |phase| job.pause(phase);
+            match develop::develop_file(file, &self.removable, &devices, keep, job.control, &pause)
+            {
                 Ok(developed) => batch.push(developed),
                 Err(error) if error.kind == ErrorKind::Cancelled => return Err(error),
                 Err(error) => report
@@ -282,7 +444,7 @@ impl DevelopJob {
             }
             first = false;
             let files = std::mem::take(&mut batch);
-            let paths: Vec<PathBuf> = files.iter().map(|file| file.pick.clone()).collect();
+            let paths: Vec<FileLocation> = files.iter().map(|file| file.pick.clone()).collect();
             let destination = self.destinations[self.of_event[file.event]].clone();
             let (method, mutation, origin, job_id) = (
                 self.method.clone(),

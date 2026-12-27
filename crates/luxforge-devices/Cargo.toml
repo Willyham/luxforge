@@ -1,0 +1,38 @@
+[package]
+name = "luxforge-devices"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# Cameras and phones connected by cable, behind one read-only port
+# (`docs/design/connected-cameras.md`, "Reading from a device"): the devices now and their
+# notifications, a device's file list, ranged reads, thumbnails and whole-file fetches. It depends
+# on no workspace crate, which `cargo xtask check-repository` enforces; `luxforge-core`'s lanes read
+# through it, and their tests through its scripted device.
+[dependencies]
+
+# ImageCaptureCore through `objc2-image-capture-core`, the one package this crate adds to the
+# lockfile. Every other package is already in it and pinned to the version it resolves to, as
+# `luxforge-sparkle` pins them. `objc2-core-graphics` is named only for the `CGImage` in the
+# signature of a delegate method the framework's protocol requires.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.4"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSData", "NSDate", "NSDictionary", "NSEnumerator", "NSError", "NSObject", "NSProgress", "NSRunLoop", "NSString", "NSURL", "NSValue", "block2"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGImage", "objc2"] }
+objc2-image-capture-core.workspace = true
+block2 = "=0.6.2"
+dispatch2.workspace = true
+libc = "=0.2.189"
+
+[dev-dependencies]
+luxforge-test-macros = { path = "../luxforge-test-macros" }
+luxforge-testbase = { path = "../luxforge-testbase" }
+
+# Only `macos.rs` sends Objective-C messages, to ImageCaptureCore, and implements its delegates;
+# every other module forbids `unsafe`. The public API passes owned Rust values, never native
+# pointers. The rest of the workspace retains its forbid(unsafe_code) policy.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"

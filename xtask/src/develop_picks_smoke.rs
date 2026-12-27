@@ -17,8 +17,9 @@
 //! starts there. Its frames, in [`plan`] order: the launch's own; the card's `DCIM` folder browsed; its first file clicked and picked with `P`; its second
 //! the same; its third clicked and picked with `P`, then Develop N's confirmation opened;
 //! Or add to an existing folder choosing "Portfolio picks"; a place name typed over it, back to a
-//! place, with the year, place and day folders it makes shown beneath; Escape, which changes
-//! nothing; Develop N again; the place typed again; Develop, captured once the Develop has ended
+//! place, with the year, place and day folders it makes shown beneath; Leave them on the card
+//! turned on, which says the pick without a copy is developed from the card and would send
+//! `confirm_removable`; Escape, which changes nothing; Develop N again; the place typed again; Develop, captured once the Develop has ended
 //! and Develop shows the first photograph it developed, with the place's folders in the filmstrip;
 //! the neighbours' large previews decoded; `→`, captured in the frame after the key with the next
 //! photograph's cached preview drawn; and that photograph's exact render.
@@ -26,7 +27,9 @@
 //! Every frame's confirmation is checked against the core's own `pick.plan` answer, the Develop's
 //! request against what an agent writes for the same choice, and its `job.read` record against
 //! where the catalog the editor left points each photograph (`develop-picks-after.json`): the two
-//! picks with copies at their copies, the third at the card, each filed under the place typed.
+//! picks with copies at their copies, the third at the copy Develop made of it in the run's own
+//! originals folder (the evidence directory's, never the person's), with the card's bytes, each
+//! filed under the place typed.
 //! Each photograph drawn is its own:
 //! the picture's middle against its file's, decoded independently.
 use crate::{
@@ -45,7 +48,8 @@ pub const NOTE: &str = "The run first generates real JPEGs with `cargo xtask gen
     --images 120 --seed 1`, copies the generated card's first Nikon Z 8 folder onto a disk image \
     labelled NIKON Z 8, made with `hdiutil` and attached inside the run with `-noautoopen` as a \
     removable volume, as a card is (a scratch folder elsewhere than macOS), and makes `generated/catalog.sqlite` with a catalog folder, \
-    Portfolio picks, and an indexed folder holding copies of two of the card's first three files; \
+    Portfolio picks, and an indexed folder holding copies of two of the card's first three files \
+    (the third is copied by Develop into the evidence directory's own originals folder); \
     it asks the core for the answers the frames are checked against over a pristine copy \
     (`develop-picks-expected.json`) and launches the editor over that catalog with `--catalog`; \
     after the run it reads the catalog the editor left (`develop-picks-after.json`) and detaches \
@@ -116,6 +120,7 @@ pub fn plan(expected: &Value) -> Result<Plan> {
                 text: NAMED.into(),
             },
         ),
+        develop("left", DevelopStep::Leave(true)),
         develop("cancel", DevelopStep::Cancel).status("Nothing developed"),
         develop("again", DevelopStep::Picks),
         develop(
@@ -489,22 +494,56 @@ fn drawn_luminance(frame: &Frame) -> Result<f64> {
     )
 }
 
+/// A plan without the folders its copies would go to, which are the host's: the runner's client
+/// has no originals folder, and the editor's is its evidence directory's.
+fn without_copy_folders(plan: &Value) -> Value {
+    let mut plan = plan.clone();
+    for event in plan["events"].as_array_mut().into_iter().flatten() {
+        for removable in event["removable"].as_array_mut().into_iter().flatten() {
+            if let Some(object) = removable.as_object_mut() {
+                object.remove("copy_to");
+            }
+        }
+    }
+    plan
+}
+
+/// Whether `path` is inside the run's own output, however either is spelled.
+fn inside_run(path: &Path, out: &Path) -> bool {
+    path.starts_with(out) || out.canonicalize().is_ok_and(|out| path.starts_with(out))
+}
+
 /// The confirmation a frame shows is the core's plan, its one event's folder as `field` (a place,
-/// with the folders it makes listed beneath) or `existing` says, the card's picks with their copies said, and the request it would send.
+/// with the folders it makes listed beneath) or `existing` says, the card's picks with their
+/// copies said and the other copied to the run's own originals folder, or with `leave` developed
+/// from the card, and the request it would send.
 fn confirmation(
     frame: &Frame,
     name: &str,
-    expected: &Value,
+    (expected, out): (&Value, &Path),
     folder: Value,
     model_folder: (&str, Option<&str>),
+    leave: bool,
 ) -> Result {
     let confirm = &develop(frame)["confirm"];
     ensure(
-        confirm["plan"] == expected["plan"],
+        without_copy_folders(&confirm["plan"]) == without_copy_folders(&expected["plan"]),
         format!(
             "{name}: the confirmation shows {}, the core planned {}",
             confirm["plan"], expected["plan"]
         ),
+    )?;
+    let copy_to = &confirm["plan"]["events"][0]["removable"][0]["copy_to"];
+    ensure(
+        copy_to.as_array().is_some_and(|folders| {
+            !folders.is_empty()
+                && folders.iter().all(|folder| {
+                    folder
+                        .as_str()
+                        .is_some_and(|folder| inside_run(Path::new(folder), out))
+                })
+        }),
+        format!("{name}: the copies would go to {copy_to}, outside the run"),
     )?;
     let model = &confirm["model"];
     ensure(
@@ -537,8 +576,14 @@ fn confirmation(
             && notes[0].as_str().is_some_and(|note| {
                 note.starts_with(&format!("{PICKS} picks are on {CARD}."))
                     && note.contains(&format!("{COPIED} have copies in indexed folders"))
+                    && note.contains(if leave {
+                        "the other is developed from it"
+                    } else {
+                        "the other will be copied to "
+                    })
             })
-            && model["copies"] == true,
+            && model["copies"] == true
+            && model["leave"] == leave,
         format!("{name}: the card's picks are said as {notes:?}"),
     )?;
     let event_id = &expected["plan"]["events"][0]["event_id"];
@@ -546,7 +591,12 @@ fn confirmation(
     if !event_id.is_null() {
         into["event_id"] = event_id.clone();
     }
-    let wanted = json!({"into": [into], "use_copies": true, "confirm_removable": true});
+    let mut wanted = json!({"into": [into], "use_copies": true});
+    wanted[if leave {
+        "confirm_removable"
+    } else {
+        "copy_to_originals"
+    }] = json!(true);
     ensure(
         params(frame) == wanted,
         format!(
@@ -622,25 +672,37 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     confirmation(
         active,
         "active",
-        &expected,
+        (&expected, run.out()),
         json!({"kind": "place", "name": proposed}),
         ("place", Some(proposed)),
+        false,
     )?;
     let existing_id = expected["existing"]["id"].clone();
     confirmation(
         launch.at("existing")?,
         "existing",
-        &expected,
+        (&expected, run.out()),
         json!({"kind": "existing", "folder_id": existing_id}),
         ("existing folder", Some(EXISTING)),
+        false,
     )?;
     let named = json!({"kind": "place", "name": NAMED});
     confirmation(
         launch.at("named")?,
         "named",
-        &expected,
+        (&expected, run.out()),
         named.clone(),
         ("place", Some(NAMED)),
+        false,
+    )?;
+    // Leave them on the card: the pick without a copy would be developed from the card.
+    confirmation(
+        launch.at("left")?,
+        "left",
+        (&expected, run.out()),
+        named.clone(),
+        ("place", Some(NAMED)),
+        true,
     )?;
     // Escape changes nothing: no confirmation, nothing sent.
     let cancel = launch.at("cancel")?;
@@ -651,16 +713,18 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     confirmation(
         launch.at("again")?,
         "again",
-        &expected,
+        (&expected, run.out()),
         json!({"kind": "place", "name": proposed}),
         ("place", Some(proposed)),
+        false,
     )?;
     confirmation(
         launch.at("renamed")?,
         "renamed",
-        &expected,
+        (&expected, run.out()),
         named.clone(),
         ("place", Some(NAMED)),
+        false,
     )?;
 
     // Develop: the request the confirmation showed, its job ready, and Develop on what it answered.
@@ -721,10 +785,39 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 format!("{name}: its copy was not used: {pick}, {photograph}"),
             )?;
         } else {
+            // Copied into the run's own originals folder, with the card's bytes, and developed
+            // from the copy: the catalog no longer points at the card.
+            let copy = pick["copied_to"].as_str().map(Path::new);
+            let source = run
+                .out()
+                .join(GENERATED)
+                .join("source")
+                .join("images")
+                .join("card")
+                .join("DCIM")
+                .join(CARD_FOLDER)
+                .join(&name);
             ensure(
-                used.is_none() && photograph["locator"] == pick["path"],
-                format!("{name}: not developed from the card: {pick}, {photograph}"),
+                used.is_none()
+                    && copy.is_some_and(|copy| {
+                        inside_run(copy, run.out())
+                            && copy
+                                .components()
+                                .any(|part| part.as_os_str() == "originals")
+                            && copy.file_name().is_some_and(|file| file == name.as_str())
+                    })
+                    && photograph["locator"] == pick["copied_to"],
+                format!("{name}: not developed from a copy in the run: {pick}, {photograph}"),
             )?;
+            if let Some(copy) = copy.filter(|_| !run.replaying()) {
+                ensure(
+                    fs::read(copy)? == fs::read(&source)?,
+                    format!(
+                        "{name}: its copy at {} is not the card's bytes",
+                        copy.display()
+                    ),
+                )?;
+            }
         }
     }
     // The filmstrip is the folder the photographs were filed into, beneath the place typed, open
@@ -900,7 +993,7 @@ mod tests {
         let expected = json!({"card": "/Volumes/NIKON Z 8/DCIM", "count": 20});
         let plan = plan(&expected).unwrap();
         plan.validate().unwrap();
-        assert_eq!(plan.len(), 18);
+        assert_eq!(plan.len(), 19);
         assert!(plan.scripted());
     }
 }

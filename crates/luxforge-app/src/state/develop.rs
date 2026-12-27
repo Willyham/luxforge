@@ -4,18 +4,21 @@
 //! filmstrip of the Develop folder Develop moves through. The app holds this state
 //! (`app/develop.rs`); the model derived from it is what the confirmation, the title bars, the
 //! filmstrip and the status bar draw. Nothing here calls the owner.
-use crate::state::select::thousands;
+use crate::state::{capabilities::human_bytes, select::thousands};
 use luxforge_core::{
     AssetId, EntryId, MutationRequest,
     catalog_types::{
         CatalogFolder, CatalogFolderId, CatalogFolders, DevelopInto, DevelopPlan, DevelopReport,
-        FolderChoice, LocalDay, MAX_LIBRARY_NAME, PlannedEvent, PreviewOrigin,
+        FolderChoice, LocalDay, MAX_LIBRARY_NAME, PlannedEvent, PreviewOrigin, RemovableKind,
     },
 };
 use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
 
 /// Develop N's confirmation, as the person has left it: the plan it was opened on, each event's
-/// folder, the existing folders it can choose from, and whether a card's picks use their copies.
+/// folder, the existing folders it can choose from, whether a card's picks use their copies, and
+/// whether the rest are left on the card rather than copied to the originals folder
+/// ([connected cameras](../../../../docs/design/connected-cameras.md#developing-picks)).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Confirmation {
     pub(crate) plan: DevelopPlan,
@@ -29,6 +32,10 @@ pub(crate) struct Confirmation {
     /// A card's picks with copies in indexed folders use them (`use_copies`), confirmed by
     /// fingerprint. Only offered when some have one.
     pub(crate) use_copies: bool,
+    /// A card's picks that use no copy stay on the card, which the catalog then points at
+    /// (`confirm_removable`), instead of being copied to the originals folder
+    /// (`copy_to_originals`). Leave them on the card; a camera's or phone's are always copied.
+    pub(crate) leave_on_card: bool,
     /// The event whose Or add to an existing folder menu is open.
     pub(crate) menu: Option<usize>,
 }
@@ -74,34 +81,83 @@ impl Confirmation {
             events,
             folders: folders.folders,
             use_copies: true,
+            leave_on_card: false,
             menu: None,
         }
     }
 
-    /// The picks on removable volumes, and how many of them have copies, across the plan's events.
-    fn removable(&self) -> (u32, u32) {
-        self.plan
-            .events
-            .iter()
-            .flat_map(|event| &event.removable)
-            .fold((0, 0), |(count, copies), picks| {
-                (count + picks.count, copies + picks.with_copy)
-            })
+    /// The picks on removable volumes and connected devices, one entry per volume in the plan's
+    /// order, summed across its events.
+    fn volumes(&self) -> Vec<Volume> {
+        let mut volumes: Vec<Volume> = Vec::new();
+        for picks in self.plan.events.iter().flat_map(|event| &event.removable) {
+            match volumes
+                .iter_mut()
+                .find(|volume| volume.label == picks.label && volume.kind == picks.kind)
+            {
+                Some(volume) => {
+                    volume.count += picks.count;
+                    volume.with_copy += picks.with_copy;
+                    volume.bytes += picks.bytes;
+                    volume.with_copy_bytes += picks.with_copy_bytes;
+                }
+                None => volumes.push(Volume {
+                    label: picks.label.clone(),
+                    kind: picks.kind,
+                    count: picks.count,
+                    with_copy: picks.with_copy,
+                    bytes: picks.bytes,
+                    with_copy_bytes: picks.with_copy_bytes,
+                    originals: picks.originals().map(Path::to_path_buf),
+                }),
+            }
+        }
+        volumes
+    }
+
+    /// Whether some picks have copies in indexed folders, which Use the copies in indexed folders
+    /// offers.
+    fn has_copies(&self) -> bool {
+        self.volumes().iter().any(|volume| volume.with_copy > 0)
     }
 
     /// Whether the Develop sends `use_copies`: some card picks have copies, and the person left
     /// them to be used.
     pub(crate) fn sends_copies(&self) -> bool {
-        self.use_copies && self.removable().1 > 0
+        self.use_copies && self.has_copies()
     }
 
-    /// Whether the Develop sends `confirm_removable`: some card picks will be developed from the
-    /// card itself — those without a copy, or every one when the copies are not used. Pressing
-    /// Develop is the person's confirmation, the sentence above it having said so.
+    /// How many picks of each kind use no copy: `(a card's, a camera's or phone's)`.
+    fn uncovered(&self) -> (u32, u32) {
+        let used = self.sends_copies();
+        self.volumes()
+            .iter()
+            .fold((0, 0), |(cards, devices), volume| {
+                let rest = volume.rest(used).0;
+                match volume.kind {
+                    RemovableKind::Card => (cards + rest, devices),
+                    RemovableKind::Device => (cards, devices + rest),
+                }
+            })
+    }
+
+    /// Whether Leave them on the card is offered: some card picks use no copy.
+    fn offers_leaving(&self) -> bool {
+        self.uncovered().0 > 0
+    }
+
+    /// Whether the Develop sends `confirm_removable`: the person chose to leave on the card the
+    /// card picks that use no copy. Pressing Develop is the confirmation, the sentence above it
+    /// having said so.
     pub(crate) fn confirms_removable(&self) -> bool {
-        let (count, copies) = self.removable();
-        let covered = if self.sends_copies() { copies } else { 0 };
-        count > covered
+        self.leave_on_card && self.offers_leaving()
+    }
+
+    /// Whether the Develop sends `copy_to_originals`: some picks that use no copy are copied to
+    /// the originals folder — a camera's or phone's always, a card's unless they are left on it.
+    pub(crate) fn copies_to_originals(&self) -> bool {
+        let (cards, devices) = self.uncovered();
+        devices > 0 || (cards > 0 && !self.leave_on_card)
     }
 
     /// Why Develop cannot be pressed: a place's name is empty or too long.
@@ -174,6 +230,9 @@ pub(crate) fn develop_params(confirmation: &Confirmation, mutation: &MutationReq
     if confirmation.confirms_removable() {
         params["confirm_removable"] = json!(true);
     }
+    if confirmation.copies_to_originals() {
+        params["copy_to_originals"] = json!(true);
+    }
     params
 }
 
@@ -191,6 +250,11 @@ pub(crate) struct ConfirmModel {
     pub(crate) notes: Vec<String>,
     /// Whether the card's copies are used, when some picks have them.
     pub(crate) copies: Option<bool>,
+    /// Whether a card's picks that use no copy are left on it, when there are some.
+    pub(crate) leave: Option<bool>,
+    /// What the footer says of the files: that they stay where they are, or that the card or
+    /// camera is not written to.
+    pub(crate) footer: &'static str,
     /// Why Develop cannot be pressed.
     pub(crate) refusal: Option<String>,
 }
@@ -226,38 +290,89 @@ fn picks(count: u32) -> String {
     }
 }
 
-/// What the confirmation says about the picks on removable volumes, one sentence per volume, and
-/// about offline picks. A card's picks with copies use them once their fingerprints match, unless
-/// the person chose the card; the rest are developed from the card, which the catalog then points
-/// at.
-fn notes(confirmation: &Confirmation) -> Vec<String> {
-    let mut volumes: Vec<(String, u32, u32)> = Vec::new();
-    for picks in confirmation
-        .plan
-        .events
-        .iter()
-        .flat_map(|event| &event.removable)
-    {
-        match volumes.iter_mut().find(|(label, ..)| *label == picks.label) {
-            Some((_, count, copies)) => {
-                *count += picks.count;
-                *copies += picks.with_copy;
-            }
-            None => volumes.push((picks.label.clone(), picks.count, picks.with_copy)),
+/// The picks on one removable volume or connected device, across the plan's events.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Volume {
+    label: String,
+    kind: RemovableKind,
+    count: u32,
+    with_copy: u32,
+    bytes: u64,
+    with_copy_bytes: u64,
+    /// The originals folder a copying Develop puts them in, as `pick.plan` answered it.
+    originals: Option<PathBuf>,
+}
+
+impl Volume {
+    /// The picks that use no copy, and their bytes, with the copies `used` or not.
+    fn rest(&self, used: bool) -> (u32, u64) {
+        if used {
+            (
+                self.count - self.with_copy.min(self.count),
+                self.bytes.saturating_sub(self.with_copy_bytes),
+            )
+        } else {
+            (self.count, self.bytes)
         }
     }
+}
+
+/// A folder as a sentence names it: under the person's home folder its path from there,
+/// "Pictures › Luxforge", and elsewhere the whole path.
+pub(crate) fn folder_words(folder: &Path, home: Option<&Path>) -> String {
+    match home.and_then(|home| folder.strip_prefix(home).ok()) {
+        Some(inside) if inside.components().next().is_some() => inside
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join(" \u{203a} "),
+        _ => folder.display().to_string(),
+    }
+}
+
+/// "to Pictures › Luxforge (1.4 GB)": where copies go and how much is written at most.
+fn destination(volume: &Volume, bytes: u64, home: Option<&Path>) -> String {
+    let folder = volume.originals.as_deref().map_or_else(
+        || "the originals folder".to_owned(),
+        |folder| folder_words(folder, home),
+    );
+    format!("to {folder} ({})", human_bytes(bytes))
+}
+
+/// What the confirmation says about the picks on removable volumes and connected devices, one
+/// sentence per volume, and about offline picks. A card's picks with copies use them once their
+/// fingerprints match, unless the person chose otherwise; the rest are copied to the originals
+/// folder, or, left on the card, developed from it, which the catalog then points at.
+fn notes(confirmation: &Confirmation, home: Option<&Path>) -> Vec<String> {
     let copies_used = confirmation.use_copies;
-    let mut notes: Vec<String> = volumes
+    let mut notes: Vec<String> = confirmation
+        .volumes()
         .into_iter()
-        .map(|(label, count, copies)| {
+        .map(|volume| {
+            let (label, count, copies) = (&volume.label, volume.count, volume.with_copy);
+            let leave = confirmation.leave_on_card && volume.kind == RemovableKind::Card;
+            let (rest, rest_bytes) = volume.rest(copies_used);
             let on = if count == 1 {
                 format!("1 pick is on {label}.")
             } else {
                 format!("{} picks are on {label}.", thousands(count))
             };
-            if copies == 0 || !copies_used {
-                format!("{on} They are developed from it, and the catalog points at it.")
-            } else if copies == count {
+            if rest == count {
+                if leave {
+                    format!("{on} They are developed from it, and the catalog points at it.")
+                } else if count == 1 {
+                    format!(
+                        "1 photograph will be copied from {label} {}.",
+                        destination(&volume, rest_bytes, home)
+                    )
+                } else {
+                    format!(
+                        "{} photographs will be copied from {label} {}.",
+                        thousands(count),
+                        destination(&volume, rest_bytes, home)
+                    )
+                }
+            } else if rest == 0 {
                 let their = if count == 1 {
                     "Its copy"
                 } else {
@@ -270,16 +385,20 @@ fn notes(confirmation: &Confirmation) -> Vec<String> {
                 } else {
                     format!("{} have copies", thousands(copies))
                 };
-                let rest = count - copies;
-                let other = if rest == 1 {
-                    "the other is".to_owned()
+                let (other, verb) = if rest == 1 {
+                    ("the other".to_owned(), "is")
                 } else {
-                    format!("the other {} are", thousands(rest))
+                    (format!("the other {}", thousands(rest)), "are")
                 };
-                format!(
-                    "{on} {have} in indexed folders, used once the fingerprints match; {other} \
-                     developed from it, and the catalog points at it."
-                )
+                let then = if leave {
+                    format!("{other} {verb} developed from it, and the catalog points at it.")
+                } else {
+                    format!(
+                        "{other} will be copied {}.",
+                        destination(&volume, rest_bytes, home)
+                    )
+                };
+                format!("{on} {have} in indexed folders, used once the fingerprints match; {then}")
             }
         })
         .collect();
@@ -297,8 +416,13 @@ fn notes(confirmation: &Confirmation) -> Vec<String> {
     notes
 }
 
-/// The confirmation's model.
+/// The confirmation's model, naming folders from the person's home folder.
 pub(crate) fn confirm_model(confirmation: &Confirmation) -> ConfirmModel {
+    confirm_model_from(confirmation, std::env::home_dir().as_deref())
+}
+
+/// The confirmation's model with `home` as the person's home folder.
+pub(crate) fn confirm_model_from(confirmation: &Confirmation, home: Option<&Path>) -> ConfirmModel {
     let several = confirmation.plan.events.len() > 1;
     let events = confirmation
         .plan
@@ -308,7 +432,6 @@ pub(crate) fn confirm_model(confirmation: &Confirmation) -> ConfirmModel {
         .enumerate()
         .map(|(index, (event, choice))| event_row(confirmation, index, event, choice, several))
         .collect();
-    let (_, copies) = confirmation.removable();
     ConfirmModel {
         title: format!("Develop {}", picks(confirmation.plan.count)),
         from: format!("from {}", confirmation.from),
@@ -318,8 +441,16 @@ pub(crate) fn confirm_model(confirmation: &Confirmation) -> ConfirmModel {
             "Into the catalog folder".to_owned()
         },
         events,
-        notes: notes(confirmation),
-        copies: (copies > 0).then_some(confirmation.use_copies),
+        notes: notes(confirmation, home),
+        copies: confirmation.has_copies().then_some(confirmation.use_copies),
+        leave: confirmation
+            .offers_leaving()
+            .then_some(confirmation.leave_on_card),
+        footer: if confirmation.copies_to_originals() {
+            "The card or camera is untouched."
+        } else {
+            "The files stay where they are."
+        },
         refusal: confirmation.refusal(),
     }
 }
@@ -625,14 +756,19 @@ pub(crate) fn developed_photos(report: &DevelopReport) -> Vec<StripPhoto> {
         {
             continue;
         }
-        let file = developed.used.as_ref().unwrap_or(&developed.path);
+        // A copy used in its place names it; otherwise the pick does, on disk or on a device.
+        let name = match developed.used.as_ref().and_then(|used| used.file_name()) {
+            Some(name) => name.to_string_lossy().into_owned(),
+            None => developed
+                .path
+                .file_name()
+                .map(|name| name.into_owned())
+                .unwrap_or_default(),
+        };
         photos.push(StripPhoto {
             asset_id: developed.asset_id.clone(),
             kind: None,
-            name: file
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+            name,
         });
     }
     photos
@@ -646,7 +782,7 @@ pub(crate) fn developed_sentence(report: &DevelopReport) -> String {
         let name = failure
             .path
             .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
+            .map(|name| name.into_owned())
             .unwrap_or_default();
         format!("{name}: {}", failure.message)
     });

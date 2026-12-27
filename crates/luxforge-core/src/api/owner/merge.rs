@@ -515,8 +515,11 @@ fn inputs(
             Item::File(id) => {
                 let record = crate::index::database::file(index, id)?
                     .ok_or_else(|| Error::validation(format!("unknown file {}", id.0)))?;
-                let photograph = photograph_at(catalog, &record.path)?;
-                (record.path, Some(id), photograph)
+                // A file on a connected device is merged from its copy on disk, never from the
+                // device: refused here, before anything is opened.
+                let path = record.path.on_disk()?.to_path_buf();
+                let photograph = photograph_at(catalog, &path)?;
+                (path, Some(id), photograph)
             }
             Item::Asset(id) => {
                 let photograph = photograph_by(catalog, "id", &id.to_string())?
@@ -875,7 +878,7 @@ fn proposal(owner: &Owner, inputs: &[Named], reference: Option<usize>) -> Result
     let files: Vec<crate::library::targets::NamedFile> = inputs
         .iter()
         .map(|input| crate::library::targets::NamedFile {
-            path: input.path.clone(),
+            path: crate::catalog_types::FileLocation::Disk(input.path.clone()),
             file_id: input.file_id,
             signature: input.signature,
             volume_id: input.volume_id.clone(),
@@ -883,7 +886,8 @@ fn proposal(owner: &Owner, inputs: &[Named], reference: Option<usize>) -> Result
         .collect();
     let mut volumes = HashMap::new();
     let index = owner.service.index()?;
-    let plan = develop::plan(catalog, index.connection(), files, &mut volumes)?;
+    // A merge's inputs are on disk, so no device is asked after.
+    let plan = develop::plan(catalog, index.connection(), files, &mut volumes, &[])?;
     drop(index);
     let at = reference
         .filter(|&at| at < inputs.len())

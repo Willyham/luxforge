@@ -33,6 +33,9 @@ pub(crate) enum DevelopMessage {
     },
     /// Whether a card's picks use their copies in indexed folders.
     Copies(bool),
+    /// Whether a card's picks that use no copy are left on it rather than copied to the originals
+    /// folder.
+    Leave(bool),
     /// Develop, or Return: send `pick.develop` as the confirmation stands.
     Confirm,
     /// Cancel, or Escape: close the confirmation, changing nothing.

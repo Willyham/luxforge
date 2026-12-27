@@ -401,8 +401,9 @@ fn title_bar<'a>(
 
 // -- Sources panel ---------------------------------------------------------------------------------
 
-/// Cards when one is mounted, On disk and Catalog, a rule between each, scrolling above a rule,
-/// and the Performance section pinned under it, as in Develop.
+/// Cameras and cards when a device is connected or a card mounted, On disk and Catalog, a rule
+/// between each, scrolling above a rule, and the Performance section pinned under it, as in
+/// Develop.
 fn sources<'a>(
     model: &'a SourcesModel,
     catalog: &'a crate::state::select_catalog::CatalogSources,
@@ -410,9 +411,12 @@ fn sources<'a>(
     can_interact: bool,
 ) -> Element<'a, Message> {
     let mut content = Column::new();
-    if !model.cards.is_empty() {
+    if !model.devices.is_empty() || !model.cards.is_empty() {
         content = content
-            .push(section("Cards", &model.cards))
+            .push(section(
+                "Cameras and cards",
+                model.devices.iter().chain(&model.cards),
+            ))
             .push(source_rule());
     }
     let content = content
@@ -482,7 +486,7 @@ fn on_disk(model: &SourcesModel) -> Element<'_, Message> {
     column.into()
 }
 
-fn section<'a>(label: &str, rows: &'a [SourceRow]) -> Element<'a, Message> {
+fn section<'a>(label: &str, rows: impl Iterator<Item = &'a SourceRow>) -> Element<'a, Message> {
     let heading = source_heading(
         &SourceHeadingModel {
             label: label.into(),
@@ -492,13 +496,34 @@ fn section<'a>(label: &str, rows: &'a [SourceRow]) -> Element<'a, Message> {
         None::<Message>,
         None,
     );
-    Column::with_children(std::iter::once(heading).chain(rows.iter().map(source)))
+    Column::with_children(std::iter::once(heading).chain(rows.map(source)))
         .spacing(theme::SOURCE_LIST_SPACING)
         .width(Length::Fill)
         .into()
 }
 
+/// A source row, with its note under it when it has one: a sentence in the caption ink, wrapped
+/// to the panel, starting under the row's name.
 pub(crate) fn source(model: &SourceRow) -> Element<'_, Message> {
+    let drawn = source_line(model);
+    let Some(note) = &model.note else {
+        return drawn;
+    };
+    let inset = theme::SOURCE_ROW_PADDING + theme::SOURCE_ICON_WIDTH + theme::SOURCE_ROW_SPACING;
+    column![
+        drawn,
+        container(caption(note.clone())).padding(
+            Padding::default()
+                .left(inset)
+                .right(theme::SOURCE_ROW_PADDING)
+                .bottom(theme::SOURCE_LIST_SPACING)
+        ),
+    ]
+    .width(Length::Fill)
+    .into()
+}
+
+fn source_line(model: &SourceRow) -> Element<'_, Message> {
     let row = SourceRowModel {
         icon: match model.icon {
             SourceIcon::AllPhotographs => Icon::Photos,
@@ -609,7 +634,7 @@ fn forget_sheet(model: &ForgetSheet) -> Element<'_, Message> {
     .into()
 }
 
-/// A connected card's notice: what its listing found, with Not now and Browse.
+/// A connected card's or device's notice: what its listing found, with Not now and Browse.
 fn card_notice(model: &CardNotice) -> Element<'_, Message> {
     notice_card(
         &NoticeCardModel {

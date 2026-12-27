@@ -17,7 +17,7 @@ use crate::{
     AssetId, EditorService, Error, SourceTag,
     catalog_types::{
         AssetRowId, CameraBody, CatalogFolderId, CollectionId, Dimensions, ExifOrientation,
-        Exposure, FileAvailability, FileId, Moment, MomentRef, PreviewState, RowItem,
+        Exposure, FileAvailability, FileId, FileLocation, Moment, MomentRef, PreviewState, RowItem,
         StackInputKey, ViewItem, ViewRow,
     },
 };
@@ -104,6 +104,8 @@ struct FileFacts {
     lens: Option<String>,
     exposure: Exposure,
     folder: String,
+    len: u64,
+    instant_ms: Option<i64>,
 }
 
 fn camera_label(row: &Row<'_>, first: usize) -> Result<Option<String>, Error> {
@@ -140,7 +142,7 @@ fn file_rows(
     let mut statement = connection.prepare_cached(
         "SELECT id, path, name, kind, width, height, orientation, local_text, latitude, longitude,
              altitude_m, make, model, lens, exposure_time_s, f_number, iso, exposure_bias_ev,
-             focal_mm, focal_35mm_mm, folder
+             focal_mm, focal_35mm_mm, folder, byte_len, capture_ms
          FROM files WHERE id IN (SELECT value FROM json_each(?1))",
     )?;
     let raw: Vec<i64> = ids.iter().map(|file| file.0).collect();
@@ -163,6 +165,8 @@ fn file_rows(
             lens: row.get(13)?,
             exposure: exposure(row, 14)?,
             folder: row.get(20)?,
+            len: row.get::<_, i64>(21)?.max(0) as u64,
+            instant_ms: row.get(22)?,
         };
         found.insert(row.get(0)?, facts);
     }
@@ -189,9 +193,22 @@ fn file_rows(
         )?
         .query_map([&paths], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    // A card's file whose copy is a photograph is that photograph's too (`copied.rs`).
+    let removable = super::copied::Removable::read(&service.connection)?;
+    let copies = super::copied::Copies::of(
+        &service.connection,
+        found
+            .values()
+            .filter(|facts| !developed.contains_key(&facts.path) && removable.holds(&facts.path))
+            .map(|facts| (facts.name.as_str(), facts.len, facts.instant_ms)),
+    )?;
     let mut answer = Vec::with_capacity(ids.len());
     for (&(position, file), preview) in window.iter().zip(previews) {
         let facts = found.remove(&file.0).ok_or_else(|| gone(position))?;
+        let copied = removable
+            .holds(&facts.path)
+            .then(|| copies.photograph(&facts.name, facts.len, facts.instant_ms))
+            .flatten();
         let availability = if offline.iter().any(|root| within(&facts.folder, root)) {
             FileAvailability::Offline
         } else {
@@ -203,9 +220,11 @@ fn file_rows(
             picked: picked.contains(&facts.path),
             developed_as: developed
                 .get(&facts.path)
-                .map(|id| AssetId::parse(id.as_str()))
+                .map(String::as_str)
+                .or(copied)
+                .map(AssetId::parse)
                 .transpose()?,
-            path: facts.path.into(),
+            path: FileLocation::stored(&facts.path),
             file_name: facts.name,
             kind: facts.kind,
             dimensions: facts.dimensions,
@@ -265,7 +284,7 @@ fn photo_rows(
             item: RowItem::Photo {
                 asset_id: asset_id.clone(),
             },
-            path: row.get::<_, String>(2)?.into(),
+            path: FileLocation::Disk(row.get::<_, String>(2)?.into()),
             file_name: row.get(3)?,
             kind: SourceTag::parse(&kind)
                 .ok_or_else(|| Error::incompatible(format!("photograph: unknown kind {kind}")))?,
@@ -365,7 +384,7 @@ fn input_rows(
                 ordinal: key.ordinal(),
                 file_id: found.file_id,
             },
-            path,
+            path: FileLocation::Disk(path),
             file_name,
             kind,
             dimensions: None,

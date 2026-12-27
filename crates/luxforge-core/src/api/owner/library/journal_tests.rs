@@ -92,8 +92,8 @@ impl Fixture {
             .iter()
             .enumerate()
             .map(|(index, path)| FileRecord {
-                path: path.clone(),
-                folder: photos.clone(),
+                path: path.clone().into(),
+                folder: photos.clone().into(),
                 name: path.file_name().unwrap().to_string_lossy().into(),
                 volume_id: volume.clone(),
                 signature: FileSignature {

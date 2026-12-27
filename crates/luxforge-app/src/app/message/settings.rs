@@ -37,6 +37,8 @@ pub(crate) enum SettingsMessage {
     /// The Catalog row's folder dialog answered: the folder chosen, or `None` when it was
     /// cancelled.
     CatalogFolder(Option<std::path::PathBuf>),
+    /// The originals folder's dialog answered with a folder, or was cancelled.
+    OriginalsFolder(Option<std::path::PathBuf>),
     /// Change a flag to `value`, or reset it to its default for `None`, through `flags.set`.
     Set {
         flag: String,

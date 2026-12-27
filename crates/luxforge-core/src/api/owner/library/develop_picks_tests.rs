@@ -10,7 +10,7 @@
 use super::super::{Owner, OwnerMessage, catalog::CatalogMessage};
 use super::{Hold, LibraryMessage};
 use crate::{
-    EditorService, ModuleRegistry,
+    EditorService, HostConfig, ModuleRegistry,
     api::{ApiFailure, ApiRequest, ApiResponse, ClientId, OwnerHandle},
     catalog_types::{
         CaptureTime, CatalogFolder, CatalogFolderId, EventSpan, FileRecord, IndexedFolder, Volume,
@@ -51,19 +51,41 @@ struct Harness {
     owner: OwnerHandle,
     join: Option<JoinHandle<()>>,
     client: ClientId,
+    host: HostConfig,
 }
 
 impl Harness {
     fn new(name: &str) -> Self {
+        Self::with_host(name, |_| HostConfig::unconfigured())
+    }
+
+    /// An owner whose host is what `host` makes of the scratch directory.
+    fn with_host(name: &str, host: impl FnOnce(&Path) -> HostConfig) -> Self {
         let dir = temp_dir(&format!("develop-{name}")).canonicalize().unwrap();
         let catalog = dir.join("catalog.sqlite");
         drop(EditorService::open(&catalog).unwrap());
-        Self::start(dir, catalog)
+        let host = host(&dir);
+        Self::start(dir, catalog, host)
     }
 
-    fn start(dir: PathBuf, catalog: PathBuf) -> Self {
-        let (owner, join) =
-            OwnerHandle::start_with(&catalog, Arc::new(ModuleRegistry::builtin())).unwrap();
+    /// An owner that copies into `originals` in its scratch directory, with preferences beside it
+    /// and `room` bytes free there.
+    fn copying(name: &str, room: u64) -> Self {
+        Self::with_host(name, |dir| HostConfig {
+            preferences_dir: Some(dir.join("config")),
+            originals_default: Some(dir.join("originals")),
+            free_space: Arc::new(move |_| Ok(room)),
+            ..HostConfig::unconfigured()
+        })
+    }
+
+    fn start(dir: PathBuf, catalog: PathBuf, host: HostConfig) -> Self {
+        let (owner, join) = OwnerHandle::start_with_host(
+            &catalog,
+            Arc::new(ModuleRegistry::builtin()),
+            host.clone(),
+        )
+        .unwrap();
         let client = owner.register();
         Self {
             dir,
@@ -71,6 +93,7 @@ impl Harness {
             owner,
             join: Some(join),
             client,
+            host,
         }
     }
 
@@ -85,7 +108,7 @@ impl Harness {
     fn restart(mut self) -> Self {
         self.stop();
         let (dir, catalog) = (std::mem::take(&mut self.dir), self.catalog.clone());
-        Self::start(dir, catalog)
+        Self::start(dir, catalog, self.host.clone())
     }
 
     fn send(&self, method: &str, params: Value) -> ApiResponse {
@@ -424,8 +447,8 @@ fn develop_picks_plan_groups_by_event_and_proposes_folders() {
         &Shot::at("2026:10:01 10:00:00"),
     );
     let mut gone_record = record(&was, &gone_volume.id);
-    gone_record.path = gone.clone();
-    gone_record.folder = gone.parent().unwrap().to_path_buf();
+    gone_record.path = gone.clone().into();
+    gone_record.folder = gone.parent().unwrap().into();
     gone_record.name = "gone.jpg".into();
 
     harness.index_paths(&[&before_picks, &k1, &k2, &k3, &z1, &copy]);
@@ -511,7 +534,17 @@ fn develop_picks_plan_groups_by_event_and_proposes_folders() {
     );
     assert_eq!(
         events[2]["removable"],
-        json!([{"volume_id": card.id, "label": "NIKON Z 8", "count": 2, "with_copy": 1}])
+        json!([{
+            "volume_id": card.id,
+            "label": "NIKON Z 8",
+            "kind": "card",
+            "count": 2,
+            "with_copy": 1,
+            "bytes": events[2]["removable"][0]["with_copy_bytes"].as_u64().unwrap() * 2,
+            "with_copy_bytes": events[2]["removable"][0]["with_copy_bytes"],
+            // This host has no originals folder.
+            "copy_to": [],
+        }])
     );
     assert_eq!(
         events[3]["folder"],
@@ -2256,3 +2289,11 @@ fn develop_picks_open_timing() {
     let after: Vec<_> = copies.iter().map(|path| untouched(path)).collect();
     assert_eq!(after, before, "the copies were only read");
 }
+
+/// Copying on Develop, over this harness.
+#[path = "copy_on_develop_tests.rs"]
+mod copy_on_develop_tests;
+
+/// Developing picks from a connected device, over this harness and the scripted device port.
+#[path = "device_develop_tests.rs"]
+mod device_develop_tests;

@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     Error,
-    catalog_types::{LibraryChangeRow, LibraryItem, Pick, Volume, VolumeId},
+    catalog_types::{FileLocation, LibraryChangeRow, LibraryItem, Pick, Volume, VolumeId},
     editor::library_rows::{PICK_COLUMNS, has_volume, read_pick},
     index::volume_of,
 };
@@ -94,14 +94,16 @@ pub(crate) struct PickChange {
 
 /// What picking (`picked`) or clearing `files` sets. Picking needs each file's signature and
 /// volume: the volume a mounted folder is on now, or, for a folder that is not mounted, the
-/// catalog's record of the volume the index names; a file with neither is refused. Clearing needs
-/// only the path.
+/// catalog's record of the volume the index names; a file with neither is refused. A file on a
+/// connected device is on the device's volume, one of `devices` (those connected now) or one the
+/// catalog already records: no file system is asked about it. Clearing needs only the path.
 pub(crate) fn changes(
     connection: &Connection,
     files: Vec<NamedFile>,
     picked: bool,
     request: Request<'_>,
     now_ms: i64,
+    devices: &[Volume],
 ) -> Result<PickChange, Error> {
     if !picked {
         let changes = files
@@ -120,14 +122,22 @@ pub(crate) fn changes(
         let Some(signature) = file.signature else {
             return Err(Error::source_unavailable(format!(
                 "{} cannot be picked: it is not listed and cannot be read",
-                file.path.display()
+                file.path
             )));
         };
-        let folder = file.path.parent().unwrap_or(Path::new("")).to_path_buf();
-        let mounted = folders
-            .entry(folder)
-            .or_insert_with_key(|folder| volume_of(folder, now_ms).ok())
-            .clone();
+        let mounted = match &file.path {
+            FileLocation::Disk(path) => {
+                let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
+                folders
+                    .entry(folder)
+                    .or_insert_with_key(|folder| volume_of(folder, now_ms).ok())
+                    .clone()
+            }
+            FileLocation::Device(locator) => devices
+                .iter()
+                .find(|volume| volume.id == *locator.device())
+                .cloned(),
+        };
         let volume_id = match (mounted, file.volume_id) {
             (Some(volume), _) => {
                 if !volumes.iter().any(|known| known.id == volume.id) {
@@ -139,7 +149,7 @@ pub(crate) fn changes(
             _ => {
                 return Err(Error::source_unavailable(format!(
                     "{} cannot be picked: its volume is not connected",
-                    file.path.display()
+                    file.path
                 )));
             }
         };
@@ -168,10 +178,9 @@ pub(crate) fn label(rows: &[LibraryChangeRow]) -> String {
     let picked = rows.iter().filter(|row| row.after.is_some()).count();
     let cleared = rows.len() - picked;
     let name = |row: &LibraryChangeRow| match &row.item {
-        LibraryItem::Pick { path } => path.file_name().map_or_else(
-            || path.display().to_string(),
-            |name| name.to_string_lossy().into(),
-        ),
+        LibraryItem::Pick { path } => path
+            .file_name()
+            .map_or_else(|| path.to_string(), |name| name.into_owned()),
         other => other.key(),
     };
     match (picked, cleared, rows) {

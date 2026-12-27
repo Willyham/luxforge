@@ -224,6 +224,11 @@ pub(crate) struct Preferences {
     /// The catalog file the desktop opens at its next launch; the default catalog when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) catalog: Option<PathBuf>,
+    /// The folder Develop copies picks from cameras and cards into
+    /// (`docs/design/connected-cameras.md`); the host's default when absent
+    /// ([`crate::HostConfig::originals_default`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) originals_folder: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) workspace: Option<WorkspacePreference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -301,6 +306,7 @@ type GeneralRows<'a> = (
     CanvasBackground,
     u16,
     Option<&'a Path>,
+    Option<&'a Path>,
     (bool, bool, bool),
 );
 
@@ -372,6 +378,7 @@ impl Preferences {
             self.canvas_background(),
             self.interface_size(),
             self.catalog.as_deref(),
+            self.originals_folder.as_deref(),
             (
                 self.update_checks(),
                 self.update_install_automatically(),
@@ -465,6 +472,15 @@ impl Preferences {
             }
             _ => {}
         }
+        match &self.originals_folder {
+            Some(path) if path.as_os_str().is_empty() => {
+                return Err("originals_folder must not be empty".into());
+            }
+            Some(path) if !path.is_absolute() => {
+                return Err("originals_folder must be an absolute path".into());
+            }
+            _ => {}
+        }
         if let Some(last) = &self.export_last {
             last.settings
                 .check()
@@ -521,6 +537,7 @@ pub(crate) struct PreferenceChange {
     pub(crate) canvas_background: Option<Option<CanvasBackground>>,
     pub(crate) interface_size: Option<Option<u16>>,
     pub(crate) catalog: Option<Option<PathBuf>>,
+    pub(crate) originals_folder: Option<Option<PathBuf>>,
     pub(crate) workspace: Option<Option<WorkspacePreference>>,
     pub(crate) brush: Option<Option<BrushPreference>>,
     pub(crate) window: Option<Option<WindowFrame>>,
@@ -560,6 +577,7 @@ impl PreferenceChange {
         put(&mut preferences.canvas_background, self.canvas_background);
         put(&mut preferences.interface_size, self.interface_size);
         put(&mut preferences.catalog, self.catalog);
+        put(&mut preferences.originals_folder, self.originals_folder);
         put(&mut preferences.workspace, self.workspace);
         put(&mut preferences.brush, self.brush);
         put(&mut preferences.window, self.window);
@@ -847,6 +865,7 @@ mod tests {
             canvas_background: Some(Some(CanvasBackground::Grey)),
             interface_size: Some(Some(125)),
             catalog: Some(Some(PathBuf::from("/Volumes/Photos/catalog.sqlite"))),
+            originals_folder: Some(Some(PathBuf::from("/Volumes/Photos/Originals"))),
             workspace: Some(Some(WorkspacePreference {
                 state_panel: false,
                 tools_panel: true,
@@ -1075,6 +1094,7 @@ mod tests {
             canvas_background: Some(None),
             interface_size: Some(None),
             catalog: Some(None),
+            originals_folder: Some(None),
             workspace: Some(None),
             brush: Some(None),
             window: Some(None),

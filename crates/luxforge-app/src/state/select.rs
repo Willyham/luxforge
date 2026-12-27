@@ -15,11 +15,11 @@ use super::{Inputs, status::clients_text};
 use luxforge_core::{
     MutationRequest, SourceTag,
     catalog_types::{
-        BodyKey, BrowseSession, Card, Cards, CatalogCounts, DiskFolders, Exposure, Facet, Facets,
-        FileAvailability, FileId, Grouping, IndexFolders, IndexSource, LibraryChange, LibraryItem,
-        LocalDay, MergeKind, Moment, MomentEvidence, MomentKind, Month, PreviewState, RowItem,
-        SortKey, StackExpansion, StackGroup, Targets, ViewQuery, ViewRow, ViewSource, ViewSummary,
-        VolumeId, Volumes,
+        BodyKey, BrowseSession, Card, Cards, CatalogCounts, ConnectedKind, DeviceEntry, DeviceList,
+        DeviceState, DiskFolders, Exposure, Facet, Facets, FileAvailability, FileId, Grouping,
+        IndexFolders, IndexSource, LibraryChange, LibraryItem, LocalDay, MergeKind, Moment,
+        MomentEvidence, MomentKind, Month, PreviewState, RowItem, SortKey, StackExpansion,
+        StackGroup, Targets, ViewQuery, ViewRow, ViewSource, ViewSummary, VolumeId, Volumes,
     },
 };
 use serde_json::{Value, json};
@@ -189,8 +189,18 @@ pub(crate) struct SelectState {
     /// The cards `card.list` answered last, by volume, once it has answered: a card not among them
     /// in a later answer was connected meanwhile.
     pub(crate) seen_cards: Option<BTreeSet<VolumeId>>,
-    /// The card connected while Luxforge ran that the notice offers, by volume, until it is
-    /// browsed, dismissed or taken out.
+    /// The connected cameras and phones, as `device.list` last answered, read with the cards
+    /// while the `sources.devices` flag is on; `None` while it is off, when no device is asked for.
+    pub(crate) devices: Option<DeviceList>,
+    /// The devices `device.list` answered last that could be browsed (connected and unlocked), by
+    /// volume, once it has answered: one not among them in a later answer was connected or
+    /// unlocked meanwhile.
+    pub(crate) seen_devices: Option<BTreeSet<VolumeId>>,
+    /// The names of the devices `device.list` has answered, by volume, which a view of one that
+    /// has left is still titled by. Bounded by the devices connected while Luxforge ran.
+    pub(crate) device_names: BTreeMap<VolumeId, String>,
+    /// The card or device connected while Luxforge ran that the notice offers, by volume, until
+    /// it is browsed, dismissed or taken out.
     pub(crate) card_notice: Option<VolumeId>,
     /// What the last `P` that met a photograph already in the catalog says over the grid, with the
     /// number its timer clears it by, until [`PICK_TOAST_DURATION`] has passed.
@@ -233,6 +243,9 @@ impl Default for SelectState {
             indexed_menu: None,
             forget: None,
             seen_cards: None,
+            devices: None,
+            seen_devices: None,
+            device_names: BTreeMap::new(),
             card_notice: None,
             pick_toast: None,
             pick_toasts: 0,
@@ -260,15 +273,73 @@ impl SelectState {
         {
             self.card_notice = Some(new.volume.id.clone());
         }
-        if self
-            .card_notice
-            .as_ref()
-            .is_some_and(|volume| !now.contains(volume))
-        {
-            self.card_notice = None;
-        }
         self.seen_cards = Some(now);
         self.cards = Some(cards);
+        self.drop_stale_notice();
+    }
+
+    /// Take in a `device.list` answer, or none while connected devices are off: a device that can
+    /// be browsed and could not in the previous answer was connected or unlocked while Luxforge
+    /// ran, and the notice offers it; one that left or locked takes its notice with it. The first
+    /// answer offers nothing, since those devices were there before.
+    pub(crate) fn take_devices(&mut self, devices: Option<DeviceList>) {
+        let Some(devices) = devices else {
+            self.devices = None;
+            self.seen_devices = None;
+            self.drop_stale_notice();
+            return;
+        };
+        let browsable = |entry: &&DeviceEntry| entry.state != DeviceState::Locked;
+        let now: BTreeSet<VolumeId> = devices
+            .devices
+            .iter()
+            .filter(browsable)
+            .map(|entry| entry.device.id.clone())
+            .collect();
+        if let Some(seen) = &self.seen_devices
+            && let Some(new) = devices
+                .devices
+                .iter()
+                .rev()
+                .filter(browsable)
+                .find(|entry| !seen.contains(&entry.device.id))
+        {
+            self.card_notice = Some(new.device.id.clone());
+        }
+        for entry in &devices.devices {
+            self.device_names
+                .insert(entry.device.id.clone(), entry.device.name.clone());
+        }
+        self.seen_devices = Some(now);
+        self.devices = Some(devices);
+        self.drop_stale_notice();
+    }
+
+    /// A notice goes with its card or device: one neither mounted nor browsable is not offered.
+    fn drop_stale_notice(&mut self) {
+        let Some(volume) = &self.card_notice else {
+            return;
+        };
+        let card = self
+            .seen_cards
+            .as_ref()
+            .is_some_and(|cards| cards.contains(volume));
+        let device = self
+            .seen_devices
+            .as_ref()
+            .is_some_and(|devices| devices.contains(volume));
+        if !card && !device {
+            self.card_notice = None;
+        }
+    }
+
+    /// The connected device `id`, as `device.list` last answered it.
+    pub(crate) fn device(&self, id: &VolumeId) -> Option<&DeviceEntry> {
+        self.devices
+            .as_ref()?
+            .devices
+            .iter()
+            .find(|entry| &entry.device.id == id)
     }
 
     /// The view lists developed photographs, which the catalog's larger cells draw.
@@ -710,12 +781,13 @@ pub(crate) fn refusal_text(
     }
     let count = data.get("count").and_then(Value::as_u64).unwrap_or(1);
     let name = match &first {
-        LibraryItem::Pick { path } | LibraryItem::IndexedFolder { path } => {
-            path.file_name().map_or_else(
-                || path.display().to_string(),
-                |name| name.to_string_lossy().into_owned(),
-            )
-        }
+        LibraryItem::Pick { path } => path
+            .file_name()
+            .map_or_else(|| path.to_string(), |name| name.into_owned()),
+        LibraryItem::IndexedFolder { path } => path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        ),
         LibraryItem::CatalogFolder { .. } => "a catalog folder".to_owned(),
         LibraryItem::Collection { .. } => "a collection".to_owned(),
         LibraryItem::MergeStack { merge_id } => {
@@ -1568,6 +1640,8 @@ pub(crate) enum ReadSource {
     Folder(PathBuf),
     /// A mounted camera card, by its volume, with the name its row shows.
     Card { volume_id: VolumeId, name: String },
+    /// A connected camera or phone, by its volume, as the device names itself.
+    Device { device_id: VolumeId, name: String },
 }
 
 impl ReadSource {
@@ -1577,6 +1651,34 @@ impl ReadSource {
             Self::Folder(path) => IndexSource::Folder { path: path.clone() },
             Self::Card { volume_id, .. } => IndexSource::Card {
                 volume_id: volume_id.clone(),
+            },
+            Self::Device { device_id, .. } => IndexSource::Device {
+                device_id: device_id.clone(),
+            },
+        }
+    }
+
+    /// The card or device it reads, which its notice is answered by.
+    pub(crate) fn volume(&self) -> Option<&VolumeId> {
+        match self {
+            Self::Folder(_) => None,
+            Self::Card { volume_id, .. } => Some(volume_id),
+            Self::Device { device_id, .. } => Some(device_id),
+        }
+    }
+
+    /// The view of it, once it has been read: `listed` is the folder as the index listed it.
+    pub(crate) fn view(&self, listed: Option<PathBuf>) -> ViewSource {
+        match self {
+            Self::Folder(chosen) => ViewSource::Folder {
+                path: listed.unwrap_or_else(|| chosen.clone()),
+                subfolders: true,
+            },
+            Self::Card { volume_id, .. } => ViewSource::Card {
+                volume_id: volume_id.clone(),
+            },
+            Self::Device { device_id, .. } => ViewSource::Device {
+                device_id: device_id.clone(),
             },
         }
     }
@@ -1591,6 +1693,7 @@ impl ReadSource {
         match self {
             Self::Folder(path) => shown_path(path, home),
             Self::Card { name, .. } => format!("the {name} card"),
+            Self::Device { name, .. } => name.clone(),
         }
     }
 
@@ -1601,7 +1704,7 @@ impl ReadSource {
                 || path.display().to_string(),
                 |name| name.to_string_lossy().into_owned(),
             ),
-            Self::Card { name, .. } => name.clone(),
+            Self::Card { name, .. } | Self::Device { name, .. } => name.clone(),
         }
     }
 }
@@ -1651,6 +1754,8 @@ pub(crate) struct SourceRow {
     pub(crate) context: Option<SourcePress>,
     /// Its menu, while open.
     pub(crate) menu: Option<Vec<RowChoice>>,
+    /// A sentence under the row, in tertiary ink: what a locked phone asks for.
+    pub(crate) note: Option<String>,
 }
 
 impl SourceRow {
@@ -1669,13 +1774,17 @@ impl SourceRow {
             press,
             context: None,
             menu: None,
+            note: None,
         }
     }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct SourcesModel {
-    /// The mounted camera cards; the section is drawn only when there is one.
+    /// The connected cameras and phones, first under Cameras and cards; none while connected
+    /// devices are off or unsupported.
+    pub(crate) devices: Vec<SourceRow>,
+    /// The mounted camera cards; Cameras and cards is drawn only when it has a device or a card.
     pub(crate) cards: Vec<SourceRow>,
     /// On disk is open: its rows are drawn under its heading.
     pub(crate) on_disk_open: bool,
@@ -1962,6 +2071,23 @@ pub(crate) fn title(state: &SelectState) -> SelectTitle {
             parts.extend(count.map(photographs));
             "Card".to_owned()
         }
+        // A camera or phone by its own name, with what it holds that the view does not show; one
+        // that is not connected, or is locked, is viewed from the index and said to be offline.
+        ViewSource::Device { device_id } => {
+            parts.extend(count.map(photographs));
+            match state
+                .device(device_id)
+                .filter(|entry| entry.state != DeviceState::Locked)
+            {
+                Some(entry) => parts.extend(entry.hidden.map(|hidden| not_shown(hidden.count))),
+                None => parts.push("offline".to_owned()),
+            }
+            state
+                .device_names
+                .get(device_id)
+                .cloned()
+                .unwrap_or_else(|| "Camera".to_owned())
+        }
         other => {
             parts.extend(count.map(|count| {
                 if count == 1 {
@@ -1996,6 +2122,7 @@ fn catalog_name(source: &ViewSource) -> &'static str {
         ViewSource::Event { .. } => "Event",
         ViewSource::Folder { .. } => "Folder",
         ViewSource::Card { .. } => "Card",
+        ViewSource::Device { .. } => "Camera",
     }
 }
 
@@ -2004,6 +2131,7 @@ pub(crate) fn sources(state: &SelectState) -> SourcesModel {
     let is = |source: &ViewSource| selected == Some(source);
     let catalog = catalog_rows(state, &is);
     SourcesModel {
+        devices: device_rows(state, &is),
         cards: card_rows(state, &is),
         on_disk_open: state.on_disk_open,
         on_disk: disk_rows(state, selected),
@@ -2088,6 +2216,23 @@ fn forget_sheet(state: &SelectState) -> Option<ForgetSheet> {
 /// has been listed.
 fn card_notice(state: &SelectState) -> Option<CardNotice> {
     let volume = state.card_notice.as_ref()?;
+    // A camera or phone is named as it names itself.
+    if let Some(entry) = state.device(volume) {
+        let found = match entry.files {
+            Some(files) if entry.state != DeviceState::Listing => {
+                format!("{}. ", photographs(files))
+            }
+            _ => "Not read yet. ".to_owned(),
+        };
+        return Some(CardNotice {
+            title: format!("{} connected", entry.device.name),
+            body: format!("{found}Nothing is copied or changed."),
+            browse: ReadSource::Device {
+                device_id: entry.device.id.clone(),
+                name: entry.device.name.clone(),
+            },
+        });
+    }
     let card: &Card = state
         .cards
         .as_ref()?
@@ -2111,6 +2256,78 @@ fn card_notice(state: &SelectState) -> Option<CardNotice> {
             name: card.volume.label.clone(),
         },
     })
+}
+
+/// "12 items not shown": what a device holds that Luxforge does not read, or that is hidden.
+fn not_shown(count: u32) -> String {
+    if count == 1 {
+        "1 item not shown".to_owned()
+    } else {
+        format!("{} items not shown", thousands(count))
+    }
+}
+
+/// What a locked device's row asks for: "Unlock the iPhone and trust this Mac". A device named
+/// only by its product is "the iPhone"; one with a name of its own is called by it.
+fn unlock_note(entry: &DeviceEntry) -> String {
+    let name = &entry.device.name;
+    let device = match entry.device.kind {
+        ConnectedKind::Phone if matches!(name.as_str(), "iPhone" | "iPad") => {
+            format!("the {name}")
+        }
+        _ => name.clone(),
+    };
+    let computer = if cfg!(target_os = "macos") {
+        "Mac"
+    } else {
+        "computer"
+    };
+    format!("Unlock {device} and trust this {computer}")
+}
+
+/// Cameras and cards' devices: each connected camera or phone as it names itself, with how many
+/// photographs its last listing found. Pressing one reads it and views it, as a card's row does.
+/// A locked one says what it waits for and does nothing; one being listed, one that reads whole
+/// files only, and one whose last listing failed say so beside the name.
+fn device_rows(state: &SelectState, is: &impl Fn(&ViewSource) -> bool) -> Vec<SourceRow> {
+    let Some(devices) = state.devices.as_ref().filter(|devices| devices.supported) else {
+        return Vec::new();
+    };
+    devices
+        .devices
+        .iter()
+        .map(|entry| {
+            let locked = entry.state == DeviceState::Locked;
+            let secondary = match entry.state {
+                DeviceState::Locked => None,
+                DeviceState::Listing => Some("listing\u{2026}".to_owned()),
+                DeviceState::Unavailable => Some("unavailable".to_owned()),
+                DeviceState::Ready => (!entry.part_reads).then(|| "reading whole files".to_owned()),
+            };
+            SourceRow {
+                secondary,
+                count: entry
+                    .files
+                    .filter(|_| !locked)
+                    .map_or(Count::None, |files| Count::Total(thousands(files))),
+                dimmed: locked || entry.state == DeviceState::Unavailable,
+                selected: is(&ViewSource::Device {
+                    device_id: entry.device.id.clone(),
+                }),
+                note: locked.then(|| unlock_note(entry)),
+                ..SourceRow::plain(
+                    SourceIcon::Drive,
+                    entry.device.name.clone(),
+                    (!locked).then(|| {
+                        SourcePress::Read(ReadSource::Device {
+                            device_id: entry.device.id.clone(),
+                            name: entry.device.name.clone(),
+                        })
+                    }),
+                )
+            }
+        })
+        .collect()
 }
 
 /// Cards: each mounted card by its volume's name, with the first camera its files were read from
@@ -2595,7 +2812,8 @@ pub(crate) fn item_info(
     push(
         "Folder",
         row.path
-            .parent()
+            .disk()
+            .and_then(Path::parent)
             .map(|folder| shown_path(folder, home))
             .filter(|folder| !folder.is_empty()),
     );
@@ -2605,7 +2823,7 @@ pub(crate) fn item_info(
         Some(
             row.copies
                 .iter()
-                .filter_map(|copy| copy.path.parent())
+                .filter_map(|copy| copy.path.disk().and_then(Path::parent))
                 .map(|folder| shown_path(folder, home))
                 .collect::<Vec<_>>()
                 .join(", "),

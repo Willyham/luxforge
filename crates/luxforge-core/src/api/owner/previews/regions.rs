@@ -24,7 +24,10 @@ use crate::{
     AssetId, Error, JobId, JobStatus,
     activity::ActivitySpec,
     api::{owner::Call, transport::MAX_CLIENTS},
-    catalog_types::{JobStarted, PreviewItem, api::PreviewRegion, jobs::PREVIEW_REGION},
+    catalog_types::{
+        FileLocation, JobStarted, PreviewItem, api::PreviewRegion, jobs::PREVIEW_REGION,
+    },
+    device_reads::DeviceReads,
     jobs::{CANCELLED, CatalogOpened, JobControl, JobKind, Jobs, Output},
     previews::{
         RegionDone, RegionPost, RegionSource, RegionWork, RegionWorker, answer_path, region,
@@ -62,6 +65,9 @@ pub(super) struct Regions {
     answers: HashMap<ClientId, PathBuf>,
     /// Numbers the answers, so a new answer never overwrites a path a client may be reading.
     sequence: u64,
+    /// The connected devices' read queues, once a region of a device file was planned: a cancel
+    /// wakes whoever waits on them.
+    devices: Option<Arc<DeviceReads>>,
     #[cfg(test)]
     hold: Option<Arc<luxforge_testbase::Gate>>,
 }
@@ -105,6 +111,9 @@ impl Regions {
             jobs.cancel(&job_id, reason);
             finish_cancelled(jobs, &job_id);
             region::wake_development_waiters();
+            if let Some(devices) = &self.devices {
+                devices.wake();
+            }
         }
     }
 
@@ -142,6 +151,9 @@ impl Regions {
     pub(super) fn shutdown(self) {
         if let Some(running) = &self.running {
             running.control.cancel("the catalog owner stopped");
+        }
+        if let Some(devices) = &self.devices {
+            devices.wake();
         }
         drop(self.worker);
         for path in self.answers.values() {
@@ -220,21 +232,40 @@ pub(in crate::api) fn preview_region(
 
 /// Where `item`'s region comes from, from SQL alone: a file's index row, or a developed
 /// photograph's original as the catalog records it, with the photograph's asset.
-fn plan(owner: &Owner, item: &PreviewItem) -> Result<(RegionSource, Option<AssetId>), Error> {
+fn plan(owner: &mut Owner, item: &PreviewItem) -> Result<(RegionSource, Option<AssetId>), Error> {
     match item {
         PreviewItem::File { file_id } => {
-            let index = owner.service.index()?;
-            let record = crate::index::file(index.connection(), *file_id)?.ok_or_else(|| {
-                Error::validation(format!("the index holds no file {}", file_id.0))
-            })?;
-            Ok((
-                RegionSource::File {
-                    path: record.path,
+            let record = {
+                let index = owner.service.index()?;
+                crate::index::file(index.connection(), *file_id)?.ok_or_else(|| {
+                    Error::validation(format!("the index holds no file {}", file_id.0))
+                })?
+            };
+            let source = match &record.path {
+                FileLocation::Disk(path) => RegionSource::File {
+                    path: path.clone(),
                     kind: record.kind,
                     signature: record.signature,
                 },
-                None,
-            ))
+                // A device file has no path: the worker reads it through its device's queue,
+                // and nothing is given its locator to open.
+                FileLocation::Device(locator) => {
+                    let reads = crate::api::owner::files::device_reads(owner).ok_or_else(|| {
+                        Error::source_unavailable(format!(
+                            "{} is on a connected device, and connected devices are off",
+                            record.name
+                        ))
+                    })?;
+                    owner.catalog.previews.regions.devices = Some(reads.clone());
+                    RegionSource::Device {
+                        locator: locator.clone(),
+                        kind: record.kind,
+                        signature: record.signature,
+                        reads,
+                    }
+                }
+            };
+            Ok((source, None))
         }
         PreviewItem::Photo { asset_id, entry_id } => {
             let asset = owner.service.photo_original(asset_id, entry_id.as_ref())?;
@@ -249,6 +280,12 @@ fn plan(owner: &Owner, item: &PreviewItem) -> Result<(RegionSource, Option<Asset
             ))
         }
     }
+}
+
+/// A path's file name, for the activity board.
+fn file_name(path: &Path) -> Option<String> {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
 }
 
 /// Start the region worker on the first region.
@@ -279,13 +316,11 @@ fn dispatch(owner: &mut Owner) {
     let Some((client, work)) = regions.waiting.pop_front() else {
         return;
     };
-    let (path, asset_id) = match &work.source {
-        RegionSource::File { path, .. } => (path, None),
-        RegionSource::Original(asset) => (&asset.locator, Some(asset.id.clone())),
+    let (detail, asset_id) = match &work.source {
+        RegionSource::File { path, .. } => (file_name(path), None),
+        RegionSource::Device { locator, .. } => (Some(locator.name().to_owned()), None),
+        RegionSource::Original(asset) => (file_name(&asset.locator), Some(asset.id.clone())),
     };
-    let detail = path
-        .file_name()
-        .map(|name| name.to_string_lossy().into_owned());
     owner.jobs.start(&work.job_id);
     work.control.begin_activity(lane.board.begin(ActivitySpec {
         kind: PREVIEW_REGION.activity,

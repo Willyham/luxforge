@@ -509,6 +509,7 @@ fn usage_generic_preference_writes_and_resets_keep_the_record() {
             canvas_background: Some(None),
             interface_size: Some(None),
             catalog: Some(None),
+            originals_folder: Some(None),
             workspace: Some(None),
             brush: Some(None),
             window: Some(None),

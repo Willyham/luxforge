@@ -26,7 +26,9 @@
 use crate::{
     EditorService, Error, ErrorKind, SourceKind,
     atomic_file::file_error,
-    catalog_types::{Dimensions, ExifOrientation, HeaderMetadata, PlaceNames, Volume},
+    catalog_types::{
+        CaptureTime, Dimensions, ExifOrientation, HeaderMetadata, LocalDay, PlaceNames, Volume,
+    },
     editor::{
         RawInterpretation, ReadContent, SourceSignature, source_signature,
         source_signature_for_handle,
@@ -106,6 +108,46 @@ pub(crate) fn read_with(
     control: &JobControl,
     pause: &dyn Fn(Phase),
 ) -> Result<ReadFile, Error> {
+    read_moved(path, keep, profiles, control, pause, None)
+}
+
+/// A file's bytes as its one read gave them, before they are interpreted.
+pub(crate) struct ReadBytes<'a> {
+    /// Its canonical path.
+    pub path: &'a Path,
+    pub bytes: &'a [u8],
+    /// Their SHA-256, as 64 lowercase hex digits.
+    pub fingerprint: &'a str,
+    /// The camera-local day its header says it was captured on.
+    pub day: Option<LocalDay>,
+}
+
+/// Puts a read file's bytes somewhere and answers where ([`read_copying`]).
+pub(crate) type CopyRead<'a> = &'a dyn Fn(&ReadBytes<'_>) -> Result<PathBuf, Error>;
+
+/// [`read`] of a file whose photograph is to be made of a copy of it
+/// (`docs/design/connected-cameras.md`): once the file is read and hashed, and before it is
+/// interpreted, `copy` puts its bytes somewhere and answers where; the file read is then that
+/// copy, with its path, signature and volume, and everything else from the bytes both hold. So
+/// the source is read once and its fingerprint is the copy's.
+pub(crate) fn read_copying(
+    path: &Path,
+    keep: bool,
+    control: &JobControl,
+    pause: &dyn Fn(Phase),
+    copy: CopyRead<'_>,
+) -> Result<ReadFile, Error> {
+    read_moved(path, keep, JpegProfiles::Srgb, control, pause, Some(copy))
+}
+
+fn read_moved(
+    path: &Path,
+    keep: bool,
+    profiles: JpegProfiles,
+    control: &JobControl,
+    pause: &dyn Fn(Phase),
+    copy: Option<CopyRead<'_>>,
+) -> Result<ReadFile, Error> {
     let cancelled = |error: Error| {
         if control.is_cancelled() {
             control.cancelled_error()
@@ -117,6 +159,18 @@ pub(crate) fn read_with(
     let header = read_header(&mut Cursor::new(&bytes[..]), bytes.len() as u64)
         .map(|read| read.header.metadata())
         .unwrap_or_default();
+    let (path, signature) = match copy {
+        Some(copy) => {
+            let copied = copy(&ReadBytes {
+                path: &path,
+                bytes: &bytes,
+                fingerprint: &fingerprint,
+                day: header.capture.as_ref().map(CaptureTime::local_day),
+            })?;
+            EditorService::request_signature(&copied)?
+        }
+        None => (path, signature),
+    };
     let (source, stored, orientation, kept) = if bytes.starts_with(&[0xff, 0xd8]) {
         let (source, stored, orientation) = jpeg(&bytes, profiles)?;
         let kept = keep.then(|| ReadContent::Jpeg(Arc::new(bytes)));

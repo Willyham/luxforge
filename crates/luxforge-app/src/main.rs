@@ -118,6 +118,11 @@ struct Config {
     /// run's captures of the update offer and Settings › General's Updates group. Evidence runs
     /// only; see `app/update_fixture.rs`.
     update_fixture: Option<app::update_fixture::UpdateFixture>,
+    /// `--evidence-devices`: the folder of an evidence run's scripted cameras, as written, and
+    /// the cameras read from it once the launch is known to be an evidence run, which stand in
+    /// for the platform's connected devices. Evidence runs only; see `app/device_fixture.rs`.
+    evidence_devices_dir: Option<PathBuf>,
+    evidence_devices: Option<app::device_fixture::DeviceFixture>,
     /// `--evidence-move-to-applications`: the evidence run shows the move into Applications
     /// question once its workspace is usable, wherever it runs, so it can be captured; it never
     /// moves anything. Evidence runs only.
@@ -348,6 +353,13 @@ fn arguments() -> Result<Config, String> {
                 );
                 config.update_fixture = Some(app::update_fixture::UpdateFixture::read(&path)?);
             }
+            Some("--evidence-devices") => {
+                config.evidence_devices_dir = Some(
+                    args.next()
+                        .ok_or("--evidence-devices requires a path")?
+                        .into(),
+                );
+            }
             Some("--hidden-window") => config.hidden = true,
             Some("--evidence-move-to-applications") => config.evidence_move = true,
             Some("--evidence-select-introduction") => config.evidence_introduction = true,
@@ -496,6 +508,14 @@ fn arguments() -> Result<Config, String> {
     // A scripted update port stands in for the platform's only where frames are captured.
     if config.update_fixture.is_some() && config.evidence.is_none() {
         return Err("--update-fixture requires --evidence-dir".into());
+    }
+    // Scripted cameras stand in for the platform's connected devices only where frames are
+    // captured: an ordinary launch never reads the folder.
+    if let Some(dir) = config.evidence_devices_dir.take() {
+        if config.evidence.is_none() {
+            return Err("--evidence-devices requires --evidence-dir".into());
+        }
+        config.evidence_devices = Some(app::device_fixture::DeviceFixture::read(&dir)?);
     }
     // Test eligibility belongs to an isolated configuration, which only an evidence run keeps.
     if config.usage_receiver.is_some() && config.evidence.is_none() {

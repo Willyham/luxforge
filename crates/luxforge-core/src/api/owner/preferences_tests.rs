@@ -109,6 +109,7 @@ fn settable() -> Value {
         "canvas_background": "theme",
         "interface_size": 100,
         "catalog": null,
+        "originals_folder": null,
         "workspace": {
             "state_panel": true,
             "tools_panel": true,
@@ -165,6 +166,7 @@ fn preferences_read_answers_every_default_and_set_round_trips_every_field() {
         "canvas_background": "grey",
         "interface_size": 125,
         "catalog": catalog,
+        "originals_folder": harness.dir.join("Photos").join("Originals"),
         "workspace": {
             "state_panel": false,
             "tools_panel": true,
@@ -486,4 +488,65 @@ fn visible_preference_and_flag_sync_errors_reconcile_values_and_events() {
             .iter()
             .any(|event| event["method"] == "flags.set" && event["request_id"] == "visible-flag")
     );
+}
+
+/// `originals_folder` answers the host's default until the person chooses a folder, which need not
+/// exist and is not made; `null` goes back to the default; a relative or empty path is refused by
+/// name and writes nothing; and a change is announced, as a General row's is.
+#[test]
+fn originals_folder_reads_the_hosts_default_and_sets_and_resets() {
+    let dir = temp_dir("preferences-originals").canonicalize().unwrap();
+    let default = dir.join("Pictures").join("Luxforge");
+    let (owner, join) = OwnerHandle::start_with_host(
+        &dir.join("catalog.sqlite"),
+        Arc::new(ModuleRegistry::builtin()),
+        HostConfig {
+            preferences_dir: Some(dir.join("config")),
+            originals_default: Some(default.clone()),
+            ..HostConfig::unconfigured()
+        },
+    )
+    .unwrap();
+    let harness = Harness {
+        client: owner.register(),
+        owner,
+        join: Some(join),
+        dir: dir.clone(),
+    };
+    let read = || harness.ok("read", "preferences.read", json!({}))["originals_folder"].clone();
+    assert_eq!(read(), json!(default));
+    let chosen = dir.join("Photos").join("Originals");
+    let set = harness.ok(
+        "choose",
+        "preferences.set",
+        json!({"originals_folder": chosen}),
+    );
+    assert_eq!(set["originals_folder"], json!(chosen));
+    assert_eq!(read(), json!(chosen));
+    for (params, reason) in [
+        (
+            json!({"originals_folder": "Pictures/Luxforge"}),
+            "originals_folder must be an absolute path",
+        ),
+        (
+            json!({"originals_folder": ""}),
+            "originals_folder must not be empty",
+        ),
+    ] {
+        let error = harness
+            .send("refused", "preferences.set", params)
+            .error
+            .expect("a bad folder is refused");
+        assert_eq!(error.code, "validation");
+        assert!(error.message.contains(reason), "{}", error.message);
+    }
+    assert_eq!(read(), json!(chosen));
+    let reset = harness.ok(
+        "reset",
+        "preferences.set",
+        json!({"originals_folder": null}),
+    );
+    assert_eq!(reset["originals_folder"], json!(default));
+    assert_eq!(harness.announced(), ["choose", "reset"]);
+    assert!(!chosen.exists() && !default.exists(), "nothing is created");
 }

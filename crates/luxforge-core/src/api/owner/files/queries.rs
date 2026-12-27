@@ -74,6 +74,8 @@ pub(in crate::api::owner) enum Deferred {
     Query { ask: Ask, key: Option<RequestKey> },
     /// Answer the call again, as if just asked, once the first survey has posted.
     Survey,
+    /// Answer the call again, as if just asked, once the device port has first reported.
+    Devices,
 }
 
 /// Hand `ask` to the query thread and answer the call when it has run: the handler's answer. Also
@@ -271,7 +273,9 @@ pub(in crate::api::owner) struct SurveyPost {
 /// survey, or is refused at once when [`MAX_WAITING_QUERIES`] already wait.
 pub(in crate::api::owner) fn defer(owner: &mut Owner, call: OwnerCall, deferred: Deferred) {
     let files = &mut owner.catalog.files;
-    if files.queries.waiting.len() + files.surveys.waiting.len() >= MAX_WAITING_QUERIES {
+    if files.queries.waiting.len() + files.surveys.waiting.len() + files.devices.waiting.len()
+        >= MAX_WAITING_QUERIES
+    {
         let error = Error::resource_limit(format!(
             "{MAX_WAITING_QUERIES} calls already wait for the index lane to read the disk; retry after one is answered"
         ));
@@ -284,6 +288,7 @@ pub(in crate::api::owner) fn defer(owner: &mut Owner, call: OwnerCall, deferred:
     }
     match deferred {
         Deferred::Survey => files.surveys.waiting.push(call),
+        Deferred::Devices => files.devices.waiting.push(call),
         Deferred::Query { ask, key } => {
             files.queries.waiting.push_back(Queued {
                 parked: Parked {
@@ -635,7 +640,7 @@ fn list_card(owner: &mut Owner, volume: Volume, dcim: PathBuf) {
 
 /// Answer a call that waited for the survey as if it had just been asked. A panic while answering
 /// it answers it `internal`, as the owner does for any call.
-fn again(owner: &mut Owner, call: OwnerCall) {
+pub(super) fn again(owner: &mut Owner, call: OwnerCall) {
     let (id, response) = (call.request.id.clone(), call.response.clone());
     if catch_unwind(AssertUnwindSafe(|| owner.call(call))).is_err() {
         owner.deferred = None;
@@ -649,7 +654,7 @@ fn again(owner: &mut Owner, call: OwnerCall) {
 }
 
 /// Refuse a call that is still waiting, with `error`.
-fn refuse(sequence: u64, call: OwnerCall, error: Error) {
+pub(super) fn refuse(sequence: u64, call: OwnerCall, error: Error) {
     let _ = call
         .response
         .try_send(ApiResponse::failure(call.request.id, sequence, error));
@@ -670,6 +675,7 @@ impl FilesLane {
             *running = None;
         }
         self.surveys.waiting.retain(|call| call.client != client);
+        self.devices.waiting.retain(|call| call.client != client);
     }
 
     /// A test's new mount source: what was learned from the old one is forgotten, and the next

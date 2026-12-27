@@ -3539,6 +3539,7 @@ host_params! {
         canvas_background: Option<Option<CanvasBackground>> = enumeration(CanvasBackground::ALL.map(CanvasBackground::as_str)).notes("theme draws the active theme's surround; null resets it to theme"),
         interface_size: Option<Option<u16>> = integer(100, 150).notes("percent: one of 100, 110, 125 or 150; null resets it to 100"),
         catalog: Option<Option<PathBuf>> = path().notes("the absolute path of the catalog file the desktop opens at its next launch, which need not exist; null resets it to the default catalog"),
+        originals_folder: Option<Option<PathBuf>> = path().notes("the absolute path of the folder Develop copies picks from cameras and cards into, which need not exist and is made by the first copy; null resets it to the host's default, the Pictures folder's Luxforge"),
         workspace: Option<Option<Value>> = json("{state_panel, tools_panel, thirds, clip_shadows, clip_highlights}, all booleans; null resets it to the workspace's defaults"),
         brush: Option<Option<Value>> = json("{size, feather, flow}, each within the range mask.add-stroke declares for it; null resets it to the neutral brush"),
         window: Option<Option<Value>> = json("{width, height, x, y} in the system's points: width and height within 320..=16384 and a finite position; null resets it to the default frame"),
@@ -3586,6 +3587,7 @@ pub(super) fn preferences_set(
         canvas_background: params.canvas_background,
         interface_size: params.interface_size,
         catalog: params.catalog,
+        originals_folder: params.originals_folder,
         workspace: decoded("workspace", params.workspace)?,
         brush: decoded("brush", params.brush)?,
         window: decoded("window", params.window)?,
@@ -3636,7 +3638,10 @@ pub(super) fn preferences_set(
     if let Some(error) = published.durability_error {
         return Err(error);
     }
-    Ok(methods::preference_values(&stored))
+    Ok(methods::preference_values(
+        &stored,
+        owner.host.originals_default(),
+    ))
 }
 
 /// `activity.list`: one lock and a copy of at most 80 small entries.

@@ -25,6 +25,7 @@ luxforge-testbase = { path = "../luxforge-testbase", optional = true }
 luxforge-process = { path = "../luxforge-process" }
 luxforge-raw = { path = "../luxforge-raw" }
 luxforge-watch = { path = "../luxforge-watch" }
+luxforge-devices = { path = "../luxforge-devices" }
 moxcms.workspace = true
 rayon.workspace = true
 roxmltree.workspace = true

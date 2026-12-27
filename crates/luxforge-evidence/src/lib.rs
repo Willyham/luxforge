@@ -2841,7 +2841,7 @@ pub const MAX_AGENT_PICKS: usize = 64;
 /// sends, and captured once nothing Select asked the owner for is still in flight.
 ///
 /// `{"switch": "select"}` presses the title bar's workspace switch. `{"source": "All photographs"}`
-/// presses the On disk or Catalog row showing that name. `{"arrow":
+/// presses the Cameras and cards, On disk or Catalog row showing that name. `{"arrow":
 /// {"direction": "right", "extend": true}}` presses an arrow key through the key table, Shift held
 /// when `extend`. `{"choose": {"menu": "group", "item": "Day"}}` opens a chip's or the sort's menu
 /// and chooses the item labelled so, or presses a pick segment (`pick`). `{"click": {"position":
@@ -2896,6 +2896,16 @@ pub const MAX_AGENT_PICKS: usize = 64;
 /// `"introduction"` presses the title bar's ?, which shows the Select introduction again, and is
 /// captured at once; it fails while Select is not shown or the sheet is already open. Return and
 /// Escape close it through `key` steps.
+///
+/// Connected cameras, in a run launched with `--evidence-devices`: `{"device": {"connect":
+/// "X100VI"}}` connects the run's scripted camera of that name, as plugging its cable in does,
+/// and is captured once the sources panel lists it with its listing ended; `{"device":
+/// {"disconnect": "X100VI"}}` takes it away and is captured once its row is gone and what Select
+/// read again has answered. Each sends nothing itself: the desktop hears of the device through
+/// the owner's wake, and the step fails without scripted cameras or while Select is not shown.
+/// `{"notice": "browse"}` presses Browse on the notice of a connected card or camera, which reads
+/// and views it as its row does, and `{"notice": "not_now"}` presses Not now, captured at once;
+/// each fails while no notice is shown.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SelectStep {
@@ -2945,6 +2955,24 @@ pub enum SelectStep {
     MergePreview(MergePreviewStep),
     Merged,
     Introduction,
+    Device(DeviceStep),
+    Notice(NoticeChoice),
+}
+
+/// One of the run's scripted cameras connected or taken away, by its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DeviceStep {
+    Connect(String),
+    Disconnect(String),
+}
+
+/// A button of the notice a connected card or camera gets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoticeChoice {
+    Browse,
+    NotNow,
 }
 
 /// The kind of merge a `merge_choose` step presses on the selection's merge menu.
@@ -3026,6 +3054,9 @@ impl SelectStep {
             Self::FirstLook(path) => text(path, "select first_look"),
             Self::AddFolder(path) => text(path, "select add_folder"),
             Self::Choose { item, .. } => text(item, "select choose item"),
+            Self::Device(DeviceStep::Connect(name) | DeviceStep::Disconnect(name)) => {
+                text(name, "select device name")
+            }
             Self::AgentPick { positions, .. } => {
                 if positions.is_empty() || positions.len() > MAX_AGENT_PICKS {
                     return Err(format!(
@@ -3053,7 +3084,8 @@ impl SelectStep {
             | Self::MergeChoose { .. }
             | Self::MergePreview(_)
             | Self::Merged
-            | Self::Introduction => Ok(()),
+            | Self::Introduction
+            | Self::Notice(_) => Ok(()),
         }
     }
 }

@@ -82,8 +82,8 @@ pub(crate) fn add_file(
 ) -> FileId {
     let metadata = fs::metadata(path).unwrap();
     let record = FileRecord {
-        path: path.to_path_buf(),
-        folder: path.parent().unwrap().to_path_buf(),
+        path: path.into(),
+        folder: path.parent().unwrap().into(),
         name: path.file_name().unwrap().to_string_lossy().into_owned(),
         volume_id: VolumeId::parse("volume-0123456789").unwrap(),
         signature: FileSignature::of(&metadata),
@@ -189,6 +189,8 @@ fn task((file, tier): (FileId, PreviewTier)) -> Task {
         control: JobControl::new(),
         budget: SHARED_PREVIEW_BUDGET_BYTES,
         develops: true,
+        priority: PreviewPriority::Visible,
+        devices: None,
         camera: None,
         develop: None,
         hold: None,

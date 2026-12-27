@@ -218,7 +218,10 @@ impl Editor {
         value: GeneralValue,
     ) -> Task<Message> {
         if value == GeneralValue::ChooseFolder {
-            return self.choose_catalog_folder();
+            return match row {
+                GeneralPreference::OriginalsFolder => self.choose_originals_folder(),
+                _ => self.choose_catalog_folder(),
+            };
         }
         let Some(change) = row.change(value) else {
             return Task::none();
@@ -266,6 +269,45 @@ impl Editor {
             Some(folder) => {
                 self.set_general(GeneralPreference::Catalog, GeneralValue::Folder(folder))
             }
+            None => Task::none(),
+        }
+    }
+
+    /// The originals folder row's Choose Folder…: the native folder dialog, starting in the folder
+    /// Develop copies to now. An evidence run never opens one: its step names the folder.
+    fn choose_originals_folder(&mut self) -> Task<Message> {
+        if self.view_state.picker_open || self.evidence.is_some() {
+            return Task::none();
+        }
+        self.view_state.picker_open = true;
+        let start = self
+            .preferences
+            .applied()
+            .and_then(|preferences| preferences.originals_folder);
+        Task::perform(
+            async move {
+                let mut dialog = rfd::AsyncFileDialog::new().set_title("Choose Originals Folder");
+                if let Some(start) = start.filter(|start| start.is_dir()) {
+                    dialog = dialog.set_directory(start);
+                }
+                dialog
+                    .pick_folder()
+                    .await
+                    .map(|folder| folder.path().to_path_buf())
+            },
+            |folder| Message::Settings(SettingsMessage::OriginalsFolder(folder)),
+        )
+    }
+
+    /// The originals folder's dialog answered: a chosen folder is stored as `originals_folder`,
+    /// taking effect at the next Develop. Nothing is moved.
+    pub(crate) fn originals_folder_chosen(&mut self, folder: Option<PathBuf>) -> Task<Message> {
+        self.view_state.picker_open = false;
+        match folder {
+            Some(folder) => self.set_general(
+                GeneralPreference::OriginalsFolder,
+                GeneralValue::Folder(folder),
+            ),
             None => Task::none(),
         }
     }

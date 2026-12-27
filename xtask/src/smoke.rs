@@ -5,10 +5,10 @@
 //! and `verify`'s rendered tier all read the table, so a new scenario is one row.
 use crate::{
     ai_setup_smoke as ai_setup, basic_smoke as basic, capabilities_smoke as capabilities,
-    controls_smoke as controls, corrections_raw_smoke as raw_corrections,
-    corrections_smoke as corrections, crop_smoke as crop, curve_smoke as curve,
-    detail_smoke as detail, develop_picks_smoke as develop_picks, export_smoke as export,
-    external_module_smoke as external_module, filmstrip_smoke as filmstrip,
+    connected_camera_smoke as connected_camera, controls_smoke as controls,
+    corrections_raw_smoke as raw_corrections, corrections_smoke as corrections, crop_smoke as crop,
+    curve_smoke as curve, detail_smoke as detail, develop_picks_smoke as develop_picks,
+    export_smoke as export, external_module_smoke as external_module, filmstrip_smoke as filmstrip,
     gallery_smoke as gallery, generative_smoke as generative, gpu_preview_smoke as gpu_preview,
     gpu_preview_zoom_smoke as gpu_preview_zoom, grading_smoke as grading, grain_smoke as grain,
     hdr_merge_smoke as hdr_merge, hdr_merge_view_smoke as hdr_merge_view,
@@ -1418,6 +1418,16 @@ pub static SCENARIOS: &[Scenario] = &[
         window: Some(PANELLED),
         note: Some(develop_picks::NOTE),
         own: Some(develop_picks::run),
+    },
+    Scenario {
+        name: connected_camera::SCENARIO,
+        about: "A scripted camera on a cable, with Connected cameras and phones turned on in Settings: its row under Cameras and cards and its notice when connected, Browse showing its grid, the loupe and the 100% focus check on its first frame, two picks developed through a confirmation that copies them with no Leave them, the copies in the run's originals folder, and the camera taken away leaving its row gone, its view offline and a third pick picked",
+        launches: &[],
+        verify: connected_camera::verify,
+        source: Source::Fixtures(&[]),
+        window: Some(PANELLED),
+        note: Some(connected_camera::NOTE),
+        own: Some(connected_camera::run),
     },
     Scenario {
         name: hdr_merge::SCENARIO,
