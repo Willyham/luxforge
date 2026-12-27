@@ -56,11 +56,11 @@
     },
     {
       "id": "TASK-002",
-      "description": "Remove or re-review the temporary paste maintenance exception before 2026-12-18.",
+      "description": "Remove or re-review the temporary paste maintenance exception before 2027-03-27.",
       "status": "ready",
       "dependencies": [],
       "extra_context": [
-        "RUSTSEC-2024-0436 on registry paste 1.0.15, a build-time proc macro through metal 0.32.0 and wgpu-hal 27.0.4 in wgpu 27.0.1. The enforced review is 2026-09-19 and expires exclusively on 2026-12-18 UTC, as exceptions() in xtask/src/policy.rs records. Released metal 0.33.0 still requires paste; wgpu 30.0.1 uses objc2-metal instead, but that major renderer change is not a compatible update of the pinned Iced/wgpu stack. The audit enforces expiry, exact resolved version/registry source, a review window of at most 90 days and this task remaining open. Review sooner for new security information or a change to the pinned stack."
+        "RUSTSEC-2024-0436 on registry paste 1.0.15, a build-time proc macro through metal 0.32.0 and wgpu-hal 27.0.4 in wgpu 27.0.1. The enforced review is 2026-12-27 (unchanged for the pinned stack: metal 0.33.0 and Iced 0.14.0 are still the latest releases, Iced still requires wgpu 27, and the advisory is informational and lists no patched version) and expires exclusively on 2027-03-27 UTC, as exceptions() in xtask/src/policy.rs records. Released metal 0.33.0 still requires paste; wgpu 30 and 31 use objc2-metal instead, but that major renderer change is not a compatible update of the pinned Iced/wgpu stack. The audit enforces expiry, exact resolved version/registry source, a review window of at most 90 days and this task remaining open. Review sooner for new security information or a change to the pinned stack."
       ],
       "context_links": [
         {
