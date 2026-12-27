@@ -4413,13 +4413,26 @@ impl Editor {
             return self.fail_step("a request is already in flight");
         }
         self.await_step(Settle::Session);
-        match step {
-            ViewStep::Fit => self.update(Message::View(ViewMessage::Fit)),
-            ViewStep::Percent(value) => {
-                self.view_state.zoom = number_text(f64::from(value));
-                self.update(Message::View(ViewMessage::ApplyZoom))
-            }
-        }
+        self.view_set(step)
+    }
+
+    /// The zoom a view step asks for. A percentage names its pan too: the offset the canvas stands
+    /// at, or the photograph's top-left corner from Fit, so a scenario's frames show the part of
+    /// the photograph its checks read rather than the part the zoom controls would keep.
+    fn view_set(&mut self, view: ViewStep) -> Task<Message> {
+        let ViewStep::Percent(value) = view else {
+            return self.update(Message::View(ViewMessage::Fit));
+        };
+        let (pan_x, pan_y) = match self.session.preview.view.zoom {
+            luxforge_core::Zoom::Fit => (0.0, 0.0),
+            luxforge_core::Zoom::Percent { .. } => self.view_state.local_pan,
+        };
+        self.view_state.zoom = number_text(f64::from(value));
+        self.view_state.zoom_editing = false;
+        self.session_command(
+            "view.set",
+            json!({"zoom": {"mode": "percent", "value": value}, "pan_x": pan_x, "pan_y": pan_y}),
+        )
     }
 
     /// Change the view through its ordinary message with evidence's periodic redraws suspended
@@ -4444,13 +4457,7 @@ impl Editor {
                 drawn_before: gpu.drawn_frames,
             });
         }
-        match step.view {
-            ViewStep::Fit => self.update(Message::View(ViewMessage::Fit)),
-            ViewStep::Percent(value) => {
-                self.view_state.zoom = number_text(f64::from(value));
-                self.update(Message::View(ViewMessage::ApplyZoom))
-            }
-        }
+        self.view_set(step.view)
     }
 
     /// Leave the editor alone, with evidence's own tick and capture streams suspended, for the

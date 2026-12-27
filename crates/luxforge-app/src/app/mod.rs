@@ -469,8 +469,6 @@ pub(crate) struct Editor {
     pub(crate) overlays: overlay::Overlays,
     /// This desktop's own view state: window, zoom and pan, menu, gallery page and file dialog.
     pub(crate) view_state: state::ViewState,
-    /// The pixel under the pointer and its one sample in flight.
-    pub(crate) hover: state::Hover,
     /// What the status bar says.
     pub(crate) status: StatusLine,
     /// The event sync: its one poll, its cursor, this desktop's own requests and a mode to tell.
@@ -803,7 +801,6 @@ impl Editor {
             compare_key: Default::default(),
             overlays: Default::default(),
             view_state: state::ViewState::new(window),
-            hover: Default::default(),
             status: Default::default(),
             sync: Default::default(),
             modules: Default::default(),
@@ -1194,7 +1191,8 @@ impl Editor {
         workspace.derive(&inputs);
         workspace.copy_settings = self.copy_model();
         workspace.move_notice = state::move_to_applications::notice(&self.move_question);
-        workspace.canvas.covered = workspace.covers_canvas();
+        workspace.canvas.covered =
+            workspace.covers_canvas() || workspace.canvas.drag == luxforge_ui::PhotoDrag::Held;
         for entry in &mut workspace.palette.entries {
             if let state::palette::PaletteAction::Host(command) = entry.action {
                 entry.refusal = command.refusal(&workspace.copy_settings);
@@ -1280,7 +1278,6 @@ impl Editor {
             developer: self.developer,
             compare_held: self.document.compare_return.is_some(),
             view_state: &self.view_state,
-            hover: &self.hover,
             palette: &self.palette,
             settings: &self.settings,
             preferences: &self.preferences,
@@ -1332,6 +1329,10 @@ impl Editor {
         }
         match message {
             Message::Key(event, status) => {
+                // Space let go while another window has the keyboard is never heard.
+                if matches!(event, iced::Event::Window(iced::window::Event::Unfocused)) {
+                    self.view_state.pan_held = false;
+                }
                 // A minimap drag takes Escape before anything under it, and ends on focus loss.
                 if let Some(task) = self.minimap_key(&event) {
                     return task;
@@ -1430,6 +1431,8 @@ impl Editor {
             object_pick: self.object_pick_canvas(),
             corrections: self.correction_canvas(),
             draft: self.crop(),
+            pointer: Some(&self.view_state.pointer),
+            follow_pointer: self.evidence.is_some(),
             ..self.presentation.surfaces(self.overlays.request.as_ref())
         };
         if self.mask_adjustment_held() {
@@ -1613,6 +1616,7 @@ impl Editor {
             crop: self.crop().is_some(),
             slider_drafting: self.slider_gesture().is_some(),
             mask_brush: self.mask_mode_active(),
+            pan_held: self.view_state.pan_held,
             palette_open: self.palette.open,
             settings_open: self.settings.open.is_some(),
             settings_modules: (self.settings.open == Some(state::settings::SettingsTab::Modules))

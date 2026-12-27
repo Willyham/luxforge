@@ -6,10 +6,10 @@ use serde_json::Value;
 /// The pointer over the photograph and canvas picks. Handled in `app/pointer.rs`.
 #[derive(Clone, Debug)]
 pub(crate) enum PointerMessage {
-    /// The last pointer position over the photo, already mapped to the displayed raster's pixels.
-    /// That is the view pixel; the content pixel behind it is asked for only when a pick happens.
+    /// In an evidence run only: the pointer's position over the photo, already mapped to the
+    /// displayed raster's pixels.
     Moved(Option<(u32, u32)>),
-    /// A canvas pick asks the core where that view pixel lands in the content stage; it never
+    /// A canvas pick at the view pixel the press landed on asks the core where that view pixel lands in the content stage; it never
     /// commits and it fills nothing until the answer arrives.
     Picked { x: u32, y: u32 },
     /// The content pixel one picked view pixel shows, as the core's mapping answered it. The entry

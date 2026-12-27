@@ -42,8 +42,9 @@ use iced::{
 };
 use luxforge_ui::{
     ChipModel, ControlKey, ControlKeyEvent, DraftBarModel, DraftFinish, DraftSubject, Icon,
-    MenuEntry, MenuItem, ModeEntry, NoticeCardModel, Tone, chip, draft_bar_with_controls,
-    focus_control, menu_list, mode_strip, mode_strip_with_menu, notice_card, popover_above, theme,
+    MenuEntry, MenuItem, ModeEntry, NoticeCardModel, PhotoDrag, PhotoGesture, PhotoGesturesModel,
+    Tone, chip, draft_bar_with_controls, focus_control, menu_list, mode_strip,
+    mode_strip_with_menu, notice_card, photo_gestures, popover_above, press_at, theme,
 };
 use luxforge_ui::{Element, Theme, Token};
 use std::time::{Duration, Instant};
@@ -132,7 +133,8 @@ pub(crate) fn surface<'a>(model: &'a CanvasModel, surfaces: Surfaces<'a>) -> Ele
 }
 
 /// The photograph itself, padded by the design's surface margin at Fit. At a percentage the
-/// scrollable owns the space instead, so the padding would fight the pan.
+/// scrollable owns the space instead, so the padding would fight the pan. The view's own gestures —
+/// a pan drag, a zooming wheel, a double-click — wrap both.
 fn photo_area<'a>(model: &'a CanvasModel, surfaces: Surfaces<'a>) -> Element<'a, Message> {
     let content = match (&model.photo, surfaces.draft, surfaces.stage) {
         (PhotoView::Draft, Some(draft), Some(stage)) => {
@@ -157,14 +159,39 @@ fn photo_area<'a>(model: &'a CanvasModel, surfaces: Surfaces<'a>) -> Element<'a,
             _ => empty(INVITATION),
         },
     };
-    match model.zoom {
+    let area: Element<'a, Message> = match model.zoom {
         ZoomView::Fit => container(content)
             .padding(FIT_PADDING)
             .width(Length::Fill)
             .height(Length::Fill)
             .into(),
         ZoomView::Percent(_) => content,
-    }
+    };
+    let zoomed = match (model.zoom, model.dimensions) {
+        (ZoomView::Percent(value), Some(dimensions)) => {
+            Some(percent_size(dimensions, value, model.scale_factor))
+        }
+        _ => None,
+    };
+    photo_gestures(
+        area,
+        PhotoGesturesModel {
+            drag: model.drag,
+            zoomed,
+            pointer: surfaces.pointer.cloned(),
+        },
+        |gesture| {
+            Message::View(match gesture {
+                PhotoGesture::Pan(by) => ViewMessage::PanBy(by),
+                PhotoGesture::Zoom { delta, at } => ViewMessage::WheelZoom(luxforge_input::Pinch {
+                    delta: f64::from(delta),
+                    x: f64::from(at.x),
+                    y: f64::from(at.y),
+                }),
+                PhotoGesture::DoubleClick(at) => ViewMessage::ZoomToggle(at),
+            })
+        },
+    )
 }
 
 /// The mode strip: the pointer and every declared canvas mode the person has on, in their order,
@@ -828,7 +855,7 @@ fn plain<'a>(
         return comparison(model, raster, surfaces, (width, height), after, position);
     }
     let picking = model.picking;
-    let pointer = model.pointer;
+    let follow = surfaces.follow_pointer;
     let (clipping, coverage) = (surfaces.clipping, surfaces.coverage);
     let mask_draft = surfaces.mask_draft;
     let mask_map = surfaces.mask_map;
@@ -1030,32 +1057,21 @@ fn plain<'a>(
                         None => photo,
                     },
                 };
-                // Every move over the photograph is published, so the pointer's position is known
-                // to a pick and to the evidence cursor sync; a move that maps to the same pixel is
-                // dropped in the update function rather than here.
-                let mut area = mouse_area(layered).on_move(move |point| {
-                    Message::Pointer(PointerMessage::Moved(fit_pick(
-                        (width, height),
-                        available,
-                        point,
-                    )))
-                });
-                area = area.on_exit(Message::Pointer(PointerMessage::Moved(None)));
-                if picking {
-                    area = area.interaction(mouse::Interaction::Crosshair);
-                    if let Some((x, y)) = pointer {
-                        area = area.on_press(Message::Pointer(PointerMessage::Picked { x, y }));
-                    }
-                }
-                area.into()
+                photo_presses(
+                    layered,
+                    picking.then_some(mouse::Interaction::Crosshair),
+                    picking,
+                    follow,
+                    move |point| fit_pick((width, height), available, point),
+                )
             })
             .into()
         }
         ZoomView::Percent(value) => {
             let scale = value / 100.0 / model.scale_factor;
             let size = percent_size((width, height), value, model.scale_factor);
-            let surfaces = *surfaces;
-            scrolled(size, move || {
+            let (surfaces, drag) = (*surfaces, model.drag);
+            scrolled(size, move |available| {
                 let (box_width, box_height) =
                     (Length::Fixed(size.width), Length::Fixed(size.height));
                 // `Fill` rather than a fit: the box is the exact stage's displayed size and the
@@ -1212,25 +1228,48 @@ fn plain<'a>(
                 };
                 // Inside the scrollable the reported point is already content-space: the
                 // scrollable translates the cursor by its offset before its content sees it, and
-                // the mouse area reports it relative to its own, centred bounds.
-                let mut area = mouse_area(layered).on_move(move |point| {
-                    Message::Pointer(PointerMessage::Moved(percent_pick(
-                        (width, height),
-                        scale,
-                        point,
-                    )))
-                });
-                area = area.on_exit(Message::Pointer(PointerMessage::Moved(None)));
-                if picking {
-                    area = area.interaction(mouse::Interaction::Crosshair);
-                    if let Some((x, y)) = pointer {
-                        area = area.on_press(Message::Pointer(PointerMessage::Picked { x, y }));
-                    }
-                }
-                area.into()
+                // the press is reported relative to the content's own, centred bounds.
+                let interaction = if picking {
+                    Some(mouse::Interaction::Crosshair)
+                } else if drag == PhotoDrag::Free
+                    && (size.width > available.width || size.height > available.height)
+                {
+                    Some(mouse::Interaction::Grab)
+                } else {
+                    None
+                };
+                photo_presses(layered, interaction, picking, follow, move |point| {
+                    percent_pick((width, height), scale, point)
+                })
             })
         }
     }
+}
+
+/// The photograph with what a plain press on it means: a pick, while a mode is picking, of the view
+/// pixel `pixel` finds under the press itself. Moves are published only for an evidence run.
+fn photo_presses<'a>(
+    layered: Element<'a, Message>,
+    interaction: Option<mouse::Interaction>,
+    picking: bool,
+    follow: bool,
+    pixel: impl Fn(Point) -> Option<(u32, u32)> + Copy + 'a,
+) -> Element<'a, Message> {
+    let mut area = mouse_area(layered);
+    if follow {
+        area = area
+            .on_move(move |point| Message::Pointer(PointerMessage::Moved(pixel(point))))
+            .on_exit(Message::Pointer(PointerMessage::Moved(None)));
+    }
+    if let Some(interaction) = interaction {
+        area = area.interaction(interaction);
+    }
+    press_at(
+        area,
+        picking.then_some(move |point| {
+            pixel(point).map(|(x, y)| Message::Pointer(PointerMessage::Picked { x, y }))
+        }),
+    )
 }
 
 /// Both photographs keep their complete placement; the right surface clips rather than fitting
@@ -1338,7 +1377,7 @@ fn comparison<'a>(
         .into(),
         ZoomView::Percent(value) => {
             let size = percent_size(dimensions, value, model.scale_factor);
-            scrolled(size, move || {
+            scrolled(size, move |_| {
                 layers(
                     size,
                     luxforge_ui::Placement::Fill,
@@ -1411,7 +1450,7 @@ fn crop_surface<'a>(
                 box_size.0 as f32 * view.scale,
                 box_size.1 as f32 * view.scale,
             );
-            scrolled(size, move || {
+            scrolled(size, move |_| {
                 parts(view, Length::Fixed(size.width), Length::Fixed(size.height)).into()
             })
         }
@@ -1424,14 +1463,14 @@ fn crop_surface<'a>(
 /// content and leave a photograph smaller than the surface in the top-left corner. The content is
 /// centred in a box of at least the surface's size instead: on an axis where the photograph is
 /// smaller it sits in the middle and nothing scrolls; where it is larger the box is exactly the
-/// photograph and the scroll offset is the pan, as before.
+/// photograph and the scroll offset is the pan, as before. `build` is given the surface's size.
 fn scrolled<'a>(
     content: Size,
-    build: impl Fn() -> Element<'a, Message> + 'a,
+    build: impl Fn(Size) -> Element<'a, Message> + 'a,
 ) -> Element<'a, Message> {
     responsive(move |available| {
         scrollable(
-            container(build())
+            container(build(available))
                 .center_x(Length::Fixed(content.width.max(available.width)))
                 .center_y(Length::Fixed(content.height.max(available.height))),
         )
@@ -1927,6 +1966,8 @@ mod tests {
             object_pick: None,
             corrections: None,
             draft: None,
+            pointer: None,
+            follow_pointer: false,
             gpu: None,
             gpu_hold: false,
             gpu_tag: None,

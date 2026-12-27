@@ -186,9 +186,26 @@ impl Editor {
             #[cfg(target_os = "macos")]
             ViewMessage::PinchPending => {
                 if let Some(input) = super::waker::take_pinch() {
-                    return self.pinch(input);
+                    return self.view_update(ViewMessage::Pinch(input));
                 }
             }
+            ViewMessage::WheelZoom(input) => return self.pinch(input),
+            ViewMessage::ZoomToggle(at) => {
+                if !self.workspace.title.can_view {
+                    return Task::none();
+                }
+                return match self.session.preview.view.zoom {
+                    luxforge_core::Zoom::Fit => self.zoom_to(100.0, Some(at)),
+                    luxforge_core::Zoom::Percent { .. } => self.view_update(ViewMessage::Fit),
+                };
+            }
+            ViewMessage::PanBy(by) => {
+                return operation::scroll_by(
+                    super::crop::SURFACE_ID,
+                    operation::AbsoluteOffset { x: by.x, y: by.y },
+                );
+            }
+            ViewMessage::PanHold(held) => self.view_state.pan_held = held,
             #[cfg(target_os = "macos")]
             ViewMessage::PinchInstalled(result) => match result {
                 Ok(()) => self.event("trackpad_input_ready", || json!({"platform": "macos"})),
@@ -208,8 +225,12 @@ impl Editor {
                 self.view_state.zoom_editing = false;
                 return self.session_command("view.set", json!({"zoom":{"mode":"fit"}}));
             }
-            ViewMessage::HundredPercent => return self.zoom_to(100.0),
-            ViewMessage::ZoomTo(value) => return self.zoom_to(value),
+            ViewMessage::HundredPercent => {
+                return self.zoom_to(100.0, self.view_state.pointer.get());
+            }
+            ViewMessage::ZoomTo(value) => {
+                return self.zoom_to(value, self.view_state.pointer.get());
+            }
             ViewMessage::ZoomStep(step) => {
                 if !self.workspace.title.can_view {
                     return Task::none();
@@ -222,7 +243,7 @@ impl Editor {
                     .zoom_effective
                     .and_then(|percent| title::step_stop(&title::ZOOM_STOPS, percent, step));
                 if let Some(value) = target {
-                    return self.zoom_to(value);
+                    return self.zoom_to(value, self.view_state.pointer.get());
                 }
             }
             ViewMessage::ApplyZoom => {
@@ -230,10 +251,8 @@ impl Editor {
                     self.status.text = "Zoom must be Fit or a percentage from 10 to 1600".into();
                     return Task::none();
                 };
-                self.view_state.zoom_editing = false;
                 self.usage_interaction(luxforge_core::usage::Feature::Zoom, true);
-                return self
-                    .session_command("view.set", json!({"zoom":{"mode":"percent","value":value}}));
+                return self.zoom_about(value, None);
             }
             ViewMessage::EditZoom => {
                 // The field starts from what the segment showed, without its percent sign.
@@ -302,12 +321,12 @@ impl Editor {
         workspace_task(self.owner.clone(), self.client, json!({ "mode": mode }))
     }
 
-    /// Ask the session for a percentage zoom, as the 100% segment and a zoom stop do.
-    fn zoom_to(&mut self, value: f32) -> Task<Message> {
+    /// Ask the session for a percentage zoom, as the 100% segment and a zoom stop do, about the
+    /// pointer when it is over the canvas ([`Editor::zoom_about`]).
+    fn zoom_to(&mut self, value: f32, pointer: Option<iced::Point>) -> Task<Message> {
         self.usage_interaction(luxforge_core::usage::Feature::Zoom, true);
         self.view_state.zoom = title::percent_text(value).trim_end_matches('%').to_owned();
-        self.view_state.zoom_editing = false;
-        self.session_command("view.set", json!({"zoom":{"mode":"percent","value":value}}))
+        self.zoom_about(value, pointer)
     }
 
     /// Pan is session state like zoom, but scroll events arrive faster than round trips complete:

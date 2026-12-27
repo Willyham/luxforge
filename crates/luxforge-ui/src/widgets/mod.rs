@@ -38,6 +38,7 @@ mod notched_slider;
 mod notice_card;
 mod number_field;
 mod overlay_control;
+mod photo_gestures;
 mod pick_bar;
 mod popover;
 mod range_slider;
@@ -140,6 +141,9 @@ pub use number_field::{
     value_input, values_line,
 };
 pub use overlay_control::{OverlayControlModel, OverlayMode, OverlayTint, overlay_control};
+pub use photo_gestures::{
+    PhotoDrag, PhotoGesture, PhotoGesturesModel, PointerCell, photo_gestures, press_at,
+};
 pub use pick_bar::{
     PickBarModel, PickButtonModel, PickLineModel, pick_bar, pick_button, pick_line,
 };

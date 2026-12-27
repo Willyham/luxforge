@@ -435,8 +435,8 @@ fn encode_tone_ramp(path: &Path) -> Result {
 /// - Rows [`GRAIN_BAND`] repeat a row of flat patches, [`GRAIN_PATCH`] pixels wide, across the
 ///   whole width: black and white, which grain leaves untouched, and the four quadrant colours of
 ///   `fixtures/s0/orientation-1.jpg` ([`COLORS`]), whose hue it must keep. The band sits in the
-///   frame's upper third, so the view 100% first shows, the frame's top-left corner, holds every
-///   patch once it is one period wide.
+///   frame's upper third, so the view the scenario asks for at 100%, the frame's top-left corner,
+///   holds every patch once it is one period wide.
 ///
 /// Every boundary falls on a multiple of 16, so a JPEG's ringing stays at the edges and a probe 16
 /// px inside reads what was drawn.

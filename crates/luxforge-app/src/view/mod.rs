@@ -116,6 +116,11 @@ pub(crate) struct Surfaces<'a> {
     /// The Corrections workspace's pins, outlines, handles and gesture, while its mode is active.
     pub(crate) corrections: Option<corrections_canvas::CanvasData<'a>>,
     pub(crate) draft: Option<&'a CropDraft>,
+    /// Where the canvas writes the pointer's position over it.
+    pub(crate) pointer: Option<&'a luxforge_ui::PointerCell>,
+    /// Publish every move over the photograph, for an evidence run's cursor measurements. Nothing
+    /// else reads them.
+    pub(crate) follow_pointer: bool,
     /// A GPU plan the photograph is drawn from in place of its frame, which stays the surface's
     /// fallback: a whole frame's at Fit and below 100%, a region's at 100% or more. An open
     /// gesture's ([`crate::app::gpu_preview`]), or an evidence run's GPU identity hook's. None is
