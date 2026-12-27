@@ -38,13 +38,12 @@ pub(crate) const RUN: u32 = 16;
 // The kernels' forms and finishes, as `presence.wgsl` names them.
 const FORM_PLANE: u32 = 0;
 const FORM_SQUARE: u32 = 1;
-const FORM_ENCODED: u32 = 2;
 const FORM_GUIDED: u32 = 3;
 const FINISH_SELF: u32 = 1;
 const FINISH_GUIDED: u32 = 2;
-const FINISH_SMOOTH_ENCODED: u32 = 3;
+const FINISH_SMOOTH_OFFSET: u32 = 3;
 const FINISH_SMOOTH_PLANE: u32 = 4;
-const FINISH_BAND_ENCODED: u32 = 5;
+const FINISH_BAND: u32 = 5;
 const REDUCE_ENCODED: u32 = 0;
 const REDUCE_DEHAZE: u32 = 1;
 /// The colour's block means beside each block's channel minimum over the whole stage's grid: a
@@ -98,14 +97,16 @@ fn radius(r: i64) -> u32 {
 enum Last {
     /// The smoothed value.
     Smooth,
-    /// The plane given less the smoothed value: Texture's band, so its coarse smoother is never
-    /// held.
+    /// The smoothed value less `lf_presence_fine_offset`, for the band to add back: Texture's fine
+    /// smoother.
+    SmoothOffset,
+    /// The plane given, held less that offset, less the smoothed value: Texture's band, so its
+    /// coarse smoother is never held.
     BandFrom(usize),
 }
 
-/// The four passes of one self-guided smoother of radius `r`, from the horizontal pass over
-/// `source` (the encoded input, or a plane) to `output`, through the planes `sums` and
-/// `coefficients`:
+/// The four passes of one self-guided smoother of radius `r`, from the horizontal pass over the
+/// plane `source` to `output`, through the planes `sums` and `coefficients`:
 ///
 /// ```text
 /// sums         = mean_x(I, I^2)          coefficients = finish_self(mean_y(sums))
@@ -115,7 +116,7 @@ enum Last {
 fn guided_self(
     words: &mut Words,
     passes: &mut Vec<GpuPass>,
-    source: Option<usize>,
+    source: usize,
     r: u32,
     eps: f32,
     sums: usize,
@@ -123,23 +124,14 @@ fn guided_self(
     output: usize,
     last: Last,
 ) {
-    // The horizontal pass reads the source plane, when there is one; the last pass reads, beside
-    // its sums, the guide plane or the plane its band is taken from.
-    let (form, inputs) = match source {
-        None => (FORM_ENCODED, Vec::new()),
-        Some(plane) => (FORM_SQUARE, vec![plane]),
+    // The last pass reads, beside its sums, the guide plane and the plane its band is taken from.
+    let (finish, fine) = match last {
+        Last::Smooth => (FINISH_SMOOTH_PLANE, None),
+        Last::SmoothOffset => (FINISH_SMOOTH_OFFSET, None),
+        Last::BandFrom(fine) => (FINISH_BAND, Some(fine)),
     };
-    let (finish, beside) = match (source, last) {
-        (None, Last::Smooth) => (FINISH_SMOOTH_ENCODED, None),
-        (None, Last::BandFrom(fine)) => (FINISH_BAND_ENCODED, Some(fine)),
-        (Some(plane), Last::Smooth) => (FINISH_SMOOTH_PLANE, Some(plane)),
-        (Some(_), Last::BandFrom(_)) => unreachable!("a band is taken of the encoded input"),
-    };
-    let w = words.push(&[Word::U(form), Word::U(r), Word::U(RUN)]);
-    // The encoded input's sums and the smoothing of it read the unit's input; the rest only
-    // planes.
-    let encoded = source.is_none();
-    passes.push(pass("lf_presence_sum_x", &inputs, sums, w, ACROSS, encoded));
+    let w = words.push(&[Word::U(FORM_SQUARE), Word::U(r), Word::U(RUN)]);
+    passes.push(pass("lf_presence_sum_x", &[source], sums, w, ACROSS, false));
     let w = words.push(&[Word::U(FINISH_SELF), Word::U(r), Word::U(RUN), Word::F(eps)]);
     passes.push(pass(
         "lf_presence_sum_y",
@@ -159,22 +151,26 @@ fn guided_self(
         false,
     ));
     let w = words.push(&[Word::U(finish), Word::U(r), Word::U(RUN), Word::F(0.0)]);
-    let mut smooth = vec![sums];
-    smooth.extend(beside);
-    passes.push(pass("lf_presence_sum_y", &smooth, output, w, DOWN, encoded));
+    let mut smooth = vec![sums, source];
+    smooth.extend(fine);
+    passes.push(pass("lf_presence_sum_y", &smooth, output, w, DOWN, false));
 }
 
-/// Texture: the fine and coarse self-guided smoothers of the encoded input at full resolution, the
-/// apply reading their band. The fine smoother is held; the coarse one never is, since its last
-/// pass writes the band itself, into a one-channel plane that only that pass writes. The operation
-/// holds four full-resolution planes, 24 bytes a pixel, and keeps only the band's 4: the running
-/// sums, the coefficients and the fine smoother are scratch. All but the running sums are planes
-/// half precision holds, which take `rg32float` and `r32float` of their own since `rgba16float`
-/// saves nothing under three channels; the running sums stay `f32` in any case, since the variance
-/// the vertical pass takes from them cancels.
+/// Texture: the encoded luminance of the input, which one pass writes and every later one reads, so
+/// the input and the applies of the units before it are evaluated once a pixel; the fine and coarse
+/// self-guided smoothers of it at full resolution; and the apply reading their band. The fine
+/// smoother is held; the coarse one never is, since its last pass writes the band itself, into a
+/// one-channel plane that only that pass writes. The operation holds five full-resolution planes, 28 bytes a pixel, and keeps only the band's 4: the encoded
+/// input, the running sums, the coefficients and the fine smoother are scratch. The coefficients,
+/// the fine smoother and the band are planes half precision holds, which take `rg32float` and
+/// `r32float` of their own since `rgba16float` saves nothing under three channels; the encoded input
+/// and its running sums stay `f32` in any case, since the variance the vertical pass takes from
+/// the sums cancels.
 pub(super) fn texture(unit: &texture::Texture) -> GpuSpatialUnit {
-    let (sums, coefficients, fine, band) = (0, 1, 2, 3);
+    let (encoded, sums, coefficients, fine, band) = (0, 1, 2, 3, 4);
     let planes = vec![
+        // The input's encoded luminance.
+        plane(GpuPlaneFormat::Scalar, 1, true),
         // The running sums' horizontal means, which the vertical pass's variance cancels.
         plane(GpuPlaneFormat::Pair, 1, true),
         // The coefficients of each smoother, then the fine smoother.
@@ -184,15 +180,24 @@ pub(super) fn texture(unit: &texture::Texture) -> GpuSpatialUnit {
         plane(GpuPlaneFormat::HalfScalar, 1, false),
     ];
     let mut words = Words::default();
-    let mut passes = Vec::new();
+    // Its kernel reads no words; it names one of its own, so no other's change runs it again.
+    let w = words.push(&[Word::U(0)]);
+    let mut passes = vec![pass(
+        "lf_presence_encode_input",
+        &[],
+        encoded,
+        w,
+        EACH,
+        true,
+    )];
     for (r, output, last) in [
-        (unit.fine(), fine, Last::Smooth),
+        (unit.fine(), fine, Last::SmoothOffset),
         (unit.coarse(), band, Last::BandFrom(fine)),
     ] {
         guided_self(
             &mut words,
             &mut passes,
-            None,
+            encoded,
             radius(r),
             texture::EPS_TEXTURE,
             sums,
@@ -233,7 +238,7 @@ pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
     guided_self(
         &mut words,
         &mut passes,
-        Some(reduced),
+        reduced,
         radius(unit.reduced_radius()),
         clarity::EPS_CLARITY,
         sums,
@@ -567,7 +572,7 @@ mod tests {
         }
     }
 
-    /// Texture's planes take 24 bytes a pixel and keep 4: the band its apply reads is a plane of
+    /// Texture's planes take 28 bytes a pixel and keep 4: the band its apply reads is a plane of
     /// one channel that only the coarse smoother's last pass writes, and every other plane is
     /// scratch.
     #[test]
@@ -586,7 +591,7 @@ mod tests {
                     .map(|plane| plane.format.texel_bytes())
                     .sum()
             };
-            assert_eq!((bytes(false), bytes(true)), (24, 4), "{amount}");
+            assert_eq!((bytes(false), bytes(true)), (28, 4), "{amount}");
             let [band] = unit.apply.planes[..] else {
                 panic!("the apply reads one plane");
             };

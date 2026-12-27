@@ -6,8 +6,8 @@
 //! and below 100%.
 //!
 //! - **Tiles a frame.** A surface handed a picture at rest ([`GpuRest`]) draws its tiles in their
-//!   order, the planner's, each slot shape's tiles together, [`REST_TILES_PER_FRAME`] each frame,
-//!   through a slot of its own, the chain a gesture's frame runs, each tile a fresh evaluation of
+//!   order, the planner's, each slot shape's tiles together, one a frame and more while their
+//!   estimated work stays within [`REST_FRAME_WORK`], through a slot of its own, the chain a gesture's frame runs, each tile a fresh evaluation of
 //!   its own boundary, its pool's records forgotten, whatever else the frame draws: the desktop
 //!   hands a picture at rest only while no
 //!   draft is open, so the frames a tile shares are at most a released gesture's last. The widget
@@ -80,9 +80,45 @@ use super::{
 use crate::{Executor, Output, State, UNIFORM_SIZE};
 use std::sync::Arc;
 
-/// How many tiles a surface draws a frame: one, a 2048-pixel tile's chain at most, so a frame
-/// that draws one stays a frame.
-pub const REST_TILES_PER_FRAME: usize = 1;
+/// The most tiles a surface draws a frame, whatever their work: what bounds a frame's encoding on
+/// the interface thread.
+pub const REST_TILES_PER_FRAME: usize = 4;
+
+/// The work a frame's tiles may carry together ([`tile_work`]), its first tile aside, which is
+/// always drawn: three 2048 px tiles of one or two pointwise programs, two of up to six. A 2048 px
+/// tile of a spatial operation leaves no room for a second, so a heavy stack is drawn a tile a
+/// frame and a gesture started meanwhile waits behind one of its tiles at most.
+pub const REST_FRAME_WORK: u64 = 3 << 25;
+
+/// What a texel costs in [`tile_work`]'s unit, one pointwise program run at it: whatever its steps,
+/// drawing, reducing and counting it, and a spatial operation's passes. Estimates, not
+/// measurements: the M4 takes 2 to 4 ms a megapixel a spatial link and about 1 ms a megapixel a
+/// pointwise tile.
+const TEXEL_WORK: u64 = 6;
+const SPATIAL_WORK: u64 = 16;
+
+/// Whether a tile of `next` work is drawn in the frame that has drawn `work` already.
+fn joins(work: u64, next: u64) -> bool {
+    work == 0 || work + next <= REST_FRAME_WORK
+}
+
+/// The estimated work of drawing `plan`'s tile: its window's texels times what each costs, the
+/// programs its steps run at it and a spatial operation's passes.
+fn tile_work(plan: &GpuPlan) -> u64 {
+    let (width, height) = plan.boundary.size();
+    let steps: u64 = plan
+        .steps
+        .iter()
+        .map(|step| {
+            let passes = match step {
+                GpuStep::Spatial(_) => SPATIAL_WORK,
+                _ => 0,
+            };
+            passes + step.programs().count() as u64
+        })
+        .sum();
+    u64::from(width) * u64::from(height) * (TEXEL_WORK + steps)
+}
 
 /// The most view pixels a picture at rest is reduced to: the display bounds' 8 megapixels, whose
 /// accumulator takes 128 MiB.
@@ -963,8 +999,9 @@ fn reduction<'a>(
 
 impl Executor {
     /// Draw `surface`'s picture at rest, `rest`: another version than the one it holds starts over,
-    /// none lets it go. At most [`REST_TILES_PER_FRAME`] tiles are drawn a frame, each counted, and
-    /// the last quantizes the rest output and reads the counts back. A tile the stage cannot draw
+    /// none lets it go. A frame draws one tile, and more while their estimated work together stays
+    /// within [`REST_FRAME_WORK`], [`REST_TILES_PER_FRAME`] at most; each is counted, and the last
+    /// quantizes the rest output and reads the counts back. A tile the stage cannot draw
     /// yet — its sequence compiling, its source uploading — waits for a later frame; any other
     /// fallback stops the picture at rest, naming why.
     pub fn prepare_rest(
@@ -1093,10 +1130,15 @@ impl Executor {
         queue: &wgpu::Queue,
         passes: Option<&RestPasses>,
     ) {
+        let mut work = 0;
         for _ in 0..REST_TILES_PER_FRAME {
             let Some(plan) = slot.tiles.get(slot.next).cloned() else {
                 break;
             };
+            let tile_work = tile_work(&plan);
+            if !joins(work, tile_work) {
+                break;
+            }
             // A fresh evaluation of the tile's own boundary: nothing the slot holds of another
             // tile is reused.
             if let Some(tile) = slot.tile.gpu.as_mut() {
@@ -1127,6 +1169,7 @@ impl Executor {
                     }
                 }
             }
+            work += tile_work;
             // A later sweep's boundary: the slot fitted for it, then its window copied out of the
             // stage texture the sweep before it wrote.
             // What the fit and the evaluation did, whatever they answered: a refit or a light
@@ -1830,6 +1873,71 @@ mod tests {
             offsets,
             weights,
         }
+    }
+
+    /// How many tiles of `plan` one frame draws.
+    fn drawn_in_a_frame(plan: &GpuPlan) -> usize {
+        let mut work = 0;
+        (0..REST_TILES_PER_FRAME)
+            .take_while(|_| {
+                let joins = joins(work, tile_work(plan));
+                work += tile_work(plan);
+                joins
+            })
+            .count()
+    }
+
+    /// A frame draws three 2048 px tiles of one colour operation, two of six, no more of small
+    /// ones than the count allows, and a spatial operation's 2048 px tile alone, as it does any
+    /// tile whose own work is past a frame's.
+    #[test]
+    fn a_frame_draws_the_tiles_its_work_holds() {
+        let (large, small) = (2048u32, 256u32);
+        let codes = Arc::new(vec![0; (large * large * 4) as usize]);
+        let source = crate::GpuSource::codes(1, codes, large, large).expect("a source");
+        let of = |side: u32, steps: Vec<GpuStep>| GpuPlan {
+            boundary: crate::GpuBoundary::derived(
+                &source,
+                crate::Derivation::Cut { origin: (0, 0) },
+                side,
+                side,
+                1,
+            )
+            .expect("a boundary"),
+            texels: crate::TexelMap {
+                origin: [0.0, 0.0],
+                step: [1.0, 1.0],
+            },
+            steps,
+            region: None,
+            lights: Vec::new(),
+        };
+        let colour = GpuStep::colour(crate::GpuProgram::new("lf_resttest", ""));
+        let spatial = || {
+            GpuStep::Spatial(Box::new(crate::GpuSpatial {
+                program: crate::GpuProgram::new("lf_resttest", ""),
+                planes: Vec::new(),
+                passes: Vec::new(),
+                applies: Vec::new(),
+                clamps: false,
+                mask: None,
+                halos: Vec::new(),
+                contained: false,
+                resident: Vec::new(),
+                resident_key: 0,
+                reads: None,
+            }))
+        };
+        assert_eq!(drawn_in_a_frame(&of(large, vec![colour.clone()])), 3);
+        assert_eq!(drawn_in_a_frame(&of(large, vec![colour.clone(); 6])), 2);
+        assert_eq!(drawn_in_a_frame(&of(large, vec![colour.clone(); 13])), 1);
+        assert_eq!(
+            drawn_in_a_frame(&of(small, vec![colour.clone()])),
+            REST_TILES_PER_FRAME
+        );
+        assert_eq!(drawn_in_a_frame(&of(large, vec![spatial()])), 1);
+        let chain = vec![spatial(), spatial(), spatial(), colour];
+        assert_eq!(drawn_in_a_frame(&of(large, chain)), 1);
     }
 
     /// The view pixels a tile reaches are those whose coverage meets its output pixels: a halved

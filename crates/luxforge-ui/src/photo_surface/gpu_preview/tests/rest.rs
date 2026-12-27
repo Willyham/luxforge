@@ -7,10 +7,14 @@ use super::super::headless::HeadlessSurface;
 use super::super::histogram::Counts;
 use super::*;
 use crate::photo_surface::{
-    CountsOutcome, GpuRegion, GpuRest, GpuSource, RestFigures, RestReduction,
+    CountsOutcome, GpuRegion, GpuRest, GpuSource, REST_TILES_PER_FRAME, RestFigures, RestReduction,
 };
 use luxforge_reference::tolerance;
 use luxforge_test_macros::slow;
+
+/// The frames the six small tiles of [`tiles_of`] are drawn in: their work is far under a frame's,
+/// so the count of tiles a frame bounds them.
+const FRAMES: u32 = 6u32.div_ceil(REST_TILES_PER_FRAME as u32);
 
 /// Codes that vary along both axes, `width` × `height` pixels of four bytes each.
 fn codes(width: u32, height: u32) -> Vec<u8> {
@@ -59,7 +63,7 @@ fn axis(
 }
 
 /// A picture at rest over a 128 × 96 output stage in tiles of 48, reduced to the 64 × 64 view the
-/// surface draws: drawn a tile a frame, the CPU frame drawn until the last is in, then the rest
+/// surface draws: drawn a few tiles a frame, the CPU frame drawn until the last is in, then the rest
 /// output in place of the photograph, each view pixel the reference's area average of the tiles'
 /// codes within a code, and the same bytes when drawn again. Another version starts over.
 #[test]
@@ -103,8 +107,8 @@ fn a_picture_at_rest_is_drawn_in_tiles_and_reduced_to_the_view() {
         assert!(frames < 6, "the rest was never drawn: {figures:?}");
     };
     assert_eq!(
-        frames, 6,
-        "one tile a frame, drawn in the frame that draws the last"
+        frames, FRAMES,
+        "as many small tiles a frame as one draws, shown in the frame that draws the last"
     );
     let mut exact = 0;
     for y in 0..SIDE as usize {
@@ -194,7 +198,7 @@ fn a_picture_at_rest_is_drawn_in_tiles_and_reduced_to_the_view() {
     assert_eq!(figures.retirement_waits, 0);
     assert_eq!(figures.gpu_tiles, 6, "every tile's span reported");
     assert!(figures.gpu_max_us > 0 && figures.gpu_max_us <= figures.gpu_us);
-    // Another version starts over from its first tile, the CPU frame drawn meanwhile.
+    // Another version starts over from its first tiles, the CPU frame drawn meanwhile.
     let primitive = PhotoPrimitive {
         rest: Some(GpuRest { version: 2, ..rest }),
         ..primitive
@@ -208,7 +212,7 @@ fn a_picture_at_rest_is_drawn_in_tiles_and_reduced_to_the_view() {
         RestFigures {
             version: 2,
             tiles: 6,
-            drawn: 1,
+            drawn: REST_TILES_PER_FRAME as u32,
             done: false,
             waiting: false,
             dissolving: false,
@@ -223,11 +227,15 @@ fn a_picture_at_rest_is_drawn_in_tiles_and_reduced_to_the_view() {
             gpu_max_us: figures.gpu_max_us,
         }
     );
-    assert_eq!(figures.evaluation.window_texels, {
-        let (width, height) = tiles[0].boundary.size();
-        u64::from(width) * u64::from(height)
-    });
-    assert!(figures.prepare_us > 0, "its first tile's prepare timed");
+    let drawn: u64 = tiles[..REST_TILES_PER_FRAME]
+        .iter()
+        .map(|plan| {
+            let (width, height) = plan.boundary.size();
+            u64::from(width) * u64::from(height)
+        })
+        .sum();
+    assert_eq!(figures.evaluation.window_texels, drawn);
+    assert!(figures.prepare_us > 0, "its first tiles' prepare timed");
     // None lets it go.
     paint(&device, &queue, &mut pipeline, &handing_none());
     assert_eq!(diagnostics(&pipeline, ID).gpu_rest, None);
@@ -363,7 +371,7 @@ fn held_codes(rgba: &[u8]) -> Vec<[u8; 3]> {
 }
 
 /// A picture at rest handed beside a plan drawn in place of the photograph — the desktop's view
-/// plan at rest, or a released gesture's last plan — draws its tiles all the same, a tile a frame,
+/// plan at rest, or a released gesture's last plan — draws its tiles all the same, a few tiles a frame,
 /// while the plan's output is drawn; the frame its last tile comes in starts its dissolve over that
 /// output, each frame of which draws the output and then the rest output at the share, and once the
 /// dissolve has run its course the rest output alone is the photograph.
@@ -423,7 +431,7 @@ fn a_picture_at_rest_dissolves_in_over_the_plan_drawn_before_it() {
         );
         assert!(frames < 6, "the rest never dissolved in: {figures:?}");
     };
-    assert_eq!(frames, 6, "a tile a frame while the plan is drawn");
+    assert_eq!(frames, FRAMES, "its tiles' frames while the plan is drawn");
     assert_eq!((dissolve.from, dissolve.to), (7, 1));
     assert!(dissolve.share < DrawnDissolve::WHOLE);
     // A frame a look, through the one hang-bounded wait, until the dissolve has run its course.
@@ -440,7 +448,7 @@ fn a_picture_at_rest_dissolves_in_over_the_plan_drawn_before_it() {
 }
 
 /// A picture at rest drawn headless ([`HeadlessSurface`]) is the one the surface draws — the codes
-/// the photograph's draw shows, a tile a frame — and a tile drawn from a window of the source
+/// the photograph's draw shows, a few tiles a frame — and a tile drawn from a window of the source
 /// holding only that tile's own window is the tile drawn from the whole source, bit for bit, each
 /// pixel the identity's code of its own.
 #[test]
@@ -475,8 +483,8 @@ fn a_picture_at_rest_drawn_headless_is_the_one_the_surface_draws() {
         .rest(&source, &rest)
         .expect("the rest drawn headless");
     assert!(
-        headless.frames >= 6,
-        "a tile a frame at most, beside the frames that waited for the compile"
+        headless.frames >= FRAMES,
+        "a frame's tiles at most, beside the frames that waited for the compile"
     );
     assert_eq!(headless.codes.len(), (SIDE * SIDE) as usize);
     for (index, code) in headless.codes.iter().enumerate() {
@@ -511,7 +519,7 @@ fn a_picture_at_rest_drawn_headless_is_the_one_the_surface_draws() {
     settle(&pipeline);
 }
 
-/// A picture at rest with no reduction is drawn for its counts alone, a tile a frame: the CPU
+/// A picture at rest with no reduction is drawn for its counts alone, a few tiles a frame: the CPU
 /// frame stays the photograph, no rest output is made or drawn, and once its last tile is in its
 /// counts are the whole stage's, exactly the reference's; drawn headless, the same counts.
 #[test]
@@ -548,7 +556,7 @@ fn tiles_drawn_for_their_counts_alone_count_the_stage_and_draw_nothing() {
         }
         assert!(frames < 6, "the tiles were never all drawn: {figures:?}");
     }
-    assert_eq!(frames, 6, "one tile a frame");
+    assert_eq!(frames, FRAMES, "its tiles' frames");
     let expected = bins_and_counters(&reference_counts(&held_codes(&rgba)));
     let counts = rest_counts(&device, &pipeline, 1);
     assert_eq!(compared(&counts), expected);

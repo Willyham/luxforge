@@ -4329,7 +4329,7 @@ A session with no usable hardware adapter first tries the platform's software ad
 The drag-tick benchmark (`crates/luxforge-app/src/app/gpu_drag_bench.rs`), an ignored release test, on the generated 24 MP JPEG (6000 × 4000):
 
 - **A tick.** A draft of the stack's dragged slider, one value a tick swept to and fro, planned by the catalog owner as the desktop plans a gesture's tick (outside the timing; 0.01 to 1.3 ms), then drawn through one slot of the photo surface's own drawing on a headless device with the change measured since the tick before, timed from handing the source to the queue's completion, so the GPU's work is counted, not its encoding. 40 timed ticks a view after one untimed tick that waits out the compile and the source's upload; the last tick's frame equals the same plan drawn fresh in every run. **Fit** is the evidence window's bounds, a 1716 × 1144 frame; **100%** is that window's visible region at full scale, 1798 × 1662.
-- **The picture at rest at Fit.** The stack's tiles at full resolution reduced to the view, one tile a frame as the surface draws them, after an untimed draw that compiles; a draw past 20 s is measured once, its compile included.
+- **The picture at rest at Fit.** The stack's tiles at full resolution reduced to the view, a frame's tiles at a time as the surface draws them, after an untimed draw that compiles; a draw past 20 s is measured once, its compile included.
 - **Export.** The stack's output stage streamed through the desktop's GPU tile worker, once cold and once warm, the warm figure given (the cold one where it passed 20 s).
 - **The reference renderer's whole frame per tick.** The drafted stack's exact 24 MP frame, the frame a session without a GPU draws per tick, 8 frames a stack.
 

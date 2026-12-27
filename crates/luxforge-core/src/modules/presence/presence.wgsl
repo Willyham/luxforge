@@ -35,16 +35,15 @@ const lf_presence_tanh_bound: f32 = 16.0;
 // The sum's forms: what one tap of the horizontal pass adds.
 const lf_presence_form_plane: u32 = 0u;
 const lf_presence_form_square: u32 = 1u;
-const lf_presence_form_encoded: u32 = 2u;
 const lf_presence_form_guided: u32 = 3u;
 
 // The vertical pass's finishes: what it stores from the window's mean.
 const lf_presence_finish_mean: u32 = 0u;
 const lf_presence_finish_self: u32 = 1u;
 const lf_presence_finish_guided: u32 = 2u;
-const lf_presence_finish_smooth_encoded: u32 = 3u;
+const lf_presence_finish_smooth_offset: u32 = 3u;
 const lf_presence_finish_smooth_plane: u32 = 4u;
-const lf_presence_finish_band_encoded: u32 = 5u;
+const lf_presence_finish_band: u32 = 5u;
 
 // The reductions' forms.
 const lf_presence_reduce_encoded: u32 = 0u;
@@ -111,6 +110,14 @@ fn lf_presence_largest() -> f32 {
     return bitcast<f32>(0x7f7fffffu);
 }
 
+// ---- The encoded input -------------------------------------------------------------------------
+
+// The encoded luminance of the unit's input at `at`: what Texture's smoothers and band read, taken
+// from the input once a texel however many taps read it.
+fn lf_presence_encode_input(at: vec2<i32>, words: u32, block: u32) {
+    lf_store(at, vec4<f32>(lf_presence_encoded(lf_source(at)), 0.0, 0.0, 0.0));
+}
+
 // ---- Separable box means -----------------------------------------------------------------------
 
 // One tap of the horizontal pass at texel `at`.
@@ -119,10 +126,6 @@ fn lf_presence_tap(form: u32, at: vec2<i32>) -> vec4<f32> {
         case 1u: {
             let value = lf_plane(0u, at).x;
             return vec4<f32>(value, value * value, 0.0, 0.0);
-        }
-        case 2u: {
-            let encoded = lf_presence_encoded(lf_source(at));
-            return vec4<f32>(encoded, encoded * encoded, 0.0, 0.0);
         }
         case 3u: {
             let pair = lf_plane(0u, at);
@@ -134,15 +137,6 @@ fn lf_presence_tap(form: u32, at: vec2<i32>) -> vec4<f32> {
     }
 }
 
-// The texels the horizontal pass's input covers: the boundary for the encoded source, else its
-// input plane.
-fn lf_presence_extent(form: u32) -> vec2<i32> {
-    if form == lf_presence_form_encoded {
-        return lf_size();
-    }
-    return lf_plane_size(0u);
-}
-
 // The horizontal mean over 2r + 1 columns of each tap, edge-clamped, for `run` outputs from `at`:
 // a direct sum where the run starts, then the entering tap added and the leaving one subtracted.
 // Words: 0 the form, 1 r, 2 the run.
@@ -151,7 +145,7 @@ fn lf_presence_sum_x(at: vec2<i32>, words: u32, block: u32) {
     let r = i32(lf_word(words + 1u));
     let run = i32(lf_word(words + 2u));
     let n = f32(2 * r + 1);
-    let end = min(at.x + run, lf_presence_extent(form).x);
+    let end = min(at.x + run, lf_plane_size(0u).x);
     var sum = vec4<f32>(0.0);
     for (var dx = -r; dx <= r; dx++) {
         sum += lf_presence_tap(form, vec2<i32>(at.x + dx, at.y));
@@ -184,20 +178,20 @@ fn lf_presence_finish(finish: u32, mean: vec4<f32>, at: vec2<i32>, eps: f32) -> 
             return vec4<f32>(a, mi - a * mg, 0.0, 0.0);
         }
         case 3u: {
-            // q = mean(b) + mean(a) G, the guide the encoded source: Texture's fine smoother, held
-            // less the offset for the band to add back.
-            let guide = lf_presence_encoded(lf_source(at));
+            // q = mean(b) + mean(a) G, the guide in plane 1: Texture's fine smoother, held less the
+            // offset for the band to add back.
+            let guide = lf_plane(1u, at).x;
             return vec4<f32>(mean.y + mean.x * guide - lf_presence_fine_offset, 0.0, 0.0, 0.0);
         }
         case 4u: {
-            // The same with the guide in plane 1.
+            // The same with no offset.
             return vec4<f32>(mean.y + mean.x * lf_plane(1u, at).x, 0.0, 0.0, 0.0);
         }
         case 5u: {
-            // Texture's band: the fine smoother in plane 1 less this, the coarse one, of the
-            // encoded source, so the coarse smoother is never held.
-            let guide = lf_presence_encoded(lf_source(at));
-            let fine = lf_plane(1u, at).x + lf_presence_fine_offset;
+            // Texture's band: the fine smoother in plane 2 less this, the coarse one, of the guide
+            // in plane 1, so the coarse smoother is never held.
+            let guide = lf_plane(1u, at).x;
+            let fine = lf_plane(2u, at).x + lf_presence_fine_offset;
             return vec4<f32>(fine - (mean.y + mean.x * guide), 0.0, 0.0, 0.0);
         }
         default: {

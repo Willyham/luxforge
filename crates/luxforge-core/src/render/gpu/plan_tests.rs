@@ -1305,8 +1305,8 @@ fn every_plane_an_apply_reads_has_one_writer() {
 }
 
 /// All three Presence units hold the planes `docs/design/gpu-preview.md` states ("Bounds"). Over a
-/// stage of whole 16-pixel blocks they take 28.5 bytes a pixel and the light's one texel, which
-/// the light link writes: Texture's 24 at full resolution, Dehaze's and Clarity's 4.5 on their 4x
+/// stage of whole 16-pixel blocks they take 32.5 bytes a pixel and the light's one texel, which
+/// the light link writes: Texture's 28 at full resolution, Dehaze's and Clarity's 4.5 on their 4x
 /// grids. The applies keep 4.75 of them and the light, Texture's one-channel band 4.
 #[test]
 fn presence_holds_the_planes_its_design_states() {
@@ -1341,7 +1341,7 @@ fn presence_holds_the_planes_its_design_states() {
     let (pixels, light) = (u64::from(width) * u64::from(height), 16);
     assert_eq!(
         step.plane_bytes((0, 0), (width, height)),
-        pixels * 456 / 16 + light
+        pixels * 520 / 16 + light
     );
     assert_eq!(kept, pixels * 76 / 16 + light);
     let texture = &step.applies[1];

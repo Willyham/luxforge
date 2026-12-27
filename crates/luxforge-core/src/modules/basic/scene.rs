@@ -9,9 +9,10 @@
 //! exposure is one shift: the frozen order is kept exactly.
 use crate::modules::PointwiseColor;
 use crate::render::gpu::{GpuDescription, GpuProgram, GpuProgramKind};
+use std::sync::{Arc, LazyLock};
 
 /// The scene unit's GPU program: each channel's shift in stops and whether its input is
-/// scene-referred, four words.
+/// scene-referred, four words, over the tables it reads in its storage block.
 pub(crate) static PROGRAM: GpuProgram = GpuProgram {
     entry: "lf_basic_scene",
     source: include_str!("scene.wgsl"),
@@ -65,6 +66,18 @@ const TINT_STOPS: [[f64; 11]; 3] = [
         -0.16, -0.11, -0.07, -0.03, -0.01, 0.0, 0.08, 0.22, 0.55, 1.03, 1.75,
     ],
 ];
+
+/// The program's storage block, the same for every shift: the knots, the lift at each and the
+/// scene log at each, in f32.
+fn gpu_tables() -> Arc<[u32]> {
+    static TABLES: LazyLock<Arc<[u32]>> = LazyLock::new(|| {
+        let (knots, lift) = (KNOTS.map(|k| k as f32), LIFT.map(|l| l as f32));
+        let sums = knots.iter().zip(&lift).map(|(k, l)| k + l);
+        let values = knots.iter().chain(&lift).copied().chain(sums);
+        values.map(f32::to_bits).collect()
+    });
+    Arc::clone(&TABLES)
+}
 
 fn lift(u: f64) -> f64 {
     if u <= KNOTS[0] {
@@ -227,7 +240,7 @@ impl PointwiseColor for Scene {
     fn gpu(&self) -> Option<GpuDescription> {
         let mut words: Vec<u32> = self.stops.map(|s| (s as f32).to_bits()).to_vec();
         words.push(if self.scene_referred { 1.0f32 } else { 0.0 }.to_bits());
-        Some(GpuDescription::new(&PROGRAM, words))
+        Some(GpuDescription::new(&PROGRAM, words).with_block(gpu_tables()))
     }
 }
 
@@ -243,6 +256,24 @@ mod tests {
         assert_eq!(WHITE_BALANCE_VALUES, reference::WHITE_BALANCE_VALUES);
         assert_eq!(TEMPERATURE_STOPS, reference::TEMPERATURE_STOPS);
         assert_eq!(TINT_STOPS, reference::TINT_STOPS);
+    }
+
+    /// What the program's index arithmetic takes of its tables: the knots are three eighths of a
+    /// stop apart up to -1.5 and one eighth above, and the scene log rises from knot to knot in
+    /// the block's f32.
+    #[test]
+    fn the_gpu_tables_are_the_grids_the_program_indexes() {
+        for (i, knot) in KNOTS.iter().enumerate() {
+            let even = match i {
+                0..=20 => -9.0 + 0.375 * i as f64,
+                _ => -1.5 + 0.125 * (i - 20) as f64,
+            };
+            assert_eq!(*knot, even, "knot {i}");
+        }
+        let block = gpu_tables();
+        assert_eq!(block.len(), 3 * KNOTS.len());
+        let sums: Vec<f32> = block[66..].iter().copied().map(f32::from_bits).collect();
+        assert!(sums.windows(2).all(|pair| pair[0] < pair[1]), "{sums:?}");
     }
 
     /// The unit against the independent reference on a dense ramp of linear values past white and

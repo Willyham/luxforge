@@ -453,3 +453,61 @@ pub(super) fn settle(pipeline: &crate::Executor) {
         pipeline.figures.retirement_pending.load(Ordering::Acquire) == 0
     });
 }
+
+// ---- With a device ----------------------------------------------------------------------------
+
+/// The output's codes are exactly the installed thresholds': at each threshold and the seven
+/// values each side of it, across the range between them, and past both ends, whatever the device's
+/// power function answers.
+#[test]
+fn the_encoder_gives_every_threshold_its_own_code() {
+    let Some(qualifier) =
+        qualification::Qualifier::headless("the_encoder_gives_every_threshold_its_own_code")
+    else {
+        return;
+    };
+    let thresholds = output_encoding().expect("installed").thresholds;
+    let mut values = vec![
+        -1.0,
+        -0.0,
+        0.0,
+        f32::MIN_POSITIVE,
+        1.0,
+        1.0f32.next_up(),
+        2.0,
+        1e9,
+    ];
+    for threshold in thresholds {
+        let (mut below, mut above) = (threshold, threshold);
+        values.push(threshold);
+        for _ in 0..7 {
+            (below, above) = (below.next_down(), above.next_up());
+            values.extend([below, above]);
+        }
+    }
+    values.extend((0..=4096).map(|step| step as f32 / 4096.0));
+    values.extend((0..=4096).map(|step| (step as f32 / 4096.0).powi(3)));
+    let width = 64;
+    let height = values.len().div_ceil(3 * width);
+    values.resize(3 * width * height, 0.5);
+    let pixels: Vec<[f32; 4]> = values
+        .chunks_exact(3)
+        .map(|rgb| [rgb[0], rgb[1], rgb[2], 1.0])
+        .collect();
+    let boundary = GpuBoundary::from_linear(
+        BoundaryFormat::Float,
+        width as u32,
+        height as u32,
+        1,
+        pixels,
+    )
+    .expect("a boundary");
+    let drawn = qualifier
+        .evaluate_codes(&plan(&boundary, vec![identity()]))
+        .expect("the codes");
+    let codes = drawn.iter().flat_map(|texel| &texel[..3]);
+    for (value, code) in values.iter().zip(codes) {
+        let expected = thresholds.partition_point(|threshold| *threshold <= value.min(1.0));
+        assert_eq!(usize::from(*code), expected, "{value:?}");
+    }
+}

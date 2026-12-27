@@ -5,8 +5,8 @@
 //!
 //! [`HeadlessSurface::rest`] hands a source and a picture at rest to a pipeline frame after frame,
 //! as the desktop's surface is handed them while the editor is idle — the source uploaded a frame's
-//! rows at a time, the tiles drawn [`REST_TILES_PER_FRAME`](super::REST_TILES_PER_FRAME) a frame
-//! through the rest's own slot, each a fresh evaluation, reduced as it is drawn, the accumulator
+//! rows at a time, as many tiles drawn a frame as
+//! [`REST_FRAME_WORK`](super::REST_FRAME_WORK) holds, through the rest's own slot, each a fresh evaluation, reduced as it is drawn, the accumulator
 //! quantized after the last — and reads the rest output back. [`HeadlessSurface::tile`] draws one
 //! tile's plan as the rest draws each, through a slot of its own, and reads the tile's codes back;
 //! [`HeadlessSurface::draw`] draws any plan so, a gesture's or a picture at rest's view plan.

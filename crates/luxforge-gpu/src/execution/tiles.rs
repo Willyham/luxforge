@@ -31,8 +31,9 @@
 //! - **Held between tiles.** The window of the source its last tile read, which a next tile of the
 //!   same window reads again — the desktop's worker hands every tile of a band its band's window, so
 //!   each band's rows are uploaded once — and the slot of its last tile's shape ([`SlotKey`]): the
-//!   boundary, each link's intermediate and buffers, a tail's intermediate and the output, which a
-//!   next tile of that shape draws into again, each written whole before it is read; at most
+//!   boundary, each link's intermediate, buffers and kept planes, the pool of scratch planes, a
+//!   tail's intermediate and the output, which a next tile of that shape draws into again, each
+//!   written before it is read, the queue running the tiles in flight over them in turn; at most
 //!   two readback copies; and the solved planes of the last [`TILE_REPAIRS`] repair steps its
 //!   tiles read (**Repairs**). A tile of another window or shape lets the old window or slot go
 //!   first, and a tile of another source the solved planes.
@@ -82,9 +83,7 @@
 //!   holds the window, the slot, the spare readback copies and the solved repair planes
 //!   ([`TileRunner::release`] lets them go, [`TileRunner::abandon`] the tiles in flight), and at
 //!   most [`TILE_PIPELINE_CACHE`] compiled sequences beside its spatial passes' own cache of 64
-//!   modules; a tile's planes and pool, but the repair planes it keeps, go as it is submitted,
-//!   and the device frees them once the GPU is done with them; dropping the runner releases the
-//!   rest. The window's upload passes
+//!   modules; dropping the runner releases them all. The window's upload passes
 //!   through wgpu's staging, one copy of the window's bytes until the GPU is done with it, which,
 //!   as the photo surface's own uploads, is not charged.
 //! - **Figures.** Each tile's time on its caller's thread, split into the lights it computed, the
@@ -125,8 +124,8 @@ use std::time::Instant;
 /// together may hold 4 GiB of unified memory. By the runner's own charge over the core's plan, an
 /// estimate and not a measurement, a tile in the interior of a 60-megapixel RAW (9504 × 6336)
 /// through Detail and all three Presence fields reads the tile grown by its summed halo of 465
-/// pixels on every side, anchored: at 2048 pixels a 3281-pixel square window, charged 1,330.8 MB;
-/// at 1024 a 2257-pixel one, charged 622.3 MB.
+/// pixels on every side, anchored: at 2048 pixels a 3281-pixel square window, charged 1,373.9 MB;
+/// at 1024 a 2257-pixel one, charged 642.7 MB.
 pub const GPU_TILE_BUDGET: u64 = 2 << 30;
 
 /// How many tiles a runner keeps submitted and not yet read back: the GPU draws one while its
@@ -505,7 +504,7 @@ impl InFlight {
 }
 
 /// What decides every texture and buffer of a tile's slot but its spatial planes and its pool,
-/// which follow their own keys: the boundary's size and format, the output's size and what it is
+/// which follow their own keys ([`TilePlanes`]): the boundary's size and format, the output's size and what it is
 /// read back as — or none, for a staged sweep's intermediate — a geometry tail's intermediate, and
 /// how many links come before the last.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -515,9 +514,42 @@ struct SlotKey {
     links: usize,
 }
 
+/// A tile's spatial planes: each link's kept planes in chain order, the last link's last — `None`
+/// for a link without a spatial step and for a repair link the runner keeps solved planes of
+/// ([`KeptRepair`]) — and the pool their scratch planes are taken from.
+struct TilePlanes {
+    links: Vec<Option<spatial::PlanesKey>>,
+    pool: spatial::PoolKey,
+}
+
+impl TilePlanes {
+    /// `plan`'s, its links' repair keys `repairs` ([`repair_keys`]).
+    fn of(plan: &GpuPlan, repairs: &[Option<u64>]) -> Self {
+        let chain = chain::chain(&plan.steps);
+        let (size, origin) = (plan.boundary.size(), texel_origin(plan));
+        let links = || {
+            chain
+                .links
+                .iter()
+                .copied()
+                .chain(std::iter::once(chain.last))
+        };
+        Self {
+            links: links()
+                .enumerate()
+                .map(|(link, steps)| match repairs.get(link).copied().flatten() {
+                    Some(_) => None,
+                    None => spatial::PlanesKey::of(steps, size, origin),
+                })
+                .collect(),
+            pool: spatial::PoolKey::of(links(), size, origin),
+        }
+    }
+}
+
 /// A tile's slot, kept between runs of one shape: each run is still a fresh evaluation — new link
-/// states and schedules over these textures, every one of them written whole before it is read —
-/// and a run of another shape lets it go first.
+/// states and schedules over these textures, every one of them written before it is read — and a
+/// run of another shape, or whose spatial planes these do not fit, lets it go first.
 struct Slot {
     key: SlotKey,
     boundary: wgpu::Texture,
@@ -528,7 +560,11 @@ struct Slot {
     blocks: Charged,
     intermediate: Option<wgpu::Texture>,
     output: wgpu::Texture,
-    /// What its textures and buffers take; a tile's kept planes and pool are the tile's own.
+    /// Each link's kept planes, the last link's last, and the pool, as the last tile left them:
+    /// empty before the first, which creates them.
+    planes: Vec<Option<spatial::Planes>>,
+    pool: spatial::Pool,
+    /// What its textures and buffers take, its planes and its pool.
     bytes: u64,
 }
 
@@ -597,10 +633,29 @@ impl Slot {
                 end_format(key.end, key.shape.format),
                 wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             ),
+            planes: Vec::new(),
+            pool: spatial::Pool::default(),
             bytes: 0,
         };
         slot.account();
         Ok(slot)
+    }
+
+    /// Whether a tile of `key` whose spatial planes are `planes` draws into this slot, creating and
+    /// letting go no texture of it.
+    fn serves(&self, key: &SlotKey, planes: &TilePlanes) -> bool {
+        self.key == *key
+            && self.pool.holds(&planes.pool)
+            && self.planes.len() == planes.links.len()
+            && self
+                .planes
+                .iter()
+                .zip(&planes.links)
+                .all(|(held, wanted)| match (held, wanted) {
+                    (Some(held), Some(wanted)) => wanted.fits(&held.key),
+                    (None, None) => true,
+                    _ => false,
+                })
     }
 
     /// Count what its textures and buffers take, as their sizes and capacities stand.
@@ -624,7 +679,14 @@ impl Slot {
             + tail
             + u64::from(width)
                 * u64::from(height)
-                * u64::from(end_texel_bytes(self.key.end, self.key.shape.format));
+                * u64::from(end_texel_bytes(self.key.end, self.key.shape.format))
+            + self
+                .planes
+                .iter()
+                .flatten()
+                .map(|planes| planes.bytes)
+                .sum::<u64>()
+            + self.pool.bytes();
     }
 }
 
@@ -834,7 +896,8 @@ impl TileRunner {
 
     /// What the tiles in flight hold beside the window and the slot the runner holds now: their
     /// readback copies, and a window or a slot let go since they were submitted, until the GPU is
-    /// known to be done with them.
+    /// known to be done with them. A tile drawn into the slot the runner still holds shares it, its
+    /// planes and pool included, with the next tile of its shape, so it is counted once.
     fn pinned(&self) -> u64 {
         let (window, slot) = self.generations;
         self.in_flight
@@ -891,6 +954,7 @@ impl TileRunner {
         let limit = self.device.limits().max_texture_dimension_2d;
         let each =
             StageHolder::charge(stage, format.texture(), limit).map_err(TileFailure::Plan)?;
+        self.make_room(u64::from(count) * each);
         let requested = self.holding() + u64::from(count) * each;
         if requested > GPU_TILE_BUDGET {
             return Err(TileFailure::Budget {
@@ -942,6 +1006,7 @@ impl TileRunner {
     pub fn hold_output(&mut self, stage: (u32, u32)) -> Result<(), TileFailure> {
         self.release_output();
         let each = self.output_charge(stage)?;
+        self.make_room(each);
         let requested = self.holding() + each;
         if requested > GPU_TILE_BUDGET {
             return Err(TileFailure::Budget {
@@ -985,6 +1050,15 @@ impl TileRunner {
     /// The readback copies tiles read back left for the next to copy into.
     fn spare(&self) -> u64 {
         self.readbacks.iter().map(|(_, bytes)| *bytes).sum()
+    }
+
+    /// Let the slot go, once the tiles in flight are done with it, when `bytes` more would not fit
+    /// beside it: the next tile creates its own.
+    fn make_room(&mut self, bytes: u64) {
+        if self.slot.is_some() && self.holding() + bytes > GPU_TILE_BUDGET {
+            self.drop_slot();
+            self.settle();
+        }
     }
 
     fn account(&mut self) {
@@ -1206,12 +1280,19 @@ impl TileRunner {
             end,
             links: chain::chain(&plan.steps).links.len(),
         };
-        if self.slot.as_ref().is_some_and(|slot| slot.key != key) {
-            self.drop_slot();
-        }
         // The repair steps' solved planes the tile reads, each charged with its link's kept planes;
         // those of another source go, and those it does not read go first when it needs the room.
         let repairs = repair_keys(plan, source, input);
+        // The slot serves whole or goes whole: a tile in flight in a slot let go is charged all of
+        // it until it is done, and one in the slot held shares it with this one.
+        let planes = TilePlanes::of(plan, &repairs);
+        if self
+            .slot
+            .as_ref()
+            .is_some_and(|slot| !slot.serves(&key, &planes))
+        {
+            self.drop_slot();
+        }
         self.repairs.retain(|kept| kept.version == source.version());
         let unread = |kept: &[KeptRepair]| {
             kept.iter()
@@ -1246,7 +1327,7 @@ impl TileRunner {
         let submitted = self.encode(
             plan,
             (held.as_ref(), &reads, input, output),
-            (window, key, slot_bytes, &repairs),
+            (window, key, slot_bytes, &repairs, planes),
             &pipelines,
             &lights,
             &mut times,
@@ -1431,6 +1512,7 @@ impl TileRunner {
             _ => 0,
         };
         let single = bytes.total() + wide;
+        self.make_room(single);
         if self.holding() + single > GPU_TILE_BUDGET {
             self.settle();
             self.readbacks.clear();
@@ -1744,6 +1826,7 @@ impl TileRunner {
         let format = source.kind().boundary();
         let bytes = light::LightReducer::charge(&self.device, light, format, side)
             .map_err(TileFailure::Plan)?;
+        self.make_room(bytes);
         let requested = self.holding() + bytes;
         if requested > GPU_TILE_BUDGET {
             return Err(TileFailure::Budget {
@@ -2135,17 +2218,24 @@ impl TileRunner {
     /// held, or uploaded whole; the slot of `key` held, or created; the boundary cut from the
     /// window; every link before the last into its intermediate; the last into the output, through
     /// a geometry tail's intermediate when it holds one; and the output copied out. Each link's
-    /// state, kept planes and pool are the tile's own, a fresh evaluation, and go as it returns, so
-    /// the device frees them once the GPU is done with them — but a repair link's kept planes,
-    /// keyed by `repairs` (one for each link, [`repair_keys`]): those
-    /// the runner keeps under the link's key are read solved, no read set filled and no pass run,
-    /// and a link's it does not are solved and kept. The slot's textures and buffers stay for the
-    /// next tile of its shape, each written whole before it is read.
+    /// state is the tile's own, a fresh evaluation, over the slot's kept planes and pool, laid out
+    /// as `planes`: a pass writes each plane before anything of the tile reads it, and the queue
+    /// runs a tile's submission after those before it, so two tiles in flight share them. A repair
+    /// link's kept planes, keyed by `repairs` (one for each link, [`repair_keys`]), are the
+    /// runner's: those it keeps under the link's key are read solved, no read set filled and no
+    /// pass run, and a link's it does not are solved and kept. The slot stays for the next tile it
+    /// serves ([`Slot::serves`]).
     fn encode(
         &mut self,
         plan: &GpuPlan,
         (held, reads, input, output): (Option<&GpuSource>, &[GpuSource], TileInput, TileOutput),
-        (tile_window, key, slot_bytes, repairs): ([u32; 4], SlotKey, u64, &[Option<u64>]),
+        (tile_window, key, slot_bytes, repairs, layout): (
+            [u32; 4],
+            SlotKey,
+            u64,
+            &[Option<u64>],
+            TilePlanes,
+        ),
         pipelines: &[(Compiled, u64)],
         lights: &[[f32; 4]],
         times: &mut TileTimes,
@@ -2217,17 +2307,24 @@ impl TileRunner {
                 Some(self.repairs.remove(at).planes)
             })
             .collect();
-        let mut planes_of =
-            |link: usize, device: &wgpu::Device, key, pool: &mut spatial::Pool| match solved
-                .get_mut(link)
-                .and_then(Option::take)
-            {
-                Some(planes) => SpatialSlot::solved(planes, pool),
-                None => SpatialSlot::new(spatial::Planes::create(device, key), pool),
-            };
         let device = &self.device;
         let queue = &self.queue;
         let slot = self.slot.as_mut().expect("the slot fitted");
+        // The slot's planes and pool, taken for the tile and put back once it is submitted; a tile
+        // that fails lets the slot go.
+        let mut held_planes = std::mem::take(&mut slot.planes);
+        let mut pool = std::mem::take(&mut slot.pool);
+        let mut planes_of = |link: usize, device: &wgpu::Device, key, pool: &mut spatial::Pool| {
+            if let Some(planes) = solved.get_mut(link).and_then(Option::take) {
+                return SpatialSlot::solved(planes, pool);
+            }
+            // The slot serves the tile, so planes it holds for the link are the link's to move.
+            let planes = match held_planes.get_mut(link).and_then(Option::take) {
+                Some(planes) => planes.moved_to(key),
+                None => spatial::Planes::create(device, key),
+            };
+            SpatialSlot::new(planes, pool)
+        };
         // Each buffer fitted to what this tile writes: one of a larger capacity replaces it.
         fitted(
             device,
@@ -2293,16 +2390,10 @@ impl TileRunner {
             }
         }
         // The pool every link's scratch planes are taken from, fitted to every link before any
-        // link's planes, as the slot fits its own; the tile's own, charged with it.
-        let mut pool = spatial::Pool::default();
-        let every = chain
-            .links
-            .iter()
-            .copied()
-            .chain(std::iter::once(chain.last));
+        // link's planes, as the slot fits its own, and charged with the slot.
         pool.fit(
             device,
-            &spatial::PoolKey::of(every, size, origin),
+            &layout.pool,
             &mut |_| Ok::<(), TileFailure>(()),
             &mut |_, _| {},
         )?;
@@ -2441,21 +2532,25 @@ impl TileRunner {
             .iter_mut()
             .map(|link| link.spatial.take().map(|spatial| *spatial))
             .chain(std::iter::once(last.take()));
-        let kept: Vec<(bool, KeptRepair)> = repairs
-            .iter()
-            .zip(spatials)
-            .filter_map(|(key, spatial)| {
-                let (key, spatial) = ((*key)?, spatial?);
-                Some((
-                    spatial.solved,
-                    KeptRepair {
-                        key,
-                        version,
-                        planes: spatial.into_planes(),
-                    },
-                ))
-            })
-            .collect();
+        let mut kept: Vec<(bool, KeptRepair)> = Vec::new();
+        // Every other link's planes, which go back to the slot.
+        let mut planes: Vec<Option<spatial::Planes>> = Vec::with_capacity(repairs.len());
+        for (key, spatial) in repairs.iter().zip(spatials) {
+            match (*key, spatial) {
+                (Some(key), Some(spatial)) => {
+                    kept.push((
+                        spatial.solved,
+                        KeptRepair {
+                            key,
+                            version,
+                            planes: spatial.into_planes(),
+                        },
+                    ));
+                    planes.push(None);
+                }
+                (_, spatial) => planes.push(spatial.map(SpatialSlot::into_planes)),
+            }
+        }
         let readback = match output {
             // The output copied out, each row padded to the copy's alignment, into a copy a tile
             // read back left or a new one.
@@ -2569,6 +2664,9 @@ impl TileRunner {
             }
         };
         let index = queue.submit([encoder.finish()]);
+        let slot = self.slot.as_mut().expect("the slot drawn into");
+        (slot.planes, slot.pool) = (planes, pool);
+        slot.account();
         for (read, repair) in kept {
             self.figures.repairs += u64::from(!read);
             self.repairs.push(repair);

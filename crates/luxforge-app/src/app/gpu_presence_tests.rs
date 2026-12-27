@@ -1344,8 +1344,8 @@ fn gpu_presence_texture_band_in_one_channel_draws_what_two_did() {
 
 /// A tick runs only the passes whose words or inputs changed: after the plan a drag started from,
 /// a change to an amount reruns only the passes that read it, directly or through a unit's input,
-/// and draws exactly what a slot that ran every pass draws. Of all three units' 20 passes, a
-/// Clarity drag runs none, a Texture drag 5 and a Dehaze drag 19, the light read from its plane:
+/// and draws exactly what a slot that ran every pass draws. Of all three units' 21 passes, a
+/// Clarity drag runs none, a Texture drag 5 and a Dehaze drag 20, the light read from its plane:
 /// one link alone wrote its scratch last, so the pool it takes it from changes no count.
 #[test]
 #[slow]
@@ -1410,12 +1410,12 @@ fn gpu_presence_a_drag_reruns_only_the_passes_it_changes() {
         (
             "Dehaze",
             json!({"texture": 40, "clarity": 30, "dehaze": 60}),
-            19,
+            20,
         ),
         (
             "all three",
             json!({"texture": 75, "clarity": -10, "dehaze": 60}),
-            19,
+            20,
         ),
         ("nothing", start.clone(), 0),
     ];
@@ -1429,7 +1429,7 @@ fn gpu_presence_a_drag_reruns_only_the_passes_it_changes() {
             .expect("a readback after the first");
         let whole = qualifier.evaluate(&then).expect("a readback of every pass");
         eprintln!("{test}: {drag}: {ran} of {all} passes");
-        assert_eq!((ran, all), (wanted, 20), "{drag}");
+        assert_eq!((ran, all), (wanted, 21), "{drag}");
         assert_eq!(
             differing(&after, &whole),
             0,
@@ -1792,8 +1792,8 @@ fn gpu_presence_a_masked_layer_runs_its_passes_over_its_mask_alone() {
 /// its applies read, each link but the last writes an intermediate, and the pool holds one link's
 /// scratch for all of them. A layer after the first adds its kept planes and an intermediate, and
 /// the slot (`Qualifier::charged_bytes`, on a device, the figure the live slot charges) adds the
-/// link's words and blocks buffers beside them: four layers charge 272.3 MB, where with each link
-/// holding its scratch planes as its own they charged 495.5 MB.
+/// link's words and blocks buffers beside them: four layers charge 286.3 MB, where with each link
+/// holding its scratch planes as its own they would charge 551.6 MB.
 #[test]
 fn gpu_presence_masked_layers_take_their_scratch_from_one_pool() {
     use luxforge_gpu::{BoundaryFormat, chain_charge};
@@ -1837,22 +1837,24 @@ fn gpu_presence_masked_layers_take_their_scratch_from_one_pool() {
         )
     };
     // The figures over the boundary's 3,502,176 texels: an intermediate at eight bytes a texel;
-    // each link's kept planes, 4.25 bytes a texel, and its 13 passes' parameter slices; and the
-    // pool, one link's 21.25 bytes a texel of scratch.
+    // each link's kept planes, 4.25 bytes a texel, and its 14 passes' parameter slices; and the
+    // pool, one link's 25.25 bytes a texel of scratch.
     const INTERMEDIATE: u64 = 28_017_408;
-    const KEPT: u64 = 14_884_248 + 13 * 256;
-    const POOL: u64 = 74_421_240;
+    const KEPT: u64 = 14_884_248 + 14 * 256;
+    const POOL: u64 = 88_429_944;
     // Each layer after the first adds its kept planes and an intermediate to the chain: 42.9 MB.
-    const LAYER: u64 = 42_904_984;
+    const LAYER: u64 = 42_905_240;
     // The slot adds the link's words and blocks buffers too: 42.9 MB.
     const SLOT_LAYER: u64 = LAYER + 2 * 1024;
+    // One layer's whole slot.
+    const FIRST: u64 = 157_551_728;
     let qualifier = crate::app::gpu_qualification::headless(test);
     // Each case: its layers, the chain's charge, the slot's, and the slot's when every link held
     // its scratch planes as its own.
     for (layers, chain, slot, own) in [
-        (1usize, 89_308_816, 143_542_768, 143_542_768),
-        (2, 132_213_800, 186_449_800, 260_871_040),
-        (4, 218_023_768, 272_263_864, 495_527_584),
+        (1usize, 103_317_776, FIRST, FIRST),
+        (2, 146_223_016, 200_459_016, 288_888_960),
+        (4, 232_033_496, 286_273_592, 551_563_424),
     ] {
         let (plan, planes) = plan_of(layers);
         let spatial = plan
@@ -1862,7 +1864,7 @@ fn gpu_presence_masked_layers_take_their_scratch_from_one_pool() {
             .count();
         assert_eq!(spatial, layers, "a spatial step a layer");
         // The pool holds one link's scratch: its planes less those its applies read.
-        assert_eq!(planes, vec![KEPT - 13 * 256 + POOL; layers]);
+        assert_eq!(planes, vec![KEPT - 14 * 256 + POOL; layers]);
         let origin = (
             plan.texels.origin[0].max(0.0) as u32,
             plan.texels.origin[1].max(0.0) as u32,
@@ -1887,7 +1889,7 @@ fn gpu_presence_masked_layers_take_their_scratch_from_one_pool() {
             let charged = qualifier.charged_bytes(&plan).expect("a charge");
             eprintln!("{test}: {layers} layers: the slot {charged} B");
             assert_eq!(charged, slot);
-            assert_eq!(slot - 143_542_768, after * SLOT_LAYER);
+            assert_eq!(slot - FIRST, after * SLOT_LAYER);
             // Each link holding its own scratch charged the pool again for every layer after the
             // first.
             assert_eq!(own - slot, after * POOL);
