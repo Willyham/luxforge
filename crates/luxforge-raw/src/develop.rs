@@ -1,12 +1,12 @@
 //! The development of a retained mosaic: the per-site normalization, the one native demosaic call
-//! and the output scale, through [`develop_with`]. The demosaic reads each site either from the
+//! and the output scale with the highlight rebuild, through [`develop_with`]. The demosaic reads each site either from the
 //! retained u16 mosaic through the per-site tables, with no float mosaic, or, when the sensor
 //! stage rewrites the normalized values, from a float mosaic the Rust normalization writes
 //! ([`DemosaicInput`]). Its items are crate-private.
 
 use crate::{
     CancelCallback, MAX_GAIN, MAX_RGB_BYTES, NativeMetadata, PARALLEL_PIXELS, PlanarRgb, RawError,
-    RawSource, cancelled, native_result, native_tiles, normalize, zeroed::zeroed_vec,
+    RawSource, cancelled, highlights, native_result, native_tiles, normalize, zeroed::zeroed_vec,
 };
 use std::{
     ffi::{c_char, c_int, c_void},
@@ -178,8 +178,8 @@ enum Prepared {
     Float(Vec<f32>),
 }
 
-/// Normalize `raw`'s retained mosaic with `gains`, demosaic it natively and divide the planes by
-/// the sensor scale, as `options` say. The demosaic reads the input [`DemosaicInput::of`] chooses
+/// Normalize `raw`'s retained mosaic with `gains`, demosaic it natively, divide the planes by
+/// the sensor scale and rebuild clipped highlights ([`highlights`]), as `options` say. The demosaic reads the input [`DemosaicInput::of`] chooses
 /// for `raw`. The DNG corrections after the demosaic are the caller's.
 pub(crate) fn develop_with(
     raw: &RawSource,
@@ -290,7 +290,14 @@ pub(crate) fn develop_with(
         diagnostics.demosaic_ns = clock.elapsed().as_nanos() as u64;
     }
     drop(prepared);
-    normalize::scale_planes(&mut data, raw.metadata.sensor_width as usize, lanes, cancel)?;
+    highlights::finish_planes(
+        &mut data,
+        raw.metadata.sensor_width as usize,
+        normalize::SENSOR_SCALE,
+        &highlights::Rebuild::of(raw, gains),
+        lanes,
+        cancel,
+    )?;
     Ok(PlanarRgb {
         width: raw.metadata.sensor_width,
         height: raw.metadata.sensor_height,
@@ -479,6 +486,16 @@ fn direct_develop(
             }
             Ok(())
         })?;
+    }
+    if m.layout == crate::RawLayout::LinearRgb {
+        highlights::finish_planes(
+            &mut data,
+            m.sensor_width as usize,
+            1.0,
+            &highlights::Rebuild::of(raw, gains),
+            lanes,
+            cancel,
+        )?;
     }
     Ok(PlanarRgb {
         width: m.sensor_width,

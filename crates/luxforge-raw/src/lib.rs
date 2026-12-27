@@ -20,6 +20,7 @@ mod develop;
 mod dng;
 mod embedded;
 mod format;
+mod highlights;
 mod jxl;
 mod limits;
 mod mat3;
@@ -916,35 +917,25 @@ impl RawSource {
         Ok(image)
     }
 
-    /// The share of the default crop's sensor sites that the development at `gains` feeds the
-    /// demosaic at `fraction` of sensor white or above, for a development whose planes share one
-    /// clip ceiling: a Bayer mosaic, whose demosaic clamps each gained site at sensor white, with
-    /// no DNG correction after the demosaic. `None` for any other development (X-Trans keeps
-    /// values over white; a gain map, vignette or warp moves the ceiling per pixel). A measure of
-    /// how much of a scene is highlight-clipped at those gains, for evidence; it develops nothing.
+    /// The share of the default crop's sensor sites at `fraction` of sensor white or above, before
+    /// white balance: how much of a scene is highlight-clipped, for evidence. `None` for a
+    /// monochrome or already demosaiced source. It develops nothing.
     pub fn highlight_clip_share(
         &self,
-        gains: [f32; 3],
         fraction: f32,
         cancel: &AtomicBool,
     ) -> Result<Option<f64>, RawError> {
-        let bayer = self.metadata.cfa_width == 2 && self.metadata.cfa_height == 2;
-        if !bayer
-            || self.dng_correction.as_ref().is_some_and(|correction| {
-                correction.corrects_after_demosaic() || correction.changes_normalization()
-            })
-        {
+        if self.metadata.layout != RawLayout::Mosaic {
             return Ok(None);
         }
-        let valid = |value: f32, most: f32| value.is_finite() && value > 0.0 && value <= most;
-        if !gains.iter().all(|gain| valid(*gain, MAX_GAIN)) || !valid(fraction, f32::MAX) {
+        if !fraction.is_finite() || fraction <= 0.0 {
             return Err(RawError::InvalidInput(
-                "clip share gains must be finite and positive, <=32",
+                "clip share fraction must be finite and positive",
             ));
         }
         let crop = self.metadata.default_crop;
         let lanes = develop::development_lanes(self.mosaic.len(), 0, true);
-        self.normalization(gains)
+        self.normalization([1.0; 3])
             .share_at_or_above(
                 fraction,
                 [crop.x, crop.y, crop.width, crop.height].map(|value| value as usize),
@@ -1607,9 +1598,11 @@ mod tests {
             cancel_context,
         )
         .and_then(|()| {
-            normalize::scale_planes(
+            highlights::finish_planes(
                 &mut output,
                 meta.width as usize,
+                normalize::SENSOR_SCALE,
+                &highlights::Rebuild::uniform(gains),
                 lanes,
                 &AtomicBool::new(false),
             )
@@ -1662,9 +1655,11 @@ mod tests {
             cancel_context,
         )
         .and_then(|()| {
-            normalize::scale_planes(
+            highlights::finish_planes(
                 &mut output,
                 meta.width as usize,
+                normalize::SENSOR_SCALE,
+                &highlights::Rebuild::uniform(gains),
                 lanes,
                 &AtomicBool::new(false),
             )
@@ -1767,16 +1762,13 @@ mod tests {
         );
     }
 
-    /// This test pins the vendored RCD's current behaviour: it clamps its input with
-    /// `LIM01(rawData / 65536)`, so a Bayer site's black-subtracted,
-    /// white-normalised and gained value is clipped to [0, 65536/65535] of
-    /// sensor white before the demosaic. Over-white and under-black latitude
-    /// survives only in the 9 px border band, which the border pass fills from
-    /// the unclamped input. Markesteijn has no such clamp: an X-Trans mosaic
-    /// keeps both. Retaining the Bayer latitude is an owner decision with a
-    /// measured rendering change; until then this test fails if it changes.
+    /// Neither demosaic limits a gained site above sensor white, so a red or blue channel keeps
+    /// its sensor's whole range: a flat field below every ceiling develops to its gains exactly,
+    /// and one at sensor white, where every channel is clipped, is rebuilt to a neutral at the
+    /// largest ceiling. RCD reads an under-black site as zero outside its 9 px border band;
+    /// Markesteijn keeps it.
     #[test]
-    fn bayer_input_clips_at_sensor_white_after_gain_and_x_trans_does_not() {
+    fn demosaics_keep_values_above_sensor_white() {
         let never = AtomicBool::new(false);
         let never_context = (&never as *const AtomicBool).cast_mut().cast();
         let gains = [2.0, 1.0, 1.5];
@@ -1790,30 +1782,35 @@ mod tests {
         xtrans.black_channels = [0.0; 4];
         xtrans.black_repeat_width = 0;
         xtrans.black_repeat_height = 0;
-        let clip = 65536.0_f32 / 65535.0;
         let interior = |width: usize, height: usize, border: usize| {
             (border..height - border)
                 .flat_map(move |y| (border..width - border).map(move |x| y * width + x))
         };
 
-        // Every site at sensor white: the gained value is 2 x white for red
-        // and 1.5 x white for blue, which RCD clips to its input ceiling, so
-        // every channel develops to white, as the ungained green does, give or
-        // take the interpolation's rounding.
-        let white = vec![bayer.white as u16; n];
-        let (code, planes) = run_bayer(&white, &bayer, gains, None, cancelled, never_context);
-        assert_eq!(code, Ok(()));
-        for index in interior(width, height, 9) {
-            for channel in 0..3 {
-                let value = planes[channel * n + index];
-                assert!(
-                    (value - clip).abs() < 1e-4,
-                    "Bayer {channel} at {index}: {value}"
-                );
+        for (meta, border) in [(&bayer, 9), (&xtrans, 12)] {
+            let (width, height) = (meta.width as usize, meta.height as usize);
+            let n = width * height;
+            let sample = (64.0 + 0.9 * (meta.white - 64.0)).round();
+            let level = (sample - 64.0) / (meta.white - 64.0);
+            for (sample, expected) in [
+                (sample, gains.map(|gain| gain * level)),
+                (meta.white, [2.0; 3]),
+            ] {
+                let flat = vec![sample as u16; n];
+                let (code, planes) = run_bayer(&flat, meta, gains, None, cancelled, never_context);
+                assert_eq!(code, Ok(()));
+                for index in interior(width, height, border) {
+                    for (channel, expected) in expected.iter().enumerate() {
+                        let value = planes[channel * n + index];
+                        assert!(
+                            (value - expected).abs() < 1e-3,
+                            "{} px CFA {channel} at {index}: {value}, not {expected}",
+                            meta.cfa_width
+                        );
+                    }
+                }
             }
         }
-        // The border band keeps the gained value: (0, 0) is a red site.
-        assert!((planes[0] - 2.0).abs() < 1e-5, "{}", planes[0]);
 
         // Every site 64 codes under black clips to zero inside, stays negative
         // in the border band.
@@ -1831,20 +1828,7 @@ mod tests {
         }
         assert!(planes[0] < 0.0);
 
-        // X-Trans keeps the latitude through the demosaic.
         let n = 126 * 126;
-        let white = vec![xtrans.white as u16; n];
-        let (code, planes) = run_bayer(&white, &xtrans, gains, None, cancelled, never_context);
-        assert_eq!(code, Ok(()));
-        for index in interior(126, 126, 12) {
-            for (channel, gain) in gains.iter().enumerate() {
-                let value = planes[channel * n + index];
-                assert!(
-                    (value - gain).abs() < 1e-4,
-                    "X-Trans {channel} at {index}: {value}"
-                );
-            }
-        }
         let under = vec![0_u16; n];
         let (code, planes) = run_bayer(&under, &xtrans, gains, None, cancelled, never_context);
         assert_eq!(code, Ok(()));
@@ -2106,8 +2090,7 @@ mod tests {
     /// mosaic on: every Bayer CFA phase at the RCD tile edges of
     /// `rcd_tile_jobs_match_the_serial_raster_bits`, black repeat patterns that do and do not
     /// divide the CFA, X-Trans frames from the native minimum up and in all 36 phases of its
-    /// pattern, gains that push red and blue far past sensor white (RCD's input clip, X-Trans's
-    /// unclamped values) or keep them under it, and mosaics entirely at sensor white and
+    /// pattern, gains that push red and blue far past sensor white or keep them under it, and mosaics entirely at sensor white and
     /// entirely under black.
     fn sensor_site_cases() -> Vec<SensorSiteCase> {
         let mut cases = Vec::new();
@@ -2191,7 +2174,7 @@ mod tests {
                 ));
             }
         }
-        // The clip test's mosaics: every site at sensor white, and every site 64 codes under
+        // The mosaics of `demosaics_keep_values_above_sensor_white`: every site at sensor white, and every site 64 codes under
         // black.
         let (_, mut bayer) = synthetic_bayer(64, 48, [0, 1, 1, 2]);
         bayer.black_channels = [0.0; 4];
