@@ -6,12 +6,15 @@
 //!   position, which becomes the TIFF's offset 0. [`TiffWriter::write_rows`] takes the image's rows
 //!   in order from the top in bands of any size, as opaque RGBA [`PixelRows`] of the options'
 //!   [`Depth`] (8-bit codes, or 16-bit codes in native order), drops the alpha sample, and writes
-//!   each strip of [`strips::STRIP_BYTES`] uncompressed bytes as soon as its last row has arrived.
+//!   each strip of [`strips::STRIP_BYTES`] uncompressed bytes once its last row has arrived; the
+//!   compressed strips that lie whole in a band are compressed side by side on the shared Rayon
+//!   pool, and the file's bytes do not depend on that or on the bands' sizes.
 //!   [`TiffWriter::finish`] writes the directories after the strips, points the header at IFD0 and
 //!   hands `out` back, positioned at the file's end.
 //! - It holds one RGB row, the Deflate state and its 64 KiB output buffer, the strip tables (8
-//!   bytes a strip), the ICC profile and the metadata, never a band or a strip: the caller's band
-//!   is read in place.
+//!   bytes a strip), the ICC profile and the metadata, never a band: the caller's band is read in
+//!   place. While it compresses strips side by side it also holds at most
+//!   [`strips::STRIPS_IN_FLIGHT`] of them, 16 MiB, and a Deflate state for each pool task.
 //! - [`TiffOptions::compress`] is lossless Deflate (TIFF compression 8, zlib level 6) over rows
 //!   differenced horizontally (Predictor 2), each strip one zlib stream; without it the strips are
 //!   the samples as they are. Either way the pixels decode to exactly the samples given.
@@ -27,10 +30,11 @@
 //!   a 16-bit image over about 715 MP or an 8-bit one over about 1.4 GP
 //!   ([`tiff_worst_case_bytes`]).
 //! - `progress` receives the fraction of rows written, at most about once per 1%, ending at 1;
-//!   `cancel` is checked before every strip, and its error stops the writing and is returned as it
-//!   is. A band that is not its rows, of another depth or past the last row, and a finish before
-//!   the last row, are refused as `internal`; a failure of `out` is `file-access`. However the
-//!   writing stops, nothing more is written.
+//!   `cancel` is checked before every strip is written, and before a group of strips is compressed,
+//!   and its error stops the writing and is returned as it is. A band that is not its rows, of
+//!   another depth or past the last row, and a finish before the last row, are refused as
+//!   `internal`; a failure of `out` is `file-access`. However the writing stops, nothing more is
+//!   written.
 
 mod strips;
 

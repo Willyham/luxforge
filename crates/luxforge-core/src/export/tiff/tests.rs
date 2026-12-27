@@ -391,6 +391,36 @@ fn the_writer_writes_from_the_outputs_position() {
     assert!(decode(&file[6..]).3 == rgb(&pixels));
 }
 
+/// Strips compressed side by side, whole in a band, make the file a row at a time makes, whose
+/// every strip goes through the one held stream: over a short last strip and bands that begin and
+/// end inside strips.
+#[test]
+fn the_bands_and_the_pool_change_no_byte_of_a_compressed_file() {
+    let (width, height) = (1031, 700);
+    for depth in [Depth::Eight, Depth::Sixteen] {
+        let pixels = frame(width, height, depth);
+        let file = |rows: u32| {
+            let out = Cursor::new(Vec::new());
+            let options = options(depth, true, None);
+            let mut writer = TiffWriter::start(out, width, height, &options, &[], None).unwrap();
+            assert!(!height.is_multiple_of(writer.strips.rows_per_strip()));
+            for (rows, band) in bands(&pixels, width, rows) {
+                writer
+                    .write_rows(rows, band, &mut |_| {}, &|| Ok(()))
+                    .unwrap();
+            }
+            writer.finish().unwrap().into_inner()
+        };
+        let one_row_at_a_time = file(1);
+        for rows in [height, 333] {
+            assert!(
+                file(rows) == one_row_at_a_time,
+                "{depth:?}, bands of {rows}"
+            );
+        }
+    }
+}
+
 /// Progress rises to 1 at most about once per 1%; the cancel is checked before every strip, and
 /// its error stops the writing with nothing more written.
 #[test]
