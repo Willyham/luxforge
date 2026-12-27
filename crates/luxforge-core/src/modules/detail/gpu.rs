@@ -189,6 +189,77 @@ pub(super) fn denoise(
     })
 }
 
+/// Noise reduction for a drafted layer, whose strengths and details a drag moves: the levels'
+/// bands, which only the input and the kernels decide, are held, and one pass shrinks them all, so
+/// a tick that moves a strength or a detail runs that pass alone. The first tick runs as many
+/// passes as [`denoise`]'s four levels do: the input in Oklab, two smoothing passes a level, three
+/// that pack the bands, and the shrinkage.
+///
+/// The bands are eleven channels, since the fourth level's lightness has no threshold at any
+/// strength, in three `rgba16float` planes the link keeps across ticks
+/// ([`GpuPlane::scratch`]): 24 bytes a pixel beside the change. A half holds a band's own small
+/// values more finely than it holds the two smoothings the band is the difference of. The
+/// smoothings and the horizontal passes are four scratch planes.
+pub(super) fn denoise_held(
+    kernels: &[[Kernel; 2]],
+    thresholds: &[[f32; 2]],
+    details: [f32; 2],
+) -> Option<GpuSpatialUnit> {
+    let kernels: &[[Kernel; 2]; 4] = kernels.try_into().ok()?;
+    let thresholds: &[[f32; 2]; 4] = thresholds.try_into().ok()?;
+    if thresholds[3][0] != 0.0 {
+        return None;
+    }
+    // Three smoothings in turn, the horizontal pass, the three packed bands and the change.
+    let (across, bands, change) = (3, 4, 7);
+    let planes = (0..8)
+        .map(|number| plane(GpuPlaneFormat::Colour, number < bands))
+        .collect();
+    let mut words = Words::default();
+    let shrinks = thresholds
+        .iter()
+        .flatten()
+        .any(|threshold| *threshold != 0.0);
+    let apply = words.push(&[Word::U(u32::from(shrinks))]);
+    let first = words.push(&[Word::U(0)]);
+    let mut passes = vec![lab(0, first)];
+    for (level, pair) in kernels.iter().enumerate() {
+        let (current, next) = (level % 3, (level + 1) % 3);
+        let w = smoothing(&mut words, FORM_EVERY, &[&pair[0]])?;
+        passes.push(pass("lf_detail_smooth_x", &[current], across, w));
+        let w = smoothing(&mut words, FORM_EVERY, &[&pair[1]])?;
+        passes.push(pass("lf_detail_smooth_y", &[across], next, w));
+        // Each plane packs from two levels' bands, so from three smoothings, the oldest of which
+        // the next level then overwrites.
+        if level > 0 {
+            let packed = level - 1;
+            let w = words.push(&[Word::U(packed as u32)]);
+            let smoothings = [(level + 2) % 3, current, next];
+            passes.push(pass("lf_detail_pack", &smoothings, bands + packed, w));
+        }
+    }
+    let mut all: Vec<Word> = Vec::with_capacity(10);
+    all.extend(thresholds.iter().map(|threshold| Word::F(threshold[0])));
+    all.extend(thresholds.iter().map(|threshold| Word::F(threshold[1])));
+    all.extend(details.map(Word::F));
+    let w = words.push(&all);
+    let inputs = [bands, bands + 1, bands + 2];
+    passes.push(pass("lf_detail_shrink_held", &inputs, change, w));
+    Some(GpuSpatialUnit {
+        program: &DETAIL_PROGRAM,
+        words: words.into_inner(),
+        planes,
+        passes,
+        apply: GpuApply {
+            function: "lf_detail_denoise",
+            planes: vec![change],
+            words: apply,
+            // With every threshold zero the input returns before the change is read.
+            identity: !shrinks,
+        },
+    })
+}
+
 /// Capture sharpening: the input in Oklab, the blur (`kernels`) and the guide (`guide`) of its
 /// lightness smoothed together, or once where they are one kernel, the change of lightness, and the apply adding it. `gain`,
 /// `theta_squared` and `mask_squared` are the unit's.
@@ -256,6 +327,9 @@ pub(crate) fn functions() -> (Vec<&'static str>, Vec<&'static str>) {
         super::denoise::Denoise::new(40.0, 50.0, 40.0, 50.0, scale)
             .gpu()
             .expect("noise reduction's description"),
+        super::denoise::Denoise::every_level(40.0, 50.0, 40.0, 50.0, scale)
+            .gpu()
+            .expect("a drafted layer's noise reduction's description"),
         super::sharpen::Sharpen::new(50.0, 1.0, 25.0, 30.0, scale)
             .gpu()
             .expect("sharpening's description"),
@@ -464,6 +538,49 @@ mod tests {
         }
     }
 
+    /// A drafted layer's noise reduction: as many passes as the four levels it stands in for, the
+    /// bands and the change the planes that outlive a tick, each written by one pass, every input
+    /// written before it is read, and only the last pass's words and the apply's moved by a
+    /// strength or a detail.
+    #[test]
+    fn a_drafted_strength_moves_only_the_last_pass() {
+        let make = |luminance, detail, colour, at| {
+            super::super::denoise::Denoise::every_level(luminance, detail, colour, detail, at)
+                .gpu()
+                .expect("a description")
+        };
+        for at in [scale(1.0, 1.0), scale(0.29, 0.31), scale(0.05, 0.05)] {
+            let unit = make(40.0, 50.0, 40.0, at);
+            assert_eq!(
+                unit.passes.len(),
+                denoise_unit(40.0, 50.0, 40.0, at).passes.len()
+            );
+            let mut written = vec![0; unit.planes.len()];
+            for pass in &unit.passes {
+                assert!(!pass.inputs.contains(&pass.output));
+                assert!(pass.inputs.iter().all(|&input| written[input] > 0));
+                written[pass.output] += 1;
+            }
+            for (plane, writes) in unit.planes.iter().zip(&written) {
+                assert!(plane.scratch || *writes == 1);
+            }
+            assert_eq!(unit.planes.iter().filter(|plane| !plane.scratch).count(), 4);
+            let last = unit.passes.last().unwrap();
+            assert_eq!(last.kernel, "lf_detail_shrink_held");
+            assert_eq!(unit.apply.planes, [last.output]);
+            for (luminance, detail, colour) in [(90.0, 10.0, 5.0), (0.0, 50.0, 70.0)] {
+                let moved = make(luminance, detail, colour, at);
+                assert_eq!(moved.passes, unit.passes);
+                assert_eq!(
+                    moved.words[1..last.words],
+                    unit.words[1..last.words],
+                    "only the shrinkage's words and the apply's"
+                );
+                assert_ne!(moved.words[last.words..], unit.words[last.words..]);
+            }
+        }
+    }
+
     /// The words are a pure function of the unit's coefficients: two units that describe
     /// themselves identically produce identical descriptions.
     #[test]
@@ -553,12 +670,12 @@ mod tests {
             let shrinks: Vec<&GpuPass> = denoise
                 .passes
                 .iter()
-                .filter(|pass| pass.kernel == "lf_detail_shrink")
+                .filter(|pass| pass.kernel == "lf_detail_shrink_held")
                 .collect();
-            assert_eq!(shrinks.len(), 4, "every level");
-            for pass in shrinks {
-                assert_eq!(denoise.words[pass.words + 1..pass.words + 3], [0, 0]);
-            }
+            let [shrink] = shrinks[..] else {
+                panic!("one pass shrinks every level");
+            };
+            assert_eq!(denoise.words[shrink.words..shrink.words + 8], [0; 8]);
             assert_eq!(sharpen.words[sharpen.apply.words], 0.0_f32.to_bits());
             // Each is the identity through its apply's own word, which says so before the apply
             // reads the change its passes write.

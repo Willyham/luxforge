@@ -32,10 +32,7 @@ fn exposures_record_the_scene_below_the_ceiling_and_cap_it_at_it() {
     let scene = hdr::ramp_scene(W, H);
     for bayer in [true, false] {
         let camera = camera(bayer);
-        assert_eq!(
-            camera.ceiling()[0],
-            if bayer { 65536.0 / 65535.0 } else { 2.1 }
-        );
+        assert_eq!(camera.ceiling()[0], 2.1);
         let e = hdr::expose(&scene, W, H, &camera, 1.0, None);
         let (mut clipped, mut unclipped) = (0, 0);
         for y in 0..H {

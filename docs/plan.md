@@ -111,8 +111,8 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 ## RAW
 
 **RAW follow-ups** ([continuous RAW editing](design/initial-raw.md)). Continuous RAW editing is delivered; its broader qualification plan is closed ([remaining boundaries](design/initial-raw.md#remaining-qualification-and-decisions)).
-- Bayer highlight latitude: retained, as X-Trans retains it, if the rendering change on the supplied Z6 and Air 2S files shows no new highlight artefacts; not built, so RCD clips each gained Bayer site at sensor white
-- Measure the cost and accuracy of a clip-aware white-balance draft on uncorrected Bayer developments, changing the GPU leading step and its CPU reference counterpart. Compare with the release through raw-panel, reporting drag differences and failing only gross errors; reconsider clamp semantics if Bayer highlight latitude changes ([decisions](decisions.md#gpu-first-rendering)). The candidate is in [instant previews](design/instant-preview.md#popular-cameras)
+- Remeasure the white-balance draft on highlight-clipped scenes with raw-panel: the demosaic no longer clamps gained sites, which was the largest cause of its error, so a clip-aware draft may no longer be worth its cost ([decisions](decisions.md#gpu-first-rendering), [instant previews](design/instant-preview.md#popular-cameras))
+- Judge the highlight rebuild on Z6, X100VI and Air 2S daylight scenes; it is checked on X-T2 and A7S II lamplit ones. A neighbourhood estimate of a clipped colour is the later upgrade
 
 **RAW looks** ([design](design/raw-looks.md), [plan](../tasks/raw/raw-looks.json)). New RAW photos start from a Luxforge look rather than the bare neutral development.
 - Phase 1 (complete and qualified on the M4; measured at the end with phase 2): the Standard look, chosen on the corpus and approved by the owner, in every new RAW photograph's Original; a Look section with Standard, Neutral and Amount; a Settings row for the starting look

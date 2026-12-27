@@ -51,7 +51,7 @@ pub use align::{
     AlignmentEvidence, AlignmentMode, AlignmentOptions, DeghostMode, InputAlignment, PixelRect,
     Registration, RigidTransform, register,
 };
-pub use clipping::{BAYER_INPUT_CEILING, SensorClipModel};
+pub use clipping::SensorClipModel;
 pub use coverage::{Coverage, common_coverage};
 pub use deghost::{
     AlignedProxies, MotionDiagnostics, MotionMap, MotionRect, MotionRegion, detect_motion,

@@ -1,9 +1,8 @@
 //! Whether the sensor was saturated under one developed pixel, read from the retained mosaic.
 //!
-//! The developed planes cannot answer this: a Bayer demosaic limits each site after its white
-//! balance gain, X-Trans and the direct layouts do not, and the camera matrix mixes the channels
-//! before the planes are stored. So the question goes back to the sensor, as the neutral picker's
-//! does, through the same crop, orientation, optical warp, repairs and per-site black model.
+//! The developed planes cannot answer this: the development rebuilds clipped channels from the
+//! others, and the camera matrix mixes the channels before the planes are stored. So the question
+//! goes back to the sensor, as the neutral picker's does, through the same crop, orientation, optical warp, repairs and per-site black model.
 
 use crate::{
     RawError, RawLayout, RawSource,

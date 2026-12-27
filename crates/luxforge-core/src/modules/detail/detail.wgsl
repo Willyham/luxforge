@@ -241,6 +241,108 @@ fn lf_detail_shrink(at: vec2<i32>, words: u32, block: u32) {
     lf_store(at, vec4<f32>(delta, 0.0));
 }
 
+// ---- Noise reduction for a drag: every level's band held ----------------------------------------
+//
+// Eleven channels in three planes: level 0's band (L, a, b) and level 1's L; level 1's a and b and
+// level 2's L and a; level 2's b and level 3's a and b. Level 3's L has no threshold.
+
+// One of those planes, from three consecutive smoothings (planes 0 to 2). Words: 0 which.
+fn lf_detail_pack(at: vec2<i32>, words: u32, block: u32) {
+    let middle = lf_plane(1u, at).xyz;
+    let d = lf_plane(0u, at).xyz - middle;
+    let e = middle - lf_plane(2u, at).xyz;
+    let which = lf_word(words);
+    var packed = vec4<f32>(d, e.x);
+    if which == 1u {
+        packed = vec4<f32>(d.yz, e.xy);
+    } else if which == 2u {
+        packed = vec4<f32>(d.z, e.yz, 0.0);
+    }
+    lf_store(at, packed);
+}
+
+// The bands' lightness, a and b, a level a component, from the three planes' texels.
+fn lf_detail_held_l(x: vec4<f32>, y: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(x.x, x.w, y.z, 0.0);
+}
+fn lf_detail_held_a(x: vec4<f32>, y: vec4<f32>, z: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(x.y, y.x, y.w, z.y);
+}
+fn lf_detail_held_b(x: vec4<f32>, y: vec4<f32>, z: vec4<f32>) -> vec4<f32> {
+    return vec4<f32>(x.z, y.y, z.x, z.z);
+}
+
+// Every level's shrinkage of its held band (planes 0 to 2), as `lf_detail_shrink` shrinks one,
+// summed from the first level to the last. Words: 0 to 3 the levels' luminance thresholds, 4 to 7
+// their chroma thresholds, 8 the luminance detail, 9 the colour detail.
+fn lf_detail_shrink_held(at: vec2<i32>, words: u32, block: u32) {
+    var luminance = vec4<f32>(0.0);
+    var chroma = vec4<f32>(0.0);
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let near = at + vec2<i32>(dx, dy);
+            let x = lf_plane(0u, near);
+            let y = lf_plane(1u, near);
+            let z = lf_plane(2u, near);
+            let l = lf_detail_held_l(x, y);
+            let a = lf_detail_held_a(x, y, z);
+            let b = lf_detail_held_b(x, y, z);
+            luminance += l * l;
+            chroma += a * a + b * b;
+        }
+    }
+    luminance /= 9.0;
+    chroma /= 9.0;
+    let x = lf_plane(0u, at);
+    let y = lf_plane(1u, at);
+    let z = lf_plane(2u, at);
+    lf_store(at, vec4<f32>(lf_detail_shrunk(
+        lf_detail_held_l(x, y),
+        lf_detail_held_a(x, y, z),
+        lf_detail_held_b(x, y, z),
+        luminance,
+        chroma,
+        words,
+    ), 0.0));
+}
+
+// The change every level's shrinkage makes, from its band and its band's mean energies.
+fn lf_detail_shrunk(
+    l: vec4<f32>,
+    a: vec4<f32>,
+    b: vec4<f32>,
+    luminance: vec4<f32>,
+    chroma: vec4<f32>,
+    words: u32,
+) -> vec3<f32> {
+    var delta = vec3<f32>(0.0);
+    for (var level = 0u; level < 4u; level++) {
+        let luminance_threshold = lf_f32(words + level);
+        if luminance_threshold != 0.0 {
+            delta.x += lf_detail_garrote(
+                vec2<f32>(l[level], 0.0),
+                l[level] * l[level],
+                luminance[level],
+                luminance_threshold,
+                lf_f32(words + 8u),
+            ).x;
+        }
+        let chroma_threshold = lf_f32(words + 4u + level);
+        if chroma_threshold != 0.0 {
+            let change = lf_detail_garrote(
+                vec2<f32>(a[level], b[level]),
+                a[level] * a[level] + b[level] * b[level],
+                chroma[level],
+                chroma_threshold,
+                lf_f32(words + 9u),
+            );
+            delta.y += change.x;
+            delta.z += change.y;
+        }
+    }
+    return delta;
+}
+
 // ---- Capture sharpening ------------------------------------------------------------------------
 
 // The sharpened lightness's change at `at`: plane 0 the unit's Oklab (L in x), plane 1 the blurred

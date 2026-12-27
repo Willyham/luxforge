@@ -696,6 +696,7 @@ fn lf_test_show(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u
         planes: vec![GpuPlane {
             format: PlaneFormat::Colour,
             size: PlaneSize::Extent(PlaneExtent::Reduced(1)),
+            kept: false,
         }],
         passes: vec![GpuPass {
             kernel: std::borrow::Cow::Borrowed("lf_test_copy"),

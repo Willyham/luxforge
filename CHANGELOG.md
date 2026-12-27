@@ -20,11 +20,13 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 ### Image quality
 
+- Blown highlights in RAW photographs no longer turn pink or magenta on Fujifilm X-Trans files, and Nikon, Sony, Canon and other Bayer files keep up to about a stop more red and blue detail in bright areas when you lower Exposure or Highlights. Existing RAW edits open unchanged; their brightest areas look different.
 - Clarity and Dehaze no longer draw bright or dark rims along strong edges, and raising Blacks no longer turns shadow noise into coloured speckle. Existing edits that use Clarity, Dehaze or a positive Blacks look slightly different.
 
 ### Performance
 
 - Painting a mask that uses Clarity, Texture or Dehaze redraws only what the stroke can change, so it keeps up better on heavily masked photographs.
+- Dragging Detail's noise-reduction sliders redraws less each frame, so it keeps up better at 100%.
 - Machines without a usable GPU render Basic edits faster. Air 2S lens corrections, HDR merges and compressed TIFF exports take less time.
 
 ### Security

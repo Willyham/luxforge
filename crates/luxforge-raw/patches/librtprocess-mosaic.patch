@@ -260,7 +260,7 @@
  {
      BENCHFUN
  
-@@ -382,4 +386,14 @@
+@@ -384,4 +388,14 @@
      setProgCancel(1.0);
  
      return rc;
