@@ -225,7 +225,7 @@ pub fn componentize(core: &[u8]) -> Result<Vec<u8>, Error> {
     wit_component::ComponentEncoder::default()
         .validate(true)
         .module(&module)
-        .and_then(|encoder| encoder.encode())
+        .and_then(|mut encoder| encoder.encode())
         .map_err(|error| format!("the core module is not an {WORLD} module: {error:#}"))
 }
 
