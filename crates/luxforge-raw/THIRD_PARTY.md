@@ -1,6 +1,6 @@
 # Bundled RAW native source
 
-This crate builds its native code from the source files in `vendor/` at compile time. The vendored trees are pristine snapshots. `build.rs` copies librtprocess into Cargo's `OUT_DIR`, applies `patches/librtprocess-local.patch` and then `patches/librtprocess-mosaic.patch` on top of it, each with exact context matching and its own list of the files it may change, and compiles that staged copy. An upstream update that no longer matches either patch fails the build explicitly. LibRaw is also staged in `OUT_DIR`: `patches/libraw-arw6.patch` applies with exact context and `patches/sony_arw6.cpp` adds the upstream Sony Compressed HQ decoder. RawSpeed is staged the same way: `patches/rawspeed-fuji-strips.patch` changes one file, `FujiDecompressor.cpp`. pugixml is compiled unpatched. It does not download code, load a system LibRaw, use OpenMP, or call LibRaw's `dcraw_process` output converter. The `build.rs` selects LibRaw source, librtprocess's RCD, Markesteijn, and border routines, and RawSpeed's library sources except `common/Common.cpp` (its stdout log sink, replaced by the adapter's) with pugixml. Compiler/runtime toolchains are still required to build the application; clean Windows and Linux packages are not yet verified.
+This crate builds its native code from the source files in `vendor/` at compile time. The vendored trees are pristine snapshots. `build.rs` copies librtprocess into Cargo's `OUT_DIR`, applies `patches/librtprocess-local.patch` and then `patches/librtprocess-mosaic.patch` on top of it, each with exact context matching and its own list of the files it may change, and compiles that staged copy. An upstream update that no longer matches either patch fails the build explicitly. LibRaw is also staged in `OUT_DIR`: `patches/libraw-arw6.patch` applies with exact context and `patches/sony_arw6.cpp` adds the upstream Sony Compressed HQ decoder; `patches/libraw-crx-planes.patch` then lets CR3 planes decode at once. RawSpeed is staged the same way: `patches/rawspeed-fuji-strips.patch` changes one file, `FujiDecompressor.cpp`. pugixml is compiled unpatched. It does not download code, load a system LibRaw, use OpenMP, or call LibRaw's `dcraw_process` output converter. The `build.rs` selects LibRaw source, librtprocess's RCD, Markesteijn, and border routines, and RawSpeed's library sources except `common/Common.cpp` (its stdout log sink, replaced by the adapter's) with pugixml. Compiler/runtime toolchains are still required to build the application; clean Windows and Linux packages are not yet verified.
 
 | Component | Exact upstream | Bundled files | License selected / notices |
 | --- | --- | --- | --- |
@@ -58,6 +58,16 @@ its own slot and recorded in strip order after every job has joined, so
 RawSpeed's no-op mutex is never contended. The strip decoding is unchanged. The
 patch has SHA-256
 `35d41c5cde05705db094fd2183ffec4ca584c31e2511766113fe35f5633579ae`.
+
+## LibRaw CR3 planes
+
+The staged patch changes only `src/decoders/crx.cpp`: one mutex guards the two
+things the colour planes of a CR3 share, the input stream's seek and read and the
+frame's allocation list. The adapter's LibRaw subclass overrides LibRaw's own
+extension points `crxLoadDecodeLoop` and `crxLoadFinalizeLoopE3` to run one job
+per plane, and per 64 rows of a lossy frame's final conversion, on Rust's shared
+Rayon pool. The decoding is unchanged. The patch has SHA-256
+`e6df12dcb9066c57462d37bdb570444c34be489ec962cffa99a1cb13f41f6a88`.
 
 ## Sony Compressed HQ backport
 

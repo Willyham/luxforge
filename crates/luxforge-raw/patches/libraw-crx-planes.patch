@@ -1,0 +1,67 @@
+--- a/src/decoders/crx.cpp
++++ b/src/decoders/crx.cpp
+@@ -16,6 +16,7 @@
+ 
+  */
+ 
++#include <mutex>
+ #include "../../internal/libraw_cxx_defs.h"
+ 
+ #ifdef _abs
+@@ -200,6 +201,10 @@
+ uint32_t J[32] = {0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2,    2,    3,    3,    3,    3,
+                   4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F};
+ 
++// Luxforge decodes the planes of one frame at once. They share the frame's input
++// stream, whose position a seek and read must hold, and its allocation list.
++static std::mutex crxSharedLock;
++
+ static inline void crxFillBuffer(CrxBitstream *bitStrm)
+ {
+   if (bitStrm->curPos >= bitStrm->curBufSize && bitStrm->mdatSize)
+@@ -210,14 +215,9 @@
+ #pragma omp critical
+ #endif
+     {
+-#ifndef LIBRAW_USE_OPENMP
+-      bitStrm->input->lock();
+-#endif
++      std::lock_guard<std::mutex> shared(crxSharedLock);
+       bitStrm->input->seek(bitStrm->curBufOffset, SEEK_SET);
+       bitStrm->curBufSize = bitStrm->input->read(bitStrm->mdatBuf, 1, _min(bitStrm->mdatSize, CRX_BUF_SIZE));
+-#ifndef LIBRAW_USE_OPENMP
+-      bitStrm->input->unlock();
+-#endif
+     }
+     if (bitStrm->curBufSize < 1) // nothing read
+       throw LIBRAW_EXCEPTION_IO_EOF;
+@@ -1737,11 +1737,14 @@
+   int32_t progrDataSize = supportsPartial ? 0 : sizeof(int32_t) * subbandWidth;
+   int32_t paramLength = 2 * subbandWidth + 4;
+   uint8_t *paramBuf = 0;
++  {
++    std::lock_guard<std::mutex> shared(crxSharedLock);
+     paramBuf = (uint8_t *)
+ #ifdef LIBRAW_CR3_MEMPOOL
+                    img->memmgr.
+ #endif
+                calloc(1, sizeof(CrxBandParam) + sizeof(int32_t) * paramLength + progrDataSize);
++  }
+ 
+   if (!paramBuf)
+     return -1;
+@@ -1803,11 +1806,14 @@
+         compDataSize += 8 * sizeof(int32_t) * tile->width;
+   }
+     // buffer allocation
++  {
++    std::lock_guard<std::mutex> shared(crxSharedLock);
+     planeComp->compBuf = (uint8_t *)
+ #ifdef LIBRAW_CR3_MEMPOOL
+                              img->memmgr.
+ #endif
+                          malloc(compDataSize);
++  }
+   if (!planeComp->compBuf)
+     return -1;
+ 

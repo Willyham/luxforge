@@ -17,8 +17,9 @@ use std::{
 // allocation per callback. The source worker runs one development at a time.
 pub(super) const MAX_LANES: usize = 8;
 
-/// The most strips of one compressed Fujifilm frame that decode at once: every strip the format
-/// allows (RawSpeed refuses more than sixteen), since each needs under 20 KB of scratch.
+/// The most jobs of one unpack that run at once: every strip a compressed Fujifilm frame may have
+/// (RawSpeed refuses more than sixteen), since each needs under 20 KB of scratch. A Canon CR3 has
+/// four, one per colour plane, each with its own line buffers.
 pub(super) const UNPACK_LANES: usize = 16;
 
 pub(super) struct ExecutorContext<'a> {

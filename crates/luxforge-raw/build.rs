@@ -398,6 +398,11 @@ fn main() {
             "src/utils/open.cpp",
         ],
     );
+    apply_patch(
+        &libraw,
+        include_str!("patches/libraw-crx-planes.patch"),
+        &["src/decoders/crx.cpp"],
+    );
     fs::write(
         libraw.join("src/decoders/sony_arw6.cpp"),
         include_bytes!("patches/sony_arw6.cpp"),
@@ -506,6 +511,7 @@ fn main() {
     println!("cargo:rerun-if-changed=patches/librtprocess-local.patch");
     println!("cargo:rerun-if-changed=patches/librtprocess-mosaic.patch");
     println!("cargo:rerun-if-changed=patches/libraw-arw6.patch");
+    println!("cargo:rerun-if-changed=patches/libraw-crx-planes.patch");
     println!("cargo:rerun-if-changed=patches/sony_arw6.cpp");
     println!("cargo:rerun-if-changed=patches/rawspeed-fuji-strips.patch");
     println!("cargo:rerun-if-changed=native/rawspeed_adapter.cpp");

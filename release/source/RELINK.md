@@ -12,7 +12,7 @@ cargo build --release --locked --offline -p luxforge-app -p luxforge-cli
 
 LibRaw 0.22.2 (LGPL-2.1, also offered under CDDL-1.0) and RawSpeed (LGPL-2.0-or-later code; `data/cameras.xml` under CC-BY-SA-3.0) are compiled by `crates/luxforge-raw/build.rs` from the pristine trees in `crates/luxforge-raw/vendor/`:
 
-- `vendor/libraw-0.22.2/` is staged into Cargo's build directory, where `patches/libraw-arw6.patch` is applied and `patches/sony_arw6.cpp` is added;
+- `vendor/libraw-0.22.2/` is staged into Cargo's build directory, where `patches/libraw-arw6.patch` is applied `patches/sony_arw6.cpp` is added and `patches/libraw-crx-planes.patch` is applied;
 - `vendor/rawspeed-c835b05a/` is staged the same way with `patches/rawspeed-fuji-strips.patch`;
 - the staged RawSpeed and `vendor/pugixml-1.16/` are compiled into one static library, without `src/librawspeed/common/Common.cpp`, whose log function `native/rawspeed_adapter.cpp` replaces;
 - `native/adapter.cpp` and `native/rawspeed_adapter.cpp` are Luxforge's private C interfaces to them.

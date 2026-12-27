@@ -628,8 +628,8 @@ impl<'a> NativeHandle<'a> {
         Self::open_with(bytes, cancelled, token(cancel))
     }
 
-    /// Unpack once with `unpacker`, returning the complete metadata. RawSpeed's independent
-    /// jobs, a compressed Fujifilm frame's strips, run on the shared pool.
+    /// Unpack once with `unpacker`, returning the complete metadata. Independent jobs
+    /// (RawSpeed's compressed Fujifilm strips, LibRaw's CR3 planes) run on the shared pool.
     fn unpack(
         &mut self,
         unpacker: NativeUnpacker,

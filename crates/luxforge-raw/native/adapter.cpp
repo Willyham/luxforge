@@ -17,7 +17,7 @@
 
 extern "C" {
 typedef int (*LfCancel)(void *);
-// Rust's native_tiles executor; null runs RawSpeed's jobs in order on the caller.
+// Rust's native_tiles executor; null runs the jobs in order on the caller.
 typedef int (*LfExecutor)(void *context, size_t jobs, void (*worker)(void *, size_t),
                           void *worker_context);
 struct LfCancelState { LfCancel callback; void *context; };
@@ -156,6 +156,46 @@ public:
     return unpack();
   }
 
+  // The executor LibRaw's independent CR3 jobs run on for the unpack in progress; null runs them
+  // in order on the caller.
+  void set_executor(LfExecutor executor, void *context) noexcept {
+    executor_ = executor;
+    executor_context_ = context;
+  }
+
+  // LibRaw's CR3 plane loop: one job per colour plane, each writing its own samples. As in the
+  // serial loop the first plane that throws decides the failure, whichever finished first, and a
+  // plane that only reports corrupt data is counted through derror. derror reads the stream's
+  // position, which the plane that read last decided, so it is set first.
+  void crxLoadDecodeLoop(void *image, int planes) override {
+    std::vector<int> results(planes);
+    std::vector<std::exception_ptr> errors(planes);
+    run_jobs(planes, [&](size_t plane) noexcept {
+      try {
+        results[plane] = crxDecodePlane(image, uint32_t(plane));
+      } catch (...) {
+        errors[plane] = std::current_exception();
+      }
+    });
+    for (int plane = 0; plane < planes; ++plane) {
+      if (errors[plane]) std::rethrow_exception(errors[plane]);
+      if (results[plane]) {
+        libraw_internal_data.internal_data.input->seek(0, SEEK_SET);
+        derror();
+      }
+    }
+  }
+
+  // LibRaw's conversion of a lossy CR3's decoded planes to sensor rows, each row on its own.
+  void crxLoadFinalizeLoopE3(void *image, int rows) override {
+    constexpr int job_rows = 64;
+    run_jobs((rows + job_rows - 1) / job_rows, [&](size_t job) noexcept {
+      const int first = int(job) * job_rows;
+      for (int row = first; row < std::min(rows, first + job_rows); ++row)
+        crxConvertPlaneLineDf(image, row);
+    });
+  }
+
   int rawspeed_status() const noexcept { return rawspeed_status_; }
   const char *rawspeed_message() const noexcept { return rawspeed_message_; }
 
@@ -224,6 +264,23 @@ private:
                   decoded, unsigned(sizes.raw_width), unsigned(sizes.raw_height));
     fail(status == LF_STATUS_ALLOCATION ? LF_STATUS_ALLOCATION : LF_STATUS_FAILED, message);
   }
+
+  // Run `run(job)` once for each job on the executor, or in order without one. A cancelled job
+  // set ends the unpack as LibRaw's own cancellation does.
+  template <typename Run> void run_jobs(size_t jobs, Run run) {
+    if (!executor_) {
+      for (size_t job = 0; job < jobs; ++job) run(job);
+      return;
+    }
+    const int status = executor_(
+        executor_context_, jobs,
+        [](void *context, size_t job) { (*static_cast<Run *>(context))(job); }, &run);
+    if (status == 2) throw LIBRAW_EXCEPTION_CANCELLED_BY_CALLBACK;
+    if (status != 0) throw LIBRAW_EXCEPTION_DECODE_RAW;
+  }
+
+  LfExecutor executor_ = nullptr;
+  void *executor_context_ = nullptr;
 
   // Record the failure for lf_raw_unpack and end LibRaw's unpack with a decode failure.
   [[noreturn]] void fail(int status, const char *message) {
@@ -444,7 +501,7 @@ extern "C" int lf_raw_open_uncatalogued(const uint8_t *bytes, size_t length,
 // identified LibRaw decoder, which must be in the replaceable table (rawspeed_decoders.h) and
 // whose guard must hold; otherwise it is refused before unpack and the handle stays unpackable.
 // A RawSpeed failure fails the unpack with a message naming RawSpeed; LibRaw's own decoder is
-// never tried instead. RawSpeed's decoders that have independent jobs run them on `executor`
+// never tried instead. RawSpeed's Fujifilm strips and LibRaw's CR3 planes run on `executor`
 // when it is given, synchronously; it is not retained.
 extern "C" int lf_raw_unpack(void *handle, uint32_t unpacker,
                               LfCancel cancel, void *cancel_context,
@@ -481,10 +538,12 @@ extern "C" int lf_raw_unpack(void *handle, uint32_t unpacker,
     if (!external_jxl) {
       ProgressScope scope(h->decoder, cancel, cancel_context);
       ++unpack_calls;
+      if (!replaceable) h->decoder.set_executor(executor, executor_context);
       const int code = replaceable
           ? h->decoder.unpack_with_rawspeed(*replaceable, h->bytes, h->length, cancel, cancel_context,
                                             executor, executor_context)
           : h->decoder.unpack();
+      h->decoder.set_executor(nullptr, nullptr);
       if (code != LIBRAW_SUCCESS) {
         if (h->decoder.rawspeed_status() != LF_STATUS_OK) {
           error(err, err_len, h->decoder.rawspeed_message());
