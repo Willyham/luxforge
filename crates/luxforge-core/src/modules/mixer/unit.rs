@@ -21,7 +21,7 @@
 //! and those arrays.
 use super::grade::{self, Grade};
 use crate::{
-    colour::oklab::{self, Oklab},
+    colour::oklab::{self, Oklab, round_trip},
     modules::PointwiseColor,
     render::gpu::{GpuDescription, GpuProgram, GpuProgramKind},
 };
@@ -463,18 +463,6 @@ impl Mixer {
     }
 }
 
-/// One Oklab round trip per pixel around `stage`.
-///
-/// Each stage's `apply` is `#[inline(always)]` so that it, and the HSL stage's `amounts`, compile
-/// into these row loops. Left to the inliner, they become per-pixel calls, and HSL alone runs about
-/// 7% slower than a separate unit (`measure_the_mixer_colour_cost_at_24_mp`).
-#[inline]
-fn round_trip(rgb: &mut [[f32; 3]], stage: impl Fn(Oklab) -> Oklab) {
-    for pixel in rgb {
-        *pixel = oklab::from_oklab(stage(oklab::to_oklab(*pixel)));
-    }
-}
-
 impl PointwiseColor for Mixer {
     /// The stage flags, then each present stage's words: the coefficients are the whole of what a
     /// pixel reads, so a dormant grading hue, Blending or Balance changes no identity.
@@ -491,6 +479,10 @@ impl PointwiseColor for Mixer {
 
     /// One Oklab round trip per pixel, with the row coordinates ignored: the mixer is pointwise in
     /// the strict sense. An HSL-only unit computes exactly what the HSL stage alone always has.
+    ///
+    /// Each stage's `apply` is `#[inline(always)]` so that it, and the HSL stage's `amounts`,
+    /// compile into these row loops. Left to the inliner, they become per-pixel calls, and HSL
+    /// alone runs about 7% slower than a separate unit (`measure_the_mixer_colour_cost_at_24_mp`).
     fn apply_row(&self, _y: u32, _x0: u32, rgb: &mut [[f32; 3]]) {
         match (&self.hsl, &self.grade) {
             (None, None) => {}
