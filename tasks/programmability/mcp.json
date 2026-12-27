@@ -442,7 +442,7 @@
     {
       "id": "TASK-009",
       "description": "Add the background mcp smoke scenario to the rendered tier: a hidden desktop driven through luxforge-mcp.",
-      "status": "pending",
+      "status": "in_progress",
       "dependencies": [
         "TASK-005",
         "TASK-008"
