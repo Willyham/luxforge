@@ -11,7 +11,7 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 ### Experiments
 
-- **Connected cameras and phones** (the `sources.devices` experiment, off by default, macOS) lists a camera or phone connected by cable in Select beside cards. You browse and pick from it in place while the Mac is still reading it, and Develop N copies the picks to the originals folder. Nothing on the camera is ever changed. It has been checked against one camera, a Fujifilm X100VI; phones are untested.
+- **Connected cameras and phones** (the `sources.devices` experiment, off by default, macOS) lists a camera or phone connected by cable in Select beside cards. You browse and pick from it in place while the Mac is still reading it, and Develop N copies the picks to the originals folder. Nothing on the camera is ever changed. A camera held to USB 2 speed by its cable or a hub says so, since a USB 3 cable may copy several times faster. It has been checked against one camera, a Fujifilm X100VI; phones are untested.
 
 ## 0.2.2
 
