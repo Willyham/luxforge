@@ -513,7 +513,7 @@ A camera on a cable speaks PTP and mounts no volume, so Select could not see it.
 - **One originals folder**, set once in Settings (default `~/Pictures/Luxforge`), with a dated folder per capture day; Develop's confirmation shows it and does not ask.
 - **Cards too.** Develop from a card copies its picks by default, with leaving them on the card still offered. This answers the storage half of the catalog's P8 for picks; backup and portability stay open.
 - **Phones too.** iPhones and iPads are sources as cameras are.
-- **Copy all to a folder, outside the catalog** (2026-12-27). A device's every file, videos included, can be copied to a folder chosen each time, in the device's own layout; nothing is added to the catalog or the index. With rows selected or a filter applied it copies only those, so filtering to RAW copies the RAW files alone.
+- **Copy all to a folder, outside the catalog** (2026-12-27). A device's every file, videos included, can be copied to a folder chosen each time, in the device's own layout; nothing is added to the catalog or the index. With rows selected or a filter applied it copies only those, so filtering to RAW copies the RAW files alone. A card in a reader has the same copy (`card.sync`), read from its volume, and is never also opened as a camera.
 
 Nothing is ever written to, deleted from or commanded on a camera, phone or card, and a copy never replaces a file. macOS first, the dated layout, pairs copied together, a phone's original assets with only JPEG and DNG shown, and the off-by-default `sources.devices` flag are the design's recorded defaults.
 

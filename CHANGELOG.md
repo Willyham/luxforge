@@ -2,6 +2,17 @@
 
 Each release's notes include its section here. A pre-release such as `v0.2.0-rc.1` uses the section of its version, `0.2.0`.
 
+## 0.3.0
+
+### Cameras and cards
+
+- **Copy to a folder.** With a card or a connected camera shown in Select, **Copy all to folder…** copies every file on it, videos included, into a folder you choose, in the card's own folder layout, without adding anything to the catalog. Select some photographs or apply a filter and it becomes **Copy N selected to folder…**; filtering to RAW copies the RAW files alone. Copying again skips what is already there, never replaces a file and never writes to the card.
+- **Develop copies picks off a card.** Develop N copies picks from a card into one originals folder (Settings › General, `~/Pictures/Luxforge` by default), in a dated folder per capture day, verified before the catalog points at them. Leaving them on the card is still offered.
+
+### Experiments
+
+- **Connected cameras and phones** (the `sources.devices` experiment, off by default, macOS) lists a camera or phone connected by cable in Select beside cards. You browse and pick from it in place while the Mac is still reading it, and Develop N copies the picks to the originals folder. Nothing on the camera is ever changed. It has been checked against one camera, a Fujifilm X100VI; phones are untested.
+
 ## 0.2.2
 
 ### Security
