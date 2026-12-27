@@ -55,8 +55,10 @@ use std::{
 
 pub(crate) const SUPPORTED: bool = true;
 
-/// How long a device thread waits for the catalog to complete after the session opens.
-const CATALOG_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a device thread waits for the catalog to complete after the session opens. The wait
+/// ends at once when the device leaves or locks, and nothing asks again after it gives up, so it
+/// is long: a full card took one to three minutes on the owner's camera.
+const CATALOG_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// How long a device thread waits for one answer (a range, a thumbnail, the listing). A 4 MiB
 /// range took about 150 ms on the owner's camera.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(60);
