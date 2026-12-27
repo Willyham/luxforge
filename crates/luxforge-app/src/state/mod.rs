@@ -33,6 +33,7 @@ pub(crate) mod query_choice;
 pub(crate) mod remove;
 pub(crate) mod select;
 pub(crate) mod select_catalog;
+pub(crate) mod select_copy_all;
 pub(crate) mod select_introduction;
 pub(crate) mod select_merge;
 pub(crate) mod select_missing;
@@ -584,8 +585,20 @@ impl Workspace {
             .as_ref()
             .and_then(|developing| developing.job.as_deref())
             .and_then(|job| inputs.long_work.job(job))
-            .and_then(|job| job.entry.progress.as_ref())
-            .and_then(|progress| progress.fraction);
+            .map(|job| develop::JobProgress {
+                fraction: job
+                    .entry
+                    .progress
+                    .as_ref()
+                    .and_then(|progress| progress.fraction),
+                phase: job.entry.phase.as_deref(),
+                message: job
+                    .entry
+                    .progress
+                    .as_ref()
+                    .and_then(|progress| progress.message.as_deref()),
+            })
+            .unwrap_or_default();
         self.develop = develop::derive(inputs.develop, progress);
         self.develop.can_enter |=
             inputs.select.catalog.develop_folder.is_some() || inputs.document.state.is_some();

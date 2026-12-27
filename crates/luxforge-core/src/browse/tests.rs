@@ -576,7 +576,7 @@ fn browse_a_raw_and_its_jpeg_show_as_one_row() {
             "INSERT INTO picks (path, byte_len, modified_ns, volume_id, actor, request_id, picked_ms)
              VALUES (?1, ?2, ?3, ?4, 'test', 'pick', 1)",
             rusqlite::params![
-                jpeg.record.path.text(),
+                jpeg.record.path.disk().and_then(std::path::Path::to_str).unwrap(),
                 jpeg.record.signature.len as i64,
                 jpeg.record.signature.modified_ns,
                 jpeg.record.volume_id.as_str(),
@@ -648,7 +648,7 @@ fn browse_a_files_copy_shows_as_its_row() {
             "INSERT INTO picks (path, byte_len, modified_ns, volume_id, actor, request_id, picked_ms)
              VALUES (?1, ?2, ?3, ?4, 'test', 'pick', 1)",
             rusqlite::params![
-                copy.record.path.text(),
+                copy.record.path.disk().and_then(std::path::Path::to_str).unwrap(),
                 copy.record.signature.len as i64,
                 copy.record.signature.modified_ns,
                 copy.record.volume_id.as_str(),
@@ -1320,7 +1320,7 @@ fn browse_rows_read_windows_by_position() {
             ViewItem::Photo(photo.row),
             evaluation.items[row.position as usize]
         );
-        assert_eq!(row.path, photo.seed.locator);
+        assert_eq!(row.path, photo.seed.locator.clone().into());
         assert_eq!(row.edited, photo.edited_ms.is_some());
         assert_eq!(row.availability, photo.seed.availability);
         assert_eq!(row.place, photo.seed.place);

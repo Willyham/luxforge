@@ -7,7 +7,7 @@
 //! most [`MAX_LIBRARY_BATCH`] items, never split silently. Library changes sit beside each
 //! photograph's history, never inside it.
 use super::{
-    CatalogFolderId, CollectionId, EventId, FileId, FileLocation, FileSignature, LibraryChangeSeq,
+    CatalogFolderId, CollectionId, EventId, FileId, FilePlace, FileSignature, LibraryChangeSeq,
     MergeId, ViewQuery, VolumeId,
 };
 use crate::{AssetId, Error, JobId, MutationOutcome};
@@ -27,12 +27,12 @@ pub const MAX_PICK_PAGE: usize = 5000;
 
 /// A picked file (`picks`): kept by path and signature with who picked it and when, until it is
 /// developed or cleared, so a culling session survives a crash or a restart. A picked file whose
-/// signature changes keeps its pick and loses its cached previews.
+/// signature changes keeps its pick and loses its cached previews. A pick on a connected device's
+/// file is kept at its device place (`device:<id>/<path>`), which is never a path on disk.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Pick {
-    /// The picked file: its path, or its locator on a connected device.
-    pub path: FileLocation,
+    pub path: FilePlace,
     pub signature: FileSignature,
     pub volume_id: VolumeId,
     pub actor: String,
@@ -48,8 +48,9 @@ pub struct Pick {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Targets {
+    /// Files by place: absolute paths, or a connected device's `device:<id>/<path>`.
     Paths {
-        paths: Vec<PathBuf>,
+        paths: Vec<FilePlace>,
     },
     Files {
         file_ids: Vec<FileId>,
@@ -87,6 +88,19 @@ impl Targets {
             _ => Ok(()),
         }
     }
+}
+
+/// The files of a connected device `device.sync`, or of a card `card.sync`, copies in place of all
+/// of them: files by index
+/// row, exactly those; or the rows selected in the calling session's view, or every row its filter
+/// leaves in it, each RAW file with the JPEG of its RAW+JPEG pair unless the view's filter keeps
+/// RAW files only.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub enum SyncTargets {
+    Files { file_ids: Vec<FileId> },
+    Selection,
+    View,
 }
 
 /// One library change as the journal lists it (`library_changes`). `undone_by` is not stored: it is
@@ -130,7 +144,7 @@ pub struct LibraryChange {
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum LibraryItem {
     Pick {
-        path: FileLocation,
+        path: FilePlace,
     },
     AssetFolder {
         asset_id: AssetId,
@@ -196,7 +210,7 @@ impl LibraryItem {
     /// The row's `item_key`: what an intervening change to the same item is found by.
     pub fn key(&self) -> String {
         match self {
-            Self::Pick { path } => path.text().into_owned(),
+            Self::Pick { path } => path.to_stored(),
             Self::IndexedFolder { path } => path.to_string_lossy().into(),
             Self::AssetFolder { asset_id }
             | Self::AssetRemoval { asset_id }
@@ -217,7 +231,7 @@ impl LibraryItem {
         let path = || PathBuf::from(key);
         Ok(match kind {
             "pick" => Self::Pick {
-                path: FileLocation::stored(key),
+                path: FilePlace::from_stored(key),
             },
             "indexed-folder" => Self::IndexedFolder { path: path() },
             "asset-folder" => Self::AssetFolder {
@@ -590,44 +604,34 @@ pub struct DevelopInto {
     pub folder: FolderChoice,
 }
 
+/// What holds removable picks: a card (a removable volume) or a connected device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RemovableKind {
+    /// A removable volume, mounted: a memory card in a reader, or a camera that mounts as one.
+    Card,
+    /// A camera or phone connected by cable, read over its connection.
+    Device,
+}
+
 /// Picks on a removable volume or a connected device: how many, and how many have a file of the
 /// same name and size in an indexed folder (a copied card), which the develop job confirms by
-/// fingerprint before using it.
+/// fingerprint before using it;
+/// the bytes copying them to the originals folder writes (with the JPEGs of RAW+JPEG pairs) and the
+/// dated folders those copies would fill.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RemovablePicks {
     pub volume_id: VolumeId,
     pub label: String,
-    /// What the picks are on: a card or other removable volume, or a connected camera or phone.
     pub kind: RemovableKind,
     pub count: u32,
     pub with_copy: u32,
-    /// The bytes of these picks, each RAW file's paired JPEG with it: what a Develop that copies
-    /// them all (`copy_to_originals`) writes at most.
     pub bytes: u64,
-    /// The bytes of the picks counted in `with_copy`, which a Develop with `use_copies` develops
-    /// from their copies and does not copy again.
-    pub with_copy_bytes: u64,
-    /// The folders in the originals folder a copying Develop would put these picks in, by the
-    /// capture day the index knows for each, sorted; empty on a host with no originals folder.
+    /// `<originals>/<YYYY>/<YYYY-MM-DD>` per capture day, and `<originals>/Undated`, ascending;
+    /// empty when there is no originals folder.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub copy_to: Vec<PathBuf>,
-}
-
-impl RemovablePicks {
-    /// The originals folder `copy_to`'s folders are in, or `None` on a host with none.
-    pub fn originals(&self) -> Option<&std::path::Path> {
-        crate::library::develop::copy::originals_of(self.copy_to.first()?)
-    }
-}
-
-/// What picks that are not on a fixed disk are on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum RemovableKind {
-    /// A card or other removable volume, which the catalog may point at.
-    Card,
-    /// A camera or phone connected by cable, whose files have no path.
-    Device,
 }
 
 /// One event's share of a Develop, as `pick.plan` proposes it.
@@ -688,13 +692,13 @@ pub enum DevelopOutcome {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DevelopedPick {
-    /// The pick: its path, or its locator on a connected device.
-    pub path: FileLocation,
+    /// The pick: a path on disk, or a connected device's file by its locator.
+    pub path: FilePlace,
     /// The file actually used: a verified copy in an indexed folder instead of a card's file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub used: Option<PathBuf>,
-    /// The copy of a camera's or card's file in the originals folder that the photograph is made
-    /// of: one this Develop wrote, or one with the same bytes already there.
+    /// The copy in the originals folder the photograph was made of, when a card's pick was copied
+    /// there (or its bytes found there already).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub copied_to: Option<PathBuf>,
     pub asset_id: AssetId,
@@ -712,8 +716,8 @@ pub struct DevelopedPick {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ItemFailure {
-    /// The pick: its path, or its locator on a connected device.
-    pub path: FileLocation,
+    /// The pick: a path on disk, or a connected device's file by its locator.
+    pub path: FilePlace,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub asset_id: Option<AssetId>,
     pub code: String,
@@ -886,7 +890,7 @@ pub struct BatchReport {
 pub struct PickPage {
     pub picks: Vec<Pick>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_after: Option<FileLocation>,
+    pub next_after: Option<FilePlace>,
 }
 
 /// What `folder.create` answers: the change and the folder it made. `deduplicated` repeats the

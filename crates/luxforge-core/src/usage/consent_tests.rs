@@ -509,7 +509,6 @@ fn usage_generic_preference_writes_and_resets_keep_the_record() {
             canvas_background: Some(None),
             interface_size: Some(None),
             catalog: Some(None),
-            originals_folder: Some(None),
             workspace: Some(None),
             brush: Some(None),
             window: Some(None),
@@ -523,6 +522,7 @@ fn usage_generic_preference_writes_and_resets_keep_the_record() {
             update_ask_to_move: Some(None),
             select_introduction_seen: Some(None),
             develop_last: Some(None),
+            originals_folder: Some(None),
         })
         .unwrap();
     store.set_flag("developer", Some(json!(true))).unwrap();

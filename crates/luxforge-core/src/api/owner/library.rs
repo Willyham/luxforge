@@ -32,9 +32,13 @@ pub(in crate::api) mod sources;
 mod worker_tests;
 
 // Developing picks: `pick.plan`, `pick.develop`, `asset.send-back`.
+#[cfg(test)]
+mod copy_on_develop_tests;
 pub(in crate::api) mod develop;
 #[cfg(test)]
 mod develop_picks_tests;
+#[cfg(test)]
+mod device_develop_tests;
 #[cfg(test)]
 mod durable_requests_tests;
 /// Opening a file as every client does — develop, prepare, adopt — for the core's tests.
@@ -96,8 +100,6 @@ pub(super) type Work = Box<dyn FnOnce(&JobContext<'_>) -> Commit + Send>;
 /// publishes to), where a test may hold it, and a way to commit part of its result as it goes.
 pub(super) struct JobContext<'a> {
     pub control: &'a JobControl,
-    /// The same control, to share with a thread that wakes the job as its answer is ready.
-    shared: &'a Arc<JobControl>,
     job_id: &'a JobId,
     hold: Option<&'a Hold>,
     poster: &'a Poster,
@@ -105,12 +107,6 @@ pub(super) struct JobContext<'a> {
 }
 
 impl JobContext<'_> {
-    /// The job's control, for another thread to wake the job with
-    /// ([`JobControl::wake_waiters`]) once what the job waits for has arrived.
-    pub(super) fn shared_control(&self) -> Arc<JobControl> {
-        self.shared.clone()
-    }
-
     /// The job this work belongs to, for an owner's half that records against it.
     pub(super) fn job_id(&self) -> &JobId {
         self.job_id
@@ -550,7 +546,6 @@ fn run(dispatch: Dispatch, poster: &Poster, lane: LaneKind) {
     } = dispatch;
     let context = JobContext {
         control: &control,
-        shared: &control,
         job_id: &job_id,
         hold: hold.as_ref(),
         poster,

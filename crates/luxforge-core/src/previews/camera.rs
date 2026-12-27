@@ -23,8 +23,8 @@ use super::{
 use crate::{
     AssetId, EntryId, Error, SourceTag,
     catalog_types::{
-        AssetRowId, FileLocation, FileRecord, FileSignature, HeaderState, PreviewInfo,
-        PreviewOrigin, PreviewTier, VolumeId,
+        AssetRowId, FileRecord, FileSignature, HeaderState, PreviewInfo, PreviewOrigin,
+        PreviewTier, VolumeId,
     },
     editor::source_signature,
 };
@@ -108,8 +108,8 @@ pub(crate) fn make(
     }
     let signature = original(source)?;
     let record = FileRecord {
-        path: FileLocation::Disk(source.locator.clone()),
-        folder: FileLocation::Disk(source.folder.clone()),
+        path: source.locator.clone().into(),
+        folder: source.folder.clone().into(),
         name: source.name.clone(),
         volume_id: source.volume_id.clone(),
         signature,

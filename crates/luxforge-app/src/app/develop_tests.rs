@@ -112,6 +112,20 @@ fn scene(name: &str) -> Scene {
             path
         })
         .collect();
+    viewed(dir, owner, join, client, folder, files)
+}
+
+/// The editor over `owner`'s catalog in `dir`, with `folder`, holding `files`, read by the index
+/// lane and viewed in Select, every row read.
+fn viewed(
+    dir: PathBuf,
+    owner: OwnerHandle,
+    join: std::thread::JoinHandle<()>,
+    client: Client,
+    folder: PathBuf,
+    files: Vec<PathBuf>,
+) -> Scene {
+    let count = files.len() as u32;
     let (mut editor, _) = Editor::new(Boot {
         owner,
         join,
@@ -160,7 +174,7 @@ fn scene(name: &str) -> Scene {
         1000.0, 700.0,
     ))));
     read_rows(&mut editor);
-    assert_eq!(summary(&editor).count, 4);
+    assert_eq!(summary(&editor).count, count);
     Scene {
         dir,
         editor,
@@ -1572,3 +1586,10 @@ fn copy_settings_the_open_photographs_refusal_stops_only_a_single_photo_paste() 
     editor.view_state.copy_settings.pending = false;
     finish(scene);
 }
+
+#[cfg(target_os = "macos")]
+#[path = "develop_copy_tests.rs"]
+mod copying;
+
+#[path = "connected_camera_tests.rs"]
+mod connected_camera;

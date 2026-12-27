@@ -1,11 +1,11 @@
 //! The confirmation and the filmstrip as plain data: what the confirmation proposes and says, the
 //! `pick.develop` it sends for each choice — a place, an existing folder with or without its day
-//! folders, a card's copies used or not, its other picks copied or left on it — the strip's steps, window and folder reads, and the model
+//! folders, a card's copies used or not — the strip's steps, window and folder reads, and the model
 //! the views draw.
 use super::*;
 use luxforge_core::catalog_types::{
     CatalogFolder, DevelopOutcome, DevelopedPick, EventId, ItemFailure, LibraryChangeSeq,
-    RemovableKind, RemovablePicks, VolumeId,
+    RemovablePicks, VolumeId,
 };
 use std::path::{Path, PathBuf};
 
@@ -39,14 +39,11 @@ fn card(count: u32, with_copy: u32) -> RemovablePicks {
     RemovablePicks {
         volume_id: VolumeId::parse("volume-0123456789").unwrap(),
         label: "NIKON Z 8".into(),
-        kind: RemovableKind::Card,
+        kind: luxforge_core::catalog_types::RemovableKind::Card,
         count,
         with_copy,
-        bytes: u64::from(count) * 1_000_000,
-        with_copy_bytes: u64::from(with_copy) * 1_000_000,
-        copy_to: vec![PathBuf::from(
-            "/Users/anna/Pictures/Luxforge/2026/2026-09-12",
-        )],
+        bytes: 0,
+        copy_to: Vec::new(),
     }
 }
 
@@ -240,13 +237,11 @@ fn filmstrip_confirmation_lists_several_events_and_an_earlier_folder() {
     assert_ne!(into[0]["event_id"], into[1]["event_id"]);
 }
 
-/// A card's picks: their copies used once the fingerprints match when every one has a copy, and
-/// the rest copied to the originals folder `pick.plan` answered, with the bytes it answered, unless
-/// the person leaves them on the card. Each choice sends exactly its `pick.develop`. Offline picks
-/// are said to wait.
+/// A card's picks: their copies used once the fingerprints match when every one has a copy; the
+/// card confirmed for those without one; and every one from the card when the copies are not used.
+/// Offline picks are said to wait.
 #[test]
-fn develop_copy_confirmation_says_and_sends_each_choice() {
-    let home = Path::new("/Users/anna");
+fn filmstrip_confirmation_says_what_happens_to_card_picks() {
     let with = |removable: RemovablePicks, offline: u32| {
         let mut confirm = confirmation(
             vec![event("Konstanz", 18, place("Konstanz"), vec![removable])],
@@ -255,170 +250,69 @@ fn develop_copy_confirmation_says_and_sends_each_choice() {
         confirm.plan.offline = offline;
         confirm
     };
-    let model = |confirm: &Confirmation| confirm_model_from(confirm, Some(home));
-    let sent = |confirm: &Confirmation| {
-        let params = develop_params(confirm, &mutation());
-        ["use_copies", "confirm_removable", "copy_to_originals"]
-            .map(|field| params.get(field).is_some_and(|value| value == true))
-    };
-
-    // Every pick has a copy: nothing is copied or left, so neither is offered or sent.
     let all_copied = with(card(12, 12), 0);
-    let shown = model(&all_copied);
+    let model = confirm_model(&all_copied);
     assert_eq!(
-        shown.notes,
+        model.notes,
         [
             "12 picks are on NIKON Z 8. Their copies in indexed folders will be used once the \
-             fingerprints match."
+          fingerprints match."
         ]
     );
-    assert_eq!((shown.copies, shown.leave), (Some(true), None));
-    assert_eq!(shown.footer, "The files stay where they are.");
-    assert_eq!(sent(&all_copied), [true, false, false]);
+    assert_eq!(model.copies, Some(true));
+    let params = develop_params(&all_copied, &mutation());
+    assert_eq!(params["use_copies"], true);
+    assert!(params.get("confirm_removable").is_none());
 
-    // The copies not used: every pick is copied, with the plan's whole bytes.
-    let mut unused = with(card(12, 12), 0);
-    unused.use_copies = false;
-    let shown = model(&unused);
+    let mut card_only = with(card(12, 12), 0);
+    card_only.use_copies = false;
     assert_eq!(
-        shown.notes,
-        [
-            "12 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge \
-          (11.4 MB)."
-        ]
-    );
-    assert_eq!((shown.copies, shown.leave), (Some(false), Some(false)));
-    assert_eq!(shown.footer, "The card or camera is untouched.");
-    assert_eq!(sent(&unused), [false, false, true]);
-    // Left on the card, as before copying: the catalog points at it.
-    unused.leave_on_card = true;
-    let shown = model(&unused);
-    assert_eq!(
-        shown.notes,
+        confirm_model(&card_only).notes,
         ["12 picks are on NIKON Z 8. They are developed from it, and the catalog points at it."]
     );
-    assert_eq!(shown.leave, Some(true));
-    assert_eq!(shown.footer, "The files stay where they are.");
-    assert_eq!(sent(&unused), [false, true, false]);
+    let params = develop_params(&card_only, &mutation());
+    assert!(params.get("use_copies").is_none());
+    assert_eq!(params["confirm_removable"], true);
 
-    // No copies: copied by default, and offline picks wait.
-    let mut none_copied = with(card(3, 0), 2);
-    let shown = model(&none_copied);
-    assert_eq!((shown.copies, shown.leave), (None, Some(false)));
+    let none_copied = with(card(3, 0), 2);
+    let model = confirm_model(&none_copied);
+    assert_eq!(model.copies, None, "nothing to use");
     assert_eq!(
-        shown.notes,
+        model.notes,
         [
-            "3 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (2.9 MB).",
+            "3 picks are on NIKON Z 8. They are developed from it, and the catalog points at it.",
             "2 picks are offline: they stay picked until their volume is connected.",
         ]
     );
-    assert_eq!(sent(&none_copied), [false, false, true]);
-    none_copied.leave_on_card = true;
-    assert_eq!(
-        model(&none_copied).notes[0],
-        "3 picks are on NIKON Z 8. They are developed from it, and the catalog points at it."
-    );
-    assert_eq!(sent(&none_copied), [false, true, false]);
-    assert_eq!(
-        model(&with(card(1, 0), 0)).notes,
-        [
-            "1 photograph will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge \
-          (976.6 KB)."
-        ]
-    );
+    let params = develop_params(&none_copied, &mutation());
+    assert!(params.get("use_copies").is_none());
+    assert_eq!(params["confirm_removable"], true);
 
-    // Some have copies: those are used, and only the others' bytes are copied.
     assert_eq!(
-        model(&with(card(3, 2), 0)).notes,
+        confirm_model(&with(card(3, 2), 0)).notes,
         [
             "3 picks are on NIKON Z 8. 2 have copies in indexed folders, used once the fingerprints \
-          match; the other will be copied to Pictures \u{203a} Luxforge (976.6 KB)."
+          match; the other is developed from it, and the catalog points at it."
         ]
     );
-    let mut mixed = with(card(12, 8), 0);
     assert_eq!(
-        model(&mixed).notes,
-        [
-            "12 picks are on NIKON Z 8. 8 have copies in indexed folders, used once the \
-          fingerprints match; the other 4 will be copied to Pictures \u{203a} Luxforge (3.8 MB)."
-        ]
-    );
-    assert_eq!(sent(&mixed), [true, false, true]);
-    mixed.leave_on_card = true;
-    assert_eq!(
-        model(&mixed).notes,
-        [
-            "12 picks are on NIKON Z 8. 8 have copies in indexed folders, used once the \
-          fingerprints match; the other 4 are developed from it, and the catalog points at it."
-        ]
-    );
-    assert_eq!(sent(&mixed), [true, true, false]);
-    let mut one_copy = with(card(3, 1), 0);
-    one_copy.leave_on_card = true;
-    assert_eq!(
-        model(&one_copy).notes,
+        confirm_model(&with(card(3, 1), 0)).notes,
         [
             "3 picks are on NIKON Z 8. 1 has a copy in indexed folders, used once the fingerprints \
           match; the other 2 are developed from it, and the catalog points at it."
         ]
     );
-}
-
-/// A camera's or phone's picks are always copied: leaving them is not offered, and a card's choice
-/// to be left does not stop them. An undated pick's folder names the same originals folder, and a
-/// folder outside the home folder is named by its whole path.
-#[test]
-fn develop_copy_confirmation_always_copies_a_cameras_picks() {
-    let mut camera = card(18, 0);
-    camera.kind = RemovableKind::Device;
-    camera.label = "X100VI".into();
-    camera.bytes = 1_503_238_554;
-    camera.copy_to = vec![PathBuf::from("/Users/anna/Pictures/Luxforge/Undated")];
-    let mut confirm = confirmation(
-        vec![event(
-            "Konstanz",
-            18,
-            place("Konstanz"),
-            vec![camera.clone()],
-        )],
-        vec![],
-    );
-    let shown = confirm_model_from(&confirm, Some(Path::new("/Users/anna")));
+    let mixed = with(card(12, 8), 0);
     assert_eq!(
-        shown.notes,
-        ["18 photographs will be copied from X100VI to Pictures \u{203a} Luxforge (1.4 GB)."]
-    );
-    assert_eq!(shown.leave, None);
-    confirm.leave_on_card = true;
-    let params = develop_params(&confirm, &mutation());
-    assert_eq!(params["copy_to_originals"], true);
-    assert!(params.get("confirm_removable").is_none());
-
-    // With a card beside it left where it is, both are sent: the card stays, the camera copies.
-    let mut both = confirmation(
-        vec![event(
-            "Konstanz",
-            21,
-            place("Konstanz"),
-            vec![camera, card(3, 0)],
-        )],
-        vec![],
-    );
-    both.leave_on_card = true;
-    let params = develop_params(&both, &mutation());
-    assert_eq!(params["copy_to_originals"], true);
-    assert_eq!(params["confirm_removable"], true);
-    assert_eq!(
-        confirm_model_from(&both, None).notes,
+        confirm_model(&mixed).notes,
         [
-            "18 photographs will be copied from X100VI to /Users/anna/Pictures/Luxforge (1.4 GB).",
-            "3 picks are on NIKON Z 8. They are developed from it, and the catalog points at it.",
+            "12 picks are on NIKON Z 8. 8 have copies in indexed folders, used once the \
+          fingerprints match; the other 4 are developed from it, and the catalog points at it."
         ]
     );
-    assert_eq!(
-        folder_words(Path::new("/Users/anna"), Some(Path::new("/Users/anna"))),
-        "/Users/anna"
-    );
+    let params = develop_params(&mixed, &mutation());
+    assert_eq!(params["use_copies"], true);
+    assert_eq!(params["confirm_removable"], true);
 }
 
 fn developed(name: &str, asset: &AssetId, used: Option<&str>) -> DevelopedPick {
@@ -463,7 +357,7 @@ fn filmstrip_holds_what_the_develop_answered_until_its_folder_is_read() {
             },
         ]
     );
-    assert_eq!(developed_sentence(&report), "Developed 2");
+    assert_eq!(developed_sentence(&report, |_| None), "Developed 2");
     let failed = DevelopReport {
         failed: vec![ItemFailure {
             path: "/Volumes/CARD/DCIM/DSC_0003.JPG".into(),
@@ -474,7 +368,7 @@ fn filmstrip_holds_what_the_develop_answered_until_its_folder_is_read() {
         ..report.clone()
     };
     assert_eq!(
-        developed_sentence(&failed),
+        developed_sentence(&failed, |_| None),
         "Developed 2 \u{b7} 1 could not be developed \u{b7} DSC_0003.JPG: the volume CARD is not \
          connected"
     );
@@ -483,8 +377,52 @@ fn filmstrip_holds_what_the_develop_answered_until_its_folder_is_read() {
         ..failed
     };
     assert_eq!(
-        developed_sentence(&nothing),
+        developed_sentence(&nothing, |_| None),
         "Could not develop the picks \u{b7} DSC_0003.JPG: the volume CARD is not connected"
+    );
+}
+
+/// A camera disconnected while its picks were copied: the picks it could not give are said once,
+/// by the camera's name, as not copied and still picked.
+#[test]
+fn connected_camera_disconnect_mid_copy_says_the_picks_stay_picked() {
+    let camera = DeviceKey::parse(&"ab".repeat(16)).unwrap();
+    let gone = |name: &str| ItemFailure {
+        path: FilePlace::Device(
+            luxforge_core::catalog_types::DeviceLocator::new(
+                camera,
+                &format!("DCIM/100_FUJI/{name}"),
+            )
+            .unwrap(),
+        ),
+        asset_id: None,
+        code: "source-unavailable".into(),
+        message: "X100VI was disconnected".into(),
+    };
+    let a = AssetId::new();
+    let report = DevelopReport {
+        developed: vec![developed("DSCF0001.JPG", &a, None)],
+        failed: vec![
+            gone("DSCF0002.JPG"),
+            gone("DSCF0003.JPG"),
+            gone("DSCF0004.JPG"),
+        ],
+        changes: vec![LibraryChangeSeq(4)],
+    };
+    let named = |device: DeviceKey| (device == camera).then(|| "X100VI".to_owned());
+    assert_eq!(
+        developed_sentence(&report, named),
+        "Developed 1 \u{b7} X100VI was disconnected; 3 photographs were not copied and are still \
+         picked"
+    );
+    let none = DevelopReport {
+        developed: vec![],
+        failed: vec![gone("DSCF0002.JPG")],
+        ..report
+    };
+    assert_eq!(
+        developed_sentence(&none, named),
+        "X100VI was disconnected; 1 photograph was not copied and is still picked"
     );
 }
 
@@ -638,7 +576,7 @@ fn filmstrip_model_draws_the_window_of_the_folder() {
         capacity: 4,
         ..DevelopState::default()
     };
-    let model = derive(&state, None);
+    let model = derive(&state, JobProgress::default());
     assert!(model.can_enter);
     let drawn = model.strip.expect("a strip");
     assert_eq!(drawn.first, 5);
@@ -658,15 +596,25 @@ fn filmstrip_model_draws_the_window_of_the_folder() {
     );
     assert!(state.strip_shown());
     state.collapsed = true;
-    assert!(derive(&state, None).strip.is_none());
+    assert!(derive(&state, JobProgress::default()).strip.is_none());
     assert!(!state.strip_shown());
 
     state.developing = Some(Developing {
         job: Some("job-1".into()),
         total: 18,
     });
-    assert_eq!(derive(&state, Some(7.0 / 18.0)).busy, Some((7, 18)));
-    assert_eq!(derive(&state, None).busy, Some((0, 18)));
+    assert_eq!(
+        derive(
+            &state,
+            JobProgress {
+                fraction: Some(7.0 / 18.0),
+                ..JobProgress::default()
+            }
+        )
+        .busy,
+        Some((7, 18))
+    );
+    assert_eq!(derive(&state, JobProgress::default()).busy, Some((0, 18)));
 
     let preview = ShownPreview {
         asset: strip.photos[5].asset_id.clone(),
@@ -691,10 +639,10 @@ fn filmstrip_model_draws_the_window_of_the_folder() {
     assert_eq!(camera.render_text(), "Camera preview");
     state.preview = Some(preview);
     assert_eq!(
-        derive(&state, None).render.as_deref(),
+        derive(&state, JobProgress::default()).render.as_deref(),
         Some("Cached preview \u{b7} approximate")
     );
-    assert!(!derive(&DevelopState::default(), None).can_enter);
+    assert!(!derive(&DevelopState::default(), JobProgress::default()).can_enter);
 }
 
 #[test]
@@ -743,4 +691,276 @@ fn the_selected_count_includes_the_active_photograph_once() {
         "the range 2 to 5 holds the active"
     );
     assert_eq!(strip.selected_count(), strip.selected_assets().len());
+}
+
+// -- Copying on Develop ---------------------------------------------------------------------------
+
+/// The picks on a card as `pick.plan` answers them when the host has an originals folder: their
+/// bytes and the dated folders their copies would fill.
+fn copying(count: u32, with_copy: u32, bytes: u64) -> RemovablePicks {
+    RemovablePicks {
+        bytes,
+        copy_to: vec![
+            PathBuf::from("/Users/someone/Pictures/Luxforge/2026/2026-09-12"),
+            PathBuf::from("/Users/someone/Pictures/Luxforge/Undated"),
+        ],
+        ..card(count, with_copy)
+    }
+}
+
+fn device(count: u32, bytes: u64, copy_to: bool) -> RemovablePicks {
+    RemovablePicks {
+        volume_id: VolumeId::parse("volume-device-x100vi").unwrap(),
+        label: "X100VI".into(),
+        kind: luxforge_core::catalog_types::RemovableKind::Device,
+        count,
+        with_copy: 0,
+        bytes,
+        copy_to: if copy_to {
+            vec![PathBuf::from(
+                "/Users/someone/Pictures/Luxforge/2026/2026-09-12",
+            )]
+        } else {
+            Vec::new()
+        },
+    }
+}
+
+fn picks_on(removable: Vec<RemovablePicks>) -> Confirmation {
+    let count = removable.iter().map(|picks| picks.count).sum();
+    confirmation(
+        vec![event("Konstanz", count, place("Konstanz"), removable)],
+        vec![],
+    )
+}
+
+/// A card's picks are copied by default: one sentence with the count, the card, the originals
+/// folder as a breadcrumb and the plan's bytes, Leave them on the card offered off, and Develop
+/// sending `copy_to_originals`; Leave them on the card says today's sentence and sends
+/// `confirm_removable` instead.
+#[test]
+fn develop_copy_confirmation_copies_a_cards_picks_unless_left() {
+    let mut confirm = picks_on(vec![copying(18, 0, 1_400_000_000)]);
+    let model = confirm_model(&confirm);
+    assert_eq!(
+        model.notes,
+        ["18 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (1.4 GB)."]
+    );
+    assert_eq!(model.leave, Some(false));
+    assert_eq!(model.leave_label, "Leave them on the card");
+    assert_eq!(model.copies, None);
+    assert_eq!(model.footnote, "Nothing on the card changes.");
+    let params = develop_params(&confirm, &mutation());
+    assert_eq!(params["copy_to_originals"], true);
+    assert!(params.get("confirm_removable").is_none() && params.get("use_copies").is_none());
+
+    confirm.leave = true;
+    let model = confirm_model(&confirm);
+    assert_eq!(
+        model.notes,
+        ["18 picks are on NIKON Z 8. They are developed from it, and the catalog points at it."]
+    );
+    assert_eq!(model.leave, Some(true));
+    assert_eq!(model.footnote, "The files stay where they are.");
+    let params = develop_params(&confirm, &mutation());
+    assert_eq!(params["confirm_removable"], true);
+    assert!(params.get("copy_to_originals").is_none());
+
+    // One photograph, in the smallest unit.
+    assert_eq!(
+        confirm_model(&picks_on(vec![copying(1, 0, 24_300_000)])).notes,
+        ["1 photograph will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (24 MB)."]
+    );
+}
+
+/// With copies in indexed folders used, which they are by default, the sentence counts only the
+/// picks that will be copied; the plan's bytes are every pick's, so they are said as the most. With
+/// every pick covered, the copies are said and any mismatch is copied; the copies turned off copy
+/// them all. `use_copies` and `copy_to_originals` are both sent.
+#[test]
+fn develop_copy_confirmation_counts_only_the_picks_copied_beside_used_copies() {
+    let mut confirm = picks_on(vec![copying(18, 6, 1_400_000_000)]);
+    let model = confirm_model(&confirm);
+    assert_eq!(model.copies, Some(true), "used by default");
+    assert_eq!(
+        model.notes,
+        [
+            "12 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (up to 1.4 \
+             GB, the size of all 18). The other 6 have copies in indexed folders, used once the \
+             fingerprints match."
+        ]
+    );
+    let params = develop_params(&confirm, &mutation());
+    assert_eq!(
+        (&params["use_copies"], &params["copy_to_originals"]),
+        (&json!(true), &json!(true))
+    );
+    assert!(params.get("confirm_removable").is_none());
+
+    confirm.use_copies = false;
+    assert_eq!(
+        confirm_model(&confirm).notes,
+        ["18 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (1.4 GB)."]
+    );
+    assert!(
+        develop_params(&confirm, &mutation())
+            .get("use_copies")
+            .is_none()
+    );
+
+    assert_eq!(
+        confirm_model(&picks_on(vec![copying(3, 2, 30_000_000)])).notes,
+        [
+            "1 photograph will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (up to 30 MB, \
+             the size of all 3). The other 2 have copies in indexed folders, used once the \
+             fingerprints match."
+        ]
+    );
+    assert_eq!(
+        confirm_model(&picks_on(vec![copying(4, 4, 30_000_000)])).notes,
+        [
+            "4 picks are on NIKON Z 8. Their copies in indexed folders will be used once the \
+             fingerprints match; any that does not match is copied to Pictures \u{203a} Luxforge."
+        ]
+    );
+}
+
+/// With no originals folder on the host the plan names no `copy_to`: today's sentence and request,
+/// and no Leave them on the card.
+#[test]
+fn develop_copy_confirmation_without_an_originals_folder_is_unchanged() {
+    let confirm = picks_on(vec![card(3, 0)]);
+    let model = confirm_model(&confirm);
+    assert_eq!(model.leave, None);
+    assert_eq!(
+        model.notes,
+        ["3 picks are on NIKON Z 8. They are developed from it, and the catalog points at it."]
+    );
+    let params = develop_params(&confirm, &mutation());
+    assert_eq!(params["confirm_removable"], true);
+    assert!(params.get("copy_to_originals").is_none());
+}
+
+/// A device's picks are said as a card's, and there is no Leave them choice: nor with a card
+/// beside it, as one request cannot leave the card's and copy the device's; choosing it changes
+/// nothing. With no originals folder the sentence says where to choose one.
+#[test]
+fn develop_copy_a_device_offers_no_leave_them_choice() {
+    let mut confirm = picks_on(vec![device(18, 1_400_000_000, true)]);
+    let model = confirm_model(&confirm);
+    assert_eq!(
+        model.notes,
+        ["18 photographs will be copied from X100VI to Pictures \u{203a} Luxforge (1.4 GB)."]
+    );
+    assert_eq!(model.leave, None);
+    assert_eq!(model.footnote, "Nothing on the camera changes.");
+    confirm.leave = true;
+    let params = develop_params(&confirm, &mutation());
+    assert_eq!(params["copy_to_originals"], true);
+    assert!(params.get("confirm_removable").is_none());
+
+    let mut mixed = picks_on(vec![copying(3, 0, 30_000_000), device(2, 50_000_000, true)]);
+    assert_eq!(confirm_model(&mixed).leave, None);
+    assert_eq!(confirm_model(&mixed).notes.len(), 2);
+    mixed.leave = true;
+    assert_eq!(
+        develop_params(&mixed, &mutation())["copy_to_originals"],
+        true
+    );
+
+    assert_eq!(
+        confirm_model(&picks_on(vec![device(2, 0, false)])).notes,
+        [
+            "2 picks are on X100VI, which Luxforge copies from: choose a folder to copy to in \
+             Settings \u{203a} General."
+        ]
+    );
+}
+
+/// Several cards: one sentence each, and Leave them on the cards for all of them.
+#[test]
+fn develop_copy_several_cards_each_have_a_sentence() {
+    let other = RemovablePicks {
+        volume_id: VolumeId::parse("volume-fedcba9876").unwrap(),
+        label: "X-T5".into(),
+        ..copying(2, 0, 50_000_000)
+    };
+    let model = confirm_model(&picks_on(vec![copying(3, 0, 30_000_000), other]));
+    assert_eq!(
+        model.notes,
+        [
+            "3 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (30 MB).",
+            "2 photographs will be copied from X-T5 to Pictures \u{203a} Luxforge (50 MB).",
+        ]
+    );
+    assert_eq!(model.leave_label, "Leave them on the cards");
+}
+
+/// Develop N and the progress it reads say "Copying k of n" only while the job's phase is copying,
+/// from the job's own words; otherwise the fraction as before.
+#[test]
+fn develop_copy_progress_reads_the_jobs_copying_phase() {
+    let state = DevelopState {
+        developing: Some(Developing {
+            job: Some("job-1".into()),
+            total: 18,
+        }),
+        ..DevelopState::default()
+    };
+    let copying = JobProgress {
+        fraction: Some(2.0 / 18.0),
+        phase: Some("copying"),
+        message: Some("Copying 3 of 18"),
+    };
+    let model = derive(&state, copying);
+    assert_eq!(model.copying, Some((3, 18)));
+    let developing = JobProgress {
+        phase: Some("developing"),
+        message: Some("3 of 18"),
+        ..copying
+    };
+    assert_eq!(derive(&state, developing).copying, None);
+    assert_eq!(derive(&state, developing).busy, Some((2, 18)));
+    assert_eq!(derive(&DevelopState::default(), copying).copying, None);
+}
+
+/// A failed Develop says too little room and an unwritable originals folder in the error's own
+/// figures and folder, and any other failure by its message.
+#[test]
+fn develop_copy_failures_say_the_errors_figures() {
+    let home = Path::new("/Users/someone");
+    let room = json!({"status": "failed", "error": {"code": "resource-limit",
+        "message": "the copies need 1.4 GB",
+        "data": {"copy_bytes": 1_400_000_000_u64, "available_bytes": 820_000_000_u64,
+                 "folder": "/Users/someone/Pictures/Luxforge"}}});
+    assert_eq!(
+        failed_sentence(&room, Some(home)),
+        "Develop failed: copying needs 1.4 GB and ~/Pictures/Luxforge has 820 MB free \u{b7} \
+         nothing was copied"
+    );
+    let unwritable = json!({"status": "failed", "error": {"code": "read-error",
+        "message": "cannot be written", "data": {"folder": "/Volumes/Photos/Originals"}}});
+    assert_eq!(
+        failed_sentence(&unwritable, Some(home)),
+        "Develop failed: cannot write to /Volumes/Photos/Originals \u{b7} nothing was copied; \
+         choose another folder in Settings \u{203a} General"
+    );
+    let other = json!({"status": "failed", "error": {"code": "internal", "message": "boom"}});
+    assert_eq!(
+        failed_sentence(&other, None),
+        "Develop failed: boom \u{b7} what it committed stays in the catalog"
+    );
+}
+
+#[test]
+fn develop_copy_bytes_and_breadcrumbs_read_as_people_read_them() {
+    assert_eq!(decimal_bytes(1_449_999_999), "1.4 GB");
+    assert_eq!(decimal_bytes(820_400_000), "820 MB");
+    assert_eq!(decimal_bytes(12_000), "12 KB");
+    assert_eq!(decimal_bytes(5), "5 bytes");
+    assert_eq!(
+        breadcrumb(Path::new("/Users/someone/Pictures/Luxforge")),
+        "Pictures \u{203a} Luxforge"
+    );
+    assert_eq!(breadcrumb(Path::new("/Originals")), "Originals");
 }

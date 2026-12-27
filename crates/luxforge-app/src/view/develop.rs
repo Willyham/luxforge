@@ -49,6 +49,9 @@ fn develop(message: DevelopMessage) -> Message {
 /// Develop N for `picks` picks: busy with the Develop's progress while one runs, and otherwise
 /// ready, opening the confirmation or, while it is open, closing it.
 pub(crate) fn develop_n<'a>(picks: u32, model: &DevelopModel) -> Element<'a, Message> {
+    if let Some((done, total)) = model.copying {
+        return develop_button(&DevelopButtonModel::Copying { done, total }, None);
+    }
     if let Some((done, total)) = model.busy {
         return develop_button(&DevelopButtonModel::Busy { done, total }, None);
     }
@@ -103,6 +106,17 @@ pub(crate) fn confirmation(model: &ConfirmModel) -> Element<'_, Message> {
                     .width(Length::Fill),
             );
         }
+        if let Some(leave) = model.leave {
+            notes = notes.push(compact_toggle(
+                &ToggleModel {
+                    label: model.leave_label.clone(),
+                    on: leave,
+                    enabled: true,
+                },
+                None,
+                |leave| develop(DevelopMessage::Leave(leave)),
+            ));
+        }
         if let Some(used) = model.copies {
             notes = notes.push(compact_toggle(
                 &ToggleModel {
@@ -114,24 +128,13 @@ pub(crate) fn confirmation(model: &ConfirmModel) -> Element<'_, Message> {
                 |used| develop(DevelopMessage::Copies(used)),
             ));
         }
-        if let Some(leave) = model.leave {
-            notes = notes.push(compact_toggle(
-                &ToggleModel {
-                    label: "Leave them on the card".into(),
-                    on: leave,
-                    enabled: true,
-                },
-                None,
-                |leave| develop(DevelopMessage::Leave(leave)),
-            ));
-        }
         body = body.push(notes);
     }
     let note = match &model.refusal {
         Some(reason) => text(reason.clone())
             .size(theme::SIZE_CAPTION)
             .color(theme::CLIPPING_HIGHLIGHT),
-        None => text(model.footer)
+        None => text(model.footnote.clone())
             .size(theme::SIZE_CAPTION)
             .style(theme::ink(Token::TextTertiary)),
     };
@@ -333,8 +336,7 @@ mod tests {
     use crate::state::develop::{ConfirmModel, DevelopModel, EventRow};
 
     /// Every state of the confirmation and Develop N builds: one event or several, a place or an
-    /// existing folder with its menu open, the copies and leaving them on the card offered, a
-    /// refusal, and busy.
+    /// existing folder with its menu open, the copies offered, a refusal, and busy.
     #[test]
     fn filmstrip_and_confirmation_views_build() {
         let event = |place: bool, menu: bool| EventRow {
@@ -355,17 +357,23 @@ mod tests {
             heading: "Into catalog folders".into(),
             events: vec![event(true, false), event(false, true)],
             notes: vec!["12 picks are on NIKON Z 8.".into()],
-            copies: Some(true),
             leave: Some(false),
-            footer: "The card or camera is untouched.",
+            leave_label: "Leave them on the card".into(),
+            copies: Some(true),
+            footnote: "Nothing on the card changes.".into(),
             refusal: Some("Name the place".into()),
         };
         let _ = confirmation(&model);
-        for busy in [None, Some((7, 18))] {
+        for (busy, copying) in [
+            (None, None),
+            (Some((7, 18)), None),
+            (Some((7, 18)), Some((3, 18))),
+        ] {
             let _ = develop_n(
                 18,
                 &DevelopModel {
                     busy,
+                    copying,
                     confirm: Some(model.clone()),
                     ..DevelopModel::default()
                 },

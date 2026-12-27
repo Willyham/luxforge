@@ -1,695 +1,1176 @@
-//! Developing picks from a connected camera through the catalog owner, over the scripted device
-//! port (`docs/design/connected-cameras.md`, "Developing picks"): each pick fetched by its
-//! device's thread, copied into its capture day's folder of the originals folder and verified,
-//! its photograph's original the copy; the device asked for nothing but those reads; a device
-//! that leaves mid-copy failing that pick alone, with nothing partial left, and a later Develop
-//! completing it; `confirm_removable` never standing for a device's pick; a copy in an indexed
-//! folder taken first; a RAW file's JPEG copied with it; and the device's files shown as in the
-//! catalog. The camera's files are written in the scratch directory and held in memory.
-use super::*;
+//! Developing picks on a connected camera or phone through the catalog owner, as clients call it
+//! (`docs/design/connected-cameras.md`, "Developing picks"), driven by the scripted device port
+//! (`luxforge_devices::scripted`): `pick.plan` placing them into events as the same files on disk,
+//! with a `device` entry; `pick.develop` copying them byte for byte into dated folders by ranged
+//! reads alone; `confirm_removable` refused for them; a disconnect mid-copy failing that pick and
+//! the rest on the device, and a later Develop completing them; picks on a device not connected
+//! offline; a RAW+JPEG pair copied together; `use_copies` precedence; `library.undo` keeping the
+//! copies, which a Develop again reuses; a cancel mid-copy leaving no temporary file; and the
+//! device's files "In the catalog" once copied. Every file is written in a scratch directory.
+use super::super::{OwnerMessage, catalog::CatalogMessage};
+use super::{Hold, LibraryMessage};
 use crate::{
-    catalog_types::{DeviceLocator, device_volume},
-    flags::SOURCES_DEVICES,
+    HostConfig, ModuleRegistry,
+    api::{ApiRequest, ApiResponse, ClientId, OwnerHandle},
+    catalog_types::{DeviceKey, DeviceLocator},
+    device_source::DevicePortStarter,
+    flags::{LaunchFlags, SOURCES_DEVICES},
+    library::{
+        develop::develop_picks_tests::{Shot, photo},
+        locate::Phase,
+    },
 };
-use luxforge_devices::{DeviceId, ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest};
-use luxforge_testbase::wait_for;
+use luxforge_devices::{
+    DeviceId, MAX_READ,
+    scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest},
+};
+use luxforge_test_macros::slow;
+use luxforge_testbase::{Gate, wait_for};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
-    time::{Duration, SystemTime},
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+    thread::JoinHandle,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-/// The folder of the camera its frames are in.
-const FOLDER: &str = "DCIM/100_FUJI";
+/// The folder the scripted camera keeps its files in.
+const FOLDER: &str = "DCIM/100TEST";
+/// The scripted camera's name.
+const CAMERA: &str = "X100VI";
 
-/// An owner that copies into `originals` in its scratch directory and has `devices` for its
-/// connected devices, with the `sources.devices` flag on.
-fn harness(name: &str, devices: &ScriptedDevices) -> Harness {
-    let port = devices.port();
-    let harness = Harness::with_host(&format!("device-{name}"), move |dir| HostConfig {
-        preferences_dir: Some(dir.join("config")),
-        originals_default: Some(dir.join("originals")),
-        free_space: Arc::new(|_| Ok(u64::MAX)),
-        devices: Some(port),
-        ..HostConfig::unconfigured()
-    });
-    harness.ok("flags.set", json!({"flag": SOURCES_DEVICES, "value": true}));
-    harness
+/// One file of the scripted camera: its name, bytes and modification time in seconds.
+#[derive(Clone)]
+struct File {
+    name: &'static str,
+    bytes: Vec<u8>,
+    modified_s: u64,
 }
 
-/// When the camera says the frame `seconds` before the newest was written.
-fn written(seconds: u64) -> SystemTime {
-    SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000 - seconds)
+fn time(seconds: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(seconds)
 }
 
-/// The bytes of a photograph taken as `shot`, as a camera writes them.
-fn frame(harness: &Harness, name: &str, shot: &Shot) -> Vec<u8> {
-    fs::read(photo(&harness.dir.join("frames").join(name), shot)).unwrap()
+/// The bytes of a JPEG a camera wrote with `shot`'s EXIF, made in `scratch`.
+fn jpeg(scratch: &Path, name: &str, shot: &Shot) -> Vec<u8> {
+    let path = photo(&scratch.join(name), shot);
+    fs::read(path).unwrap()
 }
 
-/// A camera named X100VI holding `files` in [`FOLDER`], each written a minute after the one
-/// before.
-fn camera(files: &[(&str, &[u8])]) -> ScriptedDevice {
-    let mut device = ScriptedDevice::camera("X100VI");
-    for (at, (name, bytes)) in files.iter().enumerate() {
-        let age = 60 * (files.len() - at) as u64;
-        device = device.file(
-            ScriptedFile::new(&format!("{FOLDER}/{name}"), bytes.to_vec()).modified(written(age)),
-        );
-    }
-    device
+/// `bytes`, a JPEG, grown to `len` bytes after its scan, still ending with its EOI marker: a file
+/// whose header reads as it did, long enough to need several device ranges and copy chunks.
+fn padded(bytes: &mut Vec<u8>, len: usize) {
+    bytes.resize(len - 2, 0);
+    bytes.extend([0xff, 0xd9]);
 }
 
-/// The device's volume once it is connected, listed and its headers read: `device.list` says
-/// ready, with `files` files.
-fn listed(harness: &Harness, id: &DeviceId, files: usize) -> String {
-    let volume = device_volume(id.as_str()).to_string();
-    wait_for("the device to be listed", || {
-        let list = harness.ok("device.list", json!({}));
-        list["devices"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| {
-                entry["device"]["id"] == volume.as_str()
-                    && entry["state"] == "ready"
-                    && entry["files"] == json!(files)
-            })
-            .then_some(())
-    });
-    volume
+/// Two frames on 12 Sep 2026 in Konstanz, one on 13 Sep and one with no capture time.
+fn shots(scratch: &Path) -> Vec<File> {
+    vec![
+        File {
+            name: "DSC_0001.JPG",
+            bytes: jpeg(scratch, "DSC_0001.JPG", &Shot::at("2026:09:12 10:00:00")),
+            modified_s: 1_789_200_001,
+        },
+        File {
+            name: "DSC_0002.JPG",
+            bytes: jpeg(scratch, "DSC_0002.JPG", &Shot::at("2026:09:12 10:05:00")),
+            modified_s: 1_789_200_301,
+        },
+        File {
+            name: "DSC_0003.JPG",
+            bytes: jpeg(scratch, "DSC_0003.JPG", &Shot::at("2026:09:13 09:00:00")),
+            modified_s: 1_789_282_801,
+        },
+        File {
+            name: "DSC_0004.JPG",
+            bytes: jpeg(scratch, "DSC_0004.JPG", &Shot::undated("3001299")),
+            modified_s: 1_789_290_000,
+        },
+    ]
 }
 
-/// The device's absence once the owner has heard of it.
-fn gone(harness: &Harness, volume: &str) {
-    wait_for("the device to be gone", || {
-        let list = harness.ok("device.list", json!({}));
-        list["devices"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|entry| entry["device"]["id"] != volume)
-            .then_some(())
-    });
+/// The scripted camera holding `files` under [`FOLDER`].
+fn camera(files: &[File]) -> ScriptedDevice {
+    ScriptedDevice::camera(CAMERA).files(files.iter().map(|file| {
+        ScriptedFile::new(&format!("{FOLDER}/{}", file.name), file.bytes.clone())
+            .dates(time(file.modified_s - 60), time(file.modified_s))
+    }))
 }
 
-/// The file `name` of the camera as a pick and a report name it: its locator's stored form.
-fn on_device(volume: &str, name: &str) -> PathBuf {
-    let device = VolumeId::parse(volume).unwrap();
-    let locator = DeviceLocator::new(device, &format!("{FOLDER}/{name}")).unwrap();
-    PathBuf::from(locator.stored())
+/// The same files on disk in `folder`, dated as the camera dates them.
+fn on_disk(folder: &Path, files: &[File]) -> Vec<PathBuf> {
+    fs::create_dir_all(folder).unwrap();
+    files
+        .iter()
+        .map(|file| {
+            let path = folder.join(file.name);
+            fs::write(&path, &file.bytes).unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&path)
+                .unwrap()
+                .set_modified(time(file.modified_s))
+                .unwrap();
+            path.canonicalize().unwrap()
+        })
+        .collect()
 }
 
-fn paths(picks: &[PathBuf]) -> Value {
-    json!({"kind": "paths", "paths": picks})
-}
-
-fn pick(harness: &Harness, picks: &[PathBuf], request_id: &str) {
-    let refs: Vec<&PathBuf> = picks.iter().collect();
-    harness.pick(&refs, request_id);
+/// The device file `name`'s place, as a pick names it.
+fn place(id: DeviceId, name: &str) -> String {
+    DeviceLocator::new(DeviceKey(id), &format!("{FOLDER}/{name}"))
+        .unwrap()
+        .to_stored()
 }
 
 fn sha(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-/// Every file under `root`, hidden ones too, by its path relative to it with `/` between its
-/// parts, with its bytes' hash and modification time.
-fn tree(root: &Path) -> BTreeMap<String, (String, SystemTime)> {
-    fn walk(dir: &Path, root: &Path, found: &mut BTreeMap<String, (String, SystemTime)>) {
-        let Ok(entries) = fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                walk(&path, root, found);
-            } else {
-                let (hash, _, modified, _) = untouched(&path);
-                let name = path.strip_prefix(root).unwrap().to_string_lossy();
-                found.insert(name.replace('\\', "/"), (hash, modified));
-            }
+/// Every file under `dir`, by path, with the SHA-256 of its bytes; none when it does not exist.
+fn listing(dir: &Path) -> Vec<(PathBuf, String)> {
+    let mut found = Vec::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return found;
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.extend(listing(&path));
+        } else {
+            found.push((path.clone(), sha(&fs::read(&path).unwrap())));
         }
     }
-    let mut found = BTreeMap::new();
-    walk(root, root, &mut found);
+    found.sort();
     found
 }
 
-fn names(tree: &BTreeMap<String, (String, SystemTime)>) -> Vec<&str> {
-    tree.keys().map(String::as_str).collect()
+/// The paths of the device's file `name` the device was asked to read, by offset and length.
+fn reads(port: &ScriptedDevices, id: DeviceId, name: &str) -> Vec<(u64, u64)> {
+    let path = format!("{FOLDER}/{name}");
+    port.requests(id)
+        .into_iter()
+        .filter_map(|request| match request {
+            ScriptedRequest::Read {
+                path: read,
+                offset,
+                length,
+            } if read == path => Some((offset, length)),
+            _ => None,
+        })
+        .collect()
 }
 
-/// The entry of a report's `developed` or `failed` list for the file `name`.
-fn entry<'a>(list: &'a Value, name: &str) -> &'a Value {
-    list.as_array()
-        .unwrap()
-        .iter()
-        .find(|entry| entry["path"].as_str().unwrap().ends_with(name))
-        .unwrap_or_else(|| panic!("{name} is not in {list}"))
-}
-
-/// The bytes of each file the device was asked for, when every request was a read of a range:
-/// what a Develop may ask of a device.
-fn read_only(requests: &[(DeviceId, ScriptedRequest)]) -> BTreeMap<String, u64> {
-    let mut read = BTreeMap::new();
-    for (_, request) in requests {
+/// That the device received nothing but listings and ranged reads within the port's bound.
+fn only_lists_and_reads(port: &ScriptedDevices, id: DeviceId) {
+    for request in port.requests(id) {
         match request {
-            ScriptedRequest::Read { path, length, .. } => {
-                *read.entry(path.clone()).or_default() += *length as u64;
-            }
-            other => panic!("the device was asked for more than a read: {other:?}"),
+            ScriptedRequest::List => {}
+            ScriptedRequest::Read { length, .. } => assert!(length <= MAX_READ, "{length}"),
+            other => panic!("the device was sent {other:?}"),
         }
     }
-    read
 }
 
-/// A camera's picks are planned as a device's, with their bytes and the folders they would be
-/// copied to, and refused until `copy_to_originals` covers them. Developed, each copy is its
-/// source's bytes with its modification time in its capture day's folder, and its photograph's
-/// original; the photograph names no device. The device was asked only to read each picked file,
-/// once, and its files are then shown as in the catalog.
-#[test]
-fn device_develop_copies_verified_picks_and_asks_the_device_only_to_read_them() {
-    let devices = ScriptedDevices::new();
-    let harness = harness("copy", &devices);
-    let a = frame(&harness, "a.jpg", &Shot::at("2026:09:12 10:00:00"));
-    let b = frame(&harness, "b.jpg", &Shot::at("2026:09:13 09:00:00"));
-    let unpicked = frame(&harness, "c.jpg", &Shot::at("2026:09:13 09:30:00"));
-    let id = devices.connect(camera(&[
-        ("a.jpg", &a),
-        ("b.jpg", &b),
-        ("c.jpg", &unpicked),
-    ]));
-    let volume = listed(&harness, &id, 3);
-    let picks = [on_device(&volume, "a.jpg"), on_device(&volume, "b.jpg")];
-    pick(&harness, &picks, "pick");
-    let originals = harness.dir.join("originals");
-    let bytes = (a.len() + b.len()) as u64;
+/// The report row of the pick named `name`.
+fn row<'a>(report: &'a Value, name: &str) -> &'a Value {
+    report["developed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["path"].as_str().unwrap().ends_with(name))
+        .unwrap_or_else(|| panic!("{name} was not developed: {report}"))
+}
 
-    devices.clear_requests();
-    let plan = harness.ok("pick.plan", json!({"targets": paths(&picks)}));
-    assert_eq!(plan["count"], 2, "{plan}");
-    assert_eq!(plan["offline"], 0, "{plan}");
-    let events = plan["events"].as_array().unwrap();
-    assert_eq!(events.len(), 1, "two days of one event: {plan}");
-    assert_eq!(
-        events[0]["removable"],
-        json!([{
-            "volume_id": volume, "label": "X100VI", "kind": "device",
-            "count": 2, "with_copy": 0, "bytes": bytes, "with_copy_bytes": 0,
-            "copy_to": [
-                originals.join("2026").join("2026-09-12"),
-                originals.join("2026").join("2026-09-13"),
-            ],
-        }]),
-        "{plan}"
-    );
+/// The failure row of the pick named `name`.
+fn failed<'a>(report: &'a Value, name: &str) -> &'a Value {
+    report["failed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["path"].as_str().unwrap().ends_with(name))
+        .unwrap_or_else(|| panic!("{name} did not fail: {report}"))
+}
 
-    // Nothing covers them: refused, with what is uncovered.
-    let refused = harness
-        .develop("refused", json!({"targets": paths(&picks)}))
-        .error
-        .expect("a device's picks are refused");
-    assert_eq!(refused.code, "conflict");
-    assert!(
-        refused.message.contains("copy_to_originals"),
-        "{}",
-        refused.message
-    );
-    let data = refused.data.expect("the refusal says what is uncovered");
-    assert_eq!(
-        data,
-        json!({
-            "volume_id": volume, "label": "X100VI", "kind": "device",
-            "count": 2, "with_copy": 0, "bytes": bytes, "with_copy_bytes": 0,
+/// An owner over a catalog in a scratch directory, with `sources.devices` on, the scripted port its
+/// host hands it, and, when `configured`, preferences and a Pictures folder in the directory, so
+/// the originals folder is `dir/Pictures/Luxforge`.
+struct Rig {
+    dir: PathBuf,
+    owner: Option<(OwnerHandle, JoinHandle<()>)>,
+    client: ClientId,
+    port: Arc<Mutex<Option<Arc<ScriptedDevices>>>>,
+}
+
+impl Rig {
+    fn new(name: &str, configured: bool) -> Self {
+        let dir = luxforge_testbase::paths::temp_dir(&format!("device-develop-{name}"))
+            .canonicalize()
+            .unwrap();
+        let port: Arc<Mutex<Option<Arc<ScriptedDevices>>>> = Arc::default();
+        let starter = {
+            let port = port.clone();
+            DevicePortStarter::new(move |events| {
+                let scripted = Arc::new(ScriptedDevices::new(events));
+                *port.lock().unwrap() = Some(scripted.clone());
+                scripted
+            })
+        };
+        let host = HostConfig {
+            launch_flags: LaunchFlags::resolve(None, &[(SOURCES_DEVICES, json!(true), "test")]),
+            devices: Some(starter),
+            preferences_dir: configured.then(|| dir.join("config")),
+            pictures_dir: configured.then(|| dir.join("Pictures")),
+            ..HostConfig::unconfigured()
+        };
+        let owner = OwnerHandle::start_with_host(
+            &dir.join("catalog.sqlite"),
+            Arc::new(ModuleRegistry::builtin()),
+            host,
+        )
+        .unwrap();
+        let client = owner.0.register();
+        Self {
+            dir,
+            owner: Some(owner),
+            client,
+            port,
+        }
+    }
+
+    fn owner(&self) -> &OwnerHandle {
+        &self.owner.as_ref().unwrap().0
+    }
+
+    fn call(&self, method: &str, params: Value) -> ApiResponse {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.owner()
+            .call(
+                self.client,
+                ApiRequest {
+                    id: format!("{method}-{}", NEXT.fetch_add(1, Ordering::Relaxed)),
+                    method: method.into(),
+                    params,
+                    token: None,
+                },
+            )
+            .expect("the owner answered")
+    }
+
+    fn ok(&self, method: &str, params: Value) -> Value {
+        let response = self.call(method, params);
+        assert!(response.error.is_none(), "{method}: {:?}", response.error);
+        response.result.expect("a result")
+    }
+
+    /// The scripted port, started by asking about the devices.
+    fn port(&self) -> Arc<ScriptedDevices> {
+        self.ok("device.list", json!({}));
+        self.port.lock().unwrap().clone().expect("the port started")
+    }
+
+    /// Connect `device` and wait until its listing, headers included, has ended.
+    fn connect(&self, port: &ScriptedDevices, device: ScriptedDevice) -> DeviceId {
+        let id = port.connect(device);
+        let key = DeviceKey(id).to_string();
+        wait_for("the device listed", || {
+            let list = self.ok("device.list", json!({}));
+            list["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|device| device["device"]["id"] == json!(key))
+                .filter(|device| device["state"] == "ready")
+                .map(|_| ())
+        });
+        id
+    }
+
+    /// Wait until `device.list` no longer lists `id`.
+    fn gone(&self, id: DeviceId) {
+        let key = DeviceKey(id).to_string();
+        wait_for("the device to leave device.list", || {
+            let list = self.ok("device.list", json!({}));
+            (!list["devices"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|device| device["device"]["id"] == json!(key)))
+            .then_some(())
+        });
+    }
+
+    fn settle(&self, job: &Value) -> Value {
+        wait_for("a job to settle", || {
+            let read = self.ok("job.read", json!({"job_id": job}));
+            (!matches!(read["status"].as_str(), Some("queued" | "running"))).then_some(read)
         })
+    }
+
+    fn mutation(request_id: &str) -> Value {
+        json!({"request_id": request_id, "actor": "device-develop"})
+    }
+
+    fn pick(&self, places: &[String], request_id: &str) {
+        let answer = self.ok(
+            "pick.set",
+            json!({"targets": {"kind": "paths", "paths": places}, "picked": true,
+                   "mutation": Self::mutation(request_id)}),
+        );
+        assert_eq!(answer["outcome"], "applied", "{answer}");
+    }
+
+    fn picks(&self) -> Vec<String> {
+        let mut picks: Vec<String> = self.ok("pick.list", json!({}))["picks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|pick| pick["path"].as_str().unwrap().to_owned())
+            .collect();
+        picks.sort();
+        picks
+    }
+
+    fn plan(&self, places: &[String]) -> Value {
+        self.ok(
+            "pick.plan",
+            json!({"targets": {"kind": "paths", "paths": places}}),
+        )
+    }
+
+    /// Start a Develop of `places` into the plan's folders with `options`.
+    fn develop(&self, request_id: &str, places: &[String], options: Value) -> ApiResponse {
+        let mut params = json!({"targets": {"kind": "paths", "paths": places}, "into": [],
+                                "mutation": Self::mutation(request_id)});
+        for (key, value) in options.as_object().unwrap() {
+            params[key] = value.clone();
+        }
+        self.call("pick.develop", params)
+    }
+
+    /// Develop and wait for the job, answering the job as `job.read` reads it.
+    fn developed(&self, request_id: &str, places: &[String], options: Value) -> Value {
+        let response = self.develop(request_id, places, options);
+        assert!(response.error.is_none(), "{:?}", response.error);
+        self.settle(&response.result.unwrap()["job_id"])
+    }
+
+    fn originals(&self) -> PathBuf {
+        self.dir.join("Pictures").join("Luxforge")
+    }
+
+    fn photographs(&self) -> u64 {
+        self.ok("catalog.info", json!({}))["counts"]["photographs"]
+            .as_u64()
+            .unwrap()
+    }
+
+    fn post(&self, message: LibraryMessage) {
+        self.owner()
+            .sender
+            .send(OwnerMessage::Catalog(CatalogMessage::Library(message)))
+            .unwrap();
+    }
+
+    /// Hold every library job dispatched from now on at the `nth` time it reaches `phase`.
+    fn hold_at(&self, phase: Phase, nth: usize) -> Arc<Gate> {
+        let gate = Arc::new(Gate::new());
+        gate.shut();
+        let held = gate.clone();
+        let reached = Mutex::new(0);
+        let hold: Hold = Arc::new(move |at| {
+            if at == phase {
+                let mut count = reached.lock().unwrap();
+                *count += 1;
+                if *count == nth {
+                    drop(count);
+                    held.pass();
+                }
+            }
+        });
+        self.post(LibraryMessage::Hold(Some(hold)));
+        gate
+    }
+
+    fn release_holds(&self) {
+        self.post(LibraryMessage::Hold(None));
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        if let Some((owner, join)) = self.owner.take() {
+            owner.stop();
+            join.join().unwrap();
+        }
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// The events of a plan as a person reads them, without their identities and removable picks.
+fn events(plan: &Value) -> Vec<Value> {
+    plan["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|event| {
+            let mut event = event.clone();
+            let object = event.as_object_mut().unwrap();
+            object.remove("event_id");
+            object.remove("removable");
+            event
+        })
+        .collect()
+}
+
+/// The removable entries of every event of a plan.
+fn removable(plan: &Value) -> Vec<Value> {
+    plan["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|event| event["removable"].as_array().cloned().unwrap_or_default())
+        .collect()
+}
+
+/// `pick.plan` places a camera's picks into the events, days and undated counts the same files on
+/// disk are planned into, with one `device` entry per event naming the camera, its picks' bytes and
+/// the dated folders copying them fills; nothing on the device is read to plan them.
+#[test]
+#[slow]
+fn device_develop_plans_device_picks_into_the_events_of_the_same_files_on_disk() {
+    let rig = Rig::new("plan", true);
+    let files = shots(&rig.dir.join("scratch"));
+    let disk = on_disk(&rig.dir.join("photos").join("100TEST"), &files);
+    let added = rig.ok(
+        "index.add-folder",
+        json!({"path": rig.dir.join("photos"), "mutation": Rig::mutation("add")}),
+    );
+    rig.settle(&added["job_id"]);
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files));
+    let places: Vec<String> = files.iter().map(|file| place(id, file.name)).collect();
+    rig.pick(&places, "pick-device");
+    let read_before = port.requests(id).len();
+
+    let device_plan = rig.plan(&places);
+    let disk_plan = rig.plan(
+        &disk
+            .iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect::<Vec<_>>(),
+    );
+    assert_eq!(events(&device_plan), events(&disk_plan), "{device_plan}");
+    assert_eq!(
+        (&device_plan["count"], &device_plan["offline"]),
+        (&json!(4), &json!(0)),
+        "{device_plan}"
     );
     assert!(
-        !originals.exists(),
-        "nothing is made before a Develop copies"
+        device_plan["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["undated"] == 1),
+        "{device_plan}"
     );
-    assert_eq!(devices.requests(), [], "a plan asks the device for nothing");
+    assert!(removable(&disk_plan).is_empty(), "{disk_plan}");
+    let entries = removable(&device_plan);
+    let originals = rig.originals();
+    for entry in &entries {
+        assert_eq!(entry["kind"], "device", "{entry}");
+        assert_eq!(entry["label"], CAMERA, "{entry}");
+        assert_eq!(
+            entry["volume_id"],
+            json!(DeviceKey(id).volume_id()),
+            "{entry}"
+        );
+        // The same files sit in an indexed folder, by name and length.
+        assert_eq!(entry["with_copy"], entry["count"], "{entry}");
+    }
+    let count: u64 = entries.iter().map(|e| e["count"].as_u64().unwrap()).sum();
+    assert_eq!(count, 4);
+    let bytes: u64 = entries.iter().map(|e| e["bytes"].as_u64().unwrap()).sum();
+    assert_eq!(
+        bytes,
+        files
+            .iter()
+            .map(|file| file.bytes.len() as u64)
+            .sum::<u64>()
+    );
+    let mut folders: Vec<Value> = entries
+        .iter()
+        .flat_map(|e| e["copy_to"].as_array().cloned().unwrap())
+        .collect();
+    folders.sort_by_key(|folder| folder.as_str().unwrap().to_owned());
+    folders.dedup();
+    assert_eq!(
+        folders,
+        [
+            json!(originals.join("2026").join("2026-09-12")),
+            json!(originals.join("2026").join("2026-09-13")),
+            json!(originals.join("Undated")),
+        ]
+    );
+    assert_eq!(
+        port.requests(id).len(),
+        read_before,
+        "planning reads nothing"
+    );
+}
 
-    let job = harness.developed(
-        "copy",
-        json!({"targets": paths(&picks), "copy_to_originals": true}),
-    );
+/// `pick.develop` refuses a camera's picks unless they are copied: with nothing, or with
+/// `confirm_removable` alone, it is `conflict` naming the camera and saying its photographs are
+/// copied; `copy_to_originals` with no originals folder is `not-ready`.
+#[test]
+#[slow]
+fn device_develop_refuses_confirm_removable_alone_for_device_picks() {
+    let rig = Rig::new("refused", true);
+    let files = shots(&rig.dir.join("scratch"));
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files[..1]));
+    let places = vec![place(id, files[0].name)];
+    rig.pick(&places, "pick-refused");
+    for (request, options) in [
+        ("plain", json!({})),
+        ("confirmed", json!({"confirm_removable": true})),
+    ] {
+        let error = rig
+            .develop(request, &places, options)
+            .error
+            .expect("device picks are refused");
+        assert_eq!(error.code, "conflict", "{}", error.message);
+        assert!(error.message.contains(CAMERA), "{}", error.message);
+        assert!(
+            error.message.contains("must be copied"),
+            "{}",
+            error.message
+        );
+        let data = error.data.unwrap();
+        assert_eq!(
+            (&data["kind"], &data["count"]),
+            (&json!("device"), &json!(1))
+        );
+    }
+    assert!(!rig.originals().exists(), "a refusal copies nothing");
+    assert_eq!(rig.picks(), places);
+
+    let bare = Rig::new("refused-bare", false);
+    let port = bare.port();
+    let id = bare.connect(&port, camera(&files[..1]));
+    let places = vec![place(id, files[0].name)];
+    bare.pick(&places, "pick-bare");
+    let error = bare
+        .develop("nowhere", &places, json!({"copy_to_originals": true}))
+        .error
+        .expect("no originals folder");
+    assert_eq!(error.code, "not-ready", "{}", error.message);
+}
+
+/// With `copy_to_originals` a camera's picks are copied byte for byte into
+/// `<originals>/<YYYY>/<YYYY-MM-DD>` and `<originals>/Undated` with the camera's modification times,
+/// each photograph names its copy and `copied_to` answers it, the picks are cleared, the device
+/// received nothing but listings and bounded ranged reads, its files show "In the catalog", and the
+/// catalog's format is unchanged.
+#[test]
+#[slow]
+fn device_develop_copies_device_picks_into_dated_folders_by_ranged_reads() {
+    let rig = Rig::new("copy", true);
+    let files = shots(&rig.dir.join("scratch"));
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files));
+    let places: Vec<String> = files.iter().map(|file| place(id, file.name)).collect();
+    rig.pick(&places, "pick-copy");
+
+    let job = rig.developed("copy", &places, json!({"copy_to_originals": true}));
     assert_eq!(job["status"], "ready", "{job}");
     let report = &job["result"];
     assert_eq!(report["failed"], json!([]), "{report}");
-
-    // The device was asked for each picked file's bytes once, and for nothing else.
-    let read = read_only(&devices.requests());
-    assert_eq!(
-        read,
-        BTreeMap::from([
-            (format!("{FOLDER}/a.jpg"), a.len() as u64),
-            (format!("{FOLDER}/b.jpg"), b.len() as u64),
-        ])
-    );
-
-    // Each copy is its source by SHA-256, with the device's time, and nothing else was written.
-    let copied = tree(&originals);
-    assert_eq!(
-        names(&copied),
-        ["2026/2026-09-12/a.jpg", "2026/2026-09-13/b.jpg"]
-    );
-    for (name, source, copy, age) in [
-        ("a.jpg", &a, "2026/2026-09-12/a.jpg", 180),
-        ("b.jpg", &b, "2026/2026-09-13/b.jpg", 120),
-    ] {
-        assert_eq!(copied[copy], (sha(source), written(age)), "{name}");
-        let developed = entry(&report["developed"], name);
-        assert_eq!(developed["path"], json!(on_device(&volume, name)));
+    let originals = rig.originals();
+    let folders = [
+        originals.join("2026").join("2026-09-12"),
+        originals.join("2026").join("2026-09-12"),
+        originals.join("2026").join("2026-09-13"),
+        originals.join("Undated"),
+    ];
+    for (file, folder) in files.iter().zip(&folders) {
+        let copy = folder.join(file.name);
+        assert_eq!(
+            sha(&fs::read(&copy).unwrap()),
+            sha(&file.bytes),
+            "{}",
+            file.name
+        );
+        assert_eq!(
+            copy.metadata().unwrap().modified().unwrap(),
+            time(file.modified_s)
+        );
+        let developed = row(report, file.name);
+        assert_eq!(developed["path"], json!(place(id, file.name)));
+        assert_eq!(developed["copied_to"], json!(copy));
         assert_eq!(developed["outcome"], "created");
-        assert_eq!(developed["copied_to"], json!(originals.join(copy)));
-        assert!(developed.get("used").is_none());
-        // The photograph is made of the copy and names nothing of the device.
-        let asset = &harness.state(&developed["asset_id"])["asset"];
-        assert_eq!(asset["locator"], json!(originals.join(copy)));
-        assert_eq!(asset["fingerprint"], json!(sha(source)));
+        let asset =
+            rig.ok("asset.state", json!({"asset_id": developed["asset_id"]}))["asset"].clone();
+        assert_eq!(
+            asset["locator"],
+            json!(copy),
+            "the photograph names the copy"
+        );
+        assert_eq!(asset["fingerprint"], json!(sha(&file.bytes)));
     }
-    let named: Vec<(String, String, String)> = harness.query(
-        "SELECT locator, canonical_locator, source_folder FROM assets",
-        Vec::new(),
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-    );
-    assert_eq!(named.len(), 2);
-    for (locator, canonical, folder) in &named {
-        for text in [locator, canonical, folder] {
-            assert!(Path::new(text).starts_with(&originals), "{text}");
-        }
+    assert_eq!(listing(&originals).len(), files.len(), "the copies alone");
+    assert!(rig.picks().is_empty());
+    only_lists_and_reads(&port, id);
+    for file in &files {
+        // Each file is read once, from its first byte, in one range: they are under 4 MiB.
+        assert_eq!(
+            reads(&port, id, file.name).last(),
+            Some(&(0, file.bytes.len() as u64)),
+            "{}",
+            file.name
+        );
     }
-    assert!(harness.picks().is_empty());
 
-    // The camera's files are shown as in the catalog, each as its copy's photograph, matched in
-    // the index.
-    devices.clear_requests();
-    let view = harness.ok(
+    let view = rig.ok(
         "browse.view",
-        json!({"source": {"kind": "device", "device_id": volume}}),
+        json!({"source": {"kind": "device", "device_id": DeviceKey(id)}}),
     );
-    assert_eq!(view["count"], 3, "{view}");
-    assert_eq!(view["in_catalog"], 2, "{view}");
-    let rows = harness.ok("browse.rows", json!({"from": 0, "count": 3}));
-    for row in rows["rows"].as_array().unwrap() {
-        let name = row["file_name"].as_str().unwrap();
-        if name == "c.jpg" {
-            assert!(row["developed_as"].is_null(), "{row}");
-        } else {
-            let developed = entry(&report["developed"], name);
-            assert_eq!(row["developed_as"], developed["asset_id"], "{row}");
-        }
+    assert_eq!(
+        (&view["count"], &view["in_catalog"]),
+        (&json!(4), &json!(4)),
+        "{view}"
+    );
+    let rows = rig.ok("browse.rows", json!({"from": 0, "count": 4}));
+    for shown in rows["rows"].as_array().unwrap() {
+        let name = shown["file_name"].as_str().unwrap();
+        assert_eq!(
+            shown["developed_as"],
+            row(report, name)["asset_id"],
+            "{name}"
+        );
     }
-    // The mark asked the device for nothing: the view's own previews are all it was asked for.
-    let asked = devices.requests();
-    assert!(
-        asked.iter().all(|(_, request)| matches!(
-            request,
-            ScriptedRequest::Thumbnail { .. } | ScriptedRequest::Read { .. }
-        )),
-        "{asked:?}"
-    );
-
-    // Undone, the device's files are picked again and the copies stay; developed again, the
-    // copies are found by name and bytes and nothing is written.
-    let undone = harness.ok("library.undo", json!({"mutation": envelope("undo")}));
-    assert_eq!(undone["outcome"], "applied", "{undone}");
-    assert_eq!(harness.photographs(), 0);
-    let mut picked = harness.picks();
-    picked.sort();
-    assert_eq!(picked, picks);
-    assert_eq!(tree(&originals), copied, "the copies are kept");
-    let job = harness.developed(
-        "copy-again",
-        json!({"targets": paths(&picks), "copy_to_originals": true}),
-    );
-    let report = &job["result"];
-    assert_eq!(report["failed"], json!([]), "{report}");
-    assert_eq!(report["developed"].as_array().unwrap().len(), 2);
-    assert_eq!(tree(&originals), copied, "nothing was copied again");
+    let info = rig.ok("catalog.info", json!({}));
+    assert_eq!(info["format"], json!(2), "{info}");
+    assert_eq!(crate::CATALOG_FORMAT, 2);
 }
 
-/// A camera that leaves at a byte of the second file leaves the first developed and the second
-/// picked, failed `source-unavailable`, with no partial file anywhere under the originals folder.
-/// While it is away its pick is the plan's offline one; connected again, a Develop completes it.
+/// A camera unplugged while the second of three picks is read fails that pick
+/// `source-unavailable`, keeps it picked and leaves no partial or temporary file; the first stays
+/// developed, and the third fails the same way without the device being asked for it. Plugged in
+/// again, a Develop of the remaining picks completes them.
 #[test]
-fn device_develop_a_device_leaving_mid_copy_fails_that_pick_and_a_later_develop_completes_it() {
-    let devices = ScriptedDevices::new();
-    let harness = harness("leaves", &devices);
-    let a = frame(&harness, "a.jpg", &Shot::at("2026:09:12 10:00:00"));
-    let b = frame(&harness, "b.jpg", &Shot::at("2026:09:12 10:10:00"));
-    let files: [(&str, &[u8]); 2] = [("a.jpg", &a), ("b.jpg", &b)];
-    let id = devices.connect(camera(&files));
-    let volume = listed(&harness, &id, 2);
-    let picks = [on_device(&volume, "a.jpg"), on_device(&volume, "b.jpg")];
-    pick(&harness, &picks, "pick");
-    let originals = harness.dir.join("originals");
-    let day = "2026/2026-09-12";
+#[slow]
+fn device_develop_a_disconnect_mid_copy_fails_that_pick_and_a_later_develop_completes_it() {
+    let rig = Rig::new("disconnect", true);
+    let mut files: Vec<File> = shots(&rig.dir.join("scratch"))
+        .into_iter()
+        .take(3)
+        .collect();
+    // Past one device range, cut in its second: beyond anything its header's read reaches.
+    padded(&mut files[1].bytes, MAX_READ as usize + 100_000);
+    let port = rig.port();
+    let cut = format!("{FOLDER}/{}", files[1].name);
+    let id = rig.connect(&port, camera(&files).disconnect_at(&cut, MAX_READ + 1000));
+    let places: Vec<String> = files.iter().map(|file| place(id, file.name)).collect();
+    rig.pick(&places, "pick-cut");
+    let third_before = reads(&port, id, files[2].name).len();
 
-    devices.disconnect_at(&id, &format!("{FOLDER}/b.jpg"), b.len() as u64 / 2);
-    let job = harness.developed(
-        "leaves",
-        json!({"targets": paths(&picks), "copy_to_originals": true}),
-    );
+    let job = rig.developed("cut", &places, json!({"copy_to_originals": true}));
     assert_eq!(job["status"], "ready", "{job}");
     let report = &job["result"];
     assert_eq!(report["developed"].as_array().unwrap().len(), 1, "{report}");
-    let first = entry(&report["developed"], "a.jpg");
+    let first = row(report, files[0].name);
+    assert_eq!(first["outcome"], "created");
+    for file in &files[1..] {
+        let failure = failed(report, file.name);
+        assert_eq!(failure["code"], "source-unavailable", "{failure}");
+        assert!(
+            failure["message"].as_str().unwrap().contains(CAMERA),
+            "{failure}"
+        );
+    }
     assert_eq!(
-        first["copied_to"],
-        json!(originals.join(day).join("a.jpg")),
-        "{report}"
+        reads(&port, id, files[2].name).len(),
+        third_before,
+        "the third pick did not wait on the device"
     );
-    assert_eq!(report["failed"].as_array().unwrap().len(), 1, "{report}");
-    let failed = entry(&report["failed"], "b.jpg");
-    assert_eq!(failed["path"], json!(picks[1]));
-    assert_eq!(failed["code"], "source-unavailable", "{failed}");
-    // The first is in the catalog, the second still picked, and nothing partial is anywhere.
-    assert_eq!(harness.photographs(), 1);
-    assert_eq!(harness.picks(), [picks[1].clone()]);
-    let copied = tree(&originals);
-    assert_eq!(names(&copied), ["2026/2026-09-12/a.jpg"]);
-    assert_eq!(copied["2026/2026-09-12/a.jpg"].0, sha(&a));
-
-    // Away, its pick is offline: planned, counted, on no connected device, and not developed.
-    gone(&harness, &volume);
-    let plan = harness.ok("pick.plan", json!({"targets": paths(&picks[1..])}));
-    assert_eq!(plan["count"], 1, "{plan}");
-    assert_eq!(plan["offline"], 1, "{plan}");
-    assert!(plan["events"][0].get("removable").is_none(), "{plan}");
-    let job = harness.developed(
-        "away",
-        json!({"targets": paths(&picks[1..]), "copy_to_originals": true}),
-    );
-    let away = &job["result"]["failed"][0];
-    assert_eq!(away["code"], "source-unavailable", "{job}");
+    // The first range of the cut file arrived; the device left in its second.
+    let cut_reads = reads(&port, id, files[1].name);
     assert!(
-        away["message"].as_str().unwrap().contains("X100VI"),
-        "{away}"
+        cut_reads.ends_with(&[
+            (0, MAX_READ),
+            (MAX_READ, files[1].bytes.len() as u64 - MAX_READ)
+        ]),
+        "{cut_reads:?}"
     );
-    assert_eq!(harness.picks(), [picks[1].clone()]);
-    assert_eq!(tree(&originals), copied);
-
-    // Connected again, the same pick is developed.
-    devices.connect(camera(&files));
-    listed(&harness, &id, 2);
-    let job = harness.developed(
-        "back",
-        json!({"targets": paths(&picks[1..]), "copy_to_originals": true}),
-    );
-    let report = &job["result"];
-    assert_eq!(report["failed"], json!([]), "{report}");
-    let second = entry(&report["developed"], "b.jpg");
-    assert_eq!(
-        second["copied_to"],
-        json!(originals.join(day).join("b.jpg"))
-    );
-    let copied = tree(&originals);
-    assert_eq!(
-        names(&copied),
-        ["2026/2026-09-12/a.jpg", "2026/2026-09-12/b.jpg"]
-    );
-    assert_eq!(copied["2026/2026-09-12/b.jpg"].0, sha(&b));
-    assert_eq!(harness.photographs(), 2);
-    assert!(harness.picks().is_empty());
-}
-
-/// `confirm_removable` never stands for a device's pick: alone it is refused, changing nothing
-/// and asking the device for nothing; with `copy_to_originals` a card's pick stays on the card
-/// and the device's is copied.
-#[test]
-fn device_develop_confirm_removable_alone_is_refused_and_never_leaves_a_pick_on_the_device() {
-    let devices = ScriptedDevices::new();
-    let harness = harness("confirm", &devices);
-    let a = frame(&harness, "a.jpg", &Shot::at("2026:09:12 10:00:00"));
-    let id = devices.connect(camera(&[("a.jpg", &a)]));
-    let volume = listed(&harness, &id, 1);
-    let on_camera = on_device(&volume, "a.jpg");
-    pick(&harness, std::slice::from_ref(&on_camera), "pick-device");
-    let dcim = harness.dir.join("card").join("DCIM").join("100NZ8_1");
-    let on_card = photo(&dcim.join("z.jpg"), &Shot::at("2026:09:12 10:20:00"));
-    let card = card(&harness.dir.join("card"));
-    harness.index(vec![record(&on_card, &card.id)]);
-    harness.arrange(move |tx| upsert_volume(tx, &card));
-    harness.pick(&[&on_card], "pick-card");
-    let picks = [on_camera.clone(), on_card.clone()];
-    let originals = harness.dir.join("originals");
-
-    devices.clear_requests();
-    let refused = harness
-        .develop(
-            "confirmed",
-            json!({"targets": paths(&picks), "confirm_removable": true}),
-        )
-        .error
-        .expect("confirm_removable does not cover a device's pick");
-    assert_eq!(refused.code, "conflict");
-    assert!(
-        refused.message.contains("confirm_removable does not apply"),
-        "{}",
-        refused.message
-    );
-    let data = refused.data.expect("the refusal says what is uncovered");
-    assert_eq!(data["kind"], "device", "{data}");
-    assert_eq!(data["volume_id"], volume.as_str());
-    assert_eq!(data["count"], 1, "the card's pick is covered: {data}");
-    assert_eq!(data["bytes"], json!(a.len()));
-    assert_eq!(harness.photographs(), 0);
-    let mut picked = harness.picks();
-    picked.sort();
-    let mut expected = picks.to_vec();
-    expected.sort();
-    assert_eq!(picked, expected);
-    assert!(!originals.exists());
-    assert_eq!(devices.requests(), []);
-
-    // With both, the card's pick is developed where it is and the device's is copied.
-    let job = harness.developed(
-        "both",
-        json!({
-            "targets": paths(&picks), "confirm_removable": true, "copy_to_originals": true,
-        }),
-    );
-    let report = &job["result"];
-    assert_eq!(report["failed"], json!([]), "{report}");
-    let copy = originals.join("2026").join("2026-09-12").join("a.jpg");
-    let from_camera = entry(&report["developed"], "a.jpg");
-    assert_eq!(from_camera["copied_to"], json!(copy));
-    let from_card = entry(&report["developed"], "z.jpg");
-    assert!(from_card.get("copied_to").is_none(), "{report}");
-    assert_eq!(
-        harness.state(&from_card["asset_id"])["asset"]["locator"],
-        json!(on_card)
-    );
-    assert_eq!(names(&tree(&originals)), ["2026/2026-09-12/a.jpg"]);
-    read_only(&devices.requests());
-}
-
-/// With `use_copies` alone a device's pick whose copy in an indexed folder holds its bytes is
-/// developed from that copy: nothing is copied, and no originals folder is made. One whose copy
-/// holds other bytes fails `conflict` and stays picked, until `copy_to_originals` copies it.
-#[test]
-fn device_develop_takes_a_verified_copy_in_an_indexed_folder_first() {
-    let devices = ScriptedDevices::new();
-    let harness = harness("covered", &devices);
-    let a = frame(&harness, "a.jpg", &Shot::at("2026:09:12 10:00:00"));
-    let b = frame(&harness, "b.jpg", &Shot::at("2026:09:12 10:10:00"));
-    let id = devices.connect(camera(&[("a.jpg", &a), ("b.jpg", &b)]));
-    let volume = listed(&harness, &id, 2);
-    let picks = [on_device(&volume, "a.jpg"), on_device(&volume, "b.jpg")];
-    pick(&harness, &picks, "pick");
-    // A folder on a fixed disk the catalog indexes: a's bytes, and other bytes of b's length.
-    let dump = harness.dir.join("dump");
-    fs::create_dir_all(&dump).unwrap();
-    fs::write(dump.join("a.jpg"), &a).unwrap();
-    let mut other = b.clone();
-    *other.last_mut().unwrap() ^= 0xff;
-    fs::write(dump.join("b.jpg"), &other).unwrap();
-    let a_copy = dump.join("a.jpg").canonicalize().unwrap();
-    let b_copy = dump.join("b.jpg").canonicalize().unwrap();
-    harness.index_paths(&[&a_copy, &b_copy]);
-    let fixed = volume_of(&dump, 0).unwrap();
-    let indexed = IndexedFolder {
-        path: dump.clone(),
-        volume_id: fixed.id.clone(),
-        added_ms: 1,
-        actor: ACTOR.into(),
-    };
-    harness.arrange(move |tx| {
-        upsert_volume(tx, &fixed)?;
-        insert_indexed_folder(tx, &indexed)
-    });
-    let before = tree(&dump);
-    let originals = harness.dir.join("originals");
-
-    let plan = harness.ok("pick.plan", json!({"targets": paths(&picks)}));
-    let group = &plan["events"][0]["removable"][0];
-    assert_eq!(group["kind"], "device", "{plan}");
-    assert_eq!(group["count"], 2);
-    assert_eq!(group["with_copy"], 2);
-    assert_eq!(group["with_copy_bytes"], json!(a.len() + b.len()));
-
-    devices.clear_requests();
-    let job = harness.developed(
-        "covered",
-        json!({"targets": paths(&picks), "use_copies": true}),
-    );
-    let report = &job["result"];
-    let used = entry(&report["developed"], "a.jpg");
-    assert_eq!(used["used"], json!(a_copy), "{report}");
-    assert!(used.get("copied_to").is_none());
-    assert_eq!(
-        harness.state(&used["asset_id"])["asset"]["locator"],
-        json!(a_copy)
-    );
-    let failed = entry(&report["failed"], "b.jpg");
-    assert_eq!(failed["code"], "conflict", "{failed}");
-    assert_eq!(harness.picks(), [picks[1].clone()]);
-    assert!(!originals.exists(), "nothing was copied");
-    assert_eq!(tree(&dump), before, "the indexed folder was only read");
-    read_only(&devices.requests());
-
-    let job = harness.developed(
-        "copied",
-        json!({"targets": paths(&picks[1..]), "use_copies": true, "copy_to_originals": true}),
-    );
-    let report = &job["result"];
-    assert_eq!(report["failed"], json!([]), "{report}");
-    let copy = originals.join("2026").join("2026-09-12").join("b.jpg");
-    assert_eq!(
-        entry(&report["developed"], "b.jpg")["copied_to"],
-        json!(copy)
-    );
-    let copied = tree(&originals);
-    assert_eq!(names(&copied), ["2026/2026-09-12/b.jpg"]);
-    assert_eq!(copied["2026/2026-09-12/b.jpg"].0, sha(&b));
-    assert_eq!(tree(&dump), before);
-}
-
-/// A device's RAW file's JPEG beside it is fetched and copied with it, and the plan counts its
-/// bytes. The RAW file here is one its decoder refuses, so its pick fails and stays picked with
-/// both verified copies in place.
-#[test]
-fn device_develop_copies_a_raw_files_jpeg_with_it() {
-    let devices = ScriptedDevices::new();
-    let harness = harness("pair", &devices);
-    let raw = fs::read(broken_raw(&harness.dir.join("frames").join("DSCF0001.RAF"))).unwrap();
-    let jpeg = frame(&harness, "DSCF0001.JPG", &Shot::at("2026:09:12 10:00:00"));
-    let id = devices.connect(camera(&[("DSCF0001.RAF", &raw), ("DSCF0001.JPG", &jpeg)]));
-    let volume = listed(&harness, &id, 2);
-    let picks = [on_device(&volume, "DSCF0001.RAF")];
-    pick(&harness, &picks, "pick");
-
-    let plan = harness.ok("pick.plan", json!({"targets": paths(&picks)}));
-    assert_eq!(
-        plan["events"][0]["removable"][0]["bytes"],
-        json!(raw.len() + jpeg.len()),
-        "{plan}"
-    );
-    devices.clear_requests();
-    let job = harness.developed(
-        "pair",
-        json!({"targets": paths(&picks), "copy_to_originals": true}),
-    );
-    let report = &job["result"];
-    assert_eq!(report["failed"][0]["path"], json!(picks[0]), "{report}");
-    let copied = tree(&harness.dir.join("originals"));
-    assert_eq!(
-        names(&copied),
-        ["Undated/DSCF0001.JPG", "Undated/DSCF0001.RAF"]
-    );
-    assert_eq!(copied["Undated/DSCF0001.RAF"], (sha(&raw), written(120)));
-    assert_eq!(copied["Undated/DSCF0001.JPG"], (sha(&jpeg), written(60)));
-    assert_eq!(harness.picks(), picks);
-    assert_eq!(
-        read_only(&devices.requests()),
-        BTreeMap::from([
-            (format!("{FOLDER}/DSCF0001.JPG"), jpeg.len() as u64),
-            (format!("{FOLDER}/DSCF0001.RAF"), raw.len() as u64),
-        ])
-    );
-}
-
-/// A camera without part reads hands each picked file over whole, and that is all it is asked:
-/// the copy is its source's bytes in its capture day's folder, which the bytes' header names
-/// though the index never read it.
-#[test]
-fn device_develop_a_device_without_part_reads_hands_each_pick_over_whole() {
-    let devices = ScriptedDevices::new();
-    let harness = harness("whole", &devices);
-    let a = frame(&harness, "a.jpg", &Shot::at("2026:09:12 10:00:00"));
-    let id = devices.connect(camera(&[("a.jpg", &a)]).without_part_reads());
-    let volume = listed(&harness, &id, 1);
-    let picks = [on_device(&volume, "a.jpg")];
-    pick(&harness, &picks, "pick");
-
-    devices.clear_requests();
-    let job = harness.developed(
-        "whole",
-        json!({"targets": paths(&picks), "copy_to_originals": true}),
-    );
-    let report = &job["result"];
-    assert_eq!(report["failed"], json!([]), "{report}");
-    let requests: Vec<ScriptedRequest> = devices
-        .requests()
+    let originals = rig.originals();
+    let copies: Vec<PathBuf> = listing(&originals)
         .into_iter()
-        .map(|(_, request)| request)
+        .map(|(path, _)| path)
         .collect();
     assert_eq!(
-        requests,
-        [ScriptedRequest::Download {
-            path: format!("{FOLDER}/a.jpg")
-        }]
+        copies,
+        [PathBuf::from(first["copied_to"].as_str().unwrap())],
+        "no partial or temporary file"
     );
-    let copied = tree(&harness.dir.join("originals"));
-    assert_eq!(names(&copied), ["2026/2026-09-12/a.jpg"]);
-    assert_eq!(copied["2026/2026-09-12/a.jpg"], (sha(&a), written(60)));
-    assert!(harness.picks().is_empty());
+    assert_eq!(rig.photographs(), 1);
+    let mut remaining = places[1..].to_vec();
+    remaining.sort();
+    assert_eq!(rig.picks(), remaining);
+    rig.gone(id);
+
+    let again = rig.connect(&port, camera(&files));
+    assert_eq!(again, id, "the same camera");
+    let job = rig.developed("again", &places[1..], json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["failed"], json!([]), "{report}");
+    for file in &files[1..] {
+        let copy = PathBuf::from(row(report, file.name)["copied_to"].as_str().unwrap());
+        assert_eq!(sha(&fs::read(copy).unwrap()), sha(&file.bytes));
+    }
+    assert_eq!(listing(&originals).len(), 3);
+    assert_eq!(rig.photographs(), 3);
+    assert!(rig.picks().is_empty());
 }
 
-/// A Develop cancelled while the device is reading a pick's bytes ends cancelled, with no
-/// photograph, its pick kept and nothing left under the originals folder.
+/// Picks on a camera that is not connected are the plan's offline picks, outside its copyable
+/// counts, and a Develop fails them `source-unavailable`, leaving them picked.
 #[test]
-fn device_develop_cancelled_mid_fetch_leaves_nothing_and_keeps_the_pick() {
-    let devices = ScriptedDevices::new();
-    let harness = harness("cancel", &devices);
-    let a = frame(&harness, "a.jpg", &Shot::at("2026:09:12 10:00:00"));
-    let id = devices.connect(camera(&[("a.jpg", &a)]));
-    let volume = listed(&harness, &id, 1);
-    let picks = [on_device(&volume, "a.jpg")];
-    pick(&harness, &picks, "pick");
-    let originals = harness.dir.join("originals");
+#[slow]
+fn device_develop_picks_on_an_unconnected_device_are_offline_and_stay_picked() {
+    let rig = Rig::new("offline", true);
+    let files: Vec<File> = shots(&rig.dir.join("scratch"))
+        .into_iter()
+        .take(2)
+        .collect();
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files));
+    let places: Vec<String> = files.iter().map(|file| place(id, file.name)).collect();
+    rig.pick(&places, "pick-offline");
+    port.disconnect(id);
+    rig.gone(id);
 
-    // The device is held as the fetch's read reaches it: the partial file is there by then.
-    let gate = Arc::new(Gate::new());
-    gate.shut();
-    let held = gate.clone();
-    devices.before_each(move |_, request| {
-        if matches!(request, ScriptedRequest::Read { .. }) {
-            held.pass();
-        }
+    let plan = rig.plan(&places);
+    assert_eq!(
+        (&plan["count"], &plan["offline"]),
+        (&json!(2), &json!(2)),
+        "{plan}"
+    );
+    assert!(removable(&plan).is_empty(), "{plan}");
+    let job = rig.developed("offline", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["developed"], json!([]), "{report}");
+    for file in &files {
+        let failure = failed(report, file.name);
+        assert_eq!(failure["code"], "source-unavailable", "{failure}");
+        assert!(
+            failure["message"].as_str().unwrap().contains(CAMERA),
+            "{failure}"
+        );
+    }
+    let mut picked = places.clone();
+    picked.sort();
+    assert_eq!(rig.picks(), picked);
+    assert!(listing(&rig.originals()).is_empty());
+}
+
+/// A RAW file on a camera picked with the camera's JPEG beside it is planned with both files'
+/// bytes and copies both into its dated folder; the catalog develops the RAW file.
+#[test]
+#[slow]
+fn device_develop_copies_a_raw_and_jpeg_pair_together() {
+    use crate::merge::hdr::hdr_bracket::{Bracket, BracketSpec};
+    luxforge_raw::admit_test_cameras();
+    let rig = Rig::new("pair", true);
+    let bracket = Bracket::new(&BracketSpec {
+        frames: 2,
+        noise: false,
+        ..BracketSpec::default()
     });
-    let started = harness
-        .develop(
-            "cancelled",
-            json!({"targets": paths(&picks), "copy_to_originals": true}),
-        )
+    let files = vec![
+        File {
+            name: "LXF_0001.DNG",
+            bytes: bracket.dng(0),
+            modified_s: 1_782_072_930,
+        },
+        File {
+            name: "LXF_0001.JPG",
+            // The JPEG the camera wrote beside it, at the same second.
+            bytes: jpeg(
+                &rig.dir.join("scratch"),
+                "LXF_0001.JPG",
+                &Shot::at("2026:06:21 20:15:30"),
+            ),
+            modified_s: 1_782_072_930,
+        },
+    ];
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files));
+    let raw = vec![place(id, files[0].name)];
+    rig.pick(&raw, "pick-pair");
+    let plan = rig.plan(&raw);
+    let entries = removable(&plan);
+    assert_eq!(entries.len(), 1, "{plan}");
+    assert_eq!(
+        entries[0]["bytes"],
+        json!(files.iter().map(|f| f.bytes.len() as u64).sum::<u64>()),
+        "{plan}"
+    );
+
+    let job = rig.developed("pair", &raw, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["failed"], json!([]), "{report}");
+    let developed = row(report, files[0].name);
+    let copy = PathBuf::from(developed["copied_to"].as_str().unwrap());
+    let folder = copy.parent().unwrap().to_path_buf();
+    for file in &files {
+        assert_eq!(
+            sha(&fs::read(folder.join(file.name)).unwrap()),
+            sha(&file.bytes),
+            "{}",
+            file.name
+        );
+    }
+    assert_eq!(listing(&rig.originals()).len(), 2);
+    let asset = rig.ok("asset.state", json!({"asset_id": developed["asset_id"]}))["asset"].clone();
+    assert_eq!(asset["locator"], json!(copy), "the RAW file is developed");
+    assert_eq!(rig.photographs(), 1);
+    only_lists_and_reads(&port, id);
+}
+
+/// With `use_copies`, a camera's pick whose bytes are already in an indexed folder is read from
+/// the camera to fingerprint it, then developed from that copy, writing nothing; the other pick is
+/// copied.
+#[test]
+#[slow]
+fn device_develop_use_copies_develops_from_an_indexed_copy_writing_nothing() {
+    let rig = Rig::new("use-copies", true);
+    let files: Vec<File> = shots(&rig.dir.join("scratch"))
+        .into_iter()
+        .take(2)
+        .collect();
+    let dumps = on_disk(&rig.dir.join("dumps"), &files[..1]);
+    let added = rig.ok(
+        "index.add-folder",
+        json!({"path": rig.dir.join("dumps"), "mutation": Rig::mutation("add")}),
+    );
+    rig.settle(&added["job_id"]);
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files));
+    let places: Vec<String> = files.iter().map(|file| place(id, file.name)).collect();
+    rig.pick(&places, "pick-use");
+    let plan = rig.plan(&places);
+    let with_copy: u64 = removable(&plan)
+        .iter()
+        .map(|entry| entry["with_copy"].as_u64().unwrap())
+        .sum();
+    assert_eq!(with_copy, 1, "{plan}");
+
+    let job = rig.developed(
+        "use",
+        &places,
+        json!({"use_copies": true, "copy_to_originals": true}),
+    );
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["failed"], json!([]), "{report}");
+    let used = row(report, files[0].name);
+    assert_eq!(used["used"], json!(dumps[0]), "{report}");
+    assert!(used.get("copied_to").is_none(), "{report}");
+    let asset = rig.ok("asset.state", json!({"asset_id": used["asset_id"]}))["asset"].clone();
+    assert_eq!(asset["locator"], json!(dumps[0]));
+    assert!(
+        !reads(&port, id, files[0].name).is_empty(),
+        "the camera's file was read to fingerprint it"
+    );
+    let copied = row(report, files[1].name);
+    assert!(copied["copied_to"].is_string(), "{report}");
+    assert_eq!(listing(&rig.originals()).len(), 1, "only the other pick");
+}
+
+/// `library.undo` of a Develop from a camera sends its photographs back and picks the camera's
+/// files again, keeping the copies; a Develop again reads the camera's file to fingerprint it and
+/// reuses the copy rather than writing a second.
+#[test]
+#[slow]
+fn device_develop_undo_restores_device_picks_and_a_develop_again_reuses_the_copies() {
+    let rig = Rig::new("undo", true);
+    let files: Vec<File> = shots(&rig.dir.join("scratch"))
+        .into_iter()
+        .take(1)
+        .collect();
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files));
+    let places = vec![place(id, files[0].name)];
+    rig.pick(&places, "pick-undo");
+    let job = rig.developed("first", &places, json!({"copy_to_originals": true}));
+    let copy = PathBuf::from(
+        row(&job["result"], files[0].name)["copied_to"]
+            .as_str()
+            .unwrap(),
+    );
+    let modified = copy.metadata().unwrap().modified().unwrap();
+    let undone = rig.ok("library.undo", json!({"mutation": Rig::mutation("undo")}));
+    assert_eq!(undone["outcome"], "applied", "{undone}");
+    assert_eq!(rig.photographs(), 0);
+    assert_eq!(rig.picks(), places, "the camera's file is picked again");
+    assert!(copy.is_file(), "the copy is kept");
+
+    let read_before = reads(&port, id, files[0].name).len();
+    let job = rig.developed("again", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(row(report, files[0].name)["copied_to"], json!(copy));
+    assert_eq!(copy.metadata().unwrap().modified().unwrap(), modified);
+    assert_eq!(listing(&rig.originals()).len(), 1, "no second file");
+    assert_eq!(
+        reads(&port, id, files[0].name).len(),
+        read_before + 1,
+        "read again, once, to fingerprint it"
+    );
+    assert_eq!(rig.photographs(), 1);
+}
+
+/// A Develop cancelled while a camera's pick is being written to the originals folder leaves no
+/// temporary file and keeps the pick.
+#[test]
+#[slow]
+fn device_develop_cancelled_mid_copy_leaves_no_temporary_file() {
+    let rig = Rig::new("cancel", true);
+    let mut files: Vec<File> = shots(&rig.dir.join("scratch"))
+        .into_iter()
+        .take(1)
+        .collect();
+    // Past two chunks, so the copy is held between them, and past one device range.
+    padded(
+        &mut files[0].bytes,
+        MAX_READ as usize + 2 * crate::library::locate::CHUNK,
+    );
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files));
+    let places = vec![place(id, files[0].name)];
+    rig.pick(&places, "pick-cancel");
+    let gate = rig.hold_at(Phase::Copying, 2);
+    let started = rig
+        .develop("cancel", &places, json!({"copy_to_originals": true}))
         .result
         .unwrap();
     let job = &started["job_id"];
-    gate.wait_reached(1, "the fetch's read");
-    assert_eq!(
-        tree(&originals).len(),
-        1,
-        "the partial file is being written"
+    gate.wait_reached(1, "the second chunk");
+    let dated = rig.originals().join("2026").join("2026-09-12");
+    let writing = listing(&dated);
+    assert_eq!(writing.len(), 1, "the temporary file is being written");
+    assert!(
+        writing[0]
+            .0
+            .to_string_lossy()
+            .ends_with(".luxforge-partial"),
+        "{writing:?}"
     );
-    harness.ok("job.cancel", json!({"job_id": job}));
+    rig.ok("job.cancel", json!({"job_id": job}));
     gate.open();
-    let settled = harness.settle(job);
+    let settled = rig.settle(job);
+    rig.release_holds();
     assert_eq!(settled["status"], "cancelled", "{settled}");
-    assert!(tree(&originals).is_empty(), "{:?}", tree(&originals));
-    assert_eq!(harness.photographs(), 0);
-    assert_eq!(harness.picks(), picks);
+    assert_eq!(listing(&rig.originals()), [], "no temporary file is left");
+    assert_eq!(rig.photographs(), 0);
+    assert_eq!(rig.picks(), places);
+    // Read in two bounded ranges.
+    let read = reads(&port, id, files[0].name);
+    assert!(
+        read.ends_with(&[
+            (0, MAX_READ),
+            (MAX_READ, files[0].bytes.len() as u64 - MAX_READ)
+        ]),
+        "{read:?}"
+    );
+}
+
+/// How many times the device was asked to download its file `name` whole.
+fn downloads(port: &ScriptedDevices, id: DeviceId, name: &str) -> usize {
+    let path = format!("{FOLDER}/{name}");
+    port.requests(id)
+        .into_iter()
+        .filter(|request| {
+            matches!(request, ScriptedRequest::Download { path: fetched } if *fetched == path)
+        })
+        .count()
+}
+
+/// That the device received nothing but listings and whole-file downloads.
+fn only_lists_and_downloads(port: &ScriptedDevices, id: DeviceId) {
+    for request in port.requests(id) {
+        match request {
+            ScriptedRequest::List | ScriptedRequest::Download { .. } => {}
+            other => panic!("the device was sent {other:?}"),
+        }
+    }
+}
+
+impl Rig {
+    /// The device spool's folder in the catalog's index folder.
+    fn spool(&self) -> PathBuf {
+        crate::index_dir(&self.dir.join("catalog.sqlite"))
+            .join("devices")
+            .join("spool")
+    }
+}
+
+/// A camera that answers no part reads is developed all the same, slower: each pick is fetched
+/// whole into the device spool and copied from there, byte for byte, named and dated as the
+/// camera's file, `copied_to` answering the copy; the device received nothing but listings and one
+/// download a file.
+#[test]
+#[slow]
+fn device_develop_a_device_without_part_reads_copies_whole_files_through_the_spool() {
+    let rig = Rig::new("whole", true);
+    let files = shots(&rig.dir.join("scratch"));
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files).without_part_reads());
+    let places: Vec<String> = files.iter().map(|file| place(id, file.name)).collect();
+    rig.pick(&places, "pick-whole");
+
+    let job = rig.developed("whole", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["failed"], json!([]), "{report}");
+    let originals = rig.originals();
+    let folders = [
+        originals.join("2026").join("2026-09-12"),
+        originals.join("2026").join("2026-09-12"),
+        originals.join("2026").join("2026-09-13"),
+        originals.join("Undated"),
+    ];
+    for (file, folder) in files.iter().zip(&folders) {
+        let copy = folder.join(file.name);
+        assert_eq!(
+            sha(&fs::read(&copy).unwrap()),
+            sha(&file.bytes),
+            "{}",
+            file.name
+        );
+        assert_eq!(
+            copy.metadata().unwrap().modified().unwrap(),
+            time(file.modified_s),
+            "{}",
+            file.name
+        );
+        let developed = row(report, file.name);
+        assert_eq!(developed["copied_to"], json!(copy));
+        assert_eq!(developed["outcome"], "created");
+        assert_eq!(downloads(&port, id, file.name), 1, "{}", file.name);
+    }
+    assert_eq!(listing(&originals).len(), files.len(), "the copies alone");
+    assert!(rig.picks().is_empty());
+    only_lists_and_downloads(&port, id);
+}
+
+/// A camera without part reads unplugged while a pick's file is fetched whole fails that pick and
+/// the next `source-unavailable`, keeping them picked, and leaves no partial file in the originals
+/// folder or the spool.
+#[test]
+#[slow]
+fn device_develop_a_disconnect_during_a_whole_file_fetch_fails_the_pick_and_leaves_nothing() {
+    let rig = Rig::new("whole-cut", true);
+    let mut files: Vec<File> = shots(&rig.dir.join("scratch"))
+        .into_iter()
+        .take(3)
+        .collect();
+    // Several download chunks long, cut in the middle.
+    padded(&mut files[1].bytes, 400_000);
+    let port = rig.port();
+    let cut = format!("{FOLDER}/{}", files[1].name);
+    let id = rig.connect(
+        &port,
+        camera(&files)
+            .without_part_reads()
+            .disconnect_at(&cut, 200_000),
+    );
+    let places: Vec<String> = files.iter().map(|file| place(id, file.name)).collect();
+    rig.pick(&places, "pick-whole-cut");
+
+    let job = rig.developed("whole-cut", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["developed"].as_array().unwrap().len(), 1, "{report}");
+    let first = row(report, files[0].name);
+    for file in &files[1..] {
+        let failure = failed(report, file.name);
+        assert_eq!(failure["code"], "source-unavailable", "{failure}");
+        assert!(
+            failure["message"].as_str().unwrap().contains(CAMERA),
+            "{failure}"
+        );
+    }
+    let copies: Vec<PathBuf> = listing(&rig.originals())
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(
+        copies,
+        [PathBuf::from(first["copied_to"].as_str().unwrap())],
+        "no partial file in the originals folder"
+    );
+    let spooled = listing(&rig.spool());
+    assert_eq!(
+        spooled.len(),
+        1,
+        "only the first file is spooled: {spooled:?}"
+    );
+    assert_eq!(spooled[0].1, sha(&files[0].bytes));
+    let mut remaining = places[1..].to_vec();
+    remaining.sort();
+    assert_eq!(rig.picks(), remaining);
+}
+
+/// A pick of a camera without part reads whose file the spool already holds is copied from it
+/// without asking the device anything.
+#[test]
+#[slow]
+fn device_develop_a_file_the_spool_holds_is_copied_without_a_device_request() {
+    let rig = Rig::new("whole-held", true);
+    let files: Vec<File> = shots(&rig.dir.join("scratch"))
+        .into_iter()
+        .take(1)
+        .collect();
+    let port = rig.port();
+    let id = rig.connect(&port, camera(&files).without_part_reads());
+    let places = vec![place(id, files[0].name)];
+    rig.pick(&places, "pick-held");
+    let job = rig.developed("held-first", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let copy = PathBuf::from(
+        row(&job["result"], files[0].name)["copied_to"]
+            .as_str()
+            .unwrap(),
+    );
+    let undone = rig.ok(
+        "library.undo",
+        json!({"mutation": Rig::mutation("undo-held")}),
+    );
+    assert_eq!(undone["outcome"], "applied", "{undone}");
+    assert_eq!(rig.picks(), places);
+
+    let asked = port.requests(id).len();
+    let job = rig.developed("held-again", &places, json!({"copy_to_originals": true}));
+    assert_eq!(job["status"], "ready", "{job}");
+    let report = &job["result"];
+    assert_eq!(report["failed"], json!([]), "{report}");
+    assert_eq!(row(report, files[0].name)["copied_to"], json!(copy));
+    assert_eq!(
+        port.requests(id).len(),
+        asked,
+        "the spooled file is read without asking the device"
+    );
+    assert_eq!(sha(&fs::read(&copy).unwrap()), sha(&files[0].bytes));
+    only_lists_and_downloads(&port, id);
 }

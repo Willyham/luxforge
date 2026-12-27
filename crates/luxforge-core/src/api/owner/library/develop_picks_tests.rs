@@ -10,7 +10,7 @@
 use super::super::{Owner, OwnerMessage, catalog::CatalogMessage};
 use super::{Hold, LibraryMessage};
 use crate::{
-    EditorService, HostConfig, ModuleRegistry,
+    EditorService, ModuleRegistry,
     api::{ApiFailure, ApiRequest, ApiResponse, ClientId, OwnerHandle},
     catalog_types::{
         CaptureTime, CatalogFolder, CatalogFolderId, EventSpan, FileRecord, IndexedFolder, Volume,
@@ -40,52 +40,51 @@ use std::{
 /// The actor every client request here is made as.
 const ACTOR: &str = "develop-client";
 
-fn envelope(request_id: &str) -> Value {
+pub(super) fn envelope(request_id: &str) -> Value {
     json!({"request_id": request_id, "actor": ACTOR})
 }
 
 /// One owner over a catalog in its own scratch directory.
-struct Harness {
-    dir: PathBuf,
+pub(super) struct Harness {
+    pub(super) dir: PathBuf,
     catalog: PathBuf,
     owner: OwnerHandle,
     join: Option<JoinHandle<()>>,
     client: ClientId,
-    host: HostConfig,
+    /// Whether the owner's host has a preferences folder and a Pictures folder, both in `dir`.
+    configured: bool,
 }
 
 impl Harness {
-    fn new(name: &str) -> Self {
-        Self::with_host(name, |_| HostConfig::unconfigured())
+    pub(super) fn new(name: &str) -> Self {
+        Self::make(name, false)
     }
 
-    /// An owner whose host is what `host` makes of the scratch directory.
-    fn with_host(name: &str, host: impl FnOnce(&Path) -> HostConfig) -> Self {
+    /// An owner whose host keeps preferences in `dir/config` and whose Pictures folder is
+    /// `dir/Pictures`, so the default originals folder is `dir/Pictures/Luxforge`.
+    pub(super) fn configured(name: &str) -> Self {
+        Self::make(name, true)
+    }
+
+    fn make(name: &str, configured: bool) -> Self {
         let dir = temp_dir(&format!("develop-{name}")).canonicalize().unwrap();
         let catalog = dir.join("catalog.sqlite");
         drop(EditorService::open(&catalog).unwrap());
-        let host = host(&dir);
-        Self::start(dir, catalog, host)
+        Self::start(dir, catalog, configured)
     }
 
-    /// An owner that copies into `originals` in its scratch directory, with preferences beside it
-    /// and `room` bytes free there.
-    fn copying(name: &str, room: u64) -> Self {
-        Self::with_host(name, |dir| HostConfig {
-            preferences_dir: Some(dir.join("config")),
-            originals_default: Some(dir.join("originals")),
-            free_space: Arc::new(move |_| Ok(room)),
-            ..HostConfig::unconfigured()
-        })
-    }
-
-    fn start(dir: PathBuf, catalog: PathBuf, host: HostConfig) -> Self {
-        let (owner, join) = OwnerHandle::start_with_host(
-            &catalog,
-            Arc::new(ModuleRegistry::builtin()),
-            host.clone(),
-        )
-        .unwrap();
+    fn start(dir: PathBuf, catalog: PathBuf, configured: bool) -> Self {
+        let host = match configured {
+            true => crate::capabilities::host::HostConfig {
+                preferences_dir: Some(dir.join("config")),
+                pictures_dir: Some(dir.join("Pictures")),
+                ..crate::capabilities::host::HostConfig::unconfigured()
+            },
+            false => crate::capabilities::host::HostConfig::unconfigured(),
+        };
+        let (owner, join) =
+            OwnerHandle::start_with_host(&catalog, Arc::new(ModuleRegistry::builtin()), host)
+                .unwrap();
         let client = owner.register();
         Self {
             dir,
@@ -93,7 +92,7 @@ impl Harness {
             owner,
             join: Some(join),
             client,
-            host,
+            configured,
         }
     }
 
@@ -108,10 +107,10 @@ impl Harness {
     fn restart(mut self) -> Self {
         self.stop();
         let (dir, catalog) = (std::mem::take(&mut self.dir), self.catalog.clone());
-        Self::start(dir, catalog, self.host.clone())
+        Self::start(dir, catalog, self.configured)
     }
 
-    fn send(&self, method: &str, params: Value) -> ApiResponse {
+    pub(super) fn send(&self, method: &str, params: Value) -> ApiResponse {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         self.owner
             .call(
@@ -126,13 +125,13 @@ impl Harness {
             .expect("the owner answered")
     }
 
-    fn ok(&self, method: &str, params: Value) -> Value {
+    pub(super) fn ok(&self, method: &str, params: Value) -> Value {
         let response = self.send(method, params);
         assert!(response.error.is_none(), "{method}: {:?}", response.error);
         response.result.expect("a result")
     }
 
-    fn refused(&self, method: &str, params: Value) -> ApiFailure {
+    pub(super) fn refused(&self, method: &str, params: Value) -> ApiFailure {
         self.send(method, params)
             .error
             .unwrap_or_else(|| panic!("{method} was expected to be refused"))
@@ -154,7 +153,7 @@ impl Harness {
         panic!("{method} kept asking for preparation");
     }
 
-    fn settle(&self, job: &Value) -> Value {
+    pub(super) fn settle(&self, job: &Value) -> Value {
         luxforge_testbase::wait_for("a job to settle", || {
             let read = self.ok("job.read", json!({"job_id": job}));
             (!matches!(read["status"].as_str(), Some("queued" | "running"))).then_some(read)
@@ -169,7 +168,10 @@ impl Harness {
     }
 
     /// Run `f` on the owner, between requests, and answer what it answers.
-    fn run<T: Send + 'static>(&self, f: impl FnOnce(&mut Owner) -> T + Send + 'static) -> T {
+    pub(super) fn run<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Owner) -> T + Send + 'static,
+    ) -> T {
         let (sender, receiver) = mpsc::channel();
         self.post(LibraryMessage::Run(Box::new(move |owner| {
             let _ = sender.send(f(owner));
@@ -178,7 +180,7 @@ impl Harness {
     }
 
     /// List `records` in the index, as the index lane would.
-    fn index(&self, records: Vec<FileRecord>) {
+    pub(super) fn index(&self, records: Vec<FileRecord>) {
         self.run(move |owner| {
             let mut index = owner.service.index().unwrap();
             let tx = index.connection_mut().transaction().unwrap();
@@ -200,7 +202,7 @@ impl Harness {
     }
 
     /// Write in the catalog, outside any library change, as a test arranges it.
-    fn arrange(
+    pub(super) fn arrange(
         &self,
         f: impl FnOnce(&rusqlite::Transaction<'_>) -> Result<(), crate::Error> + Send + 'static,
     ) {
@@ -223,7 +225,7 @@ impl Harness {
         })
     }
 
-    fn pick(&self, paths: &[&PathBuf], request_id: &str) {
+    pub(super) fn pick(&self, paths: &[&PathBuf], request_id: &str) {
         let answer = self.ok(
             "pick.set",
             json!({
@@ -235,7 +237,7 @@ impl Harness {
         assert_eq!(answer["outcome"], "applied", "{answer}");
     }
 
-    fn picks(&self) -> Vec<PathBuf> {
+    pub(super) fn picks(&self) -> Vec<PathBuf> {
         self.ok("pick.list", json!({}))["picks"]
             .as_array()
             .unwrap()
@@ -245,7 +247,7 @@ impl Harness {
     }
 
     /// Start a Develop with `params` (its envelope added), answering the start.
-    fn develop(&self, request_id: &str, mut params: Value) -> ApiResponse {
+    pub(super) fn develop(&self, request_id: &str, mut params: Value) -> ApiResponse {
         params["mutation"] = envelope(request_id);
         if params.get("into").is_none() {
             params["into"] = json!([]);
@@ -254,7 +256,7 @@ impl Harness {
     }
 
     /// Develop and wait for the job, answering the job as `job.read` reads it.
-    fn developed(&self, request_id: &str, params: Value) -> Value {
+    pub(super) fn developed(&self, request_id: &str, params: Value) -> Value {
         let response = self.develop(request_id, params);
         assert!(response.error.is_none(), "{:?}", response.error);
         let job = self.settle(&response.result.unwrap()["job_id"]);
@@ -272,7 +274,7 @@ impl Harness {
         job["result"].clone()
     }
 
-    fn state(&self, asset: &Value) -> Value {
+    pub(super) fn state(&self, asset: &Value) -> Value {
         self.ok("asset.state", json!({"asset_id": asset}))
     }
 
@@ -293,14 +295,14 @@ impl Harness {
             .clone()
     }
 
-    fn photographs(&self) -> u64 {
+    pub(super) fn photographs(&self) -> u64 {
         self.ok("catalog.info", json!({}))["counts"]["photographs"]
             .as_u64()
             .unwrap()
     }
 
     /// Hold every library job dispatched from now on at the `nth` time it reaches `phase`.
-    fn hold_at(&self, phase: Phase, nth: usize) -> Arc<Gate> {
+    pub(super) fn hold_at(&self, phase: Phase, nth: usize) -> Arc<Gate> {
         let gate = Arc::new(Gate::new());
         gate.shut();
         let held = gate.clone();
@@ -319,7 +321,7 @@ impl Harness {
         gate
     }
 
-    fn release_holds(&self) {
+    pub(super) fn release_holds(&self) {
         self.post(LibraryMessage::Hold(None));
     }
 }
@@ -354,7 +356,7 @@ fn folder(name: &str, span: Option<EventSpan>) -> CatalogFolder {
 }
 
 /// A removable volume the catalog records, mounted at `mount_point`.
-fn card(mount_point: &Path) -> Volume {
+pub(super) fn card(mount_point: &Path) -> Volume {
     Volume {
         id: VolumeId::new(),
         mount_point: mount_point.to_path_buf(),
@@ -385,7 +387,7 @@ fn outcomes(report: &Value) -> Vec<(String, String)> {
 }
 
 /// The asset a report developed from the file named `name`.
-fn asset_of(report: &Value, name: &str) -> Value {
+pub(super) fn asset_of(report: &Value, name: &str) -> Value {
     report["developed"]
         .as_array()
         .unwrap()
@@ -448,7 +450,7 @@ fn develop_picks_plan_groups_by_event_and_proposes_folders() {
     );
     let mut gone_record = record(&was, &gone_volume.id);
     gone_record.path = gone.clone().into();
-    gone_record.folder = gone.parent().unwrap().into();
+    gone_record.folder = gone.parent().unwrap().to_path_buf().into();
     gone_record.name = "gone.jpg".into();
 
     harness.index_paths(&[&before_picks, &k1, &k2, &k3, &z1, &copy]);
@@ -535,15 +537,8 @@ fn develop_picks_plan_groups_by_event_and_proposes_folders() {
     assert_eq!(
         events[2]["removable"],
         json!([{
-            "volume_id": card.id,
-            "label": "NIKON Z 8",
-            "kind": "card",
-            "count": 2,
-            "with_copy": 1,
-            "bytes": events[2]["removable"][0]["with_copy_bytes"].as_u64().unwrap() * 2,
-            "with_copy_bytes": events[2]["removable"][0]["with_copy_bytes"],
-            // This host has no originals folder.
-            "copy_to": [],
+            "volume_id": card.id, "label": "NIKON Z 8", "kind": "card", "count": 2, "with_copy": 1,
+            "bytes": c1.metadata().unwrap().len() + c2.metadata().unwrap().len(),
         }])
     );
     assert_eq!(
@@ -2289,11 +2284,3 @@ fn develop_picks_open_timing() {
     let after: Vec<_> = copies.iter().map(|path| untouched(path)).collect();
     assert_eq!(after, before, "the copies were only read");
 }
-
-/// Copying on Develop, over this harness.
-#[path = "copy_on_develop_tests.rs"]
-mod copy_on_develop_tests;
-
-/// Developing picks from a connected device, over this harness and the scripted device port.
-#[path = "device_develop_tests.rs"]
-mod device_develop_tests;

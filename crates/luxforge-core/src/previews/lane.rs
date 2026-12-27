@@ -24,17 +24,19 @@
 //! ([`Outcome::deferred`]), neither a tier nor a failure.
 use super::{
     FILE_GRID_SIDE,
-    cache::Store,
+    cache::{CachedPreview, Store},
     camera::{self, CameraSource},
-    extract::{DEVELOP, FileImages, Found, develop_instead, device_thumbnail},
+    device::{DeviceAccess, complete_header, device_thumbnail},
+    extract::{
+        DEVELOP, FileImages, Found, SourceFile, develop_from, develop_instead, thumbnail_stage,
+    },
 };
 use crate::{
     AssetId, Error, ErrorKind,
     catalog_types::{
-        FileId, FileLocation, FileRecord, FileSignature, HeaderState, LOUPE_MAX_SIDE, PreviewInfo,
-        PreviewPriority, PreviewTier, ViewItem,
+        DeviceLocator, FileId, FilePlace, FileRecord, FileSignature, HeaderState, LOUPE_MAX_SIDE,
+        PreviewInfo, PreviewPriority, PreviewTier, ViewItem,
     },
-    device_reads::{DeviceFile, DeviceReads, FileBytes, Opened, Spooled, Stop},
     jobs::JobControl,
 };
 use std::{
@@ -44,6 +46,7 @@ use std::{
     panic::{AssertUnwindSafe, catch_unwind},
     sync::{
         Arc,
+        atomic::Ordering,
         mpsc::{Receiver, SyncSender, sync_channel},
     },
     thread,
@@ -55,9 +58,10 @@ pub(crate) const PREVIEW_QUEUE_CAPACITY: usize = 20_000;
 /// Worker threads, started on the first task.
 pub(crate) const PREVIEW_WORKERS: usize = 2;
 
-// While one of the lane's threads (these workers and the region worker) develops, every other one
-// may wait for it: the development's waiting bound admits them all, so none is ever refused.
-const _: () = assert!(PREVIEW_WORKERS <= super::region::MAX_DEVELOPMENT_WAITERS);
+// While one of the lane's threads (these workers, the device worker and the region worker)
+// develops, every other one may wait for it: the development's waiting bound admits them all, so
+// none is ever refused.
+const _: () = assert!(PREVIEW_WORKERS < super::region::MAX_DEVELOPMENT_WAITERS);
 
 /// The most failures remembered, one per (file, tier), the oldest forgotten first: enough for a
 /// view of files none of which carries a usable preview.
@@ -303,13 +307,10 @@ pub(crate) struct Task {
     /// Whether a RAW with no usable preview is developed: a visible or look-ahead task's is, a
     /// background task's is deferred (the design's "done lazily for what is on screen").
     pub develops: bool,
-    /// The priority it was handed out at: the order its reads of a connected device wait in.
-    pub priority: PreviewPriority,
-    /// The connected devices' read queues and spool, while connected devices are on: what a
-    /// device file's task reads through.
-    pub devices: Option<Arc<DeviceReads>>,
     /// For a photograph's camera preview, its original as the catalog records it; none for a file.
     pub camera: Option<Arc<CameraSource>>,
+    /// For a connected device's file, how it is read (`device.rs`); none for a file on disk.
+    pub device: Option<Box<DeviceAccess>>,
     /// Where a test develops instead of [`DEVELOP`].
     #[cfg(test)]
     pub develop: Option<DevelopHook>,
@@ -334,6 +335,9 @@ pub(crate) struct Outcome {
     /// A background task found a RAW with no usable preview and did not develop it: its result is
     /// `not-ready`, it is no failure, and a visible or look-ahead task develops it.
     pub deferred: bool,
+    /// It wrote the header a device's listing left pending into the file's row, which the view's
+    /// end announces with a new revision.
+    pub header_written: bool,
 }
 
 /// What a worker posts back to the owner.
@@ -358,17 +362,41 @@ pub(crate) type Post = Arc<dyn Fn(WorkerEvent) + Send + Sync>;
 pub(crate) struct Workers {
     senders: Vec<SyncSender<Task>>,
     idle: Vec<usize>,
+    /// The number the first worker posts as its own, so the extraction workers and the device
+    /// worker are told apart.
+    first: usize,
 }
+
+/// The number the device worker posts as its own: after the extraction workers'.
+pub(crate) const DEVICE_WORKER: usize = PREVIEW_WORKERS;
 
 impl Workers {
     /// Start one worker per store, each owning its connection to the index.
     pub(crate) fn start(stores: Vec<Store>, post: Post) -> Result<Self, Error> {
+        Self::start_from(stores, post, 0, "luxforge-preview")
+    }
+
+    /// Start the one worker that makes connected devices' tasks (`device.rs`), apart from the
+    /// extraction workers, so a slow device never holds up a file on disk and the devices, each
+    /// serving one request at a time, have one task's reads waiting on them at most.
+    pub(crate) fn start_device(store: Store, post: Post) -> Result<Self, Error> {
+        Self::start_from(vec![store], post, DEVICE_WORKER, "luxforge-preview-device")
+    }
+
+    fn start_from(stores: Vec<Store>, post: Post, first: usize, name: &str) -> Result<Self, Error> {
+        let single = stores.len() == 1 && first != 0;
         let mut senders = Vec::with_capacity(stores.len());
-        for (index, store) in stores.into_iter().enumerate() {
+        for (offset, store) in stores.into_iter().enumerate() {
+            let index = first + offset;
             let (sender, receiver) = sync_channel(1);
             let post = post.clone();
+            let name = if single {
+                name.to_owned()
+            } else {
+                format!("{name}-{index}")
+            };
             thread::Builder::new()
-                .name(format!("luxforge-preview-{index}"))
+                .name(name)
                 .spawn(move || work(index, store, receiver, post))
                 .map_err(|error| {
                     Error::internal(format!("cannot start a preview worker: {error}"))
@@ -376,7 +404,16 @@ impl Workers {
             senders.push(sender);
         }
         let idle = (0..senders.len()).rev().collect();
-        Ok(Self { senders, idle })
+        Ok(Self {
+            senders,
+            idle,
+            first,
+        })
+    }
+
+    /// Whether `worker` is one of these.
+    pub(crate) fn holds(&self, worker: usize) -> bool {
+        (self.first..self.first + self.senders.len()).contains(&worker)
     }
 
     pub(crate) fn has_idle(&self) -> bool {
@@ -394,7 +431,11 @@ impl Workers {
 
     /// Worker `worker` finished its task and is idle again.
     pub(crate) fn finished(&mut self, worker: usize) {
-        if worker < self.senders.len() && !self.idle.contains(&worker) {
+        if !self.holds(worker) {
+            return;
+        }
+        let worker = worker - self.first;
+        if !self.idle.contains(&worker) {
             self.idle.push(worker);
         }
     }
@@ -417,6 +458,7 @@ fn work(index: usize, mut store: Store, tasks: Receiver<Task>, post: Post) {
                 signature: None,
                 permanent: false,
                 deferred: false,
+                header_written: false,
             });
         post(WorkerEvent::Finished {
             worker: index,
@@ -476,9 +518,20 @@ pub(crate) fn run(store: &mut Store, task: &Task, stage: &dyn Fn()) -> Outcome {
             "an HDR stack's original is previewed as its file",
         )),
     };
+    // A read that failed because the task was stopped (a device read withdrawn, a file read cut
+    // short) is the stop, never the file's failure.
+    let result = result.map_err(|error| {
+        if task.control.is_cancelled() && error.kind != ErrorKind::Cancelled {
+            ended.permanent = false;
+            task.control.cancelled_error()
+        } else {
+            error
+        }
+    });
     Outcome {
         permanent: ended.permanent && result.is_err(),
         deferred: ended.deferred && result.is_err(),
+        header_written: ended.header_written,
         result,
         signature,
     }
@@ -489,6 +542,7 @@ pub(crate) fn run(store: &mut Store, task: &Task, stage: &dyn Fn()) -> Outcome {
 pub(super) struct Ended {
     pub(super) permanent: bool,
     pub(super) deferred: bool,
+    pub(super) header_written: bool,
 }
 
 /// Whether a failure of this kind holds until the file changes, so the lane remembers it: the
@@ -506,14 +560,6 @@ pub(super) fn lasting(kind: ErrorKind) -> bool {
             | ErrorKind::Decode
             | ErrorKind::ResourceLimit
     )
-}
-
-/// Where a task's file is read from.
-enum Place {
-    /// A file on disk, at its path.
-    Disk(std::path::PathBuf),
-    /// A file on a connected device, read through its device's queue.
-    Device(DeviceFile),
 }
 
 fn make(
@@ -537,80 +583,30 @@ fn make(
         // Another request made it since this task was queued.
         return Ok(cached.info());
     }
-    let place = match &record.path {
-        FileLocation::Disk(path) => Place::Disk(path.clone()),
-        // A file on a connected device has no path: it is read through its device, and no file
-        // system call is given its locator.
-        FileLocation::Device(locator) => {
-            let reads = task.devices.as_ref().ok_or_else(|| {
-                Error::source_unavailable(format!(
-                    "{} is on a connected device, and connected devices are off",
-                    record.name
-                ))
-            })?;
-            let stop: Stop = {
-                let control = control.clone();
-                Arc::new(move || control.is_cancelled())
-            };
-            Place::Device(reads.file(locator, record.signature, task.priority.into(), stop))
+    let path = match &record.path {
+        FilePlace::Disk(path) => path.clone(),
+        FilePlace::Device(locator) => {
+            let locator = locator.clone();
+            return make_device(store, task, file, record, &locator, cached, stage, ended);
         }
     };
-    // A device file's task reports a cancelled read as its own cancellation.
-    fn read<T>(control: &JobControl, result: Result<T, Error>) -> Result<T, Error> {
-        result.map_err(|error| match error.kind {
-            ErrorKind::Cancelled => control.cancelled_error(),
-            _ => error,
-        })
-    }
-    let wants_stage = tier == PreviewTier::Grid && cached.is_none();
-    let staged = |store: &mut Store, made: &super::extract::Made| -> Result<(), Error> {
-        store.write(file, tier, &record.signature, made, now_ms())?;
+    check_unchanged(&path, &record.signature, "since it was indexed")?;
+    let mut images = FileImages::open(&record, control).inspect_err(|error| {
+        ended.permanent = lasting(error.kind);
+    })?;
+    if tier == PreviewTier::Grid
+        && cached.is_none()
+        && let Some(made) = images.thumbnail(&record, control)?
+    {
+        control.checkpoint()?;
+        check_unchanged(&path, &record.signature, "while its previews were read")?;
+        store.write(file, tier, &record.signature, &made, now_ms())?;
         stage();
         #[cfg(test)]
         if let Some(hold) = &task.stage_hold {
             hold.pass();
         }
-        Ok(())
-    };
-    // The file's images, and for a device that hands files over whole the spooled file they are
-    // read from, held until the task ends.
-    let (mut images, mut spooled): (FileImages, Option<Spooled>) = match &place {
-        Place::Disk(path) => {
-            check_unchanged(path, &record.signature, "since it was indexed")?;
-            let mut images = FileImages::open(&record, control).inspect_err(|error| {
-                ended.permanent = lasting(error.kind);
-            })?;
-            if wants_stage && let Some(made) = images.thumbnail(&record, control)? {
-                control.checkpoint()?;
-                check_unchanged(path, &record.signature, "while its previews were read")?;
-                staged(store, &made)?;
-            }
-            (images, None)
-        }
-        Place::Device(device) => {
-            // The grid's first stage is the thumbnail the device keeps, which needs no part of
-            // the file: it is drawn before anything larger is read.
-            if wants_stage
-                && let Some(jpeg) = read(control, device.thumbnail())?
-                && let Some(made) = device_thumbnail(&jpeg, header_orientation(&record), control)?
-            {
-                control.checkpoint()?;
-                staged(store, &made)?;
-            }
-            match read(control, device.open())? {
-                Opened::Ranged(source) => (
-                    FileImages::open_from(&record, FileBytes::Device(source), control)
-                        .inspect_err(|error| ended.permanent = lasting(error.kind))?,
-                    None,
-                ),
-                Opened::Whole(spooled) => (
-                    FileImages::open_at(&record, spooled.path(), control)
-                        .inspect_err(|error| ended.permanent = lasting(error.kind))?,
-                    Some(spooled),
-                ),
-            }
-        }
-    };
+    }
     let side = match tier {
         PreviewTier::Grid => FILE_GRID_SIDE,
         _ => LOUPE_MAX_SIDE,
@@ -629,27 +625,7 @@ fn make(
             )));
         }
         Ok(Found::Unusable(why)) => {
-            #[cfg(test)]
-            let develop = match &task.develop {
-                Some(hook) => &**hook,
-                None => DEVELOP,
-            };
-            #[cfg(not(test))]
-            let develop = DEVELOP;
-            // A development reads the whole file at a path: a device file's is its spooled copy.
-            let path = match &place {
-                Place::Disk(path) => path.clone(),
-                Place::Device(device) => {
-                    if spooled.is_none() {
-                        spooled = Some(read(control, device.spooled())?);
-                    }
-                    spooled
-                        .as_ref()
-                        .map(|spooled| spooled.path().to_path_buf())
-                        .expect("the file was just spooled")
-                }
-            };
-            develop_instead(&record, &path, side, &why, control, develop)
+            develop_instead(&record, side, &why, control, development(task))
                 .inspect_err(|error| ended.permanent = lasting(error.kind))?
         }
         Err(error) => {
@@ -657,11 +633,8 @@ fn make(
             return Err(error);
         }
     };
-    drop(spooled);
     control.checkpoint()?;
-    if let Place::Disk(path) = &place {
-        check_unchanged(path, &record.signature, "while its previews were read")?;
-    }
+    check_unchanged(&path, &record.signature, "while its previews were read")?;
     let written = store.write(file, tier, &record.signature, &made, now_ms())?;
     if tier != PreviewTier::Grid {
         store.evict(task.budget, &written.path)?;
@@ -669,7 +642,169 @@ fn make(
     Ok(written.info())
 }
 
-/// The orientation `record`'s header gives, upright where it gives none or is not read yet.
+/// The development a task runs for a RAW with no usable preview: a test's, or [`DEVELOP`].
+fn development(task: &Task) -> super::extract::Develop<'_> {
+    #[cfg(test)]
+    if let Some(hook) = &task.develop {
+        return &**hook;
+    }
+    let _ = task;
+    DEVELOP
+}
+
+/// Make one task's tier of a connected device's file (`device.rs`): the grid's thumbnail stage
+/// from the thumbnail the device keeps (else the file's own), then the tier from the file read by
+/// ranges, or from its copy in the device spool when the device answers no part reads or the spool
+/// holds it already; a RAW with no usable preview is developed from its spooled copy. A device
+/// without part reads also has the header its listing left pending read from the copy and written
+/// to the file's row. The file's signature is its listing's, so nothing is checked against a disk.
+#[allow(clippy::too_many_arguments)]
+fn make_device(
+    store: &mut Store,
+    task: &Task,
+    file: FileId,
+    mut record: FileRecord,
+    locator: &DeviceLocator,
+    cached: Option<CachedPreview>,
+    stage: &dyn Fn(),
+    ended: &mut Ended,
+) -> Result<PreviewInfo, Error> {
+    let tier = task.key.1;
+    let control = &task.control;
+    let access = task.device.as_deref().ok_or_else(|| {
+        Error::source_unavailable(format!(
+            "{} is on a camera or phone that is not connected",
+            locator.name()
+        ))
+    })?;
+    let device = access.device(locator)?;
+    let mut staged = false;
+    if tier == PreviewTier::Grid
+        && cached.is_none()
+        && let Some(jpeg) = device_thumbnail(access, locator, control)?
+        && let Some(made) = thumbnail_stage(&jpeg, header_orientation(&record), control)?
+    {
+        control.checkpoint()?;
+        store.write(file, tier, &record.signature, &made, now_ms())?;
+        staged = true;
+        stage();
+    }
+    // The spooled copy, when the device answers no part reads or the spool holds it already.
+    let mut lease = match access.spool.cached(locator, &record.signature) {
+        Some(lease) => Some(lease),
+        None if !access.part_reads => Some(
+            access
+                .spool
+                .fetch(device, locator, &record.signature, access.priority, control)
+                .inspect_err(|error| ended.permanent = lasting(error.kind))?,
+        ),
+        None => None,
+    };
+    if let Some(lease) = &lease
+        && let Some(completed) = complete_header(&record, lease.path())
+    {
+        let tx = store.connection_mut().transaction()?;
+        crate::index::upsert_file(&tx, &completed)?;
+        tx.commit()?;
+        ended.header_written = true;
+        record = completed;
+    }
+    let (source, failed) = match &lease {
+        Some(lease) => (
+            SourceFile::Disk(std::fs::File::open(lease.path()).map_err(|error| {
+                Error::source_unavailable(format!(
+                    "{}'s copy in the device spool is not available: {}",
+                    locator.name(),
+                    error.kind()
+                ))
+            })?),
+            None,
+        ),
+        None => {
+            let (source, failed) = access.source(locator, record.signature.len, control)?;
+            (source, Some(failed))
+        }
+    };
+    // A parser's failure after a device read failed is the device's, never the file's.
+    let device_failed = |error: Error| match &failed {
+        Some(failed) if failed.load(Ordering::Acquire) && error.kind != ErrorKind::Cancelled => {
+            Error::source_unavailable(format!(
+                "{} cannot be read from the camera or phone: {}",
+                locator.name(),
+                error.detail
+            ))
+        }
+        _ => error,
+    };
+    let mut images = FileImages::open_source(&record, source, control)
+        .map_err(device_failed)
+        .inspect_err(|error| ended.permanent = lasting(error.kind))?;
+    if tier == PreviewTier::Grid
+        && cached.is_none()
+        && !staged
+        && let Some(made) = images.thumbnail(&record, control).map_err(device_failed)?
+    {
+        control.checkpoint()?;
+        store.write(file, tier, &record.signature, &made, now_ms())?;
+        stage();
+    }
+    #[cfg(test)]
+    if tier == PreviewTier::Grid
+        && let Some(hold) = &task.stage_hold
+    {
+        hold.pass();
+    }
+    let side = match tier {
+        PreviewTier::Grid => FILE_GRID_SIDE,
+        _ => LOUPE_MAX_SIDE,
+    };
+    let found = images
+        .preview(&record, side, control)
+        .map_err(device_failed);
+    drop(images);
+    let made = match found {
+        Ok(Found::Made(made)) => made,
+        Ok(Found::Unusable(why)) if !task.develops => {
+            ended.deferred = true;
+            return Err(Error::not_ready(format!(
+                "{} has no usable preview ({why}); a Luxforge development is made only for a \
+                 visible or look-ahead request",
+                record.name
+            )));
+        }
+        Ok(Found::Unusable(why)) => {
+            let lease = match lease.take() {
+                Some(lease) => lease,
+                None => access
+                    .spool
+                    .fetch(device, locator, &record.signature, access.priority, control)
+                    .inspect_err(|error| ended.permanent = lasting(error.kind))?,
+            };
+            develop_from(
+                &record,
+                lease.path(),
+                &lease.signature(),
+                side,
+                &why,
+                control,
+                development(task),
+            )
+            .inspect_err(|error| ended.permanent = lasting(error.kind))?
+        }
+        Err(error) => {
+            ended.permanent = lasting(error.kind);
+            return Err(error);
+        }
+    };
+    control.checkpoint()?;
+    let written = store.write(file, tier, &record.signature, &made, now_ms())?;
+    if tier != PreviewTier::Grid {
+        store.evict(task.budget, &written.path)?;
+    }
+    Ok(written.info())
+}
+
+/// The orientation `record`'s header records; upright when it records none or is not read yet.
 fn header_orientation(record: &FileRecord) -> u8 {
     match &record.header {
         HeaderState::Ok(header) => header

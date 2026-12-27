@@ -2569,7 +2569,7 @@ pub(crate) fn info(state: &SelectState, selection: &SelectionModel) -> Option<Ph
     };
     if count <= 1 {
         let row = active?;
-        let item = item_info(row, state.summary.as_ref(), state.home.as_deref());
+        let item = item_info(row, state);
         info.title = row.file_name.clone();
         info.aspect = item.aspect;
         info.previews = vec![focus];

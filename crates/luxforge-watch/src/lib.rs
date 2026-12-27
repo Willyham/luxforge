@@ -69,7 +69,6 @@
 //! Every `unsafe` block sits beside a `SAFETY:` comment, only the modules that call the platform
 //! hold one, and nothing unsafe crosses the public API.
 pub use mounts::{Mount, mounts};
-pub use space::free_space;
 use std::{
     io,
     path::{Path, PathBuf},
@@ -85,7 +84,6 @@ mod linux;
 mod macos;
 mod mounts;
 mod notify_information;
-mod space;
 #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 mod unsupported;
 #[cfg(windows)]

@@ -48,6 +48,24 @@ host_params! {
 }
 
 host_params! {
+    /// `device.sync`.
+    pub(crate) struct DeviceSyncParams {
+        device_id: super::DeviceKey = string(32).notes("a connected device's id, as device.list answers it"),
+        folder: PathBuf = path().notes("an absolute folder, made when it is not there, the device's own folders are mirrored under"),
+        targets: Option<super::SyncTargets> = json("{kind: files, file_ids: [...]}, exactly those files; {kind: selection}, the caller's selection in its current view; or {kind: view}, every file the caller's current view shows, its filter applied: a selection's or a view's RAW file brings the JPEG of its RAW+JPEG pair unless the view's filter keeps kinds [raw] only; every one a listed file of this device, at most 50,000 items; default every file on the device, videos included"),
+    }
+}
+
+host_params! {
+    /// `card.sync`.
+    pub(crate) struct CardSyncParams {
+        volume_id: super::VolumeId = string(64).notes("a mounted card's volume, as card.list answers it"),
+        folder: PathBuf = path().notes("an absolute folder not on the card, made when it is not there, the card's own folders are mirrored under"),
+        targets: Option<super::SyncTargets> = json("{kind: files, file_ids: [...]}, exactly those files; {kind: selection}, the caller's selection in its current view; or {kind: view}, every file the caller's current view shows, its filter applied: a selection's or a view's RAW file brings the JPEG of its RAW+JPEG pair unless the view's filter keeps kinds [raw] only; every one a listed file of this card, at most 50,000 items; default every file on the card, videos included"),
+    }
+}
+
+host_params! {
     /// `disk.folders`.
     pub(crate) struct DiskFoldersParams {
         path: PathBuf = path().notes("an absolute folder, such as a volume's mount point from volume.list"),
@@ -107,9 +125,9 @@ host_params! {
         into: Vec<DevelopInto> = json("[{event_id?, folder: {kind: place, name} or {kind: existing, folder_id, days?} or {kind: new, name, parent_id?}}]: one per event of the plan; [] takes the plan's proposals"),
         mutation: MutationRequest,
         targets: Option<Targets> = json("the picks to develop; default every pick in the caller's view"),
-        use_copies: Option<bool> = boolean().default(false).notes("develop a card's or a connected device's pick from its fingerprint-verified copy in an indexed folder"),
-        confirm_removable: Option<bool> = boolean().default(false).notes("develop picks with no copy from removable media, pointing the catalog at the card; it covers no pick on a connected device, whose files have no path"),
-        copy_to_originals: Option<bool> = boolean().default(false).notes("copy each pick on removable media or a connected device into the originals folder (the originals_folder preference), verified, and develop the copy; with confirm_removable a card's picks stay on the card instead and a device's are still copied"),
+        use_copies: Option<bool> = boolean().default(false).notes("develop a card's pick from its fingerprint-verified copy in an indexed folder"),
+        copy_to_originals: Option<bool> = boolean().default(false).notes("copy a card's pick (with the JPEG of its RAW+JPEG pair) into the originals folder's dated folder, verified by SHA-256, and develop the copy; use_copies wins for the picks it covers"),
+        confirm_removable: Option<bool> = boolean().default(false).notes("develop picks with no copy from removable media, pointing the catalog at the card"),
     }
 }
 
@@ -588,8 +606,22 @@ mod contract_table {
             "device.list",
             "DeviceList",
             &[ResourceLimit, CatalogError],
-            "the cameras and phones connected by cable, each with its state and what its last listing found; none while the sources.devices flag is off",
+            "cameras and phones connected by cable",
         ),
+        method::<DeviceSyncParams>(
+            "device.sync",
+            "SyncReport",
+            &[Validation, NotReady, SourceUnavailable, FileAccess, ResourceLimit, Conflict, Cancelled],
+            "copies every file off a connected device, or only the files targets names, into a folder, in the device's own folders, skipping what is there already and replacing nothing; the catalog and the index are not touched",
+        )
+        .starts(&jobs::DEVICE_SYNC),
+        method::<CardSyncParams>(
+            "card.sync",
+            "SyncReport",
+            &[Validation, SourceUnavailable, FileAccess, ResourceLimit, Conflict, Cancelled],
+            "copies every file off a mounted card, or only the files targets names, into a folder that is not on the card, in the card's own folders, skipping what is there already and replacing nothing; the card, the catalog and the index are not changed",
+        )
+        .starts(&jobs::CARD_SYNC),
         method::<IndexRefresh>(
             "index.refresh",
             "IndexReport",
@@ -667,13 +699,13 @@ mod contract_table {
             "pick.plan",
             "DevelopPlan",
             &[Validation, CatalogError],
-            "what developing these picks would do: the picks by event with their capture days and undated count, each event's proposed catalog folder (the one an earlier Develop of it made, with day folders, or its place, filed Year › Place › Day) and the picks on removable media (kind card) and connected devices (kind device) with or without a copy of the same name and size, with their bytes and the folders a copying Develop would put them in; offline counts the picks on a volume or device that is not connected",
+            "what developing these picks would do: the picks by event with their capture days and undated count, each event's proposed catalog folder (the one an earlier Develop of it made, with day folders, or its place, filed Year › Place › Day) and the picks on removable media with or without a copy of the same name and size, with the bytes and dated originals folders copying them would fill",
         ),
         method::<PickDevelop>(
             "pick.develop",
             "DevelopReport",
-            &[Validation, SourceUnavailable, ResourceLimit, Conflict, CatalogError, Cancelled],
-            "brings the picks into the catalog folders into names, in batches, each a library change: a place files each photograph under its capture year, the place and its day (\"2026 › Konstanz › 12 Sep\"), each folder found by name or made by the batch; an identical file links, a missing original relinks on a fingerprint match, a card's or a connected device's pick uses its verified copy when use_copies is set, and otherwise is copied into the originals folder with copy_to_originals or, a card's only, developed from the card with confirm_removable; picks that none of these covers are refused conflict with {volume_id, label, kind, count, with_copy, bytes, with_copy_bytes}; a device that leaves mid-copy fails that pick source-unavailable and it stays picked; committed picks are cleared; each developed pick names folder_id, the catalog folder its photograph is in after the Develop (a linked or relinked photograph's own), and chosen_folder_id, the folder its choice named (the place or existing folder over its day folder, else folder_id), which the desktop's Develop holds after it; a cancelled or failed job keeps what it committed and nothing partial",
+            &[Validation, SourceUnavailable, FileAccess, ResourceLimit, Conflict, NotReady, CatalogError, Cancelled],
+            "brings the picks into the catalog folders into names, in batches, each a library change: a place files each photograph under its capture year, the place and its day (\"2026 › Konstanz › 12 Sep\"), each folder found by name or made by the batch; an identical file links, a missing original relinks on a fingerprint match, a card's pick uses its verified copy when use_copies is set, is copied to the originals folder and developed from the copy when copy_to_originals is set, and needs confirm_removable otherwise; committed picks are cleared; each developed pick names folder_id, the catalog folder its photograph is in after the Develop (a linked or relinked photograph's own), and chosen_folder_id, the folder its choice named (the place or existing folder over its day folder, else folder_id), which the desktop's Develop holds after it; a cancelled or failed job keeps what it committed and nothing partial",
         )
         .starts(&jobs::DEVELOP_PICKS),
         method::<NoParams>(

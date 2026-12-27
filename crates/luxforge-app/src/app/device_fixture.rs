@@ -1,228 +1,260 @@
-//! `--evidence-devices DIR`: scripted cameras for an evidence launch, so a connected camera can be
-//! browsed, picked from and developed in a real background launch without hardware
-//! ([connected cameras](../../../../docs/design/connected-cameras.md)). Only an evidence launch
-//! honours it (`main.rs` refuses it without `--evidence-dir`): an ordinary launch keeps the port
-//! the platform gives it.
+//! `--evidence-devices FILE`: scripted cameras and phones for an evidence launch, so Select's
+//! Cameras and cards section, the connection notice, a device's view and Develop N's copy can be
+//! captured in a real background launch without hardware. The core's own scripted port
+//! ([`luxforge_devices::scripted`]) stands in for the platform's; evidence steps connect and
+//! disconnect its devices by name. Only an evidence launch honours it (`main.rs` refuses it
+//! without `--evidence-dir`), and it turns `sources.devices` on for that launch alone: an ordinary
+//! launch keeps the platform's port and never builds a scripted one.
 //!
-//! Each immediate subfolder of DIR is one camera, named as the folder is, holding the folder's
-//! files at their paths beneath it (`X100VI/DCIM/100_FUJI/DSCF0001.JPG` is `DCIM/100_FUJI/
-//! DSCF0001.JPG` on the camera X100VI), each with its file's modification date. The files are read
-//! into memory once, at launch, and the folder is never written to; nothing is connected until a
-//! `device` step of the run's script connects a camera by its name, as plugging its cable in does,
-//! and the same step takes it away again. The cameras stand in for the platform's port
-//! (`HostConfig::devices`), so everything the editor and the core do with one is what they do
-//! with a real device; the `sources.devices` flag still decides whether they are followed, and
-//! the run turns it on as a person does, through Settings.
-use luxforge_core::catalog_types::{VolumeId, device_volume};
-use luxforge_devices::{DeviceId, ScriptedDevice, ScriptedDevices, ScriptedFile};
+//! The file is one JSON object:
+//!
+//! ```json
+//! {"devices": [{"name": "X100VI", "kind": "camera", "connected": false,
+//!               "files": [{"path": "DCIM/100_FUJI/DSCF0001.JPG", "source": "/abs/0001.jpg"},
+//!                         {"path": "DCIM/100_FUJI/DSCF0002.MOV", "bytes": 4096}]}]}
+//! ```
+//!
+//! - `kind` is `camera` (the default) or `phone`; `part_reads: false` and `locked: true` script a
+//!   device without part reads or one connected locked.
+//! - `link: {"mbit_per_s": 480, "usb_version": 528, "host_superspeed": true}` scripts the USB link it
+//!   negotiated, that one a USB 3 camera on a USB 2 cable.
+//! - `reporting: N` connects it with only its first N files reported, its listing never completing,
+//!   as a camera whose card is still being read.
+//! - Each file holds the bytes of its `source`, read once as the launch reads the fixture, or
+//!   `bytes` zero bytes, for an item of a kind Luxforge does not read.
+//! - A device with `connected: true` connects as the port starts; the others wait for a
+//!   `{"device": {"connect": NAME}}` step.
+use luxforge_core::device_source::DevicePortStarter;
+use luxforge_devices::{
+    DeviceId, DeviceLink,
+    scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
-    path::Path,
-    sync::{Arc, Mutex},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
 };
 
-/// The most cameras a fixture folder may hold, files across them, and bytes across those: the
-/// fixture is read into memory, so it is bounded.
-const MAX_DEVICES: usize = 8;
-const MAX_FILES: usize = 512;
-const MAX_BYTES: u64 = 1 << 30;
-/// How deep a camera's folders are read.
-const MAX_DEPTH: usize = 8;
+/// The fixture, as the file holds it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Script {
+    devices: Vec<DeviceScript>,
+}
 
-/// The scripted cameras of an evidence launch.
-#[derive(Clone)]
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeviceScript {
+    name: String,
+    #[serde(default)]
+    kind: Kind,
+    #[serde(default)]
+    connected: bool,
+    #[serde(default = "yes")]
+    part_reads: bool,
+    #[serde(default)]
+    locked: bool,
+    #[serde(default)]
+    reporting: Option<usize>,
+    #[serde(default)]
+    link: Option<LinkScript>,
+    files: Vec<FileScript>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LinkScript {
+    mbit_per_s: u32,
+    usb_version: u16,
+    host_superspeed: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Kind {
+    #[default]
+    Camera,
+    Phone,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileScript {
+    path: String,
+    #[serde(default)]
+    source: Option<PathBuf>,
+    #[serde(default)]
+    bytes: Option<usize>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// The scripted devices of one evidence launch: their files, read as the launch starts, and the
+/// port once the owner has started it.
 pub(crate) struct DeviceFixture {
-    devices: ScriptedDevices,
-    /// Each camera by its name, as read from its folder.
-    scripted: Arc<BTreeMap<String, ScriptedDevice>>,
-    /// The cameras connected now, by name.
-    connected: Arc<Mutex<BTreeMap<String, DeviceId>>>,
+    devices: Vec<(String, ScriptedDevice)>,
+    /// The devices connected as the port starts.
+    at_start: Vec<String>,
+    port: Mutex<Option<Arc<ScriptedDevices>>>,
+    /// The devices connected so far, by name, and their identities.
+    connected: Mutex<BTreeMap<String, DeviceId>>,
+}
+
+impl std::fmt::Debug for DeviceFixture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DeviceFixture")
+            .field("devices", &self.devices.len())
+            .finish()
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl DeviceFixture {
-    /// Read the cameras under `dir`. Nothing is connected yet.
-    pub(crate) fn read(dir: &Path) -> Result<Self, String> {
-        let unreadable =
-            |error: std::io::Error| format!("--evidence-devices cannot be read: {}", error.kind());
-        let mut names: Vec<_> = std::fs::read_dir(dir)
-            .map_err(unreadable)?
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-            .filter_map(|entry| entry.file_name().into_string().ok())
-            .collect();
-        names.sort();
-        if names.is_empty() {
-            return Err(
-                "--evidence-devices names a folder with a subfolder for each camera".into(),
-            );
+    /// Read the fixture at `path` and every source file it names.
+    pub(crate) fn read(path: &Path) -> Result<Arc<Self>, String> {
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        let script: Script = serde_json::from_str(&text)
+            .map_err(|error| format!("{} is not a device fixture: {error}", path.display()))?;
+        let mut devices = Vec::with_capacity(script.devices.len());
+        let mut connect = Vec::new();
+        for device in script.devices {
+            let mut scripted = match device.kind {
+                Kind::Camera => ScriptedDevice::camera(&device.name),
+                Kind::Phone => ScriptedDevice::phone(&device.name),
+            };
+            for file in &device.files {
+                let bytes: Vec<u8> = match (&file.source, file.bytes) {
+                    (Some(source), None) => std::fs::read(source)
+                        .map_err(|error| format!("cannot read {}: {error}", source.display()))?,
+                    (None, Some(length)) => vec![0; length],
+                    _ => {
+                        return Err(format!(
+                            "{}: a device file names a source or a length of bytes",
+                            file.path
+                        ));
+                    }
+                };
+                scripted = scripted.file(ScriptedFile::new(&file.path, bytes));
+            }
+            if !device.part_reads {
+                scripted = scripted.without_part_reads();
+            }
+            if device.locked {
+                scripted = scripted.locked();
+            }
+            if let Some(files) = device.reporting {
+                scripted = scripted.reporting(files);
+            }
+            if let Some(link) = device.link {
+                scripted = scripted.link(DeviceLink {
+                    mbit_per_s: link.mbit_per_s,
+                    usb_version: link.usb_version,
+                    host_superspeed: link.host_superspeed,
+                });
+            }
+            if device.connected {
+                connect.push(device.name.clone());
+            }
+            devices.push((device.name, scripted));
         }
-        if names.len() > MAX_DEVICES {
-            return Err(format!(
-                "--evidence-devices holds more than {MAX_DEVICES} cameras"
-            ));
-        }
-        let mut budget = (MAX_FILES, MAX_BYTES);
-        let mut scripted = BTreeMap::new();
-        for name in names {
-            let mut files = Vec::new();
-            collect(&dir.join(&name), "", 0, &mut files, &mut budget)?;
-            files.sort_by(|a, b| a.listed().path.cmp(&b.listed().path));
-            let device = files
-                .into_iter()
-                .fold(ScriptedDevice::camera(&name), ScriptedDevice::file);
-            scripted.insert(name, device);
-        }
-        Ok(Self {
-            devices: ScriptedDevices::new(),
-            scripted: Arc::new(scripted),
-            connected: Arc::new(Mutex::new(BTreeMap::new())),
+        Ok(Arc::new(Self {
+            devices,
+            at_start: connect,
+            port: Mutex::new(None),
+            connected: Mutex::new(BTreeMap::new()),
+        }))
+    }
+
+    /// What starts the port: the core's scripted one, its `connected` devices connected at once.
+    pub(crate) fn starter(self: &Arc<Self>) -> DevicePortStarter {
+        let fixture = self.clone();
+        DevicePortStarter::new(move |events| {
+            let port = Arc::new(ScriptedDevices::new(events));
+            *lock(&fixture.port) = Some(port.clone());
+            for name in &fixture.at_start {
+                let _ = fixture.connect(name);
+            }
+            port
         })
     }
 
-    /// The port the launch's host follows in place of the platform's.
-    pub(crate) fn port(&self) -> Arc<dyn luxforge_devices::DevicePort> {
-        self.devices.port()
-    }
-
-    /// Connect the camera named `name`, answering the volume the core knows it by.
-    pub(crate) fn connect(&self, name: &str) -> Result<VolumeId, String> {
-        let device = self
-            .scripted
-            .get(name)
-            .ok_or_else(|| format!("the run has no scripted camera named {name:?}"))?;
-        let mut connected = self
-            .connected
-            .lock()
-            .unwrap_or_else(|held| held.into_inner());
-        if connected.contains_key(name) {
+    /// Connect the device the fixture names `name`, and answer its identity.
+    pub(crate) fn connect(&self, name: &str) -> Result<DeviceId, String> {
+        let port = lock(&self.port)
+            .clone()
+            .ok_or("the device port has not started: is sources.devices on?")?;
+        if lock(&self.connected).contains_key(name) {
             return Err(format!("{name} is already connected"));
         }
-        let id = self.devices.connect(device.clone());
-        let volume = device_volume(id.as_str());
-        connected.insert(name.to_owned(), id);
-        Ok(volume)
+        let device = self
+            .devices
+            .iter()
+            .find(|(named, _)| named == name)
+            .map(|(_, device)| device.clone())
+            .ok_or_else(|| format!("the device fixture names no device {name:?}"))?;
+        let id = port.connect(device);
+        lock(&self.connected).insert(name.to_owned(), id);
+        Ok(id)
     }
 
-    /// Take the camera named `name` away, answering the volume the core knew it by.
-    pub(crate) fn disconnect(&self, name: &str) -> Result<VolumeId, String> {
-        let mut connected = self
-            .connected
-            .lock()
-            .unwrap_or_else(|held| held.into_inner());
-        let id = connected
+    /// Disconnect the connected device named `name`, and answer its identity.
+    pub(crate) fn disconnect(&self, name: &str) -> Result<DeviceId, String> {
+        let port = lock(&self.port)
+            .clone()
+            .ok_or("the device port has not started")?;
+        let id = lock(&self.connected)
             .remove(name)
             .ok_or_else(|| format!("{name} is not connected"))?;
-        self.devices.disconnect(&id);
-        Ok(device_volume(id.as_str()))
+        port.disconnect(id);
+        Ok(id)
     }
-}
 
-/// The files under `folder`, each at `prefix` and its name, within what is left of `budget`
-/// (files, bytes). Hidden entries and links are left out, as a camera lists none.
-fn collect(
-    folder: &Path,
-    prefix: &str,
-    depth: usize,
-    files: &mut Vec<ScriptedFile>,
-    budget: &mut (usize, u64),
-) -> Result<(), String> {
-    let unreadable = |error: std::io::Error| {
-        format!(
-            "--evidence-devices: a camera's folder cannot be read: {}",
-            error.kind()
-        )
-    };
-    if depth > MAX_DEPTH {
-        return Err(format!(
-            "--evidence-devices: a camera's folders nest deeper than {MAX_DEPTH}"
-        ));
+    /// The identity of the device named `name`, connected or not: the scripted port's, derived
+    /// from its name.
+    pub(crate) fn id(&self, name: &str) -> Option<DeviceId> {
+        self.devices
+            .iter()
+            .any(|(named, _)| named == name)
+            .then(|| DeviceId::derive("scripted", name))
     }
-    for entry in std::fs::read_dir(folder).map_err(unreadable)? {
-        let entry = entry.map_err(unreadable)?;
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
+
+    /// Every call each device the port has met served, by name, as a frame records them: `list`,
+    /// `read` (with its path), `thumbnail` and `download`.
+    pub(crate) fn requests(&self) -> Value {
+        let Some(port) = lock(&self.port).clone() else {
+            return json!({});
         };
-        if name.starts_with('.') {
-            continue;
+        let mut all = serde_json::Map::new();
+        for (name, _) in &self.devices {
+            let Some(id) = self.id(name) else { continue };
+            let requests: Vec<Value> = port
+                .requests(id)
+                .into_iter()
+                .map(|request| match request {
+                    ScriptedRequest::List => json!({"kind": "list"}),
+                    ScriptedRequest::Read {
+                        path,
+                        offset,
+                        length,
+                    } => json!({"kind": "read", "path": path, "offset": offset, "length": length}),
+                    ScriptedRequest::Thumbnail { path } => {
+                        json!({"kind": "thumbnail", "path": path})
+                    }
+                    ScriptedRequest::Download { path } => {
+                        json!({"kind": "download", "path": path})
+                    }
+                })
+                .collect();
+            all.insert(name.clone(), Value::Array(requests));
         }
-        let path = if prefix.is_empty() {
-            name
-        } else {
-            format!("{prefix}/{name}")
-        };
-        let kind = entry.file_type().map_err(unreadable)?;
-        if kind.is_dir() {
-            collect(&entry.path(), &path, depth + 1, files, budget)?;
-        } else if kind.is_file() {
-            let metadata = entry.metadata().map_err(unreadable)?;
-            if budget.0 == 0 || metadata.len() > budget.1 {
-                return Err(format!(
-                    "--evidence-devices holds more than {MAX_FILES} files or {MAX_BYTES} bytes"
-                ));
-            }
-            let bytes = std::fs::read(entry.path()).map_err(unreadable)?;
-            *budget = (budget.0 - 1, budget.1.saturating_sub(bytes.len() as u64));
-            let mut file = ScriptedFile::new(&path, bytes);
-            if let Ok(modified) = metadata.modified() {
-                file = file.modified(modified);
-            }
-            files.push(file);
-        }
-    }
-    Ok(())
-}
-
-/// The host this launch runs with, its device port replaced by the evidence fixture's when it
-/// names one.
-pub(crate) fn installed(
-    fixture: Option<&DeviceFixture>,
-    host: luxforge_core::HostConfig,
-) -> luxforge_core::HostConfig {
-    match fixture {
-        Some(fixture) => luxforge_core::HostConfig {
-            devices: Some(fixture.port()),
-            ..host
-        },
-        None => host,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A fixture folder's subfolders are cameras holding its files at their paths, connected and
-    /// taken away by name; a folder without one is refused.
-    #[test]
-    fn connected_camera_fixture_reads_each_subfolder_as_a_camera() {
-        let dir = luxforge_testbase::paths::temp_dir("device-fixture");
-        assert!(DeviceFixture::read(&dir).is_err(), "no camera's folder");
-        let roll = dir.join("X100VI").join("DCIM").join("100_FUJI");
-        std::fs::create_dir_all(&roll).unwrap();
-        std::fs::write(roll.join("DSCF0002.JPG"), b"two").unwrap();
-        std::fs::write(roll.join("DSCF0001.JPG"), b"one").unwrap();
-        std::fs::write(roll.join(".hidden"), b"-").unwrap();
-
-        let fixture = DeviceFixture::read(&dir).unwrap();
-        let port = fixture.port();
-        assert!(port.supported());
-        assert!(port.devices().is_empty(), "nothing is connected at launch");
-        assert!(fixture.connect("Z 6").is_err());
-        let volume = fixture.connect("X100VI").unwrap();
-        let devices = port.devices();
-        assert_eq!(devices.len(), 1);
-        assert_eq!(devices[0].name, "X100VI");
-        assert_eq!(device_volume(devices[0].id.as_str()), volume);
-        let listing = port.open(&devices[0].id).list().wait().unwrap();
-        let paths: Vec<String> = listing.files.into_iter().map(|file| file.path).collect();
-        assert_eq!(
-            paths,
-            ["DCIM/100_FUJI/DSCF0001.JPG", "DCIM/100_FUJI/DSCF0002.JPG"]
-        );
-        assert!(fixture.connect("X100VI").is_err(), "already connected");
-        assert_eq!(fixture.disconnect("X100VI").unwrap(), volume);
-        assert!(port.devices().is_empty());
-        assert!(fixture.disconnect("X100VI").is_err());
-        let _ = std::fs::remove_dir_all(dir);
+        Value::Object(all)
     }
 }

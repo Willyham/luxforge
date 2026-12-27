@@ -122,6 +122,8 @@ enum Tracked {
     Search(String),
     Locate(String),
     Batch(String),
+    /// Everything on a device copied to a folder: its end alone.
+    Copy(String),
     /// The HDR merge this desktop started: each progress record for its pending row, and its end.
     Merge(String),
     /// The open merge preview's job: its progress for the sheet's picture area, and its revision.
@@ -151,6 +153,7 @@ fn job_reader(reader: &super::job_reads::Reader<Tracked>) -> BoxStream<'static, 
                     | Tracked::Search(job)
                     | Tracked::Locate(job)
                     | Tracked::Batch(job)
+                    | Tracked::Copy(job)
                     | Tracked::Merge(job)
                     | Tracked::Preview(job) => job,
                 };
@@ -216,6 +219,12 @@ fn job_reader(reader: &super::job_reads::Reader<Tracked>) -> BoxStream<'static, 
                                 result,
                             },
                         ))
+                    }
+                    Tracked::Copy(job) if finished => {
+                        Message::Select(super::message::select::SelectMessage::CopyAllEnded {
+                            job: job.clone(),
+                            result,
+                        })
                     }
                     Tracked::Merge(job) => {
                         Message::Select(super::message::select::SelectMessage::Merge(
@@ -623,6 +632,12 @@ pub(super) fn subscription(editor: &Editor) -> Subscription<Message> {
         .merge
         .preview_job()
         .map(|job| Tracked::Preview(job.to_owned()));
+    let copies = editor
+        .select
+        .state
+        .copying
+        .values()
+        .filter_map(|copy| copy.job.clone().map(Tracked::Copy));
     for identity in [
         reading,
         adding,
@@ -634,6 +649,7 @@ pub(super) fn subscription(editor: &Editor) -> Subscription<Message> {
     ]
     .into_iter()
     .flatten()
+    .chain(copies)
     {
         subscriptions.push(Subscription::run_with(
             super::job_reads::Reader {

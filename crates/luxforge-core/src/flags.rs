@@ -31,11 +31,10 @@ pub const GRAIN: &str = "grain";
 /// layout applies and installed modules load whatever its value.
 pub const MODULES_MANAGER: &str = "modules.manager";
 
-/// Connected cameras and phones as sources (`docs/design/connected-cameras.md`): whether
-/// `device.list` answers the devices on a cable, whether one is listed into the index as it
-/// connects, and whether `index.refresh` lists one. Off, `device.list` answers no devices and
-/// nothing asks the platform for them or starts a device's thread. It gates what is started, never
-/// what is read: rows a device left in the index while it was on stay, offline.
+/// Connected cameras and phones as a source (`docs/design/connected-cameras.md`): whether the host
+/// starts its device port, so a camera or phone connected by cable is listed by `device.list`,
+/// indexed and browsed. Off, nothing starts a device port or thread and `device.list` answers no
+/// devices. Read as the catalog owner starts.
 pub const SOURCES_DEVICES: &str = "sources.devices";
 
 /// When a flag's consumer reads it.
@@ -160,10 +159,10 @@ const FLAGS: &[FlagSpec] = &[
     },
     FlagSpec {
         id: SOURCES_DEVICES,
-        title: "Connected cameras",
-        description: "Lists a camera or phone connected by cable as a source; nothing is copied from it or changed on it.",
+        title: "Connected cameras and phones",
+        description: "Lists a camera or phone connected by cable as a source to browse and pick from; nothing renders differently either way.",
         kind: FlagKind::Toggle { default: false },
-        applies: Applies::Live,
+        applies: Applies::Launch,
     },
 ];
 

@@ -58,16 +58,17 @@ use crate::app::{
 };
 use crate::coalesce::Coalesce;
 use crate::state::select::{
-    self as model, Block, GridContent, LibraryGesture, ReadSource, RowsRequest, SelectGesture,
-    SelectPanel, SelectState, SelectionModel, Shown,
+    self as model, Block, Connected, GridContent, LibraryGesture, ReadSource, RowsRequest,
+    SelectGesture, SelectPanel, SelectState, SelectionModel, Shown,
 };
+use crate::state::select_copy_all::CopyAllModel;
 use iced::{Size, Task};
 use luxforge_core::{
     ClientId, ClientSession, OwnerHandle,
     catalog_types::{
-        Cards, CatalogCounts, CatalogInfo, DeviceList, DiskFolders, Facets, IndexFolderAnswer,
-        IndexFolders, ItemRef, LibraryAnswer, LibraryChange, LibraryJournal, MergeKind, RowItem,
-        Targets, ViewQuery, ViewRows, ViewSource, ViewSummary, Volumes,
+        Cards, CatalogCounts, CatalogInfo, ConnectedState, DeviceList, DiskFolders, Facets,
+        IndexFolderAnswer, IndexFolders, ItemRef, LibraryAnswer, LibraryChange, LibraryJournal,
+        MergeKind, RowItem, Targets, ViewQuery, ViewRows, ViewSource, ViewSummary, Volumes,
     },
 };
 use luxforge_ui::{
@@ -122,10 +123,13 @@ pub(crate) struct Select {
     /// The last reading's job whose end Select put in words, cancelled or failed: long work leaves
     /// it no sentence of its own, so the status bar says it once, whichever hears of it first.
     pub(crate) worded: Option<String>,
-    /// `card.list`, `volume.list` and `index.folders`: one read in flight, one waiting.
+    /// `card.list`, `volume.list` and `index.folders` (and `device.list`): one read in flight, one
+    /// waiting.
     pub(crate) disks: Coalesce<()>,
-    /// The newest read of the sources asked `device.list` too, connected devices being on then.
-    pub(crate) devices_asked: bool,
+    /// The desktop asks for cameras and phones connected by cable (`device.list`): the
+    /// `sources.devices` flag is on for this launch and the platform has a device backend, or an
+    /// evidence launch handed its host a scripted one. Decided once, at launch.
+    pub(crate) devices: bool,
     /// A folder this desktop is adding: its `index.add-folder` in flight, then its first listing
     /// until it ends.
     pub(crate) adding: Option<Adding>,
@@ -238,7 +242,7 @@ impl Default for Select {
             stale_while_reading: false,
             worded: None,
             disks: Coalesce::default(),
-            devices_asked: false,
+            devices: false,
             adding: None,
             counts: Coalesce::default(),
             listing: BTreeSet::new(),
@@ -444,19 +448,20 @@ pub(crate) fn job_now(owner: &OwnerHandle, client: ClientId, job: &str) -> Resul
     Ok(record)
 }
 
-/// What the sources panel's Cameras and cards and On disk are drawn from.
+/// What the sources panel's Cameras and cards and On disk are read from.
 #[derive(Clone, Debug)]
 pub(crate) struct Disks {
     pub(crate) cards: Cards,
     pub(crate) volumes: Volumes,
     pub(crate) indexed: IndexFolders,
-    /// `device.list`'s answer; `None` when it was not asked, connected devices being off.
+    /// `device.list`'s answer, when the desktop asks for devices.
     pub(crate) devices: Option<DeviceList>,
 }
 
 /// `card.list`, `volume.list` and `index.folders`, for the sources panel's Cameras and cards and
-/// On disk, and `device.list` with them when `devices` says the `sources.devices` flag is on:
-/// with it off the desktop asks for no device.
+/// On disk, and `device.list` with them when `devices` says the desktop asks for devices: the
+/// `sources.devices` flag is on for this launch and the platform has a device backend (or the
+/// launch's host was handed a scripted one). Otherwise `device.list` is never sent.
 pub(crate) fn disks_now(
     owner: &OwnerHandle,
     client: ClientId,
@@ -590,6 +595,13 @@ impl Editor {
             SelectMessage::Read(source) => return self.read_source(source),
             SelectMessage::Reading(result) => match result {
                 Ok(job) => {
+                    if let Some(source) = self.growing_source() {
+                        // The camera's card is still being read, for minutes: what it has so far
+                        // is shown now, and its listing's batches bring the rest.
+                        self.select.reading = None;
+                        self.select.stale_while_reading = false;
+                        return self.evaluate(model::source_query(source));
+                    }
                     if let Some(reading) = &mut self.select.reading {
                         reading.job = Some(job);
                     }
@@ -717,6 +729,29 @@ impl Editor {
                 let params = model::folder_params(&path, &request());
                 return self.library_now(LibraryGesture::RemoveFolder, params);
             }
+            SelectMessage::CopyAll {
+                source,
+                name,
+                narrowed,
+            } => {
+                return self.choose_copy_folder(source, name, narrowed);
+            }
+            SelectMessage::CopyAllPicked {
+                source,
+                name,
+                narrowed,
+                folder,
+            } => {
+                self.view_state.picker_open = false;
+                if let Some(folder) = folder {
+                    return self.copy_all(source, name, narrowed, folder);
+                }
+            }
+            SelectMessage::CopyAllStarted { source, result } => {
+                self.copy_all_started(source, result);
+            }
+            SelectMessage::CopyAllEnded { job, result } => self.copy_all_ended(&job, result),
+            SelectMessage::DismissCopied => self.select.state.copied = None,
             SelectMessage::DismissCard => self.select.state.card_notice = None,
             SelectMessage::PickToastExpired(number) => {
                 let state = &mut self.select.state;
@@ -1013,8 +1048,14 @@ impl Editor {
         match &source {
             ReadSource::Folder(path) => self.select.state.folder = Some(path.clone()),
             // Browsing the card or device its notice offers answers the notice.
-            ReadSource::Card { .. } | ReadSource::Device { .. } => {
-                if self.select.state.card_notice.as_ref() == source.volume() {
+            ReadSource::Card { volume_id, .. } => {
+                if matches!(&self.select.state.card_notice, Some(Connected::Card(held)) if held == volume_id)
+                {
+                    self.select.state.card_notice = None;
+                }
+            }
+            ReadSource::Device { device_id, .. } => {
+                if self.select.state.card_notice == Some(Connected::Device(*device_id)) {
                     self.select.state.card_notice = None;
                 }
             }
@@ -1054,8 +1095,7 @@ impl Editor {
         )
     }
 
-    /// Ask `card.list`, `volume.list` and `index.folders` again, and `device.list` while
-    /// connected devices are on.
+    /// Ask `card.list`, `volume.list` and `index.folders` again.
     pub(crate) fn read_disks(&mut self) -> Task<Message> {
         self.select.disks.offer(());
         self.start_disks()
@@ -1065,42 +1105,11 @@ impl Editor {
         if self.select.disks.start().is_none() {
             return Task::none();
         }
-        let devices = self.devices_on();
-        self.select.devices_asked = devices;
-        let (owner, client) = (self.owner.clone(), self.client);
+        let (owner, client, devices) = (self.owner.clone(), self.client, self.select.devices);
         owner_task(
             move || disks_now(&owner, client, devices),
             |result| Message::Select(SelectMessage::Disks(result)),
         )
-    }
-
-    /// The `sources.devices` flag is on, as the flags were last read: the desktop asks for the
-    /// connected devices only then.
-    pub(crate) fn devices_on(&self) -> bool {
-        crate::state::settings::toggle_on(
-            self.settings.flags.as_ref(),
-            luxforge_core::flags::SOURCES_DEVICES,
-        )
-    }
-
-    /// The connected devices changed, as the owner's event says (`device-watch`), or the flags
-    /// were read again: while Select is shown, the sources are read again when devices are on or
-    /// the last read asked for them, so a device connected, unlocked or taken away, and the flag
-    /// turned on or off, reach the section. Nothing is read while the flag stays off.
-    pub(crate) fn select_devices_changed(&mut self) -> Task<Message> {
-        if !self.select_shown() || !(self.devices_on() || self.select.devices_asked) {
-            return Task::none();
-        }
-        self.read_disks()
-    }
-
-    /// The flags were read: the sources are read again when what they say of connected devices is
-    /// not what the last read of the sources went by.
-    pub(crate) fn select_follow_flags(&mut self) -> Task<Message> {
-        if !self.select_shown() || self.devices_on() == self.select.devices_asked {
-            return Task::none();
-        }
-        self.read_disks()
     }
 
     /// Ask `catalog.info` again for the Catalog sources' counts, and the catalog's folders and
@@ -1152,6 +1161,20 @@ impl Editor {
         }
     }
 
+    /// The device being read for this desktop, when it was being listed as last heard: its listing
+    /// or its headers can take minutes, and the view fills meanwhile.
+    fn growing_source(&self) -> Option<ViewSource> {
+        let reading = self.select.reading.as_ref()?;
+        let ReadSource::Device { device_id, .. } = reading.source else {
+            return None;
+        };
+        self.select
+            .state
+            .connected_device(device_id)
+            .is_some_and(|device| device.state == ConnectedState::Listing)
+            .then_some(ViewSource::Device { device_id })
+    }
+
     /// The reading source's job answered: still running, it says how far it has got; ended, the
     /// card or folder is viewed; failed or cancelled, the status bar says so and nothing is viewed.
     fn reading_answered(&mut self, result: Result<Value, String>) -> Task<Message> {
@@ -1177,13 +1200,22 @@ impl Editor {
             Some("ready") => {
                 self.select.reading = None;
                 self.select.stale_while_reading = false;
-                // The folder as the index listed it — its canonical path, which a symbolic link
-                // in the chosen one resolves to — is the one its files are indexed under.
-                let listed = record["result"]["roots"][0].as_str().map(PathBuf::from);
-                let source = reading.source.view(listed);
-                if let ViewSource::Folder { path, .. } = &source {
-                    self.select.state.folder = Some(path.clone());
-                }
+                let source = match reading.source {
+                    // The folder as the index listed it — its canonical path, which a symbolic
+                    // link in the chosen one resolves to — is the one its files are indexed under.
+                    ReadSource::Folder(chosen) => {
+                        let path = record["result"]["roots"][0]
+                            .as_str()
+                            .map_or(chosen, PathBuf::from);
+                        self.select.state.folder = Some(path.clone());
+                        ViewSource::Folder {
+                            path,
+                            subfolders: true,
+                        }
+                    }
+                    ReadSource::Card { volume_id, .. } => ViewSource::Card { volume_id },
+                    ReadSource::Device { device_id, .. } => ViewSource::Device { device_id },
+                };
                 // A listed card or device now says how many files it holds.
                 let disks = if matches!(source, ViewSource::Card { .. } | ViewSource::Device { .. })
                 {
@@ -1883,6 +1915,18 @@ impl Editor {
         self.read_disks()
     }
 
+    /// The event sync read an event of the index lane's own (`index-watch`): a camera or phone
+    /// connected, locked, unlocked or gone, or a volume mounted or taken out. While the desktop
+    /// asks for devices and Select is shown, the cards and devices are read again, so a device's
+    /// row comes and goes and a locked phone says so; nothing polls, and with the flag off this
+    /// reads nothing it did not before.
+    pub(crate) fn select_index_watched(&mut self) -> Task<Message> {
+        if !self.select.devices || !self.select_shown() {
+            return Task::none();
+        }
+        self.read_disks()
+    }
+
     /// A right-click on a grid cell. The cell is selected alone unless it is selected already; over
     /// the catalog the photographs' menu opens at the pointer, and over files the merge menu does
     /// for a selection of frames or a merge's result.
@@ -2213,6 +2257,8 @@ impl Editor {
                 })),
                 "moment": item.moment,
                 "metadata": item.metadata.iter().map(|(label, _)| label).collect::<Vec<_>>(),
+                // Where the file is, as the Folder row says it: a camera's by its name and folder.
+                "folder": item.metadata.iter().find(|(label, _)| label == "Folder").map(|(_, value)| value),
                 "stack": item.stack.as_ref().map(|band| json!({
                     "merge_id": band.merge_id,
                     "title": band.title,
@@ -2243,14 +2289,10 @@ impl Editor {
                 "open": row.disclosure.as_ref().map(|(open, _)| open),
                 "selected": row.selected,
                 "secondary": row.secondary,
-                "dimmed": row.dimmed,
-                "pressable": row.press.is_some(),
-                "note": row.note,
             })
         };
         let panel = &model.sources;
         let sources = json!({
-            "devices": panel.devices.iter().map(row).collect::<Vec<_>>(),
             "cards": panel.cards.iter().map(row).collect::<Vec<_>>(),
             "on_disk": panel.on_disk.iter().map(row).collect::<Vec<_>>(),
             "indexed": panel.indexed.iter().map(row).collect::<Vec<_>>(),
@@ -2327,7 +2369,6 @@ impl Editor {
             "revision": summary.map(|summary| summary.revision),
             "count": summary.map(|summary| summary.count),
             "picked": summary.map(|summary| summary.picked),
-            "unavailable": summary.map(|summary| summary.unavailable),
             "groups": summary.map(|summary| json!({
                 "days": summary.groups.days.len(),
                 "cameras": summary.groups.cameras.len(),
@@ -2362,6 +2403,16 @@ impl Editor {
                 "name": model.title.name,
                 "summary": model.title.summary,
                 "picks": model.title.picks,
+                "copy_all": model.title.copy_all.as_ref().map(|copy| match copy {
+                    CopyAllModel::Offer { source, narrowed, .. } => json!({
+                        "offer": match source {
+                            Connected::Device(id) => json!(id),
+                            Connected::Card(id) => json!(id),
+                        },
+                        "targets": narrowed.as_ref().map(|narrowed| &narrowed.targets),
+                    }),
+                    CopyAllModel::Running { label, job, .. } => json!({"running": label, "job": job}),
+                }),
             },
             "status_line": model.status.line,
             "note": model.note,
@@ -2378,7 +2429,18 @@ impl Editor {
             "card_notice": model.card_notice.as_ref().map(|notice| json!({
                 "title": notice.title,
                 "body": notice.body,
+                "browse": notice.browse.is_some(),
             })),
+            "copied": model.copied.as_ref().map(|notice| json!({
+                "title": notice.title,
+                "body": notice.body,
+                "error": notice.error,
+            })),
+            // Whether the desktop asks for devices, and `device.list` as it last answered.
+            "devices": json!({
+                "asked": self.select.devices,
+                "listed": self.select.state.devices,
+            }),
             "pick_toast": model.pick_toast.as_ref().map(|toast| json!({
                 "title": toast.title,
                 "body": toast.body,

@@ -136,7 +136,7 @@ pub(crate) struct TestFile {
 
 impl TestFile {
     pub fn path(&self) -> &str {
-        self.record.path.disk().unwrap().to_str().unwrap()
+        self.record.path.disk().and_then(Path::to_str).unwrap()
     }
 }
 
@@ -1008,14 +1008,17 @@ pub(crate) fn fixture(name: &str) -> Fixture {
         .into_iter()
         .zip(ids)
         .map(|((record, picked), id)| {
-            let path = record.path.text().into_owned();
+            let path = record.path.to_stored();
             let developed_as = photos
                 .iter()
                 .find(|photo| {
                     photo.seed.removed_ms.is_none() && photo.seed.locator.to_str() == Some(&path)
                 })
                 .map(|photo| photo.seed.id.clone());
-            let offline = record.folder.disk().unwrap().starts_with(ARCHIVE);
+            let offline = record
+                .folder
+                .disk()
+                .is_some_and(|folder| folder.starts_with(ARCHIVE));
             TestFile {
                 id,
                 record,
@@ -1123,7 +1126,7 @@ impl Fixture {
                     .and_then(|position| crate::organize::Gazetteer.nearest(position));
                 Item {
                     item: ViewItem::File(file.id),
-                    folder: file.record.folder.text().into_owned(),
+                    folder: file.record.folder.to_stored(),
                     name: file.record.name.clone(),
                     path: file.path().into(),
                     header,
@@ -1259,7 +1262,6 @@ impl Fixture {
                         || (*subfolders && Path::new(&item.folder).starts_with(path))
                 })
                 .collect(),
-            ViewSource::Device { .. } => Vec::new(),
             ViewSource::Card { volume_id } => {
                 let cards: Vec<&IndexRoot> = self
                     .roots
@@ -1275,6 +1277,9 @@ impl Fixture {
                     })
                     .collect()
             }
+            // The model holds files on disk alone; `device_source` tests a device's view against
+            // the same files' view from disk.
+            ViewSource::Device { .. } => Vec::new(),
             ViewSource::AllPhotographs => photos(&|photo| live(&photo)),
             ViewSource::RecentlyDeveloped { days } => {
                 let since = self.now_ms - i64::from(*days) * 86_400_000;

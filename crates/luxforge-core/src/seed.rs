@@ -528,7 +528,7 @@ mod tests {
             .unwrap();
         let file = FileRecord {
             path: assets[1].locator.clone().into(),
-            folder: assets[1].locator.parent().unwrap().into(),
+            folder: assets[1].locator.parent().unwrap().to_path_buf().into(),
             name: "L1000002.DNG".into(),
             volume_id: volume().id,
             signature: FileSignature {

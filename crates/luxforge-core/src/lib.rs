@@ -17,7 +17,7 @@ pub mod catalog_types;
 /// linear algebra and the Planckian locus, shared by every renderer and colour module.
 pub mod colour;
 mod cpu_proxy;
-mod device_reads;
+pub mod device_source;
 mod draft;
 mod editor;
 mod error;
@@ -25,6 +25,7 @@ mod error;
 mod export;
 mod file_metadata;
 pub mod flags;
+mod folder_sync;
 /// The index of the files Luxforge browses, beside the catalog.
 mod index;
 pub mod inference;

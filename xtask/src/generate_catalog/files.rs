@@ -133,7 +133,7 @@ pub fn write(
             }
             batch.push(FileRecord {
                 path: file.path.clone().into(),
-                folder: file.folder().into(),
+                folder: file.folder().to_path_buf().into(),
                 name: file.name(),
                 volume_id: file.disk.id(),
                 signature: file.signature,

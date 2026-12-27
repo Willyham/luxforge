@@ -27,7 +27,7 @@ use crate::{
     AssetId, AssetRecord, EditorService, Error,
     catalog_types::{
         AssetSourceValue, AvailabilityRow, CaptureTime, CatalogFolderId, DevelopOutcome,
-        DevelopedPick, FileAvailability, FileLocation, ItemFailure, LibraryItem, LocalDay,
+        DevelopedPick, FileAvailability, FilePlace, ItemFailure, LibraryItem, LocalDay,
     },
     editor::{
         NewAsset, NewPhotograph, ReadOriginal, insert_photograph, source_signature, upsert_volume,
@@ -452,10 +452,11 @@ fn label(decided: &[Decided]) -> String {
     match decided {
         [one] => format!(
             "Developed {}",
-            one.developed
+            one.developed.pick.file_name().unwrap_or_else(|| one
+                .developed
                 .pick
-                .file_name()
-                .map_or_else(|| one.developed.pick.to_string(), |name| name.into_owned())
+                .display()
+                .to_string())
         ),
         many => format!("Developed {}", many.len()),
     }
@@ -464,7 +465,7 @@ fn label(decided: &[Decided]) -> String {
 /// A developed file the owner refused to commit, with why.
 #[derive(Debug)]
 pub(crate) struct Refused {
-    pub pick: FileLocation,
+    pub pick: FilePlace,
     pub asset: Option<AssetId>,
     pub error: Error,
 }
@@ -477,9 +478,9 @@ impl Refused {
 }
 
 /// A pick a Develop did not bring in, as its report lists it.
-pub(crate) fn failure(path: &FileLocation, asset: Option<&AssetId>, error: &Error) -> ItemFailure {
+pub(crate) fn failure(pick: &FilePlace, asset: Option<&AssetId>, error: &Error) -> ItemFailure {
     ItemFailure {
-        path: path.clone(),
+        path: pick.clone(),
         asset_id: asset.cloned(),
         code: error.kind.code().to_owned(),
         message: error.detail.clone(),

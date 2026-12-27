@@ -474,7 +474,10 @@ fn inputs(
         return Err(input_count(kind, count));
     }
     let items: Vec<Item> = match targets {
-        Targets::Paths { paths } => paths.iter().cloned().map(Item::Path).collect(),
+        Targets::Paths { paths } => paths
+            .iter()
+            .map(|place| place.clone().into_disk("merging").map(Item::Path))
+            .collect::<Result<_, _>>()?,
         Targets::Files { file_ids } => file_ids.iter().copied().map(Item::File).collect(),
         Targets::Assets { asset_ids } => asset_ids.iter().cloned().map(Item::Asset).collect(),
         Targets::Selection => owner
@@ -515,9 +518,7 @@ fn inputs(
             Item::File(id) => {
                 let record = crate::index::database::file(index, id)?
                     .ok_or_else(|| Error::validation(format!("unknown file {}", id.0)))?;
-                // A file on a connected device is merged from its copy on disk, never from the
-                // device: refused here, before anything is opened.
-                let path = record.path.on_disk()?.to_path_buf();
+                let path = record.path.into_disk("merging")?;
                 let photograph = photograph_at(catalog, &path)?;
                 (path, Some(id), photograph)
             }
@@ -875,10 +876,10 @@ struct Proposed {
 /// none): the folder choice a Develop of the inputs would make for its event, for its capture day.
 fn proposal(owner: &Owner, inputs: &[Named], reference: Option<usize>) -> Result<Proposed, Error> {
     let catalog = &owner.service.connection;
-    let files: Vec<crate::library::targets::NamedFile> = inputs
+    let files: Vec<crate::library::targets::NamedPlace> = inputs
         .iter()
-        .map(|input| crate::library::targets::NamedFile {
-            path: crate::catalog_types::FileLocation::Disk(input.path.clone()),
+        .map(|input| crate::library::targets::NamedPlace {
+            place: input.path.clone().into(),
             file_id: input.file_id,
             signature: input.signature,
             volume_id: input.volume_id.clone(),
@@ -886,8 +887,8 @@ fn proposal(owner: &Owner, inputs: &[Named], reference: Option<usize>) -> Result
         .collect();
     let mut volumes = HashMap::new();
     let index = owner.service.index()?;
-    // A merge's inputs are on disk, so no device is asked after.
-    let plan = develop::plan(catalog, index.connection(), files, &mut volumes, &[])?;
+    // A merge's inputs are files on disk: no device is consulted.
+    let plan = develop::plan(catalog, index.connection(), files, &|_| false, &mut volumes)?;
     drop(index);
     let at = reference
         .filter(|&at| at < inputs.len())
@@ -896,7 +897,7 @@ fn proposal(owner: &Owner, inputs: &[Named], reference: Option<usize>) -> Result
     let event = plan
         .files
         .iter()
-        .find(|file| file.path == reference.path)
+        .find(|file| file.place.disk() == Some(reference.path.as_path()))
         .map_or(0, |file| file.event);
     let event = plan
         .events

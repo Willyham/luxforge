@@ -196,8 +196,8 @@ fn record(folder: &Path, path: &Path, at: usize) -> FileRecord {
         ..HeaderMetadata::default()
     };
     FileRecord {
-        path: path.into(),
-        folder: folder.into(),
+        path: path.to_path_buf().into(),
+        folder: folder.to_path_buf().into(),
         name: path.file_name().unwrap().to_string_lossy().into_owned(),
         volume_id: volume(),
         signature: FileSignature::of(&fs::metadata(path).unwrap()),

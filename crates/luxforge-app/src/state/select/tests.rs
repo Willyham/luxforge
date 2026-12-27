@@ -1832,16 +1832,19 @@ fn a_card_connected_while_select_runs_is_offered_by_its_notice() {
     state.take_cards(Cards {
         cards: vec![before.clone(), new.clone()],
     });
-    assert_eq!(state.card_notice, Some(new.volume.id.clone()));
+    assert_eq!(
+        state.card_notice,
+        Some(Connected::Card(new.volume.id.clone()))
+    );
     let notice = card_notice(&state).unwrap();
     assert_eq!(notice.title, "NIKON Z 8 card connected");
     assert_eq!(notice.body, "Not read yet. Nothing is copied or changed.");
     assert_eq!(
         notice.browse,
-        ReadSource::Card {
+        Some(ReadSource::Card {
             volume_id: new.volume.id.clone(),
             name: "UNTITLED CARD".into()
-        }
+        })
     );
     let listed = card("UNTITLED CARD", Some(612), Some(3));
     state.take_cards(Cards {
@@ -1856,6 +1859,86 @@ fn a_card_connected_while_select_runs_is_offered_by_its_notice() {
         cards: vec![before],
     });
     assert_eq!(state.card_notice, None);
+}
+
+/// A card shown is offered to be copied as a device is, by its volume's name, and `card.sync` is
+/// what the button sends: everything; what the filter shows; or the selection, which wins. The
+/// notice of a card just connected offers everything, and a card taken out offers nothing.
+#[test]
+fn card_copy_offers_everything_the_filter_or_the_selection() {
+    use crate::state::{
+        long_work::LongWorkState,
+        select_copy_all::{CopyAllModel, copy_request, derive, offer_label},
+    };
+    let mut state = SelectState {
+        shown: Shown::Select,
+        ..SelectState::default()
+    };
+    state.take_cards(Cards::default());
+    let untitled = card("UNTITLED CARD", Some(612), None);
+    state.take_cards(Cards {
+        cards: vec![untitled.clone()],
+    });
+    let volume = untitled.volume.id.clone();
+    let read = ReadSource::Card {
+        volume_id: volume.clone(),
+        name: "UNTITLED CARD".into(),
+    };
+    assert_eq!(card_notice(&state).unwrap().copy_all, Some(read));
+
+    // The button's label and the request it sends, over this filter and selection.
+    let offered = |state: &mut SelectState, kinds: Vec<SourceTag>, selected: u32| {
+        let mut query = ViewQuery::of(ViewSource::Card {
+            volume_id: volume.clone(),
+        });
+        query.filter.kinds = kinds;
+        state.query = Some(query.clone());
+        state.summary = Some(ViewSummary {
+            query,
+            ..summary(306, GroupLayout::default())
+        });
+        let selection = SelectionModel {
+            count: selected,
+            ..SelectionModel::default()
+        };
+        match derive(state, &selection, &LongWorkState::default()) {
+            Some(CopyAllModel::Offer {
+                source,
+                name,
+                narrowed,
+            }) => {
+                assert_eq!(name, "UNTITLED CARD");
+                let targets = narrowed.as_ref().map(|narrowed| &narrowed.targets);
+                let (method, params) = copy_request(&source, Path::new("/Backup"), targets);
+                assert_eq!(method, "card.sync");
+                Some((offer_label(narrowed.as_ref()), params))
+            }
+            _ => None,
+        }
+    };
+    assert_eq!(
+        offered(&mut state, Vec::new(), 0),
+        Some((
+            "Copy all to folder\u{2026}".into(),
+            json!({"volume_id": volume, "folder": "/Backup"})
+        ))
+    );
+    assert_eq!(
+        offered(&mut state, vec![SourceTag::Raw], 0),
+        Some((
+            "Copy 306 selected to folder\u{2026}".into(),
+            json!({"volume_id": volume, "folder": "/Backup", "targets": {"kind": "view"}})
+        ))
+    );
+    assert_eq!(
+        offered(&mut state, vec![SourceTag::Raw], 2),
+        Some((
+            "Copy 2 selected to folder\u{2026}".into(),
+            json!({"volume_id": volume, "folder": "/Backup", "targets": {"kind": "selection"}})
+        ))
+    );
+    state.take_cards(Cards::default());
+    assert_eq!(offered(&mut state, Vec::new(), 0), None);
 }
 
 /// A photograph sent back says its file is picked again, not that Cmd+Z takes it back; a refusal
@@ -1949,4 +2032,354 @@ fn a_pick_of_a_merge_result_picks_nothing_and_says_it_is_in_the_catalog() {
         catalog_toast(Some(MergeKind::Panorama), true, 1).title,
         "This panorama merge is already in the catalog"
     );
+}
+
+fn connected(
+    name: &str,
+    kind: ConnectedKind,
+    state: ConnectedState,
+    files: Option<u32>,
+) -> ConnectedDevice {
+    let id = DeviceKey::parse(&format!(
+        "{:0>32x}",
+        name.len() as u64 * 7919 + name.as_bytes()[0] as u64
+    ))
+    .unwrap();
+    ConnectedDevice {
+        device: luxforge_core::catalog_types::DeviceSummary {
+            id,
+            name: name.into(),
+            kind,
+        },
+        state,
+        part_reads: Some(true),
+        readable: matches!(state, ConnectedState::Ready | ConnectedState::Listing),
+        listing_complete: true,
+        files,
+        cameras: Vec::new(),
+        hidden: None,
+        link: None,
+    }
+}
+
+fn device_list(devices: Vec<ConnectedDevice>) -> Option<DeviceList> {
+    Some(DeviceList {
+        supported: true,
+        devices,
+    })
+}
+
+/// Each device state's row in Cameras and cards: a ready camera by its name with its count and
+/// pressable; listing says so; a locked phone and a locked camera say what stands in the way and
+/// cannot be pressed; an unavailable device is dimmed; a device without part reads says it reads
+/// whole files. A phone is drawn with the card's icon.
+#[test]
+fn connected_camera_rows_say_each_state() {
+    let mut state = SelectState {
+        shown: Shown::Select,
+        ..SelectState::default()
+    };
+    let ready = connected(
+        "X100VI",
+        ConnectedKind::Camera,
+        ConnectedState::Ready,
+        Some(1240),
+    );
+    let listing = connected("Z6", ConnectedKind::Camera, ConnectedState::Listing, None);
+    let phone = connected("iPhone", ConnectedKind::Phone, ConnectedState::Locked, None);
+    let camera = connected("EOS R", ConnectedKind::Camera, ConnectedState::Locked, None);
+    let gone = connected(
+        "GR III",
+        ConnectedKind::Camera,
+        ConnectedState::Unavailable,
+        Some(3),
+    );
+    let mut whole = connected(
+        "A7 IV",
+        ConnectedKind::Camera,
+        ConnectedState::Ready,
+        Some(2),
+    );
+    whole.part_reads = Some(false);
+    state.take_devices(device_list(vec![
+        ready.clone(),
+        listing,
+        phone,
+        camera,
+        gone,
+        whole,
+    ]));
+    let rows = sources(&state).cards;
+    let by = |name: &str| rows.iter().find(|row| row.name == name).unwrap().clone();
+    let row = by("X100VI");
+    assert_eq!(
+        (
+            row.icon,
+            row.count.clone(),
+            row.secondary.clone(),
+            row.dimmed
+        ),
+        (
+            SourceIcon::Camera,
+            Count::Total("1,240".into()),
+            None,
+            false
+        )
+    );
+    assert_eq!(
+        row.press,
+        Some(SourcePress::Read(ReadSource::Device {
+            device_id: ready.device.id,
+            name: "X100VI".into()
+        }))
+    );
+    assert_eq!(by("Z6").secondary.as_deref(), Some("listing\u{2026}"));
+    assert!(
+        by("Z6").press.is_some(),
+        "a listing device is read as a card is"
+    );
+    let row = by("iPhone");
+    assert_eq!(row.icon, SourceIcon::Phone);
+    assert_eq!(
+        (row.secondary.as_deref(), row.press.clone()),
+        (Some("Unlock iPhone and trust this Mac"), None)
+    );
+    let row = by("EOS R");
+    assert_eq!(
+        (row.secondary.as_deref(), row.press.clone()),
+        (Some("EOS R is locked"), None)
+    );
+    assert!(by("GR III").dimmed);
+    assert_eq!(by("GR III").press, None);
+    assert_eq!(
+        by("A7 IV").secondary.as_deref(),
+        Some("reading whole files")
+    );
+    // No device answer: no rows.
+    state.take_devices(None);
+    assert!(sources(&state).cards.is_empty());
+}
+
+/// A camera held to USB 2 by its cable says so in its notice, and in the status bar and the
+/// copy's tooltip while it is copied; one linked at full speed says nothing.
+#[test]
+fn connected_camera_on_a_slow_cable_says_so() {
+    use crate::state::select_copy_all::{CopyAll, CopyAllModel, derive};
+    use luxforge_core::catalog_types::ConnectedLink;
+    let sentence = "X100VI is connected at USB 2 speed. A USB 3 cable plugged directly into this \
+                    Mac may copy several times faster.";
+    let mut state = SelectState {
+        shown: Shown::Select,
+        ..SelectState::default()
+    };
+    state.take_devices(device_list(Vec::new()));
+    let mut device = connected(
+        "X100VI",
+        ConnectedKind::Camera,
+        ConnectedState::Ready,
+        Some(12),
+    );
+    let id = device.device.id;
+    device.link = Some(ConnectedLink {
+        mbit_per_s: 480,
+        slow: true,
+    });
+    state.take_devices(device_list(vec![device.clone()]));
+    assert_eq!(
+        card_notice(&state).unwrap().body,
+        format!("12 photographs. Nothing is copied or changed. {sentence}")
+    );
+    let line = |state: &SelectState| status_line(state, &SelectionModel::default());
+    assert!(!line(&state).contains("USB"), "only while copying");
+    state.copying.insert(
+        Connected::Device(id),
+        CopyAll {
+            name: "X100VI".into(),
+            folder: "/Volumes/Backup".into(),
+            job: None,
+        },
+    );
+    let tooltip = |state: &SelectState| match derive(
+        state,
+        &SelectionModel::default(),
+        &Default::default(),
+    ) {
+        Some(CopyAllModel::Running { tooltip, .. }) => tooltip,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(line(&state), sentence);
+    assert_eq!(
+        tooltip(&state),
+        format!("X100VI to /Volumes/Backup. {sentence}")
+    );
+    device.link = Some(ConnectedLink {
+        mbit_per_s: 10_000,
+        slow: false,
+    });
+    state.take_devices(device_list(vec![device]));
+    assert!(!line(&state).contains("USB"));
+    assert_eq!(tooltip(&state), "X100VI to /Volumes/Backup");
+    assert!(!card_notice(&state).unwrap().body.contains("USB"));
+}
+
+/// A camera whose card is still being read says how many photographs it has so far, on its row, in
+/// its notice and in its view, and is browsed from the first of them; before that it is not
+/// pressable and says it is finding them, though everything on it can be copied already.
+#[test]
+fn connected_camera_still_being_read_shows_its_growing_count() {
+    let mut state = SelectState {
+        shown: Shown::Select,
+        ..SelectState::default()
+    };
+    state.take_devices(device_list(Vec::new()));
+    let mut device = connected(
+        "X100VI",
+        ConnectedKind::Camera,
+        ConnectedState::Listing,
+        None,
+    );
+    device.listing_complete = false;
+    device.readable = false;
+    let id = device.device.id;
+    state.take_devices(device_list(vec![device.clone()]));
+    let row = sources(&state).cards[0].clone();
+    assert_eq!(
+        (row.secondary.as_deref(), row.press),
+        (Some("finding photographs\u{2026}"), None)
+    );
+    let notice = card_notice(&state).unwrap();
+    assert_eq!(
+        notice.body,
+        "Finding photographs\u{2026} Nothing is copied or changed."
+    );
+    assert_eq!(notice.browse, None);
+    assert!(notice.copy_all.is_some());
+
+    device.readable = true;
+    device.files = Some(1420);
+    state.take_devices(device_list(vec![device]));
+    let row = sources(&state).cards[0].clone();
+    assert_eq!(
+        row.secondary.as_deref(),
+        Some("1,420 photographs so far\u{2026}")
+    );
+    assert_eq!(row.count, Count::None, "the count is said once");
+    assert!(row.press.is_some());
+    let notice = card_notice(&state).unwrap();
+    assert_eq!(
+        notice.body,
+        "1,420 photographs so far\u{2026} Nothing is copied or changed."
+    );
+    assert!(notice.browse.is_some());
+    let query = ViewQuery::of(ViewSource::Device { device_id: id });
+    state.query = Some(query.clone());
+    state.summary = Some(ViewSummary {
+        query,
+        ..summary(0, GroupLayout::default())
+    });
+    assert!(
+        title(&state)
+            .summary
+            .contains("more are being found\u{2026}")
+    );
+    assert_eq!(
+        note(&state).as_deref(),
+        Some("Photographs appear here as they are found")
+    );
+}
+
+/// A device in a later answer than the first was connected while Luxforge ran and gets the
+/// notice, counted once listed; it leaves with the device.
+#[test]
+fn connected_camera_notice_offers_a_device_connected_later() {
+    let mut state = SelectState {
+        shown: Shown::Select,
+        ..SelectState::default()
+    };
+    state.take_devices(device_list(Vec::new()));
+    assert_eq!(card_notice(&state), None);
+    let listing = connected(
+        "X100VI",
+        ConnectedKind::Camera,
+        ConnectedState::Listing,
+        None,
+    );
+    state.take_devices(device_list(vec![listing.clone()]));
+    assert_eq!(
+        state.card_notice,
+        Some(Connected::Device(listing.device.id))
+    );
+    let notice = card_notice(&state).unwrap();
+    assert_eq!(notice.title, "X100VI connected");
+    assert_eq!(notice.body, "Not read yet. Nothing is copied or changed.");
+    let ready = ConnectedDevice {
+        state: ConnectedState::Ready,
+        files: Some(1240),
+        ..listing.clone()
+    };
+    state.take_devices(device_list(vec![ready]));
+    let notice = card_notice(&state).unwrap();
+    assert_eq!(
+        notice.body,
+        "1,240 photographs. Nothing is copied or changed."
+    );
+    assert_eq!(
+        notice.browse,
+        Some(ReadSource::Device {
+            device_id: listing.device.id,
+            name: "X100VI".into()
+        })
+    );
+    state.take_devices(device_list(Vec::new()));
+    assert_eq!(state.card_notice, None, "the notice leaves with the device");
+}
+
+/// A device's view is titled by its name with how many items it does not show and, without part
+/// reads, that it reads whole files; disconnected, the status line says so and the title keeps its
+/// name; Info places a file by the device's name and folder.
+#[test]
+fn connected_camera_view_title_status_and_info_place() {
+    let mut state = SelectState {
+        shown: Shown::Select,
+        ..SelectState::default()
+    };
+    let mut device = connected(
+        "X100VI",
+        ConnectedKind::Camera,
+        ConnectedState::Ready,
+        Some(4),
+    );
+    device.hidden = Some(luxforge_core::catalog_types::HiddenItems { count: 1240 });
+    device.part_reads = Some(false);
+    let id = device.device.id;
+    state.take_devices(device_list(vec![device]));
+    let query = ViewQuery::of(ViewSource::Device { device_id: id });
+    state.query = Some(query.clone());
+    state.summary = Some(ViewSummary {
+        query,
+        ..summary(4, GroupLayout::default())
+    });
+    let shown = title(&state);
+    assert_eq!(shown.name, "X100VI");
+    assert!(
+        shown.summary.ends_with(
+            "reading whole files \u{b7} 1,240 other items not shown (video and formats \
+             Luxforge does not read)"
+        ),
+        "{}",
+        shown.summary
+    );
+    let selection = SelectionModel::default();
+    assert!(!status_line(&state, &selection).contains("disconnected"));
+    state.take_devices(device_list(Vec::new()));
+    assert!(
+        status_line(&state, &selection).starts_with("X100VI disconnected \u{b7} "),
+        "{}",
+        status_line(&state, &selection)
+    );
+    assert_eq!(title(&state).name, "X100VI");
+    let place = FilePlace::Device(
+        luxforge_core::catalog_types::DeviceLocator::new(id, "DCIM/100_FUJI").unwrap(),
+    );
+    assert_eq!(shown_place(&place, &state), "X100VI \u{203a} DCIM/100_FUJI");
 }

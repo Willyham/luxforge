@@ -12,16 +12,15 @@ use super::{
 use crate::{
     EditorService, Error,
     catalog_types::{
-        FileAvailability, FileLocation, FrameFacts, GroupLayout, Grouping, Moment, MomentProbe,
-        RowCopy, RowPair, RowStack, SortKey, Thresholds, ViewFilter, ViewItem, ViewQuery,
-        ViewSelection, ViewSort, ViewSource, ViewStamp,
+        FileAvailability, FrameFacts, GroupLayout, Grouping, Moment, MomentProbe, RowCopy, RowPair,
+        RowStack, SortKey, Thresholds, ViewFilter, ViewItem, ViewQuery, ViewSelection, ViewSort,
+        ViewSource, ViewStamp,
     },
     organize,
 };
 use std::{
     cmp::{Ordering, Reverse},
     collections::{HashMap, HashSet},
-    path::Path,
 };
 
 /// One client's evaluated view as the owner holds it: its items in order, 16 bytes each, its
@@ -285,13 +284,12 @@ fn collapse(
                 let folder = &candidates.names.folders[fact.folder.0 as usize];
                 Some(RowCopy {
                     file_id,
-                    path: FileLocation::stored(
-                        &Path::new(folder).join(&*fact.name).to_string_lossy(),
-                    ),
+                    path: crate::catalog_types::FilePlace::from_stored(folder.as_str())
+                        .join(&fact.name),
                 })
             })
             .collect();
-        rows.sort_unstable_by(|a, b| a.path.text().cmp(&b.path.text()));
+        rows.sort_unstable_by(|a, b| a.path.cmp(&b.path));
         copies.insert(facts[keep].item, rows);
     }
     let gone: HashSet<ViewItem> = copied.iter().copied().collect();

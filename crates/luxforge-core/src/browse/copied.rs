@@ -1,95 +1,65 @@
-//! Files on a camera or card whose copy is a photograph in the catalog
-//! (`docs/design/connected-cameras.md`, "In the catalog"). A Develop that copies a pick into the
-//! originals folder points its photograph at the copy, so the file on the card is no photograph's
-//! original; it is still shown as in the catalog when a photograph has its name (ignoring case),
-//! its length and its capture time. The catalog records nothing more for it, and nothing is read
-//! from the card or the copy. A copy that took a suffixed name beside another file is not matched.
+//! A card's or a connected device's files whose copy is a photograph
+//! (`docs/design/connected-cameras.md`, "In the catalog"): a Develop that copied a card's or a
+//! device's pick into the originals folder made the photograph of the copy, so no photograph names
+//! the card's or device's file. Such a file is "In the catalog" when a photograph not in Removed
+//! has its file name (ignoring case), its length and its capture instant (both undated, or the same
+//! instant), read from columns the catalog already has (`assets`' `file_name` and `byte_len`,
+//! `capture`'s `capture_ms`), without reading the card or the device.
 //!
-//! A file on a connected camera or phone is matched the same way, from its index row alone: the
-//! device is asked for nothing.
-//!
-//! Only files on a removable volume the catalog records, and files on a device, are looked up, in
-//! one indexed statement (`assets_by_file_name`), so a view of a folder on a fixed disk reads
-//! nothing here.
-use super::{json_list, within};
-use crate::{Error, catalog_types::DEVICE_SCHEME};
+//! Only files under a card or device root of the index are matched this way, and only when no
+//! photograph names the file itself; one indexed lookup a distinct name (`assets_by_file_name`),
+//! never a query a file.
+use super::json_list;
+use crate::Error;
 use rusqlite::Connection;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-/// What a card file and its copy's photograph share: the name in ASCII lower case, the length and
-/// the capture instant, none when the file records none.
-type Key = (String, u64, Option<i64>);
+/// A file as a copy of it is matched: its name lowercased, its length and its capture instant.
+pub(super) type CopyKey = (String, u64, Option<i64>);
 
-/// The removable volumes the catalog records, by mount point. A connected device's volume has no
-/// mount point and holds no path, so it is not among them: its files are known by their stored
-/// form instead.
-pub(super) struct Removable(Vec<String>);
-
-impl Removable {
-    /// One statement over the catalog's few volumes.
-    pub(super) fn read(catalog: &Connection) -> Result<Self, Error> {
-        let mounts = catalog
-            .prepare_cached(
-                "SELECT mount_point FROM volumes WHERE removable = 1 AND mount_point != ''",
-            )?
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        Ok(Self(mounts))
-    }
-
-    /// Whether the file the index stores as `path` is on one of them, or on a device.
-    pub(super) fn holds(&self, path: &str) -> bool {
-        path.starts_with(DEVICE_SCHEME) || self.0.iter().any(|mount| within(path, mount))
-    }
+/// The key of a file named `name` of `len` bytes captured at `capture_ms`.
+pub(super) fn key(name: &str, len: u64, capture_ms: Option<i64>) -> CopyKey {
+    (name.to_lowercase(), len, capture_ms)
 }
 
-/// The photographs that are copies of some files, by what they share.
-pub(super) struct Copies(HashMap<Key, String>);
+/// The folders of the index's card and device roots: the files under them are a card's or a
+/// connected device's.
+pub(super) fn card_roots(index: &Connection) -> Result<Vec<String>, Error> {
+    Ok(index
+        .prepare_cached("SELECT path FROM roots WHERE kind IN ('card', 'device')")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
+}
 
-impl Copies {
-    /// The photographs in the catalog, not removed, named as one of `files` is (`name`, length,
-    /// capture instant), each a candidate copy: one statement, whatever the count.
-    pub(super) fn of<'a>(
-        catalog: &Connection,
-        files: impl Iterator<Item = (&'a str, u64, Option<i64>)>,
-    ) -> Result<Self, Error> {
-        let wanted: HashMap<Key, ()> = files
-            .map(|(name, len, capture)| ((name.to_ascii_lowercase(), len, capture), ()))
-            .collect();
-        if wanted.is_empty() {
-            return Ok(Self(HashMap::new()));
-        }
-        let mut names: Vec<&str> = wanted.keys().map(|(name, ..)| name.as_str()).collect();
-        names.sort_unstable();
-        names.dedup();
-        let mut found = HashMap::new();
-        let mut statement = catalog.prepare_cached(
-            "SELECT a.file_name, a.byte_len, c.capture_ms, a.id FROM assets a
-             LEFT JOIN capture c ON c.asset_row = a.row_id
-             WHERE a.file_name COLLATE NOCASE IN (SELECT value FROM json_each(?1))
-                 AND a.removed_ms IS NULL
-             ORDER BY a.row_id",
-        )?;
-        let mut rows = statement.query([json_list(&names)?])?;
-        while let Some(row) = rows.next()? {
-            let name: String = row.get(0)?;
-            let key = (
-                name.to_ascii_lowercase(),
-                row.get::<_, i64>(1)?.max(0) as u64,
-                row.get(2)?,
-            );
-            if wanted.contains_key(&key) {
-                // The first photograph developed with these facts stands for the file.
-                found.entry(key).or_insert(row.get(3)?);
-            }
-        }
-        Ok(Self(found))
+/// The photograph not in Removed that each of `wanted` is a copy of, by its key: the first by
+/// catalog row when several match. One statement over the distinct names.
+pub(super) fn photographs(
+    catalog: &Connection,
+    wanted: &[CopyKey],
+) -> Result<HashMap<CopyKey, String>, Error> {
+    let mut found = HashMap::new();
+    if wanted.is_empty() {
+        return Ok(found);
     }
-
-    /// The photograph that is a copy of the file with these facts.
-    pub(super) fn photograph(&self, name: &str, len: u64, capture: Option<i64>) -> Option<&str> {
-        self.0
-            .get(&(name.to_ascii_lowercase(), len, capture))
-            .map(String::as_str)
+    let keys: HashSet<&CopyKey> = wanted.iter().collect();
+    let mut names: Vec<&str> = wanted.iter().map(|(name, ..)| name.as_str()).collect();
+    names.sort_unstable();
+    names.dedup();
+    let mut statement = catalog.prepare_cached(
+        "SELECT a.id, a.file_name, a.byte_len, c.capture_ms
+         FROM json_each(?1) AS wanted
+         JOIN assets AS a ON a.file_name = wanted.value COLLATE NOCASE
+         LEFT JOIN capture AS c ON c.asset_row = a.row_id
+         WHERE a.removed_ms IS NULL
+         ORDER BY a.row_id",
+    )?;
+    let mut rows = statement.query([json_list(&names)?])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        let candidate = key(&name, row.get::<_, i64>(2)?.max(0) as u64, row.get(3)?);
+        if keys.contains(&candidate) {
+            found.entry(candidate).or_insert(row.get(0)?);
+        }
     }
+    Ok(found)
 }

@@ -407,7 +407,7 @@ fn another_clients_flag_change_reaches_an_open_sheet_through_the_event_sync() {
         updates: false,
         sessions: false,
         module_layout: false,
-        devices: false,
+        index_watch: false,
         own: Vec::new(),
         moved: Default::default(),
     };

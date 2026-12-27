@@ -36,8 +36,6 @@ pub(crate) mod capabilities;
 #[cfg(test)]
 mod capabilities_tests;
 pub(crate) mod compare_after;
-#[cfg(test)]
-mod connected_camera_tests;
 pub(crate) mod controls;
 #[cfg(test)]
 mod controls_tests;
@@ -229,6 +227,7 @@ mod module_settings;
 mod module_settings_tests;
 pub(crate) mod select;
 pub(crate) mod select_catalog;
+pub(crate) mod select_copy_all;
 #[cfg(test)]
 mod select_folders_tests;
 pub(crate) mod select_introduction;
@@ -774,7 +773,6 @@ impl Editor {
             let queue = std::mem::take(&mut config.files);
             let mut evidence = Evidence::new(dir, queue, std::mem::take(&mut config.script));
             evidence.gpu_identity = config.gpu_identity.then(Default::default);
-            evidence.devices = config.evidence_devices.take();
             evidence
         });
         let visibility = visibility::WindowVisibility::new(config.hidden, evidence.is_some());
@@ -869,6 +867,16 @@ impl Editor {
             move_question: state::move_to_applications::MoveQuestion::new(asker),
             introduction: state::select_introduction::Introduction::new(config.introduces),
         };
+        // Select asks for cameras and phones only while the launch's `sources.devices` flag is on
+        // and something serves them: the platform's backend, or an evidence run's scripted port.
+        editor.select.devices = config
+            .launch_flags
+            .toggle(luxforge_core::flags::SOURCES_DEVICES)
+            && (luxforge_core::device_source::PLATFORM_SUPPORTED
+                || config.evidence_devices.is_some());
+        if let Some(evidence) = &mut editor.evidence {
+            evidence.devices = config.evidence_devices.clone();
+        }
         // The workers wake the event loop through one channel instead of a poll. The closure is
         // installed once and stays valid for the life of the process; the subscription that carries
         // its signals comes and goes with the queues' business.
@@ -901,6 +909,13 @@ impl Editor {
         // The Catalog row shows the catalog this launch opened, and a stored location whose folder
         // was missing says so here too.
         editor.preferences.catalog = config.launch_catalog.take().unwrap_or_default();
+        // The originals folder's default, as the launch gave the core its Pictures folder: none
+        // for an evidence run, which never copies into the person's Pictures folder.
+        editor.preferences.originals_default = match editor.evidence {
+            Some(_) => None,
+            None => luxforge_core::capabilities::host::user_pictures_dir()
+                .map(|pictures| pictures.join("Luxforge")),
+        };
         if let Some(note) = editor.preferences.catalog.missing_note() {
             editor.status.text = note;
         }

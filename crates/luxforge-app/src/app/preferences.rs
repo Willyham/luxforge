@@ -219,8 +219,9 @@ impl Editor {
     ) -> Task<Message> {
         if value == GeneralValue::ChooseFolder {
             return match row {
+                GeneralPreference::Catalog => self.choose_catalog_folder(),
                 GeneralPreference::OriginalsFolder => self.choose_originals_folder(),
-                _ => self.choose_catalog_folder(),
+                _ => Task::none(),
             };
         }
         let Some(change) = row.change(value) else {
@@ -273,8 +274,9 @@ impl Editor {
         }
     }
 
-    /// The originals folder row's Choose Folder…: the native folder dialog, starting in the folder
-    /// Develop copies to now. An evidence run never opens one: its step names the folder.
+    /// The originals folder row's Choose Folder…: the native folder dialog, opened off the update
+    /// loop as every file dialog is, starting in the folder copies go into now. An evidence run
+    /// never opens one: its step names the folder, as the dialog's answer would.
     fn choose_originals_folder(&mut self) -> Task<Message> {
         if self.view_state.picker_open || self.evidence.is_some() {
             return Task::none();
@@ -283,11 +285,21 @@ impl Editor {
         let start = self
             .preferences
             .applied()
-            .and_then(|preferences| preferences.originals_folder);
+            .and_then(|preferences| preferences.originals_folder)
+            .or_else(|| self.preferences.originals_default.clone());
         Task::perform(
             async move {
-                let mut dialog = rfd::AsyncFileDialog::new().set_title("Choose Originals Folder");
-                if let Some(start) = start.filter(|start| start.is_dir()) {
+                let mut dialog = rfd::AsyncFileDialog::new()
+                    .set_title("Copy Photographs from Cameras and Cards To");
+                // The folder need not exist yet: start in the nearest one that does, looked for
+                // here, off the update loop.
+                let start = start.and_then(|folder| {
+                    folder
+                        .ancestors()
+                        .find(|ancestor| ancestor.is_dir())
+                        .map(Path::to_path_buf)
+                });
+                if let Some(start) = start {
                     dialog = dialog.set_directory(start);
                 }
                 dialog
@@ -299,8 +311,8 @@ impl Editor {
         )
     }
 
-    /// The originals folder's dialog answered: a chosen folder is stored as `originals_folder`,
-    /// taking effect at the next Develop. Nothing is moved.
+    /// The originals folder dialog answered: a chosen folder is stored, taking effect at the next
+    /// Develop. Nothing moves.
     pub(crate) fn originals_folder_chosen(&mut self, folder: Option<PathBuf>) -> Task<Message> {
         self.view_state.picker_open = false;
         match folder {

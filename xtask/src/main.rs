@@ -411,6 +411,23 @@ fn main_result() -> Result {
             a.done()?;
             generate_catalog::run(&out, &options)?;
         }
+        "device-probe" => {
+            let out = absolute(&root, &a.path("--output")?);
+            let compare = a
+                .value("--compare")?
+                .map(|p| absolute(&root, Path::new(&p)));
+            let timeout = a
+                .value("--timeout")?
+                .map(|s| s.to_string_lossy().parse::<u64>())
+                .transpose()?
+                .map_or(
+                    device_probe::DEFAULT_TIMEOUT,
+                    std::time::Duration::from_secs,
+                );
+            let transfers = a.flag("--transfers");
+            a.done()?;
+            device_probe::run(&out, compare.as_deref(), timeout, transfers)?;
+        }
         "raw-camera-metadata" => {
             let index = absolute(&root, &a.path("--index")?);
             let ids: Vec<String> = a
@@ -441,19 +458,6 @@ fn main_result() -> Result {
             ensure(a.0.len() == 1, "Usage: module-check FILE [--json NEW_FILE]")?;
             let package = absolute(&root, Path::new(&a.0.remove(0)));
             module_check::run(&package, json.as_deref())?;
-        }
-        "device-probe" => {
-            let out = absolute(&root, &a.path("--output")?);
-            let report = a
-                .value("--compare")?
-                .map(|p| absolute(&root, Path::new(&p)));
-            let card = a.value("--card")?.map(|p| absolute(&root, Path::new(&p)));
-            a.done()?;
-            match (report, card) {
-                (None, None) => device_probe::run(&out)?,
-                (Some(report), Some(card)) => device_probe::run_compare(&report, &card, &out)?,
-                _ => return Err("--compare REPORT and --card DIR go together".into()),
-            }
         }
         "inspect-dng" => {
             let source = absolute(&root, &a.path("--source")?);

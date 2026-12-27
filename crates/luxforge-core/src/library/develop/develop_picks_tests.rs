@@ -240,8 +240,8 @@ pub(crate) fn record(path: &Path, volume: &VolumeId) -> FileRecord {
         .header
         .metadata();
     FileRecord {
-        path: path.into(),
-        folder: path.parent().unwrap().into(),
+        path: path.to_path_buf().into(),
+        folder: path.parent().unwrap().to_path_buf().into(),
         name: path.file_name().unwrap().to_string_lossy().into_owned(),
         volume_id: volume.clone(),
         signature: FileSignature::of(&path.metadata().unwrap()),

@@ -8,8 +8,6 @@
 //! - [`header`]: what a file's header says ([`HeaderMetadata`]), read by the index lane, stored by
 //!   the library and shown by views and the Select workspace.
 //! - [`disk`]: volumes, cards, indexed folders and the index's file and root records.
-//! - [`locator`]: where a listed file is, a path on disk or a locator on a connected device
-//!   ([`FileLocation`], [`DeviceLocator`]), and a device's volume.
 //! - [`organize`]: thresholds, events, moments and group layouts, and the record the organize
 //!   functions (`crate::organize`) read, with the bracket probe the preview lane plugs in.
 //! - [`browse`]: view queries, summaries, rows, facets and the selection.
@@ -17,6 +15,7 @@
 //!   availability and missing originals, batch reports.
 //! - [`merge`]: merges' provenance, their result-led stacks and their lifecycle state, and how a
 //!   view shows a stack.
+//! - [`place`]: where a file is, on disk or on a connected device ([`FilePlace`]).
 //! - [`previews`]: preview tiers, items, origins and answers.
 //! - [`jobs`]: the long-running catalog work, each kind named once.
 //! - `api`: every catalog method's parameters, answer, envelope and error codes, declared once
@@ -32,9 +31,9 @@ pub mod header;
 pub mod identity;
 pub mod jobs;
 pub mod library;
-pub mod locator;
 pub mod merge;
 pub mod organize;
+pub mod place;
 pub mod previews;
 
 pub use browse::*;
@@ -42,7 +41,7 @@ pub use disk::*;
 pub use header::*;
 pub use identity::*;
 pub use library::*;
-pub use locator::*;
 pub use merge::*;
 pub use organize::*;
+pub use place::*;
 pub use previews::*;

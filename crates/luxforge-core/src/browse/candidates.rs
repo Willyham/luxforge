@@ -8,7 +8,7 @@
 //! never one query per file.
 
 use super::{
-    EventCache,
+    EventCache, copied,
     filter::Filter,
     json_list, local_day, places,
     stacks::{self, Stacks},
@@ -19,7 +19,7 @@ use crate::{
     catalog_types::{
         AssetRowId, BodyIndex, CameraBody, CatalogFolderId, CollectionId, CollectionKind, Exposure,
         FileAvailability, FileId, FolderIndex, FrameFacts, FrameTables, GeoPosition, PlaceNames,
-        SortKey, Thresholds, ViewFilter, ViewItem, ViewQuery, ViewSource, VolumeId,
+        SortKey, Thresholds, ViewFilter, ViewItem, ViewQuery, ViewSource,
     },
 };
 use rusqlite::{OptionalExtension, Row, ToSql, types::ValueRef};
@@ -361,7 +361,7 @@ fn read_source(
             read_files(reader, &scopes)
         }
         ViewSource::Device { device_id } => {
-            let root = device_root(reader.service, device_id)?;
+            let root = device_root(reader.service, *device_id)?;
             read_files(
                 reader,
                 &[FileScope::Folder {
@@ -455,7 +455,7 @@ pub(super) fn source_files(
         }
         ViewSource::Folder { path, subfolders } => (vec![folder_text(path)?], *subfolders),
         ViewSource::Card { volume_id } => (card_roots(service, volume_id.as_str())?, true),
-        ViewSource::Device { device_id } => (vec![device_root(service, device_id)?], true),
+        ViewSource::Device { device_id } => (vec![device_root(service, *device_id)?], true),
         _ => {
             return Err(Error::validation(
                 "the source is over developed photographs, not files",
@@ -510,14 +510,25 @@ fn card_roots(service: &EditorService, volume: &str) -> Result<Vec<String>, Erro
     Ok(roots)
 }
 
-/// The root the index lists for the connected device `device`, connected now or not; refused when
-/// it has never been listed.
-fn device_root(service: &EditorService, device: &VolumeId) -> Result<String, Error> {
+/// The stored root of the connected device `key`, which the index must list: browsable from the
+/// index whether the device is connected or not.
+fn device_root(
+    service: &EditorService,
+    key: crate::catalog_types::DeviceKey,
+) -> Result<String, Error> {
+    let root = key.root().to_stored();
     let index = service.index()?;
-    crate::index::database::device_root(index.connection(), device)?.ok_or_else(|| {
-        Error::validation(format!("no connected device {device} has been listed"))
-    })?;
-    crate::index::database::device_root_text(device)
+    let listed: bool = index.connection().query_row(
+        "SELECT EXISTS(SELECT 1 FROM roots WHERE kind = 'device' AND path = ?1)",
+        [&root],
+        |row| row.get(0),
+    )?;
+    if !listed {
+        return Err(Error::validation(format!(
+            "the device {key} has not been listed"
+        )));
+    }
+    Ok(root)
 }
 
 /// A collection's kind and, for a smart collection, its stored query.
@@ -699,6 +710,13 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
         .iter()
         .map(|folder| offline.iter().any(|root| within(folder, root)))
         .collect();
+    // A card's folders, whose files may be in the catalog as their copies.
+    let cards = copied::card_roots(connection)?;
+    let folder_card: Vec<bool> = names
+        .folders
+        .iter()
+        .map(|folder| cards.iter().any(|root| within(folder, root)))
+        .collect();
     drop(index);
     // Picks and developed originals in the source's folders, one range query each per subtree.
     let mut picked = HashSet::new();
@@ -735,26 +753,27 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
         names,
         stacks: Stacks::default(),
     };
-    // A card's file whose copy is a photograph is in the catalog too.
-    let removable = super::copied::Removable::read(&service.connection)?;
-    let on_card: Vec<bool> = read
+    // A card's files no photograph names, matched to the photographs made of their copies.
+    let wanted: Vec<copied::CopyKey> = read
         .iter()
-        .map(|(_, _, path)| !developed.contains(&**path) && removable.holds(path))
+        .filter(|(fact, extra, path)| {
+            folder_card[fact.folder.0 as usize]
+                && extra.len.is_some()
+                && !developed.contains(&**path)
+        })
+        .map(|(fact, extra, _)| copied::key(&fact.name, extra.len.unwrap_or(0), fact.instant_ms))
         .collect();
-    let copies = super::copied::Copies::of(
-        &service.connection,
-        read.iter()
-            .zip(&on_card)
-            .filter(|(_, on_card)| **on_card)
-            .map(|((fact, extra, _), _)| (&*fact.name, extra.len.unwrap_or(0), fact.instant_ms)),
-    )?;
-    for ((fact, mut extra, path), on_card) in read.into_iter().zip(on_card) {
+    let copies = copied::photographs(&service.connection, &wanted)?;
+    drop(wanted);
+    for (fact, mut extra, path) in read {
         extra.picked = picked.contains(&*path);
         extra.in_catalog = developed.contains(&*path)
-            || (on_card
-                && copies
-                    .photograph(&fact.name, extra.len.unwrap_or(0), fact.instant_ms)
-                    .is_some());
+            || (folder_card[fact.folder.0 as usize]
+                && copies.contains_key(&copied::key(
+                    &fact.name,
+                    extra.len.unwrap_or(0),
+                    fact.instant_ms,
+                )));
         if folder_offline[fact.folder.0 as usize] {
             extra.availability = FileAvailability::Offline;
         }

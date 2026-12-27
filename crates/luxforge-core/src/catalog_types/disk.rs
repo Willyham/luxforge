@@ -4,7 +4,7 @@
 //! None of it is Luxforge's to keep except the list of indexed folders and the volumes that picks
 //! and photographs live on, which the catalog records (`volumes`, `indexed_folders`); the rest is
 //! the index's cache.
-use super::{FileLocation, FileSignature, HeaderMetadata, VolumeId};
+use super::{DeviceKey, FilePlace, FileSignature, HeaderMetadata, VolumeId};
 use crate::SourceTag;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -42,18 +42,74 @@ pub struct Card {
     pub events: Option<u32>,
 }
 
-/// A connected camera or phone, as `device.list` names it. `id` is its volume: the same each time
-/// the device is connected, and what `index.refresh` and `browse.view` take as `device_id`.
+/// What `card.list` answers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cards {
+    pub cards: Vec<Card>,
+}
+
+/// What `device.list` answers: whether this host can reach cameras and phones connected by cable,
+/// and those connected now, as the device port last reported them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceList {
+    pub supported: bool,
+    pub devices: Vec<ConnectedDevice>,
+}
+
+/// A camera or phone connected by cable, as `device.list` answers it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectedDevice {
-    pub id: VolumeId,
-    /// As the device names itself.
+    pub device: DeviceSummary,
+    pub state: ConnectedState,
+    /// Whether it answers reads of part of a file; `null` until its session is open.
+    pub part_reads: Option<bool>,
+    /// Whether its files can be browsed and read now: it has reported some, or that it holds none.
+    pub readable: bool,
+    /// Whether it has reported every file it holds. Until then `files` and `hidden` grow, and a
+    /// file not listed yet may still appear.
+    pub listing_complete: bool,
+    /// Supported files listed since it connected: all of them once `listing_complete`, else those
+    /// found so far.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<u32>,
+    /// The bodies' labels, once their headers have been read.
+    #[serde(default)]
+    pub cameras: Vec<String>,
+    /// Its items of kinds Luxforge does not list (videos, sidecars), once it has been listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<HiddenItems>,
+    /// The USB link it negotiated, where the platform says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link: Option<ConnectedLink>,
+}
+
+/// The USB link a connected device negotiated, read once a connection from the computer's own USB
+/// stack, never from the device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectedLink {
+    /// Megabits per second: 480 is USB 2, 5000 and more USB 3.
+    pub mbit_per_s: u32,
+    /// Whether another cable may make it faster: the device is linked at USB 2 speed, declares a
+    /// USB version that USB 3 devices declare there, and the computer has a USB 3 port for it. A
+    /// hint: nothing is refused for it.
+    pub slow: bool,
+}
+
+/// A connected device's identity: the id its places and its volume are named by, its own name and
+/// what the platform says it is.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceSummary {
+    pub id: DeviceKey,
     pub name: String,
     pub kind: ConnectedKind,
 }
 
-/// What kind of device a connected one is.
+/// What the platform says a connected device is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ConnectedKind {
@@ -61,66 +117,26 @@ pub enum ConnectedKind {
     Phone,
 }
 
-/// What a connected device is doing or can do now.
+/// Where a connected device stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
-pub enum DeviceState {
-    /// Connected and unlocked: its files can be listed and read.
+pub enum ConnectedState {
+    /// Listed; its files browse from the index.
     Ready,
-    /// An `index-refresh` job is listing it, or waits to.
+    /// Its session is opening, its files are still being reported, or it is being listed;
+    /// `readable` says whether it browses already.
     Listing,
-    /// Connected, but locked: nothing can be listed or read until the person unlocks it.
+    /// It refuses access until it is unlocked or trusts this computer.
     Locked,
-    /// Connected, but its last listing failed on the device.
+    /// It is connected but cannot be read: its session failed.
     Unavailable,
 }
 
-/// The items a device lists that the index does not: other kinds of file, and hidden ones.
+/// How many of a device's items are of kinds Luxforge does not list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HiddenItems {
     pub count: u32,
-}
-
-/// One connected device, as `device.list` answers it.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeviceEntry {
-    pub device: ConnectedDevice,
-    pub state: DeviceState,
-    /// Whether the device reads parts of files; true until a listing has found that it does not.
-    pub part_reads: bool,
-    /// Supported files listed, once the device has been listed.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub files: Option<u32>,
-    /// The bodies' labels, once their headers have been read.
-    #[serde(default)]
-    pub cameras: Vec<String>,
-    /// What the last listing left out, when it left anything out.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub hidden: Option<HiddenItems>,
-}
-
-/// The method the event is recorded under when the connected devices change — one connected,
-/// taken away, locked or unlocked — so a client following `events.since` reads `device.list`
-/// again whether or not the index changed or a listing started (a locked phone connected, a
-/// device never listed taken away). Its request id is empty.
-pub const DEVICES_EVENT: &str = "device-watch";
-
-/// What `device.list` answers. `supported` is false where the platform has no backend for
-/// connected devices, and while they are turned off.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct DeviceList {
-    pub supported: bool,
-    pub devices: Vec<DeviceEntry>,
-}
-
-/// What `card.list` answers.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Cards {
-    pub cards: Vec<Card>,
 }
 
 /// A volume as `volume.list` answers it: mounted now, or known to the catalog (a pick or a
@@ -250,30 +266,73 @@ pub struct IndexReport {
     /// are listed again or removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<PathBuf>,
-    /// The connected device listed, when the job lists one; `roots` then names no folder.
+    /// A connected device's listing: the items on it that are not of a kind the index lists
+    /// (HEIC, video and the like), which no row names. Omitted for a listing of a disk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub device: Option<VolumeId>,
+    pub hidden: Option<u32>,
+    /// A connected device's listing that left its headers pending, and why: the device answers no
+    /// part reads, so a header waits for its whole file to be fetched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub headers_pending: Option<String>,
+    /// `false` when a connected device was still reporting its files as the job ended: `files` and
+    /// `hidden` are those found so far, nothing was removed, and another job goes on. Omitted once
+    /// a listing is complete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listing_complete: Option<bool>,
+}
+
+/// A `device.sync` or `card.sync` job's result: what copying everything off a device or a card into
+/// `folder` came to. It names the device by `device_id` or the card by `volume_id`. Every
+/// file is counted once: copied, skipped, or not copied (`not_copied`: the conflicts, the failures
+/// and what `stopped` left).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncReport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<DeviceKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume_id: Option<VolumeId>,
+    pub folder: PathBuf,
+    /// The files the source's listing reported, but names starting with `.`; or, when the request
+    /// named targets, those.
+    pub files: u32,
+    pub copied: u32,
+    /// Files already at their place with the source file's length.
+    pub skipped: u32,
+    pub not_copied: u32,
+    /// Files whose place holds something else, left as it is, and the first of their paths on the
+    /// source.
+    pub conflict_count: u32,
+    pub conflicts: Vec<String>,
+    /// Files that could not be copied, and the first of them with why.
+    pub failed_count: u32,
+    pub failed: Vec<SyncFailure>,
+    /// The bytes copied.
+    pub bytes: u64,
+    /// Why the copy ended before every file was reached, when it did: the device or card was
+    /// disconnected, the device locked, or the folder's volume filled up or went away.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stopped: Option<String>,
+}
+
+/// One file a sync could not copy: its path on the device or card, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyncFailure {
+    pub path: String,
+    pub error: String,
 }
 
 /// What `index.refresh` lists again: one indexed folder, a card, any folder being browsed, every
-/// indexed folder, or a connected device.
+/// indexed folder, or a connected camera or phone.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum IndexSource {
-    IndexedFolder {
-        path: PathBuf,
-    },
-    Card {
-        volume_id: VolumeId,
-    },
-    Folder {
-        path: PathBuf,
-    },
+    IndexedFolder { path: PathBuf },
+    Card { volume_id: VolumeId },
+    Folder { path: PathBuf },
     AllIndexed,
-    /// A connected camera or phone, by the identity `device.list` gives it.
-    Device {
-        device_id: VolumeId,
-    },
+    Device { device_id: DeviceKey },
 }
 
 /// What the index knows of one file's header (`files.header_state`).
@@ -308,13 +367,13 @@ impl HeaderState {
 }
 
 /// One file as the index records it (`files`): where it is, its signature, its kind and what its
-/// header says.
+/// header says. A connected device's file is at a device place, its signature its length and its
+/// file dates (modified as `modified_ns`, created as `born_ns`), with no identity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileRecord {
-    /// Where it is: a path on disk, or a locator on a connected device.
-    pub path: FileLocation,
-    /// The directory it is in, or its folder on the device.
-    pub folder: FileLocation,
+    pub path: FilePlace,
+    /// The directory it is in.
+    pub folder: FilePlace,
     /// Its file name.
     pub name: String,
     pub volume_id: VolumeId,
@@ -353,8 +412,8 @@ pub enum RootKind {
     Card,
     /// A folder opened from On disk: listed while it is browsed, in no event.
     Browsed,
-    /// A connected camera or phone: organized into events, listed again when it connects. Its
-    /// root is the device itself, named by a locator and never by a path.
+    /// A connected camera or phone (`device:<id>`): organized into events while it is connected,
+    /// as a card is, and listed again when it connects. Its root names no folder on disk.
     Device,
 }
 

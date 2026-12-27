@@ -16,9 +16,9 @@
 use crate::{
     Error, SourceTag,
     catalog_types::{
-        CameraBody, CaptureTime, DeviceLocator, Dimensions, EmbeddedFormat, EmbeddedImage,
-        ExifOrientation, Exposure, FileId, FileIdentity, FileLocation, FileRecord, FileSignature,
-        GeoPosition, HeaderMetadata, HeaderState, IndexRoot, RootKind, VolumeId,
+        CameraBody, CaptureTime, DeviceKey, Dimensions, EmbeddedFormat, EmbeddedImage,
+        ExifOrientation, Exposure, FileId, FileIdentity, FileRecord, FileSignature, GeoPosition,
+        HeaderMetadata, HeaderState, IndexRoot, RootKind, VolumeId,
     },
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
@@ -28,15 +28,14 @@ use std::{
     time::Duration,
 };
 
-/// Format 8: files, on disk by path and on connected devices by locator
-/// ([`FileLocation`]), with their signatures, birth times (`born_ns`) and header columns, the roots listed with where each
-/// watched root's change notifications resume (`cursor_volume`, `cursor_event`) and whether a
+/// Format 8: files with their signatures, birth times (`born_ns`) and header columns, each at its
+/// place (a path on disk, or a connected device's `device:<id>/<path>`), the roots listed (a
+/// connected device's of kind `device`) with where each watched root's change notifications resume (`cursor_volume`, `cursor_event`) and whether a
 /// listing the index lane ran on its own stopped before it ended (`stale`), the preview records of
 /// files and developed photographs — a photograph's rendered tier with whether it is approximate
 /// and which renderer drew it, and why the reference did (`drawn_by`, `drawn_reason`) — and the
 /// brightness fingerprints of files' complete grid tiers (`grid_fingerprints`, the preview lane's
-/// bracket check). A connected device is a root of kind `device`, named by its locator, with its
-/// files on its volume. Any other marker, a database SQLite cannot read, and an index of another
+/// bracket check). Any other marker, a database SQLite cannot read, and an index of another
 /// catalog are discarded and recreated.
 pub const INDEX_FORMAT: i64 = 8;
 /// The database's file name inside the index directory.
@@ -432,8 +431,8 @@ pub(crate) fn upsert_file(tx: &Transaction<'_>, file: &FileRecord) -> Result<Fil
 )?
 .query_row(
         params![
-            file.path.text(),
-            file.folder.text(),
+            file.path.to_stored(),
+            file.folder.to_stored(),
             file.name,
             file.volume_id.as_str(),
             i64::try_from(file.signature.len)
@@ -612,8 +611,8 @@ impl StoredFile {
             _ => return Err(bad("unknown header state")),
         };
         Ok(FileRecord {
-            path: FileLocation::stored(&self.path),
-            folder: FileLocation::stored(&self.folder),
+            path: self.path.into(),
+            folder: self.folder.into(),
             name: self.name,
             volume_id: VolumeId::parse(self.volume_id)?,
             signature: FileSignature {
@@ -680,19 +679,34 @@ const KNOWN_COLUMNS: &str =
     "id, path, name, volume_id, byte_len, modified_ns, device, inode, header_state, born_ns";
 
 fn known(row: &rusqlite::Row<'_>) -> rusqlite::Result<KnownFile> {
+    let (id, path, signature, born_ns, pending) = known_columns(row)?;
     Ok(KnownFile {
-        id: FileId(row.get(0)?),
-        path: row.get::<_, String>(1)?.into(),
+        id,
+        path: path.into(),
         name: row.get(2)?,
         volume_id: row.get(3)?,
-        signature: FileSignature {
+        signature,
+        born_ns,
+        pending,
+    })
+}
+
+/// The row's id, stored place, signature, birth time and whether its header is pending, from a
+/// row of [`KNOWN_COLUMNS`].
+fn known_columns(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<(FileId, String, FileSignature, Option<i64>, bool)> {
+    Ok((
+        FileId(row.get(0)?),
+        row.get(1)?,
+        FileSignature {
             len: u64::try_from(row.get::<_, i64>(4)?).unwrap_or_default(),
             modified_ns: row.get(5)?,
             identity: FileIdentity::from_columns(row.get(6)?, row.get(7)?),
         },
-        born_ns: row.get(9)?,
-        pending: row.get::<_, String>(8)? == "pending",
-    })
+        row.get(9)?,
+        row.get::<_, String>(8)? == "pending",
+    ))
 }
 
 /// The rows of the files the index lists directly in `folder`.
@@ -804,8 +818,8 @@ pub(crate) fn move_file(
     )?
     .execute(params![
         id.0,
-        record.path.text(),
-        record.folder.text(),
+        record.path.to_stored(),
+        record.folder.to_stored(),
         record.name,
         record.volume_id.as_str(),
         i64::try_from(record.signature.len)
@@ -849,179 +863,120 @@ pub(crate) fn delete_files(tx: &Transaction<'_>, ids: &[FileId]) -> Result<(), E
 }
 
 /// Drop the row of the file at `path`, if there is one: whether there was.
-pub(crate) fn delete_file_at(tx: &Transaction<'_>, path: &FileLocation) -> Result<bool, Error> {
+pub(crate) fn delete_file_at(tx: &Transaction<'_>, path: &Path) -> Result<bool, Error> {
     Ok(tx
         .prepare_cached("DELETE FROM files WHERE path = ?1")?
-        .execute([path.text()])?
+        .execute([path.to_string_lossy()])?
         > 0)
 }
 
-/// A connected device as the index lists it (`roots`, kind `device`): the root every file on the
-/// device is under, named by the device's locator and never by a path, so it is read and written
-/// apart from the folders ([`roots`]).
+/// What the index holds of a connected device's root (`device:<id>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DeviceRoot {
-    pub device: VolumeId,
-    /// When its last complete listing finished; none before the first.
     pub listed_ms: Option<i64>,
-    /// Supported files that listing found.
     pub file_count: Option<u32>,
-    /// The device is not connected, or is locked: its rows and previews stay browsable.
     pub offline: bool,
 }
 
-/// The text a device's root is stored under.
-pub(crate) fn device_root_text(device: &VolumeId) -> Result<String, Error> {
-    Ok(DeviceLocator::root(device.clone())?.stored())
-}
-
-/// The device roots the index lists.
-pub(crate) fn device_roots(connection: &Connection) -> Result<Vec<DeviceRoot>, Error> {
-    let mut statement = connection.prepare_cached(
-        "SELECT volume_id, listed_ms, file_count, offline FROM roots WHERE kind = 'device'
-         ORDER BY path",
-    )?;
-    let rows = statement.query_map([], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, Option<i64>>(1)?,
-            row.get::<_, Option<u32>>(2)?,
-            row.get::<_, bool>(3)?,
-        ))
-    })?;
-    rows.map(|row| {
-        let (device, listed_ms, file_count, offline) = row?;
-        Ok(DeviceRoot {
-            device: VolumeId::parse(device)?,
-            listed_ms,
-            file_count,
-            offline,
-        })
-    })
-    .collect()
-}
-
-/// The root of the device `device`, if the index lists it.
+/// The root of the connected device `key`, if the index lists one.
 pub(crate) fn device_root(
     connection: &Connection,
-    device: &VolumeId,
+    key: DeviceKey,
 ) -> Result<Option<DeviceRoot>, Error> {
-    Ok(device_roots(connection)?
-        .into_iter()
-        .find(|root| root.device == *device))
+    Ok(connection
+        .prepare_cached(
+            "SELECT listed_ms, file_count, offline FROM roots WHERE path = ?1 AND kind = 'device'",
+        )?
+        .query_row([key.root().to_stored()], |row| {
+            Ok(DeviceRoot {
+                listed_ms: row.get(0)?,
+                file_count: row.get(1)?,
+                offline: row.get(2)?,
+            })
+        })
+        .optional()?)
 }
 
-/// Record a device's root, or replace what the index knew of it.
-pub(crate) fn upsert_device_root(tx: &Transaction<'_>, root: &DeviceRoot) -> Result<(), Error> {
+/// Record the connected device `key`'s root, online, with what its last complete listing found.
+pub(crate) fn upsert_device_root(
+    tx: &Transaction<'_>,
+    key: DeviceKey,
+    listed_ms: Option<i64>,
+    file_count: Option<u32>,
+) -> Result<(), Error> {
     tx.prepare_cached(
         "INSERT INTO roots (path, kind, volume_id, listed_ms, file_count, offline)
-         VALUES (?1, 'device', ?2, ?3, ?4, ?5)
-         ON CONFLICT(path) DO UPDATE SET kind = excluded.kind, volume_id = excluded.volume_id,
-             listed_ms = excluded.listed_ms, file_count = excluded.file_count,
-             offline = excluded.offline",
+         VALUES (?1, 'device', ?2, ?3, ?4, 0)
+         ON CONFLICT(path) DO UPDATE SET kind = 'device', volume_id = excluded.volume_id,
+             listed_ms = excluded.listed_ms, file_count = excluded.file_count, offline = 0",
     )?
     .execute(params![
-        device_root_text(&root.device)?,
-        root.device.as_str(),
-        root.listed_ms,
-        root.file_count,
-        root.offline,
+        key.root().to_stored(),
+        key.volume_id().as_str(),
+        listed_ms,
+        file_count,
     ])?;
     Ok(())
 }
 
-/// Mark each device root offline unless its device is among `ready`, and online when it is, as
-/// devices connect, disconnect, lock and unlock: whether any root's state changed.
-pub(crate) fn set_devices_ready(tx: &Transaction<'_>, ready: &[VolumeId]) -> Result<bool, Error> {
-    let mut changed = false;
-    let roots = device_roots(tx)?;
-    let mut update = tx
-        .prepare_cached("UPDATE roots SET offline = ?2 WHERE kind = 'device' AND volume_id = ?1")?;
-    for root in roots {
-        let offline = !ready.contains(&root.device);
-        if root.offline != offline {
-            update.execute(params![root.device.as_str(), offline])?;
-            changed = true;
+/// Mark the roots of the connected devices `online` online and every other device's offline, as
+/// the port reported them: whether any changed.
+pub(crate) fn set_devices_online(
+    tx: &Transaction<'_>,
+    online: &[DeviceKey],
+) -> Result<bool, Error> {
+    let online: Vec<String> = online.iter().map(|key| key.root().to_stored()).collect();
+    let mut changed = 0;
+    let mut statement =
+        tx.prepare_cached("SELECT path, offline FROM roots WHERE kind = 'device'")?;
+    let roots: Vec<(String, bool)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut update = tx.prepare_cached("UPDATE roots SET offline = ?2 WHERE path = ?1")?;
+    for (path, offline) in roots {
+        let now = !online.contains(&path);
+        if now != offline {
+            changed += update.execute(params![path, now])?;
         }
     }
-    Ok(changed)
+    Ok(changed > 0)
 }
 
-/// What reconciling a device's listing needs of one of its rows.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct KnownDeviceFile {
-    pub id: FileId,
-    pub locator: DeviceLocator,
-    pub signature: FileSignature,
-    pub born_ns: Option<i64>,
-    pub pending: bool,
-}
-
-/// Every row of a file on the device `device`. One search of the volume index.
-pub(crate) fn device_files(
+/// The rows under the stored place `root` (a connected device's `device:<id>`), in path order.
+pub(crate) fn files_under_place(
     connection: &Connection,
-    device: &VolumeId,
-) -> Result<Vec<KnownDeviceFile>, Error> {
-    let mut statement = connection.prepare_cached(
-        "SELECT id, path, byte_len, modified_ns, header_state, born_ns FROM files
-         WHERE volume_id = ?1",
-    )?;
-    let rows = statement.query_map([device.as_str()], |row| {
-        Ok((
-            row.get::<_, i64>(0)?,
-            row.get::<_, String>(1)?,
-            row.get::<_, i64>(2)?,
-            row.get::<_, i64>(3)?,
-            row.get::<_, String>(4)?,
-            row.get::<_, Option<i64>>(5)?,
-        ))
-    })?;
-    let mut files = Vec::new();
-    for row in rows {
-        let (id, path, len, modified_ns, state, born_ns) = row?;
-        // A row on a device's volume that names no place on a device is not this build's.
-        let locator = DeviceLocator::parse(&path).ok_or_else(|| {
-            Error::incompatible("index file row: a device file without a locator")
-        })?;
-        files.push(KnownDeviceFile {
-            id: FileId(id),
-            locator,
-            signature: FileSignature {
-                len: u64::try_from(len).unwrap_or_default(),
-                modified_ns,
-                identity: None,
-            },
-            born_ns,
-            pending: state == "pending",
-        });
-    }
-    Ok(files)
-}
-
-/// The bodies whose files the index lists on the device `device`, at most `limit`, by make and
-/// model.
-pub(crate) fn cameras_on(
-    connection: &Connection,
-    device: &VolumeId,
-    limit: usize,
-) -> Result<Vec<CameraBody>, Error> {
-    let mut statement = connection.prepare_cached(
-        "SELECT DISTINCT make, model, body_serial FROM files
-         WHERE volume_id = ?1 AND make IS NOT NULL
-         ORDER BY make, model, body_serial LIMIT ?2",
-    )?;
-    let rows = statement.query_map(params![device.as_str(), limit as i64], |row| {
-        Ok(CameraBody {
-            make: row.get(0)?,
-            model: row.get(1)?,
-            serial: row.get(2)?,
+    root: &str,
+) -> Result<Vec<KnownPlace>, Error> {
+    let (from, to) = crate::browse::subtree_bounds(root);
+    let mut statement = connection.prepare_cached(&format!(
+        "SELECT {KNOWN_COLUMNS} FROM files WHERE path >= ?1 AND path < ?2 ORDER BY path"
+    ))?;
+    let rows = statement.query_map(params![from, to], |row| {
+        let file = known_columns(row)?;
+        Ok(KnownPlace {
+            id: file.0,
+            path: file.1,
+            signature: file.2,
+            born_ns: file.3,
+            pending: file.4,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Every folder root the index lists, in path order: indexed folders, cards and browsed folders.
-/// A connected device's root is named by no path and is read by [`device_roots`].
+/// What a device listing reconciles against of one row: its stored place as text, its signature
+/// and whether its header is still to be read.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct KnownPlace {
+    pub id: FileId,
+    pub path: String,
+    pub signature: FileSignature,
+    pub born_ns: Option<i64>,
+    pub pending: bool,
+}
+
+/// Every root on disk the index lists, in path order: a connected device's root, which names no
+/// folder, is not among them ([`device_root`]).
 pub(crate) fn roots(connection: &Connection) -> Result<Vec<IndexRoot>, Error> {
     let mut statement = connection.prepare_cached(
         "SELECT path, kind, volume_id, listed_ms, file_count, offline FROM roots
@@ -1167,7 +1122,24 @@ pub(crate) fn cameras_under(
     root: &Path,
     limit: usize,
 ) -> Result<Vec<CameraBody>, Error> {
-    let (from, to) = under(root);
+    cameras_between(connection, under(root), limit)
+}
+
+/// The distinct camera bodies the headers under the stored place `root` (a connected device's
+/// `device:<id>`) name, at most `limit`.
+pub(crate) fn cameras_under_place(
+    connection: &Connection,
+    root: &str,
+    limit: usize,
+) -> Result<Vec<CameraBody>, Error> {
+    cameras_between(connection, crate::browse::subtree_bounds(root), limit)
+}
+
+fn cameras_between(
+    connection: &Connection,
+    (from, to): (String, String),
+    limit: usize,
+) -> Result<Vec<CameraBody>, Error> {
     let mut statement = connection.prepare_cached(
         "SELECT DISTINCT make, model, body_serial FROM files
          WHERE path >= ?1 AND path < ?2 AND make IS NOT NULL

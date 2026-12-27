@@ -5,49 +5,47 @@
 use crate::{
     AssetId, EditorService, Error,
     catalog_types::{
-        AssetRowId, FileId, FileIdentity, FileLocation, FileSignature, MAX_LIBRARY_BATCH, Targets,
+        AssetRowId, FileId, FileIdentity, FilePlace, FileSignature, MAX_LIBRARY_BATCH, Targets,
         ViewItem, VolumeId,
     },
 };
 use rusqlite::{Connection, OptionalExtension};
-use std::{
-    collections::HashSet,
-    path::{Path, PathBuf},
-};
+use std::{collections::HashSet, path::Path};
 
-/// A file a target list names: where it is, the key every pick uses (its path, or its locator on
-/// a connected device), and what the index or the file itself says of it. A file that is neither
-/// listed nor readable carries its location alone, which is enough to clear its pick.
+/// A file a target list names at its place: on disk, or on a connected camera or phone, with what
+/// the index or the file itself says of it. A file that is neither listed nor readable carries its
+/// place alone, which is enough to clear its pick.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct NamedFile {
-    pub path: FileLocation,
+pub(crate) struct NamedPlace {
+    pub place: FilePlace,
     pub file_id: Option<FileId>,
     pub signature: Option<FileSignature>,
     /// The volume the index lists it on.
     pub volume_id: Option<VolumeId>,
 }
 
-/// The files `targets` names. `selected` answers the items selected in the caller's view; a
-/// selected photograph, or a photograph named by identity, is refused, since only a file is picked.
-pub(crate) fn files(
+/// The files `targets` names, on disk or on a connected device. `selected` answers the items
+/// selected in the caller's view; a selected photograph, or a photograph named by identity, is
+/// refused, since only a file is picked.
+pub(crate) fn places(
     service: &EditorService,
     targets: &Targets,
     selected: impl FnOnce() -> Result<Vec<ViewItem>, Error>,
-) -> Result<Vec<NamedFile>, Error> {
+) -> Result<Vec<NamedPlace>, Error> {
     targets.check()?;
     let index = service.index()?;
     let index = index.connection();
     let mut named = HashSet::new();
     let mut files = Vec::new();
-    let mut add = |file: NamedFile| {
-        if named.insert(file.path.clone()) {
+    let mut add = |file: NamedPlace| {
+        if named.insert(file.place.clone()) {
             files.push(file);
         }
     };
     match targets {
         Targets::Paths { paths } => {
             for path in paths {
-                add(file_at(index, &FileLocation::named(path))?);
+                add(file_at(index, path)?);
             }
         }
         Targets::Files { file_ids } => {
@@ -80,7 +78,7 @@ pub(crate) fn files(
                                 "a selected original's merge is no longer in the catalog",
                             )
                         })?;
-                        add(file_at(index, &FileLocation::Disk(PathBuf::from(path)))?);
+                        add(file_at(index, &FilePlace::from_stored(&path))?);
                     }
                     ViewItem::Photo(_) => {
                         return Err(Error::validation(
@@ -130,15 +128,17 @@ pub(crate) fn assets(
         }
         Targets::Paths { paths } => {
             for path in paths {
-                add(asset_at(catalog, path)?);
+                add(asset_at(catalog, path.on_disk("a photograph's original")?)?);
             }
         }
         Targets::Files { file_ids } => {
             let index = service.index()?;
             for &id in file_ids {
                 let file = listed(index.connection(), id)?;
-                // A photograph's original is on disk: a device file is no photograph's.
-                add(asset_at(catalog, file.path.on_disk()?)?);
+                add(asset_at(
+                    catalog,
+                    file.place.on_disk("a photograph's original")?,
+                )?);
             }
         }
         Targets::Selection => {
@@ -181,10 +181,10 @@ fn over_limit(count: usize) -> Error {
 const LISTED: &str = "id, path, byte_len, modified_ns, device, inode, volume_id";
 
 /// A file as the index lists it, from a row of [`LISTED`].
-fn read_listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<NamedFile> {
+fn read_listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<NamedPlace> {
     let volume: String = row.get(6)?;
-    Ok(NamedFile {
-        path: FileLocation::stored(&row.get::<_, String>(1)?),
+    Ok(NamedPlace {
+        place: FilePlace::from_stored(&row.get::<_, String>(1)?),
         file_id: Some(FileId(row.get(0)?)),
         signature: Some(FileSignature {
             len: row.get::<_, i64>(2)? as u64,
@@ -202,7 +202,7 @@ fn read_listed(row: &rusqlite::Row<'_>) -> rusqlite::Result<NamedFile> {
 }
 
 /// The file the index lists as `id`.
-fn listed(index: &Connection, id: FileId) -> Result<NamedFile, Error> {
+fn listed(index: &Connection, id: FileId) -> Result<NamedPlace, Error> {
     index
         .prepare_cached(&format!("SELECT {LISTED} FROM files WHERE id = ?1"))?
         .query_row([id.0], read_listed)
@@ -210,24 +210,21 @@ fn listed(index: &Connection, id: FileId) -> Result<NamedFile, Error> {
         .ok_or_else(|| Error::validation(format!("unknown file {}", id.0)))
 }
 
-/// The file at `path`: the index's row for it when it has one, otherwise what the file says now.
-/// The path is taken in its canonical spelling when the file can be resolved, as the index lists
-/// it. A file on a connected device is its index row or its locator alone: nothing on a file
-/// system is asked about it.
-fn file_at(index: &Connection, path: &FileLocation) -> Result<NamedFile, Error> {
-    let path = match path {
-        FileLocation::Disk(path) => path.as_path(),
-        FileLocation::Device(_) => {
-            let listed = index
+/// The file at `place`: the index's row for it when it has one, otherwise, on disk, what the file
+/// says now. A path is taken in its canonical spelling when the file can be resolved, as the index
+/// lists it. A connected device's file the index does not list is refused: the device is never
+/// asked here.
+fn file_at(index: &Connection, place: &FilePlace) -> Result<NamedPlace, Error> {
+    let path = match place {
+        FilePlace::Disk(path) => path.as_path(),
+        FilePlace::Device(locator) => {
+            return index
                 .prepare_cached(&format!("SELECT {LISTED} FROM files WHERE path = ?1"))?
-                .query_row([path.text()], read_listed)
-                .optional()?;
-            return Ok(listed.unwrap_or_else(|| NamedFile {
-                path: path.clone(),
-                file_id: None,
-                signature: None,
-                volume_id: None,
-            }));
+                .query_row([locator.to_stored()], read_listed)
+                .optional()?
+                .ok_or_else(|| {
+                    Error::validation(format!("{locator} is not listed from its device"))
+                });
         }
     };
     if !path.is_absolute() {
@@ -260,8 +257,8 @@ fn file_at(index: &Connection, path: &FileLocation) -> Result<NamedFile, Error> 
         }
         None => None,
     };
-    Ok(NamedFile {
-        path: FileLocation::Disk(key.to_path_buf()),
+    Ok(NamedPlace {
+        place: FilePlace::Disk(key.to_path_buf()),
         file_id: None,
         signature,
         volume_id: None,

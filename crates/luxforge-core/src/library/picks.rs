@@ -4,11 +4,11 @@
 //! keeps its pick as it was. There are no ratings, flags or rejects.
 use super::{
     journal::{Desired, Request},
-    targets::NamedFile,
+    targets::NamedPlace,
 };
 use crate::{
     Error,
-    catalog_types::{FileLocation, LibraryChangeRow, LibraryItem, Pick, Volume, VolumeId},
+    catalog_types::{DeviceKey, FilePlace, LibraryChangeRow, LibraryItem, Pick, Volume, VolumeId},
     editor::library_rows::{PICK_COLUMNS, has_volume, read_pick},
     index::volume_of,
 };
@@ -94,21 +94,20 @@ pub(crate) struct PickChange {
 
 /// What picking (`picked`) or clearing `files` sets. Picking needs each file's signature and
 /// volume: the volume a mounted folder is on now, or, for a folder that is not mounted, the
-/// catalog's record of the volume the index names; a file with neither is refused. A file on a
-/// connected device is on the device's volume, one of `devices` (those connected now) or one the
-/// catalog already records: no file system is asked about it. Clearing needs only the path.
+/// catalog's record of the volume the index names; a file with neither is refused. Clearing needs
+/// only the path.
 pub(crate) fn changes(
     connection: &Connection,
-    files: Vec<NamedFile>,
+    files: Vec<NamedPlace>,
     picked: bool,
     request: Request<'_>,
     now_ms: i64,
-    devices: &[Volume],
+    device_label: impl Fn(DeviceKey) -> Option<String>,
 ) -> Result<PickChange, Error> {
     if !picked {
         let changes = files
             .into_iter()
-            .map(|file| (LibraryItem::Pick { path: file.path }, Desired::Value(None)))
+            .map(|file| (LibraryItem::Pick { path: file.place }, Desired::Value(None)))
             .collect();
         return Ok(PickChange {
             changes,
@@ -122,22 +121,39 @@ pub(crate) fn changes(
         let Some(signature) = file.signature else {
             return Err(Error::source_unavailable(format!(
                 "{} cannot be picked: it is not listed and cannot be read",
-                file.path
+                file.place.display()
             )));
         };
-        let mounted = match &file.path {
-            FileLocation::Disk(path) => {
-                let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
-                folders
-                    .entry(folder)
-                    .or_insert_with_key(|folder| volume_of(folder, now_ms).ok())
-                    .clone()
+        let path = match &file.place {
+            FilePlace::Disk(path) => path,
+            // A connected device's file is picked on the device's own volume, recorded with the
+            // name the device gave, so the pick names it while the device is away.
+            FilePlace::Device(locator) => {
+                let id = locator.device.volume_id();
+                if !volumes.iter().any(|known| known.id == id) {
+                    let label = match device_label(locator.device) {
+                        Some(label) => label,
+                        None => recorded_label(connection, &id)?
+                            .unwrap_or_else(|| "Connected device".to_owned()),
+                    };
+                    volumes.push(Volume {
+                        id: id.clone(),
+                        mount_point: PathBuf::new(),
+                        label,
+                        removable: true,
+                        platform_id: None,
+                        last_seen_ms: now_ms,
+                    });
+                }
+                changes.push(pick_change(&file.place, signature, id, request, now_ms)?);
+                continue;
             }
-            FileLocation::Device(locator) => devices
-                .iter()
-                .find(|volume| volume.id == *locator.device())
-                .cloned(),
         };
+        let folder = path.parent().unwrap_or(Path::new("")).to_path_buf();
+        let mounted = folders
+            .entry(folder)
+            .or_insert_with_key(|folder| volume_of(folder, now_ms).ok())
+            .clone();
         let volume_id = match (mounted, file.volume_id) {
             (Some(volume), _) => {
                 if !volumes.iter().any(|known| known.id == volume.id) {
@@ -149,27 +165,55 @@ pub(crate) fn changes(
             _ => {
                 return Err(Error::source_unavailable(format!(
                     "{} cannot be picked: its volume is not connected",
-                    file.path
+                    file.place.display()
                 )));
             }
         };
-        let pick = Pick {
-            path: file.path.clone(),
+        changes.push(pick_change(
+            &file.place,
             signature,
             volume_id,
-            actor: request.actor.to_owned(),
-            request_id: request.request_id.to_owned(),
-            picked_ms: now_ms,
-            file_id: None,
-        };
-        let value = serde_json::to_value(&pick)
-            .map_err(|error| Error::internal(format!("cannot encode a pick: {error}")))?;
-        changes.push((
-            LibraryItem::Pick { path: file.path },
-            Desired::UnlessPresent(value),
-        ));
+            request,
+            now_ms,
+        )?);
     }
     Ok(PickChange { changes, volumes })
+}
+
+/// The pick item a new pick of the file at `place` sets, unless it is already picked.
+fn pick_change(
+    place: &FilePlace,
+    signature: crate::catalog_types::FileSignature,
+    volume_id: VolumeId,
+    request: Request<'_>,
+    now_ms: i64,
+) -> Result<(LibraryItem, Desired), Error> {
+    let pick = Pick {
+        path: place.clone(),
+        signature,
+        volume_id,
+        actor: request.actor.to_owned(),
+        request_id: request.request_id.to_owned(),
+        picked_ms: now_ms,
+        file_id: None,
+    };
+    let value = serde_json::to_value(&pick)
+        .map_err(|error| Error::internal(format!("cannot encode a pick: {error}")))?;
+    Ok((
+        LibraryItem::Pick {
+            path: place.clone(),
+        },
+        Desired::UnlessPresent(value),
+    ))
+}
+
+/// The label the catalog records for volume `id`, if it records it.
+fn recorded_label(connection: &Connection, id: &VolumeId) -> Result<Option<String>, Error> {
+    use rusqlite::OptionalExtension;
+    Ok(connection
+        .prepare_cached("SELECT label FROM volumes WHERE id = ?1")?
+        .query_row([id.as_str()], |row| row.get(0))
+        .optional()?)
 }
 
 /// A pick change's label: "Picked L1003206.DNG", "Picked 18 files", "Cleared the pick of
@@ -180,7 +224,7 @@ pub(crate) fn label(rows: &[LibraryChangeRow]) -> String {
     let name = |row: &LibraryChangeRow| match &row.item {
         LibraryItem::Pick { path } => path
             .file_name()
-            .map_or_else(|| path.to_string(), |name| name.into_owned()),
+            .unwrap_or_else(|| path.display().to_string()),
         other => other.key(),
     };
     match (picked, cleared, rows) {

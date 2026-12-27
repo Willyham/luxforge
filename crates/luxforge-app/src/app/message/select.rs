@@ -1,4 +1,5 @@
 //! The Select workspace.
+use crate::app::select::Disks;
 use crate::state::select::{QueryChange, ReadSource, SelectMenu, SelectPanel, Shown};
 use luxforge_core::{
     ClientSession,
@@ -7,6 +8,7 @@ use luxforge_core::{
     },
 };
 use luxforge_ui::{GridContext, GridPress};
+use serde_json::Value;
 use std::path::PathBuf;
 
 /// An arrow key's direction in the grid.
@@ -49,10 +51,11 @@ pub(crate) enum SelectMessage {
         path: PathBuf,
         result: Result<DiskFolders, String>,
     },
-    /// `card.list`, `volume.list` and `index.folders` answered, and `device.list` with them while
-    /// connected devices are on, read each time Select is shown, when the connected devices change,
-    /// after a change of the indexed folders and when a listing begins or ends.
-    Disks(Result<Box<crate::app::select::Disks>, String>),
+    /// `card.list`, `volume.list`, `index.folders` and, while the desktop asks for devices,
+    /// `device.list` answered, read each time Select is shown, after a change of the indexed
+    /// folders, when a listing begins or ends, and when the owner wakes the desktop for a device
+    /// connected, locked, unlocked or gone.
+    Disks(Result<Box<Disks>, String>),
     /// Add a folder…: the title bar's button, `Cmd+O` or On disk's `+` — the native folder dialog.
     AddFolder,
     /// The folder the dialog chose, or none when it was dismissed: `index.add-folder` of it.
@@ -76,6 +79,32 @@ pub(crate) enum SelectMessage {
     AskForget(Option<PathBuf>),
     /// The confirmation's Remove: `index.remove-folder` of the folder it names.
     Forget,
+    /// Copy all to folder…, or Copy N selected to folder…, of a connected device or a card: the
+    /// native folder dialog.
+    CopyAll {
+        source: crate::state::select::Connected,
+        name: String,
+        narrowed: Option<crate::state::select_copy_all::Narrowed>,
+    },
+    /// The folder the dialog chose, or none when it was dismissed: `device.sync` or `card.sync` into it.
+    CopyAllPicked {
+        source: crate::state::select::Connected,
+        name: String,
+        narrowed: Option<crate::state::select_copy_all::Narrowed>,
+        folder: Option<PathBuf>,
+    },
+    /// `device.sync` or `card.sync` answered with its job, or refused.
+    CopyAllStarted {
+        source: crate::state::select::Connected,
+        result: Result<String, String>,
+    },
+    /// The copy's job ended: its `job.wait` record.
+    CopyAllEnded {
+        job: String,
+        result: Result<Value, String>,
+    },
+    /// What a copy came to, put away.
+    DismissCopied,
     /// The notice of a connected card put away without browsing it.
     DismissCard,
     /// A pick toast's time is up: it goes, unless a newer one, by its number, has replaced it.

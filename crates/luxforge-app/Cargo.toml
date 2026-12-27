@@ -13,6 +13,9 @@ path = "src/main.rs"
 [dependencies]
 luxforge-cli = { path = "../luxforge-cli" }
 luxforge-core = { path = "../luxforge-core" }
+# An evidence launch's scripted camera (`--evidence-devices`), the port the core's own tests drive;
+# an ordinary launch hands the core the platform's port and never builds one.
+luxforge-devices = { path = "../luxforge-devices" }
 luxforge-gpu = { path = "../luxforge-gpu" }
 luxforge-evidence = { path = "../luxforge-evidence" }
 luxforge-net = { path = "../luxforge-net" }
@@ -24,9 +27,6 @@ luxforge-ui = { path = "../luxforge-ui" }
 luxforge-input = { path = "../luxforge-input" }
 luxforge-install = { path = "../luxforge-install" }
 luxforge-process = { path = "../luxforge-process" }
-# The scripted cameras an evidence launch stands in for the platform's connected devices with
-# (`--evidence-devices`), and the desktop's tests over them.
-luxforge-devices = { path = "../luxforge-devices" }
 # External modules' GPU programs: the launch's registry, and the probe the GPU tile worker runs.
 luxforge-wasm = { path = "../luxforge-wasm" }
 iced.workspace = true

@@ -4532,6 +4532,30 @@ The 24 MP rows ran above the 8.0 load threshold in each of three runs; the three
 
 **Outstanding.** A quiet-host 24 MP run; a tiled GPU area read for stages past the texture limit; Windows and Linux.
 
+## Connected cameras, measured on the M4
+
+A Fujifilm X100VI on a USB-C cable (PTP through ImageCaptureCore), its card holding 2,587 items in one folder: 1,290 RAF and JPEG pairs of about 86 MB and 20 MB and 7 videos, 134 GB in all. The release build as a hidden background launch with an empty catalog, driven through `luxforge-ctl`, and `cargo xtask device-probe`. Single runs on 2026-12-27 on a host other sessions were using, so these are observations, not a baseline. Cold means the first read of that file.
+
+| What | Measured |
+| --- | --- |
+| Discovering the camera after the port starts | 82 ms |
+| The camera ready to list: the platform catalogues the whole card first | 67 s in both probe runs, about 26 s per 1,000 items; the editor lists it 74 s after launch |
+| The listing itself, once ready | 13 to 19 ms |
+| Headers, capture times, pairs and events for all 2,580 photographs | 46 s after the listing, 18 s per 1,000 files |
+| A part read of 1 to 4 MiB | 26 to 28 MB/s; the first 64 KiB of a file 75 to 90 ms |
+| The platform's thumbnail of a file | 4 to 10 KB in 50 to 124 ms |
+| A cold grid preview (512 px) and loupe preview (2560 px) of a RAF | 0.33 to 0.44 s and 0.31 to 0.39 s |
+| A cold loupe preview of a JPEG | 1.1 s |
+| A cold 100% region of a RAF, read whole into the spool and developed; the next region of that frame | 3.5 s; 0.26 s |
+| A cold 100% region of a JPEG | 0.86 s |
+| Copying on Develop, two pairs, 216 MB, verified | 8 s, 27 MB/s: the camera's read rate |
+
+A block sent to the main queue beside the probe's requests waited at most 1.3 ms during part reads (p99 0.08 ms) and 0.14 ms during thumbnails. Describing the listing's 2,587 items held the main queue for 16 ms, once per listing, and the platform's own cataloguing for at most 29 ms.
+
+**Limits.** The platform catalogues the whole card after each connection, which these figures time; a device is listed and browsed from the first files it reports, but how those arrive on a fresh connection is not measured.
+
+**Outstanding.** The first screen of the grid after Browse, loupe stepping with the look-ahead warm and a Develop drag beside device reads, which need the foreground window; a camera without part reads; a phone; `catalog-measure` over a device; a quiet-host run.
+
 ## Method
 
 Optimized builds only, with commit, lockfile, OS, CPU/GPU, RAM, display and storage recorded. Report cold and warm runs separately and say which cold is meant. Keep at least 30 samples and never drop failures or tails silently. Measure user event to presented frame, not shader time, and account CPU RSS, cache bytes, GPU allocations and transient copies without double-counting unified memory. Capture idle after all background work stops. No timing gates in CI; CI enforces exactness, deterministic bounds and coverage. VM checks record hypervisor, guest graphics path and software versus accelerated rendering, and never stand in for native timings.

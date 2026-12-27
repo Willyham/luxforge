@@ -1,623 +1,516 @@
-//! The port's contract, over the scripted device: what every caller of the port may rely on,
-//! whichever backend answers. A step that must happen while the device is busy is ordered by a
-//! gate the device's thread is held at, never by waiting for long enough.
+//! The port's contract, run against the scripted device. Each check speaks only through the port
+//! ([`DevicePort`], [`Device`], [`Pending`]) and compares with the file's known bytes, so the same
+//! assertions hold a real device to it (`cargo xtask device-probe --compare` checks ranges of a
+//! real one).
 use luxforge_devices::{
-    Device, DeviceError, DeviceEvent, DeviceFile, DeviceId, DeviceKind, DeviceReader, MAX_READ,
-    Progress, ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest, Unavailable,
+    Device, DeviceError, DeviceEvent, DeviceId, DeviceKind, DeviceLink, DevicePort, DeviceState,
+    MAX_READ, Priority, QUEUE_CAPACITY, Transfer,
+    scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest},
 };
+use luxforge_test_macros::slow;
 use luxforge_testbase::{Gate, paths::temp_dir};
 use std::{
     fs,
-    io::{Read, Seek, SeekFrom},
     path::Path,
-    sync::{Arc, Mutex, mpsc::sync_channel},
-    time::{Duration, SystemTime},
+    sync::{
+        Arc,
+        mpsc::{Receiver, sync_channel},
+    },
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-const RAF: &str = "DCIM/100_FUJI/DSCF0001.RAF";
-const JPG: &str = "DCIM/100_FUJI/DSCF0001.JPG";
+const RAW: &str = "DCIM/100_FUJI/DSCF0001.RAF";
+const JPEG: &str = "DCIM/100_FUJI/DSCF0001.JPG";
+/// Longer than one range, so reads and fetches cross the cap.
+const RAW_LENGTH: usize = MAX_READ as usize + 1000;
+const WAIT: Duration = Duration::from_secs(10);
 
-/// Bytes whose value says where they are, so a range read from the wrong place differs.
-fn pattern(length: usize) -> Vec<u8> {
-    (0..length).map(|index| (index % 251) as u8).collect()
+fn pattern(length: usize, seed: u8) -> Vec<u8> {
+    (0..length).map(|i| (i % 251) as u8 ^ seed).collect()
 }
 
-/// A file longer than one read, with distinct bytes around the boundary.
-fn long_file() -> Vec<u8> {
-    let mut bytes = vec![7; MAX_READ + 1000];
-    bytes[..1000].copy_from_slice(&pattern(1000));
-    bytes[MAX_READ - 500..].copy_from_slice(&pattern(1500));
-    bytes
-}
-
-fn camera() -> ScriptedDevice {
-    ScriptedDevice::camera("X100VI")
-        .file(ScriptedFile::new(RAF, pattern(1000)).raw())
-        .file(
-            ScriptedFile::new(JPG, pattern(300))
-                .paired_raw(RAF)
-                .thumbnail(b"thumbnail".to_vec()),
-        )
-}
-
-/// A connected camera and its queue.
-fn connected(device: ScriptedDevice) -> (ScriptedDevices, DeviceId, Device) {
-    let devices = ScriptedDevices::new();
-    let id = devices.connect(device);
-    let queue = devices.port().open(&id);
-    (devices, id, queue)
-}
-
-/// Hold the device's thread at a shut gate before each request `held` picks.
-fn hold(
-    devices: &ScriptedDevices,
-    held: impl Fn(&ScriptedRequest) -> bool + Send + Sync + 'static,
-) -> Arc<Gate> {
+fn shut_gate() -> Arc<Gate> {
     let gate = Arc::new(Gate::new());
     gate.shut();
-    let passed = gate.clone();
-    devices.before_each(move |_, request| {
-        if held(request) {
-            passed.pass();
-        }
-    });
     gate
 }
 
-fn requests(devices: &ScriptedDevices) -> Vec<ScriptedRequest> {
-    devices
-        .requests()
-        .into_iter()
-        .map(|(_, request)| request)
-        .collect()
+/// What the scripted device calls at a held byte: pass the test's gate.
+fn held(gate: &Arc<Gate>) -> impl Fn() + Send + Sync + 'static {
+    let gate = gate.clone();
+    move || gate.pass()
 }
 
-fn read_request(path: &str, offset: u64, length: usize) -> ScriptedRequest {
-    ScriptedRequest::Read {
-        path: path.to_owned(),
-        offset,
-        length,
-    }
+fn camera() -> ScriptedDevice {
+    let taken = UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+    ScriptedDevice::camera("X100VI")
+        .persistent_id("0123-persistent")
+        .file(
+            ScriptedFile::new(RAW, pattern(RAW_LENGTH, 0))
+                .dates(taken, taken)
+                .size(7728, 5152)
+                .orientation(1)
+                .thumbnail(vec![0xFF, 0xD8, 0xFF, 0xD9]),
+        )
+        .file(
+            ScriptedFile::new(JPEG, pattern(5000, 7))
+                .dates(taken, taken)
+                .size(7728, 5152)
+                .orientation(6)
+                .raw_pair(RAW),
+        )
 }
 
-fn names(folder: &Path) -> Vec<String> {
-    let mut names: Vec<_> = fs::read_dir(folder)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+fn connect(device: ScriptedDevice) -> (ScriptedDevices, Receiver<DeviceEvent>, DeviceId, Device) {
+    let (events, receiver) = sync_channel(64);
+    let port = ScriptedDevices::new(events);
+    let id = port.connect(device);
+    let handle = port.device(id).expect("connected");
+    (port, receiver, id, handle)
+}
+
+fn next(receiver: &Receiver<DeviceEvent>) -> DeviceEvent {
+    receiver.recv_timeout(WAIT).expect("an event")
+}
+
+fn read(device: &Device, path: &str, offset: u64, length: u64) -> Result<Vec<u8>, DeviceError> {
+    device.read(path, offset, length, Priority::Normal)?.wait()
+}
+
+fn entries(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(folder)
+        .expect("folder")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
     names
 }
 
-const DISCONNECTED: DeviceError = DeviceError::SourceUnavailable(Unavailable::Disconnected);
-const LOCKED: DeviceError = DeviceError::SourceUnavailable(Unavailable::Locked);
-
 #[test]
-fn devices_are_listed_and_every_change_is_notified() {
-    let devices = ScriptedDevices::new();
-    let port = devices.port();
+fn connecting_reports_the_device_and_lists_its_files() {
+    let (port, events, id, device) = connect(camera());
     assert!(port.supported());
-    assert!(port.devices().is_empty());
-    let (sender, events) = sync_channel(8);
-    port.subscribe(sender);
-
-    let id = devices.connect(ScriptedDevice::phone("Anna's iPhone").locked());
-    let listed = port.devices();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].name, "Anna's iPhone");
-    assert_eq!(listed[0].kind, DeviceKind::Phone);
-    assert!(listed[0].locked);
-    assert_eq!(
-        events.try_recv(),
-        Ok(DeviceEvent::Connected(listed[0].clone()))
-    );
-
-    devices.unlock(&id);
-    assert_eq!(events.try_recv(), Ok(DeviceEvent::Unlocked(id.clone())));
-    assert!(!port.devices()[0].locked);
-    devices.lock(&id);
-    assert_eq!(events.try_recv(), Ok(DeviceEvent::Locked(id.clone())));
-    assert!(port.devices()[0].locked);
-
-    devices.disconnect(&id);
-    assert_eq!(events.try_recv(), Ok(DeviceEvent::Disconnected(id)));
-    assert!(port.devices().is_empty());
-    assert!(events.try_recv().is_err(), "nothing else was sent");
-}
-
-#[test]
-fn a_device_keeps_its_identifier_across_connections() {
-    let devices = ScriptedDevices::new();
-    let first = devices.connect(ScriptedDevice::camera("X100VI").id("usb:1234"));
-    devices.disconnect(&first);
-    let second = devices.connect(ScriptedDevice::camera("X100VI").id("usb:1234"));
-    assert_eq!(first, second);
-    assert_eq!(DeviceId::new(first.as_str()), second);
-}
-
-#[test]
-fn a_full_subscriber_is_never_waited_on() {
-    let devices = ScriptedDevices::new();
-    let port = devices.port();
-    let (sender, events) = sync_channel(1);
-    port.subscribe(sender);
-    let first = devices.connect(ScriptedDevice::camera("one"));
-    // The channel is full: this returns at once, and the event is dropped.
-    devices.connect(ScriptedDevice::camera("two"));
-    assert!(matches!(events.try_recv(), Ok(DeviceEvent::Connected(info)) if info.id == first));
-    assert!(events.try_recv().is_err());
-    // The unread event said to look again, and the list is the truth.
-    assert_eq!(port.devices().len(), 2);
-}
-
-#[test]
-fn a_listing_carries_what_the_device_says_of_each_file() {
-    let taken = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-    let (_devices, _id, device) = connected(
-        ScriptedDevice::camera("X100VI")
-            .file(
-                ScriptedFile::new(RAF, pattern(1000))
-                    .raw()
-                    .created(taken)
-                    .modified(taken + Duration::from_secs(1))
-                    .pixel_size(7728, 5152)
-                    .orientation(6),
-            )
-            .file(ScriptedFile::new(JPG, pattern(300)).paired_raw(RAF)),
-    );
-    let listing = device.list().wait().unwrap();
-    assert!(listing.part_reads);
-    assert_eq!(
-        listing.files,
-        [
-            DeviceFile {
-                path: RAF.into(),
-                length: 1000,
-                created: Some(taken),
-                modified: Some(taken + Duration::from_secs(1)),
-                pixel_size: Some((7728, 5152)),
-                orientation: Some(6),
-                raw: true,
-                paired_raw: None,
-            },
-            DeviceFile {
-                path: JPG.into(),
-                length: 300,
-                created: None,
-                modified: None,
-                pixel_size: None,
-                orientation: None,
-                raw: false,
-                paired_raw: Some(RAF.into()),
-            },
-        ]
-    );
-    assert_eq!(listing.files[0].name(), "DSCF0001.RAF");
-    assert_eq!(listing.files[0].folder(), "DCIM/100_FUJI");
-}
-
-#[test]
-fn a_range_is_read_from_where_it_was_asked() {
-    let (devices, _id, device) = connected(camera());
-    let bytes = pattern(1000);
-    assert_eq!(device.read(RAF, 0, 16).wait().unwrap(), bytes[..16]);
-    assert_eq!(device.read(RAF, 400, 100).wait().unwrap(), bytes[400..500]);
-    assert_eq!(device.read(RAF, 999, 1).wait().unwrap(), bytes[999..]);
-    assert_eq!(
-        requests(&devices),
-        [
-            read_request(RAF, 0, 16),
-            read_request(RAF, 400, 100),
-            read_request(RAF, 999, 1),
-        ]
-    );
-}
-
-#[test]
-fn a_range_ends_where_the_file_does() {
-    let (devices, _id, device) = connected(camera());
-    let bytes = pattern(1000);
-    // Across the end: the bytes there are, and the device is asked for no more.
-    assert_eq!(device.read(RAF, 990, 64).wait().unwrap(), bytes[990..]);
-    assert_eq!(requests(&devices), [read_request(RAF, 990, 10)]);
-    devices.clear_requests();
-    // An empty range, the end and past the end are empty, and never reach the device.
-    assert_eq!(device.read(RAF, 10, 0).wait(), Ok(Vec::new()));
-    assert_eq!(device.read(RAF, 1000, 16).wait(), Ok(Vec::new()));
-    assert_eq!(device.read(RAF, u64::MAX, 16).wait(), Ok(Vec::new()));
-    assert_eq!(requests(&devices), []);
-}
-
-#[test]
-fn a_read_is_at_most_four_mebibytes() {
-    assert_eq!(MAX_READ, 4 * 1024 * 1024);
-    let bytes = long_file();
-    let (devices, _id, device) =
-        connected(ScriptedDevice::camera("X100VI").file(ScriptedFile::new(RAF, bytes.clone())));
-    assert!(device.read(RAF, 0, MAX_READ).wait().unwrap() == bytes[..MAX_READ]);
-    assert_eq!(
-        device.read(RAF, 0, MAX_READ + 1).wait(),
-        Err(DeviceError::RangeTooLong)
-    );
-    assert_eq!(requests(&devices), [read_request(RAF, 0, MAX_READ)]);
-}
-
-#[test]
-fn a_file_the_device_does_not_list_is_not_found() {
-    let (devices, _id, device) = connected(camera());
-    let missing = "DCIM/100_FUJI/DSCF9999.RAF";
-    assert_eq!(
-        device.read(missing, 0, 16).wait(),
-        Err(DeviceError::NotFound)
-    );
-    assert_eq!(device.thumbnail(missing).wait(), Err(DeviceError::NotFound));
-    let folder = temp_dir("devices-missing");
-    assert_eq!(
-        device.fetch(missing, &folder.join("copy"), None).wait(),
-        Err(DeviceError::NotFound)
-    );
-    assert_eq!(names(&folder), [""; 0]);
-    assert!(!requests(&devices).iter().any(|request| matches!(
-        request,
-        ScriptedRequest::Read { .. } | ScriptedRequest::Download { .. }
-    )));
-}
-
-#[test]
-fn a_thumbnail_is_the_devices_own() {
-    let (devices, _id, device) = connected(camera());
-    assert_eq!(device.thumbnail(JPG).wait().unwrap(), b"thumbnail");
-    assert_eq!(device.thumbnail(RAF).wait(), Err(DeviceError::NoThumbnail));
-    assert_eq!(
-        requests(&devices),
-        [
-            ScriptedRequest::Thumbnail { path: JPG.into() },
-            ScriptedRequest::Thumbnail { path: RAF.into() },
-        ]
-    );
-}
-
-#[test]
-fn a_fetch_copies_the_whole_file_and_reports_its_progress() {
-    let bytes = long_file();
-    let (devices, _id, device) =
-        connected(ScriptedDevice::camera("X100VI").file(ScriptedFile::new(RAF, bytes.clone())));
-    let folder = temp_dir("devices-fetch");
-    let destination = folder.join("DSCF0001.RAF");
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let progress: Progress = {
-        let seen = seen.clone();
-        Box::new(move |done, length| seen.lock().unwrap().push((done, length)))
+    let DeviceEvent::Connected(status) = next(&events) else {
+        panic!("connected first");
     };
-    let length = bytes.len() as u64;
+    assert_eq!(status.info.name, "X100VI");
+    assert_eq!(status.info.kind, DeviceKind::Camera);
     assert_eq!(
-        device.fetch(RAF, &destination, Some(progress)).wait(),
-        Ok(length)
+        next(&events),
+        DeviceEvent::Ready {
+            id,
+            part_reads: true
+        }
     );
-    assert!(fs::read(&destination).unwrap() == bytes);
-    assert_eq!(names(&folder), ["DSCF0001.RAF"], "no partial file is left");
+    let status = &port.devices()[0];
     assert_eq!(
-        *seen.lock().unwrap(),
-        [(MAX_READ as u64, length), (length, length)]
+        (status.state, status.part_reads),
+        (DeviceState::Ready, Some(true))
+    );
+
+    assert_eq!((status.files, status.complete), (2, true));
+
+    let listing = device.list(Priority::Normal).unwrap().wait().unwrap();
+    assert!(listing.complete);
+    let files = listing.files;
+    assert_eq!(files.len(), 2);
+    let raw = &files[0];
+    assert_eq!(
+        (raw.folder.as_str(), raw.name.as_str()),
+        ("DCIM/100_FUJI", "DSCF0001.RAF")
+    );
+    assert_eq!(raw.path(), RAW);
+    assert_eq!(raw.length, RAW_LENGTH as u64);
+    assert_eq!(
+        (raw.width, raw.height, raw.orientation),
+        (Some(7728), Some(5152), Some(1))
+    );
+    assert!(raw.raw && raw.raw_pair.is_none());
+    assert!(raw.created.is_some_and(|t| t > SystemTime::UNIX_EPOCH));
+    let jpeg = &files[1];
+    assert!(!jpeg.raw);
+    assert_eq!(jpeg.raw_pair.as_deref(), Some(RAW));
+    assert_eq!(jpeg.orientation, Some(6));
+}
+
+#[test]
+fn a_device_says_its_link_once_a_connection() {
+    let link = DeviceLink {
+        mbit_per_s: 480,
+        usb_version: 0x0210,
+        host_superspeed: true,
+    };
+    let (port, receiver, id, _device) = connect(camera().link(link));
+    let said = std::iter::from_fn(|| Some(next(&receiver)))
+        .take_while(|event| !matches!(event, DeviceEvent::Ready { .. }))
+        .filter(|event| *event == DeviceEvent::Link { id, link })
+        .count();
+    assert_eq!(said, 1);
+    assert_eq!(port.devices()[0].link, Some(link));
+}
+
+/// A file read whole in ranges, past the cap or not, and by download is the same bytes.
+#[test]
+fn a_timed_transfer_reads_the_whole_file_each_way() {
+    let (_port, _receiver, _id, device) = connect(camera());
+    let to = temp_dir("timed-transfer").join("download");
+    let ways = [
+        Transfer::Ranges {
+            chunk: MAX_READ,
+            in_flight: 2,
+        },
+        Transfer::Ranges {
+            chunk: 2 * MAX_READ,
+            in_flight: 1,
+        },
+        Transfer::Download { to },
+    ];
+    let digests: Vec<(u64, String)> = ways
+        .into_iter()
+        .map(|way| {
+            let timed = device.time_transfer(RAW, way, Priority::Background);
+            let timed = timed.unwrap().wait().unwrap();
+            (timed.bytes, timed.sha256)
+        })
+        .collect();
+    assert_eq!(digests[0].0, RAW_LENGTH as u64);
+    assert!(digests.iter().all(|digest| *digest == digests[0]));
+}
+
+#[test]
+fn a_device_keeps_its_identity_across_connections() {
+    let (events, _receiver) = sync_channel(64);
+    let port = ScriptedDevices::new(events);
+    let first = port.connect(camera());
+    port.disconnect(first);
+    let second = port.connect(camera());
+    assert_eq!(first, second);
+    assert_eq!(DeviceId::from_hex(&first.to_hex()), Some(first));
+    assert_ne!(first, port.connect(ScriptedDevice::camera("other")));
+}
+
+#[test]
+fn ranged_reads_answer_exact_bytes_at_the_boundaries() {
+    let (_port, _events, _id, device) = connect(camera());
+    let bytes = pattern(RAW_LENGTH, 0);
+    let length = RAW_LENGTH as u64;
+    assert_eq!(read(&device, RAW, 0, 64).unwrap(), bytes[..64]);
+    // Across the first range's end.
+    let across = MAX_READ - 10;
+    assert_eq!(
+        read(&device, RAW, across, 20).unwrap(),
+        bytes[across as usize..across as usize + 20]
+    );
+    // A whole range, the cap itself.
+    assert_eq!(
+        read(&device, RAW, 0, MAX_READ).unwrap(),
+        bytes[..MAX_READ as usize]
     );
     assert_eq!(
-        requests(&devices),
-        [
-            read_request(RAF, 0, MAX_READ),
-            read_request(RAF, MAX_READ as u64, 1000),
-        ]
+        read(&device, RAW, length - 1, 1).unwrap(),
+        bytes[RAW_LENGTH - 1..]
+    );
+    // Shortened where the file ends; empty at its end; refused past it.
+    assert_eq!(
+        read(&device, RAW, length - 4, 64).unwrap(),
+        bytes[RAW_LENGTH - 4..]
+    );
+    assert_eq!(read(&device, RAW, length, 64).unwrap(), Vec::<u8>::new());
+    assert_eq!(
+        read(&device, RAW, length + 1, 1),
+        Err(DeviceError::OutOfRange)
+    );
+    assert_eq!(
+        device.read(RAW, 0, MAX_READ + 1, Priority::Normal).err(),
+        Some(DeviceError::TooLarge)
+    );
+    assert_eq!(
+        read(&device, "DCIM/100_FUJI/NONE.RAF", 0, 1),
+        Err(DeviceError::NotFound)
     );
 }
 
 #[test]
-fn a_fetch_never_replaces_a_file() {
-    let (devices, _id, device) = connected(camera());
-    let folder = temp_dir("devices-fetch-existing");
-    let destination = folder.join("DSCF0001.RAF");
-    fs::write(&destination, b"mine").unwrap();
-    assert_eq!(
-        device.fetch(RAF, &destination, None).wait(),
-        Err(DeviceError::DestinationExists)
-    );
-    assert_eq!(fs::read(&destination).unwrap(), b"mine");
-    assert_eq!(names(&folder), ["DSCF0001.RAF"]);
-    assert_eq!(requests(&devices), []);
-}
-
-#[test]
-fn a_cancelled_fetch_stops_between_ranges_and_leaves_no_file() {
-    let (devices, _id, device) =
-        connected(ScriptedDevice::camera("X100VI").file(ScriptedFile::new(RAF, long_file())));
-    let folder = temp_dir("devices-fetch-cancelled");
-    let gate = hold(&devices, |request| {
-        matches!(request, ScriptedRequest::Read { offset: 0, .. })
-    });
-    let fetch = device.fetch(RAF, &folder.join("DSCF0001.RAF"), None);
-    gate.wait_reached(1, "the fetch's first range");
-    fetch.cancel();
-    gate.open();
-    assert_eq!(fetch.wait(), Err(DeviceError::Cancelled));
-    assert_eq!(names(&folder), [""; 0]);
-    assert_eq!(
-        requests(&devices),
-        [read_request(RAF, 0, MAX_READ)],
-        "the second range was never asked for"
-    );
-}
-
-#[test]
-fn a_request_cancelled_while_it_waits_never_reaches_the_device() {
-    let (devices, _id, device) = connected(camera());
-    let gate = hold(&devices, |_| true);
-    let first = device.read(RAF, 0, 16);
-    gate.wait_reached(1, "the first read");
-    let second = device.read(RAF, 16, 16);
-    let dropped = device.thumbnail(JPG);
-    second.cancel();
-    drop(dropped);
-    let third = device.read(RAF, 32, 16);
-    gate.open();
-    assert_eq!(first.wait().unwrap(), pattern(1000)[..16]);
-    assert_eq!(second.wait(), Err(DeviceError::Cancelled));
-    assert_eq!(third.wait().unwrap(), pattern(1000)[32..48]);
-    assert_eq!(
-        requests(&devices),
-        [read_request(RAF, 0, 16), read_request(RAF, 32, 16)]
-    );
-}
-
-#[test]
-fn requests_are_answered_in_order_on_the_devices_one_thread() {
-    let (devices, id, device) = connected(camera());
-    let again = devices.port().open(&id);
-    let (sender, answers) = sync_channel(4);
-    for (queue, offset) in [(&device, 0), (&again, 100), (&device, 200), (&again, 300)] {
-        let sender = sender.clone();
-        queue.read_then(RAF, offset, 1, move |answer| {
-            let thread = std::thread::current().id();
-            sender.send((thread, answer.unwrap())).unwrap();
-        });
-    }
-    let bytes = pattern(1000);
-    let answered: Vec<_> = (0..4).map(|_| answers.recv().unwrap()).collect();
-    assert_eq!(
-        answered
-            .iter()
-            .map(|(_, bytes)| bytes[0])
-            .collect::<Vec<_>>(),
-        [bytes[0], bytes[100], bytes[200], bytes[300]]
-    );
-    assert!(answered.iter().all(|(thread, _)| *thread == answered[0].0));
-    assert_ne!(answered[0].0, std::thread::current().id());
-}
-
-#[test]
-fn a_device_without_part_reads_lists_shows_thumbnails_and_hands_files_over_whole() {
-    let (devices, _id, device) = connected(camera().without_part_reads());
-    assert!(!device.list().wait().unwrap().part_reads);
-    assert_eq!(
-        device.read(RAF, 0, 16).wait(),
-        Err(DeviceError::PartReadsUnsupported)
-    );
-    assert_eq!(device.thumbnail(JPG).wait().unwrap(), b"thumbnail");
-    let folder = temp_dir("devices-whole");
-    let destination = folder.join("DSCF0001.RAF");
-    assert_eq!(device.fetch(RAF, &destination, None).wait(), Ok(1000));
-    assert_eq!(fs::read(&destination).unwrap(), pattern(1000));
-    assert_eq!(names(&folder), ["DSCF0001.RAF"]);
-    assert_eq!(
-        requests(&devices),
-        [
-            ScriptedRequest::List,
-            ScriptedRequest::Thumbnail { path: JPG.into() },
-            ScriptedRequest::Download { path: RAF.into() },
-        ],
-        "the refused read never reached the device"
-    );
-}
-
-#[test]
-fn a_cancelled_hand_over_leaves_no_file() {
-    let (devices, _id, device) = connected(
-        ScriptedDevice::camera("X100VI")
-            .without_part_reads()
-            .file(ScriptedFile::new(RAF, pattern(200_000))),
-    );
-    let folder = temp_dir("devices-whole-cancelled");
-    let gate = hold(&devices, |_| true);
-    let fetch = device.fetch(RAF, &folder.join("DSCF0001.RAF"), None);
-    gate.wait_reached(1, "the hand-over");
-    fetch.cancel();
-    gate.open();
-    assert_eq!(fetch.wait(), Err(DeviceError::Cancelled));
-    assert_eq!(names(&folder), [""; 0]);
-}
-
-#[test]
-fn a_locked_device_answers_nothing_until_it_is_unlocked() {
-    let (devices, id, device) = connected(camera().locked());
-    assert_eq!(device.list().wait(), Err(LOCKED));
-    assert_eq!(device.read(RAF, 0, 16).wait(), Err(LOCKED));
-    assert_eq!(device.thumbnail(JPG).wait(), Err(LOCKED));
-    let folder = temp_dir("devices-locked");
-    assert_eq!(
-        device.fetch(RAF, &folder.join("copy"), None).wait(),
-        Err(LOCKED)
-    );
-    assert_eq!(names(&folder), [""; 0]);
-    assert!(LOCKED.is_source_unavailable());
-
-    devices.unlock(&id);
-    assert_eq!(device.list().wait().unwrap().files.len(), 2);
-    assert_eq!(device.read(RAF, 0, 16).wait().unwrap(), pattern(1000)[..16]);
-}
-
-#[test]
-fn a_device_locked_during_a_read_fails_that_read() {
-    let (devices, id, device) = connected(camera());
-    let gate = hold(&devices, |_| true);
-    let read = device.read(RAF, 0, 16);
-    gate.wait_reached(1, "the read");
-    devices.lock(&id);
-    gate.open();
-    assert_eq!(read.wait(), Err(LOCKED));
-}
-
-#[test]
-fn a_device_that_leaves_at_a_byte_fails_the_read_that_reaches_it() {
-    let (devices, id, device) = connected(camera());
-    let (sender, events) = sync_channel(4);
-    devices.port().subscribe(sender);
-    devices.disconnect_at(&id, RAF, 500);
-    assert_eq!(
-        device.read(RAF, 0, 500).wait().unwrap(),
-        pattern(1000)[..500]
-    );
-    assert_eq!(device.read(RAF, 400, 200).wait(), Err(DISCONNECTED));
-    assert_eq!(events.try_recv(), Ok(DeviceEvent::Disconnected(id.clone())));
-    assert!(devices.port().devices().is_empty());
-    assert_eq!(device.list().wait(), Err(DISCONNECTED));
-    assert_eq!(device.read(RAF, 0, 16).wait(), Err(DISCONNECTED));
-
-    // The same queue answers again once the device is back.
-    devices.connect(camera());
-    assert_eq!(
-        device.read(RAF, 400, 200).wait().unwrap(),
-        pattern(1000)[400..600]
-    );
-}
-
-#[test]
-fn a_device_that_leaves_during_a_fetch_leaves_no_file() {
-    let (devices, id, device) =
-        connected(ScriptedDevice::camera("X100VI").file(ScriptedFile::new(RAF, long_file())));
-    let folder = temp_dir("devices-fetch-disconnected");
-    devices.disconnect_at(&id, RAF, MAX_READ as u64 + 10);
-    assert_eq!(
-        device.fetch(RAF, &folder.join("DSCF0001.RAF"), None).wait(),
-        Err(DISCONNECTED)
-    );
-    assert_eq!(names(&folder), [""; 0]);
-    assert_eq!(requests(&devices).len(), 2, "the first range was read");
-}
-
-#[test]
-fn a_device_that_leaves_during_a_hand_over_leaves_no_file() {
-    let (devices, id, device) = connected(
-        ScriptedDevice::camera("X100VI")
-            .without_part_reads()
-            .file(ScriptedFile::new(RAF, pattern(200_000))),
-    );
-    let folder = temp_dir("devices-whole-disconnected");
-    devices.disconnect_at(&id, RAF, 150_000);
-    assert_eq!(
-        device.fetch(RAF, &folder.join("DSCF0001.RAF"), None).wait(),
-        Err(DISCONNECTED)
-    );
-    assert_eq!(names(&folder), [""; 0]);
-    assert!(devices.port().devices().is_empty());
-}
-
-#[test]
-fn a_device_error_fails_the_read_and_leaves_the_device_connected() {
-    let (devices, id, device) = connected(camera());
-    devices.fail_at(&id, RAF, 0);
-    let failed = device.read(RAF, 0, 16).wait().unwrap_err();
+fn thumbnails_are_the_devices_own() {
+    let (_port, _events, _id, device) = connect(camera());
+    let thumbnail = device
+        .thumbnail(RAW, Priority::High)
+        .unwrap()
+        .wait()
+        .unwrap();
+    assert_eq!(thumbnail, vec![0xFF, 0xD8, 0xFF, 0xD9]);
     assert!(matches!(
-        failed,
-        DeviceError::SourceUnavailable(Unavailable::Failed(_))
+        device.thumbnail(JPEG, Priority::High).unwrap().wait(),
+        Err(DeviceError::Platform(_))
     ));
-    assert_eq!(devices.port().devices().len(), 1);
-    assert_eq!(device.read(RAF, 0, 16).wait().unwrap(), pattern(1000)[..16]);
 }
 
 #[test]
-fn a_reader_reads_and_seeks_through_windows_of_the_file() {
-    let (devices, _id, device) = connected(camera());
-    let file = device.list().wait().unwrap().files.remove(0);
-    devices.clear_requests();
-    let bytes = pattern(1000);
-    let mut reader = DeviceReader::new(&device, &file).with_window(256);
-    assert_eq!(reader.length(), 1000);
+fn a_fetch_copies_the_whole_file_and_never_replaces_one() {
+    let (_port, _events, _id, device) = connect(camera());
+    let folder = temp_dir("device-fetch");
+    let destination = folder.join("DSCF0001.RAF");
+    let pending = device
+        .fetch(RAW, &destination, Priority::Background)
+        .unwrap();
+    let written = pending.wait().unwrap();
+    assert_eq!(written, RAW_LENGTH as u64);
+    assert_eq!(fs::read(&destination).unwrap(), pattern(RAW_LENGTH, 0));
+    assert_eq!(entries(&folder), ["DSCF0001.RAF"]);
 
-    // A header taken a few bytes at a time asks the device once.
-    let mut header = [0; 8];
-    for start in [0, 8, 16] {
-        reader.read_exact(&mut header).unwrap();
-        assert_eq!(header, bytes[start..start + 8]);
+    let other = folder.join("taken.RAF");
+    fs::write(&other, b"someone else's").unwrap();
+    let refused = device
+        .fetch(RAW, &other, Priority::Background)
+        .unwrap()
+        .wait();
+    assert_eq!(refused, Err(DeviceError::Exists));
+    assert_eq!(fs::read(&other).unwrap(), b"someone else's");
+    assert_eq!(entries(&folder), ["DSCF0001.RAF", "taken.RAF"]);
+}
+
+#[test]
+fn a_cancelled_fetch_leaves_no_file() {
+    let gate = shut_gate();
+    let (_port, _events, _id, device) = connect(camera().hold_at(RAW, MAX_READ, held(&gate)));
+    let folder = temp_dir("device-fetch-cancel");
+    let destination = folder.join("DSCF0001.RAF");
+    let pending = device
+        .fetch(RAW, &destination, Priority::Background)
+        .unwrap();
+    gate.wait_reached(1, "the device's thread");
+    assert_eq!(pending.progress(), MAX_READ);
+    pending.cancel();
+    gate.open();
+    assert_eq!(pending.wait(), Err(DeviceError::Cancelled));
+    assert!(entries(&folder).is_empty());
+}
+
+#[test]
+fn a_device_without_part_reads_serves_thumbnails_and_whole_files() {
+    let (port, events, id, device) = connect(camera().without_part_reads());
+    next(&events);
+    assert_eq!(
+        next(&events),
+        DeviceEvent::Ready {
+            id,
+            part_reads: false
+        }
+    );
+    assert_eq!(port.devices()[0].part_reads, Some(false));
+    assert_eq!(read(&device, RAW, 0, 16), Err(DeviceError::NoPartReads));
+    assert!(
+        device
+            .thumbnail(RAW, Priority::High)
+            .unwrap()
+            .wait()
+            .is_ok()
+    );
+    let folder = temp_dir("device-download");
+    let destination = folder.join("DSCF0001.RAF");
+    let pending = device
+        .fetch(RAW, &destination, Priority::Background)
+        .unwrap();
+    assert_eq!(pending.wait(), Ok(RAW_LENGTH as u64));
+    assert_eq!(fs::read(&destination).unwrap(), pattern(RAW_LENGTH, 0));
+    assert!(
+        port.requests(id)
+            .contains(&ScriptedRequest::Download { path: RAW.into() })
+    );
+}
+
+#[test]
+fn a_locked_device_answers_once_unlocked() {
+    let (port, events, id, device) = connect(camera().locked());
+    let DeviceEvent::Connected(status) = next(&events) else {
+        panic!("connected first");
+    };
+    assert_eq!(status.state, DeviceState::Locked);
+    assert_eq!(read(&device, RAW, 0, 4), Err(DeviceError::Locked));
+    port.unlock(id);
+    assert_eq!(next(&events), DeviceEvent::Unlocked(id));
+    assert_eq!(
+        next(&events),
+        DeviceEvent::Ready {
+            id,
+            part_reads: true
+        }
+    );
+    assert_eq!(read(&device, RAW, 0, 4).unwrap(), pattern(4, 0));
+    port.lock(id);
+    assert_eq!(next(&events), DeviceEvent::Locked(id));
+    assert_eq!(port.devices()[0].state, DeviceState::Locked);
+    assert_eq!(read(&device, RAW, 0, 4), Err(DeviceError::Locked));
+}
+
+#[test]
+fn a_disconnect_mid_read_fails_it_and_everything_after() {
+    let cut = MAX_READ + 10;
+    let (port, events, id, device) = connect(camera().disconnect_at(RAW, cut));
+    next(&events);
+    next(&events);
+    assert_eq!(read(&device, RAW, 0, 16).unwrap(), pattern(16, 0));
+    assert_eq!(
+        read(&device, RAW, MAX_READ, 64),
+        Err(DeviceError::Unavailable)
+    );
+    assert_eq!(next(&events), DeviceEvent::Disconnected(id));
+    assert!(port.device(id).is_none() && port.devices().is_empty());
+    assert_eq!(
+        device.read(RAW, 0, 16, Priority::Urgent).err(),
+        Some(DeviceError::Unavailable)
+    );
+}
+
+#[test]
+fn a_disconnect_mid_fetch_leaves_no_file() {
+    for device in [
+        camera().disconnect_at(RAW, MAX_READ + 10),
+        camera()
+            .without_part_reads()
+            .disconnect_at(RAW, MAX_READ + 10),
+    ] {
+        let (_port, _events, _id, device) = connect(device);
+        let folder = temp_dir("device-fetch-cut");
+        let destination = folder.join("DSCF0001.RAF");
+        let pending = device
+            .fetch(RAW, &destination, Priority::Background)
+            .unwrap();
+        assert_eq!(pending.wait(), Err(DeviceError::Unavailable));
+        assert!(entries(&folder).is_empty());
     }
-    assert_eq!(requests(&devices), [read_request(RAF, 0, 256)]);
-
-    // A seek asks for nothing; the next read asks for the window there.
-    assert_eq!(reader.seek(SeekFrom::End(-100)).unwrap(), 900);
-    assert_eq!(reader.seek(SeekFrom::Current(-100)).unwrap(), 800);
-    let mut rest = Vec::new();
-    reader.read_to_end(&mut rest).unwrap();
-    assert_eq!(rest, bytes[800..]);
-    assert_eq!(
-        requests(&devices),
-        [read_request(RAF, 0, 256), read_request(RAF, 800, 200)]
-    );
-
-    // A read larger than the window asks for all of it at once.
-    reader.rewind().unwrap();
-    let mut whole = vec![0; 1000];
-    reader.read_exact(&mut whole).unwrap();
-    assert_eq!(whole, bytes);
-    assert_eq!(requests(&devices).last(), Some(&read_request(RAF, 0, 1000)));
-    assert_eq!(reader.read(&mut header).unwrap(), 0, "the end of the file");
-    assert!(reader.seek(SeekFrom::Current(-2000)).is_err());
 }
 
 #[test]
-fn a_reader_reports_the_devices_failure() {
-    let (devices, id, device) = connected(camera());
-    let file = device.list().wait().unwrap().files.remove(0);
-    let mut reader = DeviceReader::new(&device, &file);
-    devices.disconnect(&id);
-    let failed = reader.read(&mut [0; 16]).unwrap_err();
-    assert_eq!(DeviceError::of(&failed), Some(&DISCONNECTED));
-
-    let (_devices, _id, device) = connected(camera().without_part_reads());
-    let failed = DeviceReader::new(&device, &file)
-        .read(&mut [0; 16])
-        .unwrap_err();
-    assert_eq!(
-        DeviceError::of(&failed),
-        Some(&DeviceError::PartReadsUnsupported)
-    );
+fn the_most_urgent_wanted_request_is_served_first() {
+    let gate = shut_gate();
+    let (port, _events, id, device) = connect(camera().hold_at(JPEG, 0, held(&gate)));
+    let held = device.read(JPEG, 0, 1, Priority::Normal).unwrap();
+    gate.wait_reached(1, "the device's thread");
+    let background = device.read(RAW, 100, 1, Priority::Background).unwrap();
+    let withdrawn = device.read(RAW, 200, 1, Priority::Urgent).unwrap();
+    let urgent = device.read(RAW, 300, 1, Priority::Urgent).unwrap();
+    drop(withdrawn);
+    gate.open();
+    assert!(held.wait().is_ok() && urgent.wait().is_ok() && background.wait().is_ok());
+    let reads: Vec<u64> = port
+        .requests(id)
+        .into_iter()
+        .filter_map(|r| match r {
+            ScriptedRequest::Read { offset, .. } => Some(offset),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reads, [0, 300, 100]);
 }
 
 #[test]
-fn a_platform_without_a_backend_reports_devices_as_unsupported() {
-    let port = ScriptedDevices::unsupported();
+fn a_full_queue_refuses_without_waiting() {
+    let gate = shut_gate();
+    let (_port, _events, _id, device) = connect(camera().hold_at(JPEG, 0, held(&gate)));
+    let _held = device.read(JPEG, 0, 1, Priority::Normal).unwrap();
+    gate.wait_reached(1, "the device's thread");
+    let queued: Vec<_> = (0..QUEUE_CAPACITY)
+        .map(|i| device.read(RAW, i as u64, 1, Priority::Background).unwrap())
+        .collect();
+    assert_eq!(
+        device.read(RAW, 0, 1, Priority::Urgent).err(),
+        Some(DeviceError::Busy)
+    );
+    // Withdrawn requests give their places back.
+    drop(queued);
+    assert!(device.read(RAW, 0, 1, Priority::Urgent).is_ok());
+    gate.open();
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn platforms_without_a_backend_report_unsupported() {
+    let (events, _receiver) = sync_channel(4);
+    let port = luxforge_devices::Devices::start(events);
     assert!(!port.supported());
     assert!(port.devices().is_empty());
-    let device = port.open(&DeviceId::new("anything"));
-    assert_eq!(device.list().wait(), Err(DeviceError::Unsupported));
-    assert_eq!(
-        device.read(RAF, 0, 16).wait(),
-        Err(DeviceError::Unsupported)
-    );
-    assert_eq!(device.thumbnail(RAF).wait(), Err(DeviceError::Unsupported));
-    let folder = temp_dir("devices-unsupported");
-    assert_eq!(
-        device.fetch(RAF, &folder.join("copy"), None).wait(),
-        Err(DeviceError::Unsupported)
-    );
-    assert_eq!(names(&folder), [""; 0]);
 }
 
-/// This host's own port: unsupported off macOS, and answering without waiting on any device on
-/// it. What a connected camera answers is the probe's to show, never a test's.
+/// A camera whose card is still being read is ready with its first files: they are listed, marked
+/// partial, and read, while one not reported yet says so. Its growth is said, and its completion
+/// once, after which a file not listed is not on the device.
 #[test]
-fn the_platform_port_answers_for_this_host() {
-    let port = luxforge_devices::platform();
-    assert_eq!(port.supported(), cfg!(target_os = "macos"));
-    #[cfg(not(target_os = "macos"))]
-    {
-        assert!(port.devices().is_empty());
-        let device = port.open(&DeviceId::new("anything"));
-        assert_eq!(device.list().wait(), Err(DeviceError::Unsupported));
+fn a_growing_listing_is_read_as_it_arrives() {
+    let (port, events, id, device) = connect(camera().reporting(0));
+    next(&events);
+    assert_eq!(port.devices()[0].state, DeviceState::Opening);
+    assert_eq!(device.progress().unwrap().files, 0);
+
+    port.report(id, 1);
+    assert_eq!(
+        next(&events),
+        DeviceEvent::Ready {
+            id,
+            part_reads: true
+        }
+    );
+    let status = &port.devices()[0];
+    assert_eq!(
+        (status.state, status.files, status.complete),
+        (DeviceState::Ready, 1, false)
+    );
+    let listing = device.list(Priority::Normal).unwrap().wait().unwrap();
+    assert_eq!((listing.files.len(), listing.complete), (1, false));
+    assert_eq!(read(&device, RAW, 0, 4).unwrap(), pattern(4, 0));
+    assert_eq!(read(&device, JPEG, 0, 4), Err(DeviceError::NotYetListed));
+
+    port.report(id, 1);
+    assert_eq!(
+        next(&events),
+        DeviceEvent::Listing {
+            id,
+            files: 2,
+            complete: false
+        }
+    );
+    // Reported since the last listing: read without listing it first.
+    assert!(read(&device, JPEG, 0, 4).is_ok());
+    port.complete(id);
+    assert_eq!(
+        next(&events),
+        DeviceEvent::Listing {
+            id,
+            files: 2,
+            complete: true
+        }
+    );
+    assert!(device.progress().unwrap().complete);
+    assert_eq!(
+        read(&device, "DCIM/none.JPG", 0, 4),
+        Err(DeviceError::NotFound)
+    );
+}
+
+/// Growth is coalesced: a burst of reports is said once at once and once more after the interval,
+/// with the latest count.
+#[test]
+#[slow]
+fn a_burst_of_growth_is_said_at_most_once_an_interval() {
+    let files = (0..50).map(|at| ScriptedFile::new(&format!("DCIM/{at}.JPG"), vec![1]));
+    let (port, events, id, _device) =
+        connect(ScriptedDevice::camera("X100VI").files(files).reporting(1));
+    next(&events);
+    next(&events);
+    for _ in 0..49 {
+        port.report(id, 1);
     }
+    let mut said = Vec::new();
+    while said.last() != Some(&50) {
+        let DeviceEvent::Listing {
+            files,
+            complete: false,
+            ..
+        } = next(&events)
+        else {
+            panic!("growth");
+        };
+        said.push(files);
+    }
+    assert!(said.len() <= 3, "{said:?}");
 }

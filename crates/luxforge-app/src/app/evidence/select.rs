@@ -7,7 +7,7 @@
 //! folder… does, bypassing only the native dialog. Library undo and redo are pressed through the key
 //! table, and a bracket's Pick all through its header's message once the grid is scrolled to it;
 //! each is captured once the view it made stale has been evaluated again.
-use super::{AGENT_ACTOR, Settle};
+use super::{AGENT_ACTOR, DeviceWait, Settle};
 use crate::app::{
     Editor,
     keymap::keymap,
@@ -18,10 +18,14 @@ use crate::app::{
 use crate::state::select::{
     Block, MomentAction, PickFilter, QueryChange, SelectMenu, Shown, SourcePress,
 };
+use crate::state::select_copy_all::CopyAllModel;
 use iced::Task;
-use luxforge_core::{MutationRequest, catalog_types::RowItem};
+use luxforge_core::{
+    MutationRequest,
+    catalog_types::{ConnectedState, DeviceKey, RowItem},
+};
 use luxforge_evidence::{
-    ArrowKey, DeviceStep, LibraryKey, NoticeChoice, SelectMenu as ScriptMenu, SelectStep,
+    ArrowKey, DeviceStep, LibraryKey, NoticeButton, SelectMenu as ScriptMenu, SelectStep,
     SelectWorkspace,
 };
 use luxforge_ui::{GridPress, PressModifiers};
@@ -100,6 +104,7 @@ impl Editor {
             } => self.merge_choose_step(kind, last_settings),
             SelectStep::MergePreview(step) => self.merge_preview_step(step),
             SelectStep::Merged => self.merged_step(),
+            SelectStep::Notice(button) => self.notice_step(button),
             // The title bar's ?: the sheet is on screen as soon as the message is handled.
             SelectStep::Introduction => {
                 if !self.select_shown() {
@@ -114,109 +119,19 @@ impl Editor {
                 self.capture_next_frame();
                 task
             }
-            SelectStep::Device(step) => self.device_step(step),
-            SelectStep::Notice(choice) => self.notice_step(choice),
         }
     }
 
-    /// Connect or take away one of the run's scripted cameras. Nothing is sent to the desktop:
-    /// it hears of the device through the owner's wake, and the step settles once the sources
-    /// panel shows what the change left ([`Editor::select_settled`]).
-    fn device_step(&mut self, step: DeviceStep) -> Task<Message> {
-        if !self.select_shown() {
-            return self.fail_step("Select is not shown");
-        }
-        let Some(devices) = self
-            .evidence
-            .as_ref()
-            .and_then(|evidence| evidence.devices.clone())
-        else {
-            return self
-                .fail_step("the run has no scripted cameras: launch it with --evidence-devices");
-        };
-        let (name, connect) = match step {
-            DeviceStep::Connect(name) => (name, true),
-            DeviceStep::Disconnect(name) => (name, false),
-        };
-        let changed = if connect {
-            devices.connect(&name)
-        } else {
-            devices.disconnect(&name)
-        };
-        match changed {
-            Ok(volume) => {
-                self.note_step(json!({ "device_id": volume, "connected": connect }));
-                if let Some(evidence) = &mut self.evidence {
-                    evidence.device_wait = Some((name, connect));
-                }
-                self.await_step(Settle::Select);
-                Task::none()
-            }
-            Err(reason) => self.fail_step(reason),
-        }
-    }
-
-    /// Whether the sources panel shows what a running `device` step waits for: the camera's row
-    /// with its listing ended, or no row of it.
-    fn device_shown(&self) -> bool {
-        let Some((name, connected)) = self
-            .evidence
-            .as_ref()
-            .and_then(|evidence| evidence.device_wait.as_ref())
-        else {
-            return true;
-        };
-        let row = self
-            .workspace
-            .select
-            .sources
-            .devices
-            .iter()
-            .find(|row| &row.name == name);
-        match (row, connected) {
-            (Some(row), true) => {
-                row.note.is_some()
-                    || (row.count != crate::state::select::Count::None
-                        && row.secondary.as_deref() != Some("listing\u{2026}"))
-            }
-            (None, false) => true,
-            _ => false,
-        }
-    }
-
-    /// Press Browse or Not now on the notice of a connected card or camera.
-    fn notice_step(&mut self, choice: NoticeChoice) -> Task<Message> {
-        if !self.select_shown() {
-            return self.fail_step("Select is not shown");
-        }
-        let Some(notice) = self.workspace.select.card_notice.clone() else {
-            return self.fail_step("no card or camera notice is shown");
-        };
-        match choice {
-            NoticeChoice::Browse => {
-                let task = self.update(Message::Select(SelectMessage::Read(notice.browse)));
-                self.await_select(task)
-            }
-            NoticeChoice::NotNow => {
-                let task = self.update(Message::Select(SelectMessage::DismissCard));
-                self.capture_next_frame();
-                task
-            }
-        }
-    }
-
-    /// About how far down the sources panel On disk's heading is: the Cameras and cards section
-    /// above it, when a device is connected or a card mounted, each heading and row one row's
-    /// height, and the rule under it.
+    /// About how far down the sources panel On disk's heading is: the Cards section above it, when
+    /// a card is mounted, each heading and row one row's height, and the rule under it.
     fn on_disk_offset(&self) -> f32 {
         use luxforge_ui::theme;
-        let sources = &self.workspace.select.sources;
-        let rows = sources.devices.len() + sources.cards.len();
-        if rows == 0 {
+        let cards = &self.workspace.select.sources.cards;
+        if cards.is_empty() {
             return 0.0;
         }
         let row = theme::SOURCE_ROW_HEIGHT + theme::SOURCE_LIST_SPACING;
-        (1 + rows) as f32 * row + 2.0 * theme::SOURCE_SECTION_SPACING + theme::BORDER_WIDTH
+        (1 + cards.len()) as f32 * row + 2.0 * theme::SOURCE_SECTION_SPACING + theme::BORDER_WIDTH
     }
 
     /// Wait for Select to settle after `task`'s message. Select's hook after this message reports
@@ -226,17 +141,16 @@ impl Editor {
         task
     }
 
-    /// Press the Cameras and cards, On disk (a volume, a folder or an indexed folder) or Catalog
-    /// row that shows `name`.
+    /// Press the Cameras and cards, On disk (a volume, a folder or an indexed folder) or Catalog row
+    /// that shows `name`.
     fn source_step(&mut self, name: &str) -> Task<Message> {
         if !self.select_shown() {
             return self.fail_step("Select is not shown");
         }
         let sources = &self.workspace.select.sources;
         let found = sources
-            .devices
+            .cards
             .iter()
-            .chain(&sources.cards)
             .chain(&sources.on_disk)
             .chain(&sources.indexed)
             .chain(&sources.catalog)
@@ -263,6 +177,111 @@ impl Editor {
             }
             Some(None) => self.fail_step(format!("the source row {name:?} does nothing")),
             None => self.fail_step(format!("no source row shows {name:?}")),
+        }
+    }
+
+    /// Press the connection notice's Browse or Not now, as its buttons do.
+    fn notice_step(&mut self, button: NoticeButton) -> Task<Message> {
+        if !self.select_shown() {
+            return self.fail_step("Select is not shown");
+        }
+        let Some(notice) = self.workspace.select.card_notice.clone() else {
+            return self.fail_step("no connection notice is shown");
+        };
+        let message = match (button, notice.browse) {
+            (NoticeButton::Browse, Some(source)) => SelectMessage::Read(source),
+            (NoticeButton::Browse, None) => {
+                return self.fail_step(format!("the notice {:?} offers no Browse", notice.title));
+            }
+            (NoticeButton::NotNow, _) => SelectMessage::DismissCard,
+        };
+        let task = self.update(Message::Select(message));
+        self.await_select(task)
+    }
+
+    /// Connect or disconnect one of the run's scripted devices, or copy everything off the one
+    /// shown, and wait for Select's sources to
+    /// say so: a connected device listed and counted, a disconnected one's row gone. The owner
+    /// wakes the desktop for the change through its event sync, as it does for a real device.
+    pub(super) fn device_step(&mut self, step: DeviceStep) -> Task<Message> {
+        let Some(fixture) = self
+            .evidence
+            .as_ref()
+            .and_then(|evidence| evidence.devices.clone())
+        else {
+            return self
+                .fail_step("the run has no scripted devices: launch with --evidence-devices");
+        };
+        if !self.select.devices {
+            return self.fail_step("the desktop does not ask for devices");
+        }
+        let changed = match &step {
+            DeviceStep::CopyAll(folder) => {
+                let Some(CopyAllModel::Offer {
+                    source,
+                    name,
+                    narrowed,
+                }) = self.workspace.select.title.copy_all.clone()
+                else {
+                    return self.fail_step("the title bar offers no Copy all to folder\u{2026}");
+                };
+                // The button's press opens the native dialog, which a script cannot answer: this
+                // is its answer.
+                let task = self.update(Message::Select(SelectMessage::CopyAllPicked {
+                    source,
+                    name,
+                    narrowed,
+                    folder: Some(folder.clone()),
+                }));
+                if let Some(evidence) = &mut self.evidence {
+                    evidence.device_wait = Some(DeviceWait::Copied);
+                }
+                self.select.evidence_after = None;
+                self.await_step(Settle::Select);
+                return task;
+            }
+            DeviceStep::Connect(name) => fixture
+                .connect(name)
+                .map(|id| DeviceWait::Listed(DeviceKey(id))),
+            DeviceStep::Disconnect(name) => fixture
+                .disconnect(name)
+                .map(|id| DeviceWait::Gone(DeviceKey(id))),
+        };
+        match changed {
+            Ok(wait) => {
+                if let Some(evidence) = &mut self.evidence {
+                    evidence.device_wait = Some(wait);
+                }
+                self.select.evidence_after = None;
+                self.await_step(Settle::Select);
+                Task::none()
+            }
+            Err(error) => self.fail_step(error),
+        }
+    }
+
+    /// Whether a `device` step's wait is over: its device listed and counted (as far as it has
+    /// reported, when its listing is scripted to go on), copied, or gone, in the
+    /// cards and devices Select last read.
+    fn device_wait_over(&self, wait: DeviceWait) -> bool {
+        let state = &self.select.state;
+        match wait {
+            DeviceWait::Listed(id) => state.connected_device(id).is_some_and(|device| {
+                (device.state == ConnectedState::Ready || !device.listing_complete)
+                    && device.files.is_some()
+            }),
+            DeviceWait::Copied => {
+                // A device scripted never to finish its listing is never copied: its copy runs.
+                (state.copying.is_empty() && state.copied.is_some())
+                    || state.copying.iter().any(|(id, copy)| {
+                        copy.job.is_some()
+                            && id
+                                .device()
+                                .and_then(|id| state.connected_device(id))
+                                .is_some_and(|device| !device.listing_complete)
+                    })
+            }
+            DeviceWait::Gone(id) => state.devices.is_some() && state.connected_device(id).is_none(),
         }
     }
 
@@ -530,21 +549,33 @@ impl Editor {
         {
             return;
         }
-        // A `device` step waits for the sources panel to show the device connected or gone, which
-        // the desktop learns of only through the owner's wake.
-        if !self.device_shown() {
-            return;
+        let device_wait = self
+            .evidence
+            .as_ref()
+            .and_then(|evidence| evidence.device_wait);
+        if let Some(wait) = device_wait {
+            if !self.device_wait_over(wait) {
+                return;
+            }
+            if let Some(evidence) = &mut self.evidence {
+                evidence.device_wait = None;
+            }
         }
-        if let Some(evidence) = &mut self.evidence
-            && evidence.device_wait.take().is_some()
+        self.select.evidence_after = None;
+        // A run with scripted devices records the owner's own `device.list` and every call each
+        // device served, so a frame's rows and the device's traffic can be checked.
+        if let Some(fixture) = self
+            .evidence
+            .as_ref()
+            .and_then(|evidence| evidence.devices.clone())
         {
-            let listed = match call(&self.owner, self.client, "device.list", json!({})) {
+            let devices = match call(&self.owner, self.client, "device.list", json!({})) {
                 Ok((devices, _)) => json!({ "owner_devices": devices }),
                 Err(error) => json!({ "owner_devices_error": error }),
             };
-            self.note_step(listed);
+            self.note_step(devices);
+            self.note_step(json!({ "device_requests": fixture.requests() }));
         }
-        self.select.evidence_after = None;
         let owner = match session_now(&self.owner, self.client) {
             Ok(session) => json!({ "owner_browse": session.browse }),
             Err(error) => json!({ "owner_browse_error": error }),

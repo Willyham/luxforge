@@ -54,21 +54,21 @@
       ],
       "acceptance_criteria": [
         "The scripted device passes the port's contract tests: listing, ranged reads at boundaries, thumbnails, whole-file fetch with cancellation and no partial file, a missing part-read capability, a lock, and a disconnect at a chosen byte.",
-        "On the M4 with a camera connected, the probe lists it and reads ranges that equal the same ranges of the file read from its card in a reader; without a camera it reports that none is connected and exits unsuccessfully rather than passing.",
+        "Without a camera connected the probe reports that none is connected and exits unsuccessfully rather than passing; its run against a real camera belongs to the qualification task.",
         "The repository check enforces the crate's isolation; Linux and Windows builds report unsupported."
       ],
       "test_strategy": {
         "approach": "mixed",
         "steps": [
           "Unit-test the port's contract over the scripted device.",
-          "Run the probe on the M4 against a connected camera and keep its report as evidence."
+          "Run the probe with no device connected and confirm it fails."
         ],
         "commands": [
           "tools/cargo-cached test -p luxforge-devices",
           "tools/cargo-cached xtask check-repository"
         ],
         "expected_results": [
-          "The contract tests pass; the probe's report is recorded with its scope, or the native run is recorded as not taken."
+          "The contract tests pass; the probe fails honestly with no device."
         ]
       }
     },
@@ -189,7 +189,7 @@
       "acceptance_criteria": [
         "The confirmation shows the destination and bytes pick.plan answers, and each choice sends exactly the request an independent JSON client sends for it.",
         "The Settings row reads and writes originals_folder through the preference methods.",
-        "The develop-picks scenario is updated for the copy default with copies in its evidence directory's originals folder, never the person's, and its plan validates; the scenario needs a macOS disk image, so its passing run is TASK-008's."
+        "The develop-picks scenario passes with copies in its evidence directory's originals folder, never the person's."
       ],
       "test_strategy": {
         "approach": "mixed",
@@ -485,6 +485,8 @@
       "extra_context": [
         "Minimum implementation model: roadmap high tier or stronger. Re-review the design and current main, and look for a branch or worktree already carrying this task, before starting. Routine numerical, layout, storage-shape and engineering choices are delegated within the design; do not add a product-review or research gate. A test filter named here must run the tests this task adds; an empty filtered run is not evidence. Run quick once at the task's handoff.",
         "External inputs: the owner's X100VI on a cable, and an iPhone for the phone rows. Each missing device leaves its checks recorded as not taken; neither blocks the other's, or the documents.",
+        "Taken with the X100VI on the M4: the device probe (without the card-reader comparison), the backend fixes it called for, the main-thread delay beside device requests, and the journey through the live CLI against a background launch (listing, headers, previews, 100% regions, picks, copying on Develop), with the camera's listing equal before and after; figures are in the performance spec. Not taken: unplugging mid-journey, the journey in the foreground window, the signed bundle, the comparison against the card in a reader, a camera without part reads and the iPhone checks. A device is now listed from the first files the platform reports; on the X100VI that is taken only for a card the platform had already catalogued, so check a fresh connection (files arriving gradually, reads answered meanwhile) before the flag's default is decided.",
+        "First, with the X100VI: run the device probe, with its comparison against the same card in a reader, and keep its report. The macOS backend has run only against the scripted device until then, so fix what the probe finds (the folder path a real camera reports, the part-read refusal code, the platform download path) before the journeys. Measure the main-thread cost of a device request, since ImageCaptureCore's calls are sent from the main queue.",
         "With the X100VI: the acceptance journey by hand request of the owner or through the live CLI against a background launch; the device's listing and a sample of files' SHA-256 through a card reader compared before and after, to show nothing on the card changed; the signed, notarized bundle seeing the device without an unexpected permission prompt, or the prompt and its entitlement recorded.",
         "With an iPhone: locked then unlocked, original assets only, the hidden-item count, and a library of tens of thousands of items listing within the index's bounds.",
         "Measure once, after fixes, on a quiet host: the design's performance table through catalog-measure with a device option, with scope and load. Record figures in the performance spec. Fix measured failures or record them as limits.",
@@ -532,9 +534,9 @@
         }
       ],
       "acceptance_criteria": [
+        "The device probe passes against the X100VI with sampled ranges equal to the card's, or is recorded as not taken.",
         "The X100VI journey passes on the M4 with its evidence, and the card is shown unchanged; or it is recorded as not taken and the flag stays off.",
         "Phone checks are passed or recorded as not taken, by name.",
-        "The develop-picks scenario passes on the M4 with a card's pick copied into its evidence directory's originals folder, and the device probe has run against the X100VI; or each is recorded as not taken.",
         "Figures and their scope are in the performance spec; unmeasured rows are named.",
         "The shared documents describe the delivered behaviour and what remains."
       ],

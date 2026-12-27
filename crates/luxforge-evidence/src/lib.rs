@@ -287,6 +287,9 @@ pub enum Step {
     Agents(AgentsStep),
     /// Automatic updates: the offer and Settings › General's Updates group. See [`UpdateStep`].
     Update(UpdateStep),
+    /// A scripted camera or phone of an `--evidence-devices` run connected or disconnected. See
+    /// [`DeviceStep`].
+    Device(DeviceStep),
     /// Change General rows of the Settings sheet as their own controls do, and wait for the
     /// desktop's preference writer to answer: each field a row shows, with a value its control
     /// offers — a boolean for a switch, an option's value for a choice. `{"preference":
@@ -501,6 +504,16 @@ impl Step {
             Self::Usage(step) => step.validate(),
             Self::Agents(step) => step.validate(),
             Self::Update(_) => Ok(()),
+            Self::Device(DeviceStep::Connect(name) | DeviceStep::Disconnect(name)) => {
+                text(name, "device name")
+            }
+            Self::Device(DeviceStep::CopyAll(folder)) => {
+                if folder.is_absolute() {
+                    Ok(())
+                } else {
+                    Err("device copy_all takes an absolute folder".into())
+                }
+            }
             Self::Preference(fields) => {
                 if fields.is_empty() {
                     return Err("preference needs at least one field".into());
@@ -1769,6 +1782,21 @@ impl UsageStep {
     }
 }
 
+/// A scripted device of an `--evidence-devices` run, by the name its fixture gives it:
+/// `{"device": {"connect": "X100VI"}}` plugs it in and is captured once Select's Cameras and
+/// cards lists it, counted, and, while Select is shown, the connection notice offers it;
+/// `{"device": {"disconnect": "X100VI"}}` unplugs it and is captured once its row has left;
+/// `{"device": {"copy_all": "/absolute/folder"}}` chooses that folder for the title bar's Copy all
+/// to folder…, in place of the native dialog, and is captured once its notice says what it came to.
+/// Each frame records the owner's own `device.list` and every call each scripted device served.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum DeviceStep {
+    Connect(String),
+    Disconnect(String),
+    CopyAll(std::path::PathBuf),
+}
+
 /// One step on automatic updates, spelled `{"update": "offer"}`, `{"update": "check"}` or
 /// `{"update": {"notice": "later"}}`:
 ///
@@ -2841,7 +2869,7 @@ pub const MAX_AGENT_PICKS: usize = 64;
 /// sends, and captured once nothing Select asked the owner for is still in flight.
 ///
 /// `{"switch": "select"}` presses the title bar's workspace switch. `{"source": "All photographs"}`
-/// presses the Cameras and cards, On disk or Catalog row showing that name. `{"arrow":
+/// presses the On disk or Catalog row showing that name. `{"arrow":
 /// {"direction": "right", "extend": true}}` presses an arrow key through the key table, Shift held
 /// when `extend`. `{"choose": {"menu": "group", "item": "Day"}}` opens a chip's or the sort's menu
 /// and chooses the item labelled so, or presses a pick segment (`pick`). `{"click": {"position":
@@ -2897,15 +2925,10 @@ pub const MAX_AGENT_PICKS: usize = 64;
 /// captured at once; it fails while Select is not shown or the sheet is already open. Return and
 /// Escape close it through `key` steps.
 ///
-/// Connected cameras, in a run launched with `--evidence-devices`: `{"device": {"connect":
-/// "X100VI"}}` connects the run's scripted camera of that name, as plugging its cable in does,
-/// and is captured once the sources panel lists it with its listing ended; `{"device":
-/// {"disconnect": "X100VI"}}` takes it away and is captured once its row is gone and what Select
-/// read again has answered. Each sends nothing itself: the desktop hears of the device through
-/// the owner's wake, and the step fails without scripted cameras or while Select is not shown.
-/// `{"notice": "browse"}` presses Browse on the notice of a connected card or camera, which reads
-/// and views it as its row does, and `{"notice": "not_now"}` presses Not now, captured at once;
-/// each fails while no notice is shown.
+/// `{"notice": "browse"}` presses the connection notice's Browse, which reads the card or device
+/// it offers and views it, and is captured once Select has settled on that view; `{"notice":
+/// "not_now"}` presses Not now and is captured once the notice is gone. Either fails while no
+/// notice is shown, and Browse while the notice offers none.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum SelectStep {
@@ -2955,22 +2978,13 @@ pub enum SelectStep {
     MergePreview(MergePreviewStep),
     Merged,
     Introduction,
-    Device(DeviceStep),
-    Notice(NoticeChoice),
+    Notice(NoticeButton),
 }
 
-/// One of the run's scripted cameras connected or taken away, by its name.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub enum DeviceStep {
-    Connect(String),
-    Disconnect(String),
-}
-
-/// A button of the notice a connected card or camera gets.
+/// A button of the connection notice a card or a camera connected while Select was shown gets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum NoticeChoice {
+pub enum NoticeButton {
     Browse,
     NotNow,
 }
@@ -3054,9 +3068,6 @@ impl SelectStep {
             Self::FirstLook(path) => text(path, "select first_look"),
             Self::AddFolder(path) => text(path, "select add_folder"),
             Self::Choose { item, .. } => text(item, "select choose item"),
-            Self::Device(DeviceStep::Connect(name) | DeviceStep::Disconnect(name)) => {
-                text(name, "select device name")
-            }
             Self::AgentPick { positions, .. } => {
                 if positions.is_empty() || positions.len() > MAX_AGENT_PICKS {
                     return Err(format!(

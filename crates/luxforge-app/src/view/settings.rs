@@ -886,12 +886,12 @@ fn general_row(general: &GeneralRow) -> Element<'_, Message> {
             text = text.push(caption(note.clone()));
         }
     }
-    // The originals folder shows the folder Develop copies to now.
-    if let GeneralControl::Originals {
-        folder: Some(folder),
-    } = &general.control
-    {
-        text = text.push(label(folder.display().to_string()));
+    // The originals folder shows the folder copies go into.
+    if let GeneralControl::Originals { folder, .. } = &general.control {
+        text = text.push(label(folder.as_ref().map_or_else(
+            || crate::state::preferences::ORIGINALS_NONE.to_owned(),
+            |folder| folder.display().to_string(),
+        )));
     }
     let set = move |value| Message::Settings(SettingsMessage::SetGeneral(preference, value));
     let control = match &general.control {
@@ -916,11 +916,7 @@ fn general_row(general: &GeneralRow) -> Element<'_, Message> {
         ),
         GeneralControl::Catalog { .. } | GeneralControl::Originals { .. } => {
             let mut buttons = row![].spacing(theme::SPACING).align_y(Alignment::Center);
-            let resettable = match &general.control {
-                GeneralControl::Catalog { stored, .. } => stored.is_some(),
-                _ => true,
-            };
-            if resettable {
+            if general.control.offers_default() {
                 buttons = buttons.push(text_button(
                     "Use Default",
                     ButtonTone::Quiet,

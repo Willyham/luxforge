@@ -31,11 +31,12 @@
 //!   thread, and the volumes, cards and offline folders are learned by its survey thread, while the
 //!   call waits parked on the owner (`queries.rs`). The lane opens the index itself.
 //!
-//! One file per family of methods beside this one: `folders.rs` (`index.add-folder`,
+//! One file per family of methods beside this one: `devices.rs` (`device.list`), `folder_sync.rs`
+//! (`device.sync` and `card.sync`), `folders.rs` (`index.add-folder`,
 //! `index.remove-folder`, `index.folders`, `index.refresh`), `volumes.rs` (`volume.list`,
-//! `card.list`, `disk.folders`), `devices.rs` (`device.list` and a connected device as a source),
-//! and `queries.rs`, the calls parked on the lane's threads.
+//! `card.list`, `disk.folders`), and `queries.rs`, the calls parked on the lane's threads.
 mod devices;
+mod folder_sync;
 mod folders;
 mod queries;
 #[cfg(test)]
@@ -43,24 +44,26 @@ mod tests;
 mod volumes;
 
 pub(in crate::api) use devices::device_list;
-pub(in crate::api::owner) use devices::reads as device_reads;
+pub(in crate::api) use folder_sync::{card_sync, device_sync};
 pub(in crate::api) use folders::{
     index_add_folder, index_folders, index_refresh, index_remove_folder,
 };
 pub(super) use queries::{Deferred, Resume, ask, defer};
 pub(in crate::api) use volumes::{card_list, disk_folders, volume_list};
 
-use super::{Call, ClientId, Owner, OwnerCall, catalog::Poster};
+use super::{Call, ClientId, Owner, catalog::Poster};
 use crate::{
     Error, JobId,
     activity::{ActivityBoard, ActivitySpec},
     api::{Origin, announce_once},
-    catalog_types::{IndexReport, IndexSource, JobStarted, RootKind, jobs::INDEX_REFRESH},
+    catalog_types::{
+        DeviceKey, IndexReport, IndexSource, JobStarted, RootKind, SyncReport, jobs::INDEX_REFRESH,
+    },
     editor::folder_rows,
     index::{
         database,
         exclude::OwnDirs,
-        lane::{DevicePlan, Lane, LaneConfig, LaneEvent, Maker, Refresh, RootPlan, Work},
+        lane::{DeviceRefresh, Lane, LaneConfig, LaneEvent, Maker, Refresh, RootPlan, Work},
         volumes::MountSource,
         walk::WalkLimits,
     },
@@ -70,7 +73,10 @@ use queries::{Queries, SurveyPost, Surveys};
 use std::{
     collections::{HashMap, VecDeque},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 /// Work that may wait for the index lane behind the running one; past it `index.refresh` is
@@ -107,8 +113,11 @@ pub(super) struct FilesLane {
     /// Whether the lane's watcher reports volumes mounted and taken out, which keeps the survey
     /// current without a survey per call.
     notified: bool,
-    /// The connected cameras and phones, as the lane last reported them.
-    devices: devices::Connected,
+    /// The host's device port and what its notifications last said (`devices.rs`).
+    pub(super) devices: devices::DeviceTable,
+    /// The `device.sync` and `card.sync` jobs running, at most one per device or card
+    /// (`folder_sync.rs`).
+    syncs: Vec<folder_sync::Running>,
     #[cfg(any(test, feature = "test-holds"))]
     hold: Option<crate::index::lane::Hold>,
     #[cfg(test)]
@@ -133,16 +142,14 @@ enum Task {
         control: Arc<JobControl>,
         source: IndexSource,
         roots: Vec<RootPlan>,
-        /// The connected device the job lists, in place of roots.
-        device: Option<DevicePlan>,
         /// What the activity board says the job is indexing.
         detail: String,
     },
     Forget(PathBuf),
     /// Watch these indexed folders, as the catalog opens.
     Watch(Vec<RootPlan>),
-    /// Follow the connected devices of this port.
-    Devices(Arc<crate::device_reads::DeviceReads>),
+    /// Mark these connected devices' roots online and every other device's offline.
+    DevicesOnline(Vec<DeviceKey>),
 }
 
 /// The work the lane is running: which job, if it is one, with its control, and the request its
@@ -151,12 +158,21 @@ struct Running {
     job: Option<(JobId, IndexSource)>,
     control: Option<Arc<JobControl>>,
     origin: Origin,
+    /// Tells a listing of a device that is still reporting its files that other work waits.
+    wanted_elsewhere: Arc<AtomicBool>,
 }
 
 /// What the index lane's workers post back, and what a test hands the lane through the owner's
 /// channel.
 pub(super) enum FilesMessage {
     Lane(LaneEvent),
+    /// The device port reported a change to the connected devices.
+    Device(luxforge_devices::DeviceEvent),
+    /// A `device.sync` or `card.sync` job's thread ended with this.
+    Synced {
+        job_id: JobId,
+        result: Result<SyncReport, Error>,
+    },
     /// The query thread answered the running call's question.
     Answered(Resume),
     /// The survey thread learned something.
@@ -204,7 +220,8 @@ impl FilesLane {
             surveys: Surveys::default(),
             watching: HashMap::new(),
             notified: false,
-            devices: devices::Connected::default(),
+            devices: devices::DeviceTable::default(),
+            syncs: Vec::new(),
             #[cfg(any(test, feature = "test-holds"))]
             hold: None,
             #[cfg(test)]
@@ -216,31 +233,23 @@ impl FilesLane {
         }
     }
 
-    /// The volumes of the devices connected now, which a pick on one records.
-    pub(super) fn device_volumes(&self) -> Vec<crate::catalog_types::Volume> {
-        self.devices.volumes()
-    }
-
-    /// The devices connected and unlocked now, each with the port's identifier for it, from the
-    /// lane's last report: none while the `sources.devices` flag is off.
-    pub(super) fn ready_devices(
-        &self,
-    ) -> Vec<(crate::catalog_types::Volume, luxforge_devices::DeviceId)> {
-        self.devices.ready()
-    }
-
     /// A client left: its calls parked on the lane's threads are dropped. The lane's jobs belong
     /// to no client, so they run on.
     pub(super) fn disconnect(&mut self, client: ClientId) {
         self.forget_waiting(client);
     }
 
-    /// Take a waiting job out of the queue: the request it was made under, if it waited.
-    fn unqueue(&mut self, job_id: &JobId) -> Option<Origin> {
+    /// Take a waiting job out of the queue: its source and the request it was made under, if it
+    /// waited.
+    fn unqueue(&mut self, job_id: &JobId) -> Option<(IndexSource, Origin)> {
         let at = self.waiting.iter().position(
             |queued| matches!(&queued.task, Task::Refresh { job_id: id, .. } if id == job_id),
         )?;
-        self.waiting.remove(at).map(|queued| queued.origin)
+        let Queued { task, origin } = self.waiting.remove(at)?;
+        match task {
+            Task::Refresh { source, .. } => Some((source, origin)),
+            _ => None,
+        }
     }
 
     /// Stop the lane as the owner stops: the running listing is cancelled, stopping at its next
@@ -248,6 +257,10 @@ impl FilesLane {
     /// thread still reading a volume, which is not waited for. The owner's channel is closed by
     /// then, so nothing the lane posts can block it.
     pub(super) fn shutdown(mut self) {
+        for sync in self.syncs.drain(..) {
+            sync.stop();
+        }
+        self.devices.shutdown();
         self.stop_threads();
         if let Some(control) = self.running.and_then(|running| running.control) {
             control.cancel("the catalog closed");
@@ -273,6 +286,26 @@ impl FilesLane {
                 _ => None,
             })
         })
+    }
+
+    /// The connected devices with a listing waiting or running.
+    fn device_jobs(&self) -> Vec<DeviceKey> {
+        let running = self
+            .running
+            .as_ref()
+            .and_then(|running| running.job.as_ref());
+        running
+            .map(|(_, source)| source)
+            .into_iter()
+            .chain(self.waiting.iter().filter_map(|queued| match &queued.task {
+                Task::Refresh { source, .. } => Some(source),
+                _ => None,
+            }))
+            .filter_map(|source| match source {
+                IndexSource::Device { device_id } => Some(*device_id),
+                _ => None,
+            })
+            .collect()
     }
 
     fn post(&self) -> crate::index::lane::Post {
@@ -304,26 +337,7 @@ pub(super) fn start_refresh(
     detail: String,
     origin: &Origin,
 ) -> Result<JobStarted, Error> {
-    start_listing(owner, source, roots, None, detail, origin)
-}
-
-/// [`start_refresh`], for a source that may be a connected device (`device`), which has no roots.
-fn start_listing(
-    owner: &mut Owner,
-    source: IndexSource,
-    roots: Vec<RootPlan>,
-    device: Option<DevicePlan>,
-    detail: String,
-    origin: &Origin,
-) -> Result<JobStarted, Error> {
-    let mut prepared = prepare_refresh(owner, source, roots, detail, origin)?;
-    if let Some(Queued {
-        task: Task::Refresh { device: listed, .. },
-        ..
-    }) = &mut prepared.queued
-    {
-        *listed = device;
-    }
+    let prepared = prepare_refresh(owner, source, roots, detail, origin)?;
     let job_id = prepared.job_id.clone();
     let deduplicated = prepared.queued.is_none();
     enqueue_refresh(owner, prepared);
@@ -374,7 +388,6 @@ pub(super) fn prepare_refresh(
                 control,
                 source,
                 roots,
-                device: None,
                 detail,
             },
             origin: origin.clone(),
@@ -406,7 +419,10 @@ pub(super) fn enqueue_refresh(owner: &mut Owner, prepared: PreparedRefresh) {
 /// and its end is announced now; a running one stops at its next checkpoint through its control,
 /// which the table set, and its end is announced when the lane reports it.
 pub(super) fn cancelled(owner: &mut Owner, job_id: &JobId) {
-    if let Some(origin) = owner.catalog.files.unqueue(job_id) {
+    if let Some((source, origin)) = owner.catalog.files.unqueue(job_id) {
+        if let IndexSource::Device { device_id } = source {
+            owner.catalog.files.devices.follow(device_id, false);
+        }
         ended(owner, origin, job_id, None);
     }
 }
@@ -445,8 +461,6 @@ fn ended(owner: &mut Owner, origin: Origin, job_id: &JobId, revision: Option<u64
 pub(super) fn opened(owner: &mut Owner) {
     #[cfg(any(test, feature = "test-holds"))]
     opening_mounts(owner);
-    // A device connected already is listed as the catalog opens, when devices are turned on.
-    devices::follow(owner);
     let Ok(folders) = indexed_folders(owner) else {
         return;
     };
@@ -514,27 +528,39 @@ fn dispatch(owner: &mut Owner) {
             return;
         };
         if let Err(error) = ensure_lane(owner) {
-            match task {
-                Task::Refresh { job_id, .. } => {
-                    owner.jobs.finish(&job_id, Err(error));
-                    ended(owner, origin, &job_id, None);
-                }
-                Task::Devices(_) => devices::unfollowed(owner, &error),
-                Task::Forget(_) | Task::Watch(_) => {}
+            if let Task::Refresh { job_id, .. } = task {
+                owner.jobs.finish(&job_id, Err(error));
+                ended(owner, origin, &job_id, None);
             }
             continue;
         }
         let files = &mut owner.catalog.files;
         let lane = files.lane.as_ref().expect("the lane was started above");
+        let wanted_elsewhere = Arc::new(AtomicBool::new(false));
         let (work, job, control) = match task {
             Task::Refresh {
                 job_id,
                 control,
                 source,
                 roots,
-                device,
                 detail,
             } => {
+                // A device's listing reads it through the port, which must still hold it.
+                let device = match &source {
+                    IndexSource::Device { device_id } => match files.devices.readable(*device_id) {
+                        Some(readable) => Some((*device_id, readable)),
+                        None => {
+                            let error = Error::source_unavailable(format!(
+                                "{} is not connected and ready",
+                                files.devices.name(*device_id)
+                            ));
+                            owner.jobs.finish(&job_id, Err(error));
+                            ended(owner, origin, &job_id, None);
+                            continue;
+                        }
+                    },
+                    _ => None,
+                };
                 owner.jobs.start(&job_id);
                 control.begin_activity(files.board.begin(ActivitySpec {
                     kind: INDEX_REFRESH.activity,
@@ -543,40 +569,51 @@ fn dispatch(owner: &mut Owner) {
                     asset_id: None,
                     job_id: Some(job_id.to_string()),
                 }));
-                (
-                    Work::Refresh(Refresh {
+                let work = match device {
+                    Some((key, (device, label, part_reads))) => Work::Device(DeviceRefresh {
+                        job_id: job_id.clone(),
+                        control: control.clone(),
+                        device,
+                        key,
+                        label,
+                        part_reads,
+                        wanted_elsewhere: wanted_elsewhere.clone(),
+                    }),
+                    None => Work::Refresh(Refresh {
                         job_id: job_id.clone(),
                         control: control.clone(),
                         roots,
                         strict: !matches!(source, IndexSource::AllIndexed),
-                        device,
                     }),
-                    Some((job_id, source)),
-                    Some(control),
-                )
+                };
+                (work, Some((job_id, source)), Some(control))
             }
             Task::Forget(path) => (Work::Forget(path), None, None),
             Task::Watch(roots) => (Work::Watch(roots), None, None),
-            Task::Devices(reads) => (Work::Devices(reads), None, None),
+            Task::DevicesOnline(keys) => (Work::DevicesOnline(keys), None, None),
         };
-        let following = matches!(work, Work::Devices(_));
         match lane.send(work) {
             Ok(()) => {
                 files.running = Some(Running {
                     job,
                     control,
                     origin,
+                    wanted_elsewhere,
                 });
             }
             Err(error) => {
                 if let Some((job_id, _)) = job {
                     owner.jobs.finish(&job_id, Err(error));
                     ended(owner, origin, &job_id, None);
-                } else if following {
-                    devices::unfollowed(owner, &error);
                 }
             }
         }
+    }
+    let files = &owner.catalog.files;
+    if let Some(running) = &files.running
+        && !files.waiting.is_empty()
+    {
+        running.wanted_elsewhere.store(true, Ordering::Relaxed);
     }
 }
 
@@ -700,40 +737,45 @@ pub(super) fn handle(owner: &mut Owner, message: FilesMessage) {
             result,
             revision,
         }) => {
-            let failed = result.as_ref().err().map(|error| error.kind);
-            owner.jobs.finish(&job_id, output(result));
             let running = owner.catalog.files.running.take();
-            if let Some((_, source)) = running.as_ref().and_then(|running| running.job.as_ref()) {
-                devices::ended(owner, source, failed);
+            // A device still reporting its files is listed on, behind whatever waits.
+            let mut go_on = None;
+            if let Some(Running {
+                job: Some((_, IndexSource::Device { device_id })),
+                ..
+            }) = &running
+                && devices::listed(owner, *device_id, &result)
+            {
+                go_on = Some(*device_id);
             }
+            owner.jobs.finish(&job_id, output(result));
             let origin = running.map_or_else(unrequested, |running| running.origin);
             ended(owner, origin, &job_id, revision);
             owner.record_announced();
+            if let Some(key) = go_on {
+                devices::list(owner, key);
+            }
             dispatch(owner);
         }
-        FilesMessage::Lane(LaneEvent::Forgotten | LaneEvent::Watched) => {
+        FilesMessage::Lane(LaneEvent::DeviceCounted { key, files, hidden }) => {
+            devices::counted(owner, key, files, hidden);
+        }
+        FilesMessage::Lane(LaneEvent::Forgotten | LaneEvent::Watched | LaneEvent::DeviceMarked) => {
             owner.catalog.files.running = None;
             dispatch(owner);
         }
-        FilesMessage::Lane(LaneEvent::DevicesWatched) => {
-            owner.catalog.files.running = None;
-            devices::watched(owner);
-            dispatch(owner);
-        }
-        FilesMessage::Lane(LaneEvent::Devices(now)) => {
-            devices::reported(owner, now);
-            owner.record_announced();
-        }
-        FilesMessage::Lane(LaneEvent::DeviceListed(facts)) => devices::listed(owner, facts),
         FilesMessage::Lane(LaneEvent::Opened(index)) => owner.service.adopt_index(index),
         FilesMessage::Lane(LaneEvent::Started { watcher }) => {
             owner.catalog.files.notified = watcher.is_ok();
             queries::lane_started(owner);
+            devices::lane_started(owner);
         }
         FilesMessage::Lane(LaneEvent::Watching { path, watching }) => {
             owner.catalog.files.watching.insert(path, watching);
         }
         FilesMessage::Lane(LaneEvent::Volume(event)) => queries::volume(owner, event),
+        FilesMessage::Device(event) => devices::event(owner, event),
+        FilesMessage::Synced { job_id, result } => folder_sync::synced(owner, &job_id, result),
         FilesMessage::Answered(resume) => queries::answered(owner, resume),
         FilesMessage::Surveyed(post) => queries::surveyed(owner, *post),
         #[cfg(test)]

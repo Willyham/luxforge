@@ -82,8 +82,8 @@ pub(crate) fn add_file(
 ) -> FileId {
     let metadata = fs::metadata(path).unwrap();
     let record = FileRecord {
-        path: path.into(),
-        folder: path.parent().unwrap().into(),
+        path: path.to_path_buf().into(),
+        folder: path.parent().unwrap().to_path_buf().into(),
         name: path.file_name().unwrap().to_string_lossy().into_owned(),
         volume_id: VolumeId::parse("volume-0123456789").unwrap(),
         signature: FileSignature::of(&metadata),
@@ -189,9 +189,8 @@ fn task((file, tier): (FileId, PreviewTier)) -> Task {
         control: JobControl::new(),
         budget: SHARED_PREVIEW_BUDGET_BYTES,
         develops: true,
-        priority: PreviewPriority::Visible,
-        devices: None,
         camera: None,
+        device: None,
         develop: None,
         hold: None,
         stage_hold: None,
@@ -1141,7 +1140,7 @@ fn preview_cache_grid_states_and_cache_bytes() {
     )
     .unwrap();
     assert_eq!(
-        wanted.iter().map(|(file, _)| *file).collect::<Vec<_>>(),
+        wanted.iter().map(|(file, ..)| *file).collect::<Vec<_>>(),
         [pending, staged],
         "files without a complete grid, once each, and none the index does not hold"
     );

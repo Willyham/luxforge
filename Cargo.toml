@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/luxforge-gpu-types", "crates/luxforge-gpu", "crates/luxforge-raw", "crates/luxforge-process", "crates/luxforge-watch", "crates/luxforge-devices","crates/luxforge-input", "crates/luxforge-jpeg", "crates/luxforge-webp", "crates/luxforge-core", "crates/luxforge-net", "crates/luxforge-onnx", "crates/luxforge-diffusion", "crates/luxforge-ui", "crates/luxforge-app", "crates/luxforge-cli", "crates/luxforge-evidence", "crates/luxforge-reference", "crates/luxforge-testbase", "crates/luxforge-testkit", "crates/luxforge-test-macros", "crates/luxforge-update", "crates/luxforge-install", "crates/luxforge-sparkle", "crates/luxforge-module-sdk", "crates/luxforge-wasm", "xtask", "xtask/cli"]
+members = ["crates/luxforge-gpu-types", "crates/luxforge-gpu", "crates/luxforge-raw", "crates/luxforge-process", "crates/luxforge-watch", "crates/luxforge-devices", "crates/luxforge-input", "crates/luxforge-jpeg", "crates/luxforge-webp", "crates/luxforge-core", "crates/luxforge-net", "crates/luxforge-onnx", "crates/luxforge-diffusion", "crates/luxforge-ui", "crates/luxforge-app", "crates/luxforge-cli", "crates/luxforge-evidence", "crates/luxforge-reference", "crates/luxforge-testbase", "crates/luxforge-testkit", "crates/luxforge-test-macros", "crates/luxforge-update", "crates/luxforge-install", "crates/luxforge-sparkle", "crates/luxforge-module-sdk", "crates/luxforge-wasm", "xtask", "xtask/cli"]
 # Standalone packages with their own workspace and lockfile; no desktop build or check builds them.
 # The example module is built for WebAssembly by `cargo xtask module-package`.
 exclude = ["services/usage-ingest", "examples/modules/split-toning"]
@@ -121,11 +121,6 @@ zeroize = "=1.9.0"
 objc2-core-services = { version = "=0.3.2", default-features = false, features = ["std", "FSEvents", "dispatch2", "libc"] }
 objc2-core-foundation = { version = "=0.3.2", default-features = false, features = ["std", "CFArray", "CFString", "CFUUID"] }
 dispatch2 = { version = "=0.3.1", default-features = false, features = ["std"] }
-# Connected cameras and phones on macOS, in `luxforge-devices`: ImageCaptureCore's device browser,
-# camera devices and their files, the one package that crate adds to the lockfile, with only those
-# bindings built (no scanner classes). Its delegate protocol names a `CGImage`, hence
-# `objc2-core-graphics`, which is already in the lockfile.
-objc2-image-capture-core = { version = "=0.3.2", default-features = false, features = ["std", "ICCameraDevice", "ICCameraFile", "ICCameraFolder", "ICCameraItem", "ICDevice", "ICDeviceBrowser", "ImageCaptureConstants", "block2", "libc", "objc2-core-graphics"] }
 # inotify, `poll` and `eventfd` for the folder watcher on Linux, already in the lockfile through the
 # desktop's Wayland and X11 windowing and pinned to that version. They are safe calls, so the Linux watcher
 # writes no `unsafe`.

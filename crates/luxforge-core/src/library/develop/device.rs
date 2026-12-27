@@ -1,282 +1,467 @@
-//! A Develop's picks on a connected camera or phone, on the develop lane's worker
-//! (`docs/design/connected-cameras.md`, "Developing picks"). A device file has no path, so its
-//! photograph is always made of a copy.
+//! Reading a connected camera's or phone's file for a Develop (`docs/design/connected-cameras.md`,
+//! "Developing picks"), on the develop lane's worker: the device's file as a [`CopySource`], read
+//! once by the port's ranged reads, or from its whole copy in the device spool where the device
+//! answers no part reads, so the copy engine (`copy.rs`) streams its fingerprint, writes, flushes
+//! and verifies the copy exactly as it does a card's file.
 //!
-//! - **The fetch.** The device's own thread fetches the whole file ([`Device::fetch_then`]) into a
-//!   staged file ([`copy::Staged`]) under the originals folder, a range at a time; the worker
-//!   only waits, on its job's control, for the fetch's answer or the job's cancel, and a cancel
-//!   stops the fetch after the range it is reading. Nothing polls. The device is asked for
-//!   nothing else: no listing, no thumbnail and nothing that writes.
-//! - **Then a card's path.** The staged file is read once, as a card's file is — hashed as it is
-//!   read, its header taken from the same bytes — and handed to the copy engine as the temporary
-//!   copy ([`copy::CopyBytes::Fetched`]): flushed, read back, held to that hash, given the device
-//!   file's modification time and its name, and put in place without replacing anything. The
-//!   fingerprint the catalog stores is the one hash of that read.
-//! - **Copies in indexed folders.** With `use_copies`, a pick with a file of its name and length
-//!   in an indexed folder is fetched and read the same way, and developed from the first such
-//!   copy that holds its bytes; the staged file is then removed. With no originals folder to
-//!   copy into, it is staged in the system's temporary folder instead.
-//! - **Failure.** A device that leaves, locks or errors fails the pick with `source-unavailable`;
-//!   the port removes what the fetch wrote, and the staged file is removed on every other way
-//!   out, so nothing partial stays.
-use super::{PlannedFile, ReadFile, Removable, copy, from_copy, read, read_copying};
+//! - **The devices** a Develop reads are the ones the owner found connected and ready as the job
+//!   started ([`DeviceReaders`]), each by the port's handle, which asks the device nothing. A pick on
+//!   a device that was not ready then, or that left or locked during the job, fails
+//!   `source-unavailable` at once and stays picked: once one read finds its device gone, the job's
+//!   later picks on it fail without asking it again.
+//! - **The read** ([`DeviceSource`]) asks for at most [`MAX_READ`] bytes at a time at
+//!   [`PRIORITY`], above the index's background headers and below the previews a person is looking
+//!   at, holding one range at a time. It waits for each answer on the worker, never on the owner or
+//!   the UI thread, looking at the job's cancel while it waits; a cancel withdraws the range and
+//!   stops the read between ranges. A full device queue is asked again once the job's own wait
+//!   passes.
+//! - **A device without part reads** (as its ready notification said, or as a ranged read finds)
+//!   is read whole: the file is fetched into the preview lane's device spool ([`Spool::fetch`]) at
+//!   [`PRIORITY`], or taken from it when the spool holds it already, without asking the device,
+//!   and read from the spooled file while a lease holds it. The spool is a cache and is not
+//!   flushed: the durable copy is still the copy engine's, written and verified from the bytes it
+//!   hashed. A file larger than the spool's budget is refused as the spool refuses it; a cancel
+//!   withdraws the fetch, and a fetch that fails leaves no file in the spool.
+//! - **What it trusts.** A device's file has no identity beyond its place, length and dates: its
+//!   length is the index's, which the port's listing gave, and a read that ends before it is
+//!   refused as a file that changed (`read_source`). The copy keeps the device file's name and
+//!   modification time, whichever way it was read.
+//!
+//! Nothing is sent to a device but reads and whole-file fetches.
+use super::read::{CopySource, read_source};
 use crate::{
-    EditorService, Error,
-    atomic_file::file_error,
-    catalog_types::{DeviceLocator, VolumeId},
-    editor::now_ms,
-    index::volume_of,
+    Error, ErrorKind,
+    catalog_types::{DeviceKey, DeviceLocator, FileSignature},
+    device_source::device_gone,
     jobs::JobControl,
     library::locate::Phase,
+    previews::{Spool, SpoolLease},
 };
-use luxforge_devices::{Device, DeviceError, DeviceId, DevicePort};
+use luxforge_devices::{Device, DeviceError, MAX_READ, Priority};
 use std::{
-    collections::HashMap,
-    ffi::OsStr,
-    path::{Path, PathBuf},
-    sync::{
-        Arc,
-        mpsc::{TryRecvError, sync_channel},
-    },
-    time::{Duration, SystemTime},
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    ffi::{OsStr, OsString},
+    fs::File,
+    io::{self, Read},
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-/// The longest a worker waits for a fetch before it looks again whether the device's thread is
-/// still there to answer. The answer and a cancel both wake it at once.
-const LOOK_AGAIN: Duration = Duration::from_secs(1);
+/// The priority a Develop reads a device's files at: above the index's background headers, below
+/// the previews on screen.
+pub(crate) const PRIORITY: Priority = Priority::Normal;
 
-/// The request queues of the devices a Develop's picks are on, by their volumes, and the job
-/// that waits on them.
+/// How often a read waiting on a device looks at the job's cancel, and how long a read refused by
+/// a full device queue waits before it asks again.
+const WAIT: Duration = Duration::from_millis(50);
+
+/// The connected devices a Develop reads, as the owner found them when the job started, and those
+/// that left during it.
 #[derive(Default)]
-pub(crate) struct Devices {
-    queues: HashMap<VolumeId, Device>,
-    /// The job's control, which a device's thread wakes as a fetch is answered.
-    job: Option<Arc<JobControl>>,
+pub(crate) struct DeviceReaders {
+    devices: HashMap<DeviceKey, Reachable>,
+    /// Devices a read found gone (disconnected, locked or failed) during this job.
+    left: RefCell<HashSet<DeviceKey>>,
+    /// Devices a ranged read found to answer no part reads during this job: read whole from now on.
+    whole: RefCell<HashSet<DeviceKey>>,
+    /// The preview lane's device spool, through which a device without part reads is read whole.
+    spool: Option<Arc<Spool>>,
 }
 
-impl Devices {
-    /// Open the queue of each of `devices` through `port`, which waits on nothing: a device that
-    /// has left fails its requests. Each queue, and its device's thread if nothing else holds
-    /// it, lasts until this is dropped. `job` is the control of the job that reads from them.
-    pub(crate) fn open(
-        port: &dyn DevicePort,
-        devices: &[(VolumeId, DeviceId)],
-        job: Arc<JobControl>,
-    ) -> Self {
-        Self {
-            queues: devices
-                .iter()
-                .map(|(volume, id)| (volume.clone(), port.open(id)))
-                .collect(),
-            job: Some(job),
-        }
+/// A device as the job found it when it started.
+enum Reachable {
+    /// Connected and ready: the port's handle, the device's name and whether it answers part
+    /// reads, when that is known.
+    Ready {
+        device: Device,
+        name: String,
+        part_reads: Option<bool>,
+    },
+    /// Connected but not readable, saying why ("X100VI is locked").
+    Unready(String),
+}
+
+impl DeviceReaders {
+    /// The device `key`, connected and ready, by the port's handle on it, its name and whether it
+    /// answers part reads.
+    pub(crate) fn ready(
+        &mut self,
+        key: DeviceKey,
+        device: Device,
+        name: String,
+        part_reads: Option<bool>,
+    ) {
+        self.devices.insert(
+            key,
+            Reachable::Ready {
+                device,
+                name,
+                part_reads,
+            },
+        );
     }
 
-    fn of(&self, locator: &DeviceLocator) -> Result<(&Device, &Arc<JobControl>), Error> {
-        self.queues
-            .get(locator.device())
-            .zip(self.job.as_ref())
-            .ok_or_else(|| {
-                Error::source_unavailable(format!(
-                    "{} is on a device that is not connected",
-                    locator.name()
-                ))
-            })
+    /// The device `key`, connected but not readable, with why.
+    pub(crate) fn unready(&mut self, key: DeviceKey, why: String) {
+        self.devices.insert(key, Reachable::Unready(why));
     }
 
-    /// Fetch the whole file at `locator` into `to`, which does not exist, on the device's thread,
-    /// waiting on the job's control for its answer, which the device's thread wakes it with, or
-    /// for the job's cancel, which cancels the fetch. The answer is waited for either way, so
-    /// nothing is left at `to` unless every byte arrived.
-    fn fetch(
+    /// Whether the Develop reads no device.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.devices.is_empty()
+    }
+
+    /// Read a device without part reads whole through `spool`, the preview lane's device spool.
+    pub(crate) fn with_spool(&mut self, spool: Arc<Spool>) {
+        self.spool = Some(spool);
+    }
+
+    /// The file at `locator`, `len` bytes long and modified at `modified_ns` as the index records
+    /// it, ready to be read: `source-unavailable` when its device was not ready as the job started
+    /// or has left since.
+    pub(crate) fn open<'a>(
         &self,
         locator: &DeviceLocator,
-        to: &Path,
+        len: u64,
+        modified_ns: Option<i64>,
+        control: &'a JobControl,
+    ) -> Result<DeviceSource<'a>, Error> {
+        let (device, device_name) = match self.devices.get(&locator.device) {
+            Some(Reachable::Ready { device, name, .. }) => (device.clone(), name.clone()),
+            Some(Reachable::Unready(why)) => return Err(Error::source_unavailable(why.clone())),
+            None => {
+                return Err(Error::source_unavailable(format!(
+                    "the device {} is not connected",
+                    locator.device
+                )));
+            }
+        };
+        if self.left.borrow().contains(&locator.device) {
+            return Err(gone(&device_name, locator.name()));
+        }
+        let modified = modified_ns
+            .and_then(|ns| u64::try_from(ns).ok())
+            .map_or(UNIX_EPOCH, |ns| UNIX_EPOCH + Duration::from_nanos(ns));
+        Ok(DeviceSource {
+            device,
+            device_name,
+            locator: locator.clone(),
+            name: OsString::from(locator.name()),
+            len,
+            modified_ns: modified_ns.unwrap_or(0),
+            modified,
+            control,
+            position: 0,
+            range: Vec::new(),
+            at: 0,
+            failure: None,
+            spooled: None,
+        })
+    }
+
+    /// Whether the device `key` is to be read whole: it said it answers no part reads, or a read
+    /// of it found so during this job.
+    fn reads_whole(&self, key: DeviceKey) -> bool {
+        self.whole.borrow().contains(&key)
+            || matches!(
+                self.devices.get(&key),
+                Some(Reachable::Ready {
+                    part_reads: Some(false),
+                    ..
+                })
+            )
+    }
+
+    /// All of `source`'s bytes and their SHA-256, as [`read_source`] reads a file's: by ranged
+    /// reads, or, from a device that answers no part reads, from its whole copy in the spool. A
+    /// device that left, locked or failed meanwhile fails it `source-unavailable` and is gone for
+    /// the rest of the job; a file the device no longer holds is `source-unavailable`; a cancel,
+    /// `cancelled`.
+    pub(crate) fn read(
+        &self,
+        source: &mut DeviceSource<'_>,
         control: &JobControl,
-    ) -> Result<u64, Error> {
-        let (device, job) = self.of(locator)?;
-        control.checkpoint()?;
-        let (sender, answer) = sync_channel(1);
-        let wake = job.clone();
-        let ticket = device.fetch_then(locator.object(), to, None, move |result| {
-            let _ = sender.try_send(result);
-            wake.wake_waiters();
-        });
-        let ended = || {
-            Error::source_unavailable(format!(
-                "{} cannot be read: its device's thread has ended",
-                locator.name()
-            ))
+        pause: &dyn Fn(Phase),
+    ) -> Result<(Vec<u8>, String), Error> {
+        if self.reads_whole(source.locator.device) {
+            return self.read_whole(source, control, pause);
+        }
+        let error = match read_source(source, control, pause) {
+            Ok(read) => return Ok(read),
+            Err(error) => error,
         };
-        let fetched = loop {
-            let observed = job.wait_generation();
-            match answer.try_recv() {
-                Ok(result) => break result,
-                Err(TryRecvError::Disconnected) => return Err(ended()),
-                Err(TryRecvError::Empty) => {}
+        if error.kind == ErrorKind::Cancelled || control.is_cancelled() {
+            return Err(control.cancelled_error());
+        }
+        let name = source.name.to_string_lossy().into_owned();
+        Err(match source.failure.take() {
+            Some(DeviceError::Cancelled) => control.cancelled_error(),
+            Some(failure) if device_gone(&failure) => {
+                self.left.borrow_mut().insert(source.locator.device);
+                gone(&source.device_name, &name)
             }
-            if job.wait_for_change(observed, LOOK_AGAIN) {
-                ticket.cancel();
-                break answer.recv().map_err(|_| ended())?;
+            Some(DeviceError::NotFound) => {
+                Error::source_unavailable(format!("{name} is no longer on {}", source.device_name))
             }
-        };
-        fetched.map_err(|error| failed(locator, &error, control))
+            Some(DeviceError::NotYetListed) => Error::source_unavailable(format!(
+                "{} is still being read by the Mac and has not reported {name} yet",
+                source.device_name
+            )),
+            Some(DeviceError::NoPartReads) => {
+                self.whole.borrow_mut().insert(source.locator.device);
+                return self.read_whole(source, control, pause);
+            }
+            _ => error,
+        })
     }
-}
 
-/// A fetch's failure as its pick reports it.
-fn failed(locator: &DeviceLocator, error: &DeviceError, control: &JobControl) -> Error {
-    let name = locator.name();
-    match error {
-        DeviceError::Cancelled if control.is_cancelled() => control.cancelled_error(),
-        DeviceError::Cancelled => Error::cancelled("the copy was cancelled"),
-        DeviceError::NotFound => {
-            Error::source_unavailable(format!("{name} is no longer on its device"))
-        }
-        DeviceError::DestinationExists => Error::file_access(format!(
-            "cannot copy {name}: its temporary file already exists"
-        )),
-        DeviceError::Io { kind, message } => {
-            file_error(format!("cannot copy {name}: {message}"), *kind)
-        }
-        other => Error::source_unavailable(format!("{name} cannot be read: {other}")),
-    }
-}
-
-/// The time the index lists for a device file, as a copy takes it; none for 0, which the index
-/// keeps for a file whose device gives no date.
-fn modified(ns: Option<i64>) -> Option<SystemTime> {
-    let ns = ns.filter(|ns| *ns != 0)?;
-    let span = Duration::from_nanos(ns.unsigned_abs());
-    if ns > 0 {
-        SystemTime::UNIX_EPOCH.checked_add(span)
-    } else {
-        SystemTime::UNIX_EPOCH.checked_sub(span)
-    }
-}
-
-/// Develop the planned pick `file`, which is at `locator` on a device: the module documents the
-/// steps. Answers the file its photograph is made of, the copy in an indexed folder used for it
-/// if one was, and otherwise the copy made of it in the originals folder.
-pub(super) fn develop(
-    file: &PlannedFile,
-    locator: &DeviceLocator,
-    removable: &Removable,
-    devices: &Devices,
-    keep: bool,
-    control: &JobControl,
-    pause: &dyn Fn(Phase),
-) -> Result<(ReadFile, Option<PathBuf>, Option<PathBuf>), Error> {
-    let name = OsStr::new(locator.name());
-    let originals = removable.copy_to.as_deref();
-    let use_copy = removable.may_use_copy(file);
-    if originals.is_none() && !use_copy {
-        // The Develop's start refused it; a pick is never developed from the device itself.
-        return Err(Error::conflict(format!(
-            "{} is on a connected device: copy_to_originals copies it to the originals folder",
-            locator.name()
-        )));
-    }
-    if file.bytes > luxforge_raw::MAX_SOURCE_BYTES as u64 {
-        return Err(Error::resource_limit(format!(
-            "{} is larger than an original Luxforge reads",
-            locator.name()
-        )));
-    }
-    let staging = originals.map_or_else(std::env::temp_dir, Path::to_path_buf);
-    let staged = copy::Staged::new(&staging, name)?;
-    devices.fetch(locator, staged.path(), control)?;
-    let time = modified(file.modified_ns);
-    if use_copy {
-        let fetched = read(staged.path(), keep, control, pause)?;
-        if let Some(copy) = from_copy(&fetched, &file.copies, control, pause)? {
-            let used = copy.path.clone();
-            return Ok((copy, Some(used), None));
-        }
-        let Some(originals) = originals else {
-            return Err(Error::conflict(format!(
-                "no copy of {} in an indexed folder holds its bytes; copy_to_originals copies it",
-                locator.name()
+    /// [`Self::read`] of a device without part reads: the whole file fetched into the spool (or
+    /// found there), then read from the spooled file while the lease holds it.
+    fn read_whole(
+        &self,
+        source: &mut DeviceSource<'_>,
+        control: &JobControl,
+        pause: &dyn Fn(Phase),
+    ) -> Result<(Vec<u8>, String), Error> {
+        let Some(spool) = &self.spool else {
+            return Err(Error::unsupported_input(format!(
+                "{} does not answer part reads, and there is no device spool to copy its \
+                 photographs through",
+                source.device_name
             )));
         };
-        let dir = copy::folder(originals, super::capture_day(&fetched));
-        let stored = copy::store(
-            &dir,
-            copy::CopySource {
-                name,
-                bytes: copy::CopyBytes::Fetched(staged.path()),
-                len: fetched.signature.byte_len(),
-                modified: time,
-                fingerprint: Some(&fetched.fingerprint),
-            },
-            control,
-            pause,
-        )?;
-        pair(&dir, originals, file, devices, control, pause)?;
-        let (path, signature) = EditorService::request_signature(&stored.path)?;
-        let volume = volume_of(&path, now_ms())?;
-        let copied = ReadFile {
-            path: path.clone(),
-            signature,
-            volume,
-            ..fetched
-        };
-        return Ok((copied, None, Some(path)));
+        // A file larger than an original Luxforge reads is refused by `read_source` before a byte
+        // is read: it is not fetched first.
+        if source.len <= luxforge_raw::MAX_SOURCE_BYTES as u64 {
+            let signature = FileSignature {
+                len: source.len,
+                modified_ns: source.modified_ns,
+                identity: None,
+            };
+            let lease = spool
+                .fetch(
+                    &source.device,
+                    &source.locator,
+                    &signature,
+                    PRIORITY,
+                    control,
+                )
+                .map_err(|error| match error.kind {
+                    ErrorKind::Cancelled => control.cancelled_error(),
+                    ErrorKind::SourceUnavailable => Error::source_unavailable(format!(
+                        "{} could not be copied whole from {}, which answers no part reads: {}; \
+                         connect it again and develop again",
+                        source.locator.name(),
+                        source.device_name,
+                        error.detail
+                    )),
+                    _ => error,
+                })?;
+            let file = File::open(lease.path()).map_err(|error| {
+                crate::atomic_file::file_error(
+                    format!("cannot read the spooled copy of {}", source.locator.name()),
+                    error.kind(),
+                )
+            })?;
+            source.spooled = Some((lease, file));
+        }
+        read_source(source, control, pause).map_err(|error| {
+            if error.kind == ErrorKind::Cancelled || control.is_cancelled() {
+                control.cancelled_error()
+            } else {
+                error
+            }
+        })
     }
-    let Some(originals) = originals else {
-        return Err(Error::internal("a device's pick has no folder to copy to"));
-    };
-    let copied = read_copying(staged.path(), keep, control, pause, &|bytes| {
-        let dir = copy::folder(originals, bytes.day);
-        let stored = copy::store(
-            &dir,
-            copy::CopySource {
-                name,
-                bytes: copy::CopyBytes::Fetched(bytes.path),
-                len: bytes.bytes.len() as u64,
-                modified: time,
-                fingerprint: Some(bytes.fingerprint),
-            },
-            control,
-            pause,
-        )?;
-        pair(&dir, originals, file, devices, control, pause)?;
-        Ok(stored.path)
-    })?;
-    let path = copied.path.clone();
-    Ok((copied, None, Some(path)))
 }
 
-/// Copy a device's RAW file's paired JPEG beside its copy in `dir`, when its plan found one on
-/// the device: fetched, verified and placed as its RAW file is, hashed once, and not developed.
-fn pair(
-    dir: &Path,
-    originals: &Path,
-    file: &PlannedFile,
-    devices: &Devices,
-    control: &JobControl,
-    pause: &dyn Fn(Phase),
-) -> Result<(), Error> {
-    let Some(pair) = &file.pair else {
-        return Ok(());
+/// A device that left, locked or failed while it was read, or before.
+fn gone(device: &str, name: &str) -> Error {
+    Error::source_unavailable(format!(
+        "{device} was disconnected or locked before {name} was copied; connect it again and \
+         develop again"
+    ))
+}
+
+/// A connected device's file as a [`CopySource`]: read from its first byte, one range at a time,
+/// or from its whole copy in the device spool.
+pub(crate) struct DeviceSource<'a> {
+    device: Device,
+    device_name: String,
+    /// The file's place on the device, which names it to the port and keys it in the spool.
+    locator: DeviceLocator,
+    name: OsString,
+    len: u64,
+    /// Its modification time as the index records it, which keys it in the spool.
+    modified_ns: i64,
+    modified: SystemTime,
+    control: &'a JobControl,
+    /// The next byte to ask the device for.
+    position: u64,
+    /// The range the device last answered, and how much of it has been read.
+    range: Vec<u8>,
+    at: usize,
+    /// Why the last range failed, as the device said.
+    failure: Option<DeviceError>,
+    /// The whole file in the device spool, held while it is read, for a device that answers no
+    /// part reads.
+    spooled: Option<(SpoolLease, File)>,
+}
+
+impl DeviceSource<'_> {
+    /// One range of at most [`MAX_READ`] bytes at `offset`, waiting for the device's answer and
+    /// looking at the job's cancel while it waits; a full queue is asked again after [`WAIT`].
+    fn range(&self, offset: u64, length: u64) -> Result<Vec<u8>, DeviceError> {
+        let pending = loop {
+            if self.control.is_cancelled() {
+                return Err(DeviceError::Cancelled);
+            }
+            match self
+                .device
+                .read(&self.locator.path, offset, length, PRIORITY)
+            {
+                Err(DeviceError::Busy) => {
+                    self.control.wait_cancelled(WAIT);
+                }
+                asked => break asked?,
+            }
+        };
+        loop {
+            if let Some(answer) = pending.wait_timeout(WAIT) {
+                return answer;
+            }
+            if self.control.is_cancelled() {
+                pending.cancel();
+                return Err(DeviceError::Cancelled);
+            }
+        }
+    }
+}
+
+impl Read for DeviceSource<'_> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if let Some((_, file)) = &mut self.spooled {
+            return file.read(out);
+        }
+        if self.at == self.range.len() {
+            if self.position >= self.len {
+                return Ok(0);
+            }
+            let length = MAX_READ.min(self.len - self.position);
+            match self.range(self.position, length) {
+                Ok(bytes) if bytes.is_empty() => {
+                    // The device's file ended before its listed length: `read_source` refuses the
+                    // short read.
+                    self.position = self.len;
+                    return Ok(0);
+                }
+                Ok(bytes) => {
+                    self.position += bytes.len() as u64;
+                    self.range = bytes;
+                    self.at = 0;
+                }
+                Err(error) => {
+                    // Never `Interrupted`, which a reader retries: the failure is kept for
+                    // `DeviceReaders::read` to report.
+                    let message = error.to_string();
+                    self.failure = Some(error);
+                    return Err(io::Error::other(message));
+                }
+            }
+        }
+        let count = out.len().min(self.range.len() - self.at);
+        out[..count].copy_from_slice(&self.range[self.at..self.at + count]);
+        self.at += count;
+        Ok(count)
+    }
+}
+
+impl CopySource for DeviceSource<'_> {
+    fn name(&self) -> &OsStr {
+        &self.name
+    }
+
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn modified(&self) -> SystemTime {
+        self.modified
+    }
+
+    fn shown(&self) -> String {
+        format!("{} on {}", self.name.to_string_lossy(), self.device_name)
+    }
+
+    fn reader(&mut self) -> &mut dyn Read {
+        self
+    }
+
+    /// A device's file has no signature to hold beyond its length, which the read itself checks.
+    fn finish(&mut self) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use luxforge_devices::{
+        DevicePort,
+        scripted::{ScriptedDevice, ScriptedDevices, ScriptedFile, ScriptedRequest},
     };
-    let Some(locator) = pair.path.device() else {
-        return Ok(());
-    };
-    let name = OsStr::new(locator.name());
-    let staged = copy::Staged::new(originals, name)?;
-    let len = devices.fetch(locator, staged.path(), control)?;
-    copy::store(
-        dir,
-        copy::CopySource {
-            name,
-            bytes: copy::CopyBytes::Fetched(staged.path()),
-            len,
-            modified: modified(pair.modified_ns),
-            fingerprint: None,
-        },
-        control,
-        pause,
-    )
-    .map(|_| ())
+    use sha2::{Digest, Sha256};
+    use std::sync::mpsc::sync_channel;
+
+    /// A device not known to lack part reads whose first range answers `NoPartReads` is read whole
+    /// through the spool, keeping the device file's name, length and modification time, and the
+    /// job's later reads of it go to the spool at once.
+    #[test]
+    fn device_develop_a_device_refusing_its_first_range_is_read_whole_through_the_spool() {
+        let dir = luxforge_testbase::paths::temp_dir("develop-device-whole");
+        let (events, _events) = sync_channel(64);
+        let port = ScriptedDevices::new(events);
+        let bytes: Vec<u8> = (0..300_000_u32).map(|at| (at % 251) as u8).collect();
+        let id = port.connect(
+            ScriptedDevice::camera("X100VI")
+                .without_part_reads()
+                .file(ScriptedFile::new("DCIM/DSCF0001.RAF", bytes.clone()))
+                .file(ScriptedFile::new("DCIM/DSCF0002.RAF", bytes.clone())),
+        );
+        let key = DeviceKey(id);
+        let mut readers = DeviceReaders::default();
+        readers.ready(key, port.device(id).unwrap(), "X100VI".into(), None);
+        readers.with_spool(Spool::with_budget(dir.join("spool"), 1 << 20));
+        let control = JobControl::new();
+        for name in ["DSCF0001.RAF", "DSCF0002.RAF"] {
+            let locator = DeviceLocator::new(key, &format!("DCIM/{name}")).unwrap();
+            let mut source = readers
+                .open(&locator, bytes.len() as u64, Some(1_000_000_000), &control)
+                .unwrap();
+            let (read, fingerprint) = readers.read(&mut source, &control, &|_| {}).unwrap();
+            assert_eq!(read, bytes);
+            assert_eq!(fingerprint, format!("{:x}", Sha256::digest(&bytes)));
+            assert_eq!(source.name(), name);
+            assert_eq!(source.modified(), UNIX_EPOCH + Duration::from_secs(1));
+        }
+        assert!(readers.whole.borrow().contains(&key));
+        let requests: Vec<ScriptedRequest> = port
+            .requests(id)
+            .into_iter()
+            .filter(|request| *request != ScriptedRequest::List)
+            .collect();
+        assert_eq!(
+            requests,
+            [
+                ScriptedRequest::Download {
+                    path: "DCIM/DSCF0001.RAF".into()
+                },
+                ScriptedRequest::Download {
+                    path: "DCIM/DSCF0002.RAF".into()
+                },
+            ]
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

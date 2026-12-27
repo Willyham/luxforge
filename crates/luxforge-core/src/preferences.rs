@@ -224,11 +224,6 @@ pub(crate) struct Preferences {
     /// The catalog file the desktop opens at its next launch; the default catalog when absent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) catalog: Option<PathBuf>,
-    /// The folder Develop copies picks from cameras and cards into
-    /// (`docs/design/connected-cameras.md`); the host's default when absent
-    /// ([`crate::HostConfig::originals_default`]).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) originals_folder: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) workspace: Option<WorkspacePreference>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -283,6 +278,11 @@ pub(crate) struct Preferences {
     /// nothing until either is chosen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) develop_last: Option<DevelopLastPreference>,
+    /// The folder a Develop copies picks from cameras and cards into, in a dated folder per
+    /// capture day; the Pictures folder's `Luxforge` folder when absent
+    /// ([`crate::capabilities::host::CapabilityHost::originals_folder`]). An absolute path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) originals_folder: Option<PathBuf>,
     /// The version the person skipped. Only `update.skip` writes it, through
     /// [`PreferenceStore::set_skipped_version`]: no [`PreferenceChange`] names it, so
     /// `preferences.set`, its `null` and every reset keep it.
@@ -305,8 +305,7 @@ type GeneralRows<'a> = (
     MaskOverlayColour,
     CanvasBackground,
     u16,
-    Option<&'a Path>,
-    Option<&'a Path>,
+    (Option<&'a Path>, Option<&'a Path>),
     (bool, bool, bool),
 );
 
@@ -359,6 +358,13 @@ impl Preferences {
         self.select_introduction_seen.unwrap_or(false)
     }
 
+    /// The folder a Develop copies picks into: the person's choice, else `default`.
+    pub(crate) fn originals_folder(&self, default: Option<&Path>) -> Option<PathBuf> {
+        self.originals_folder
+            .clone()
+            .or_else(|| default.map(Path::to_path_buf))
+    }
+
     /// The active theme's id, Luxforge Dark's when none is stored.
     pub(crate) fn theme(&self) -> &str {
         self.theme.as_deref().unwrap_or(LUXFORGE_DARK_ID)
@@ -377,8 +383,7 @@ impl Preferences {
             self.mask_overlay_colour(),
             self.canvas_background(),
             self.interface_size(),
-            self.catalog.as_deref(),
-            self.originals_folder.as_deref(),
+            (self.catalog.as_deref(), self.originals_folder.as_deref()),
             (
                 self.update_checks(),
                 self.update_install_automatically(),
@@ -463,23 +468,19 @@ impl Preferences {
             crate::update::check_version(version)
                 .map_err(|reason| format!("update_skipped_version: {reason}"))?;
         }
-        match &self.catalog {
-            Some(path) if path.as_os_str().is_empty() => {
-                return Err("catalog must not be empty".into());
+        for (name, path) in [
+            ("catalog", &self.catalog),
+            ("originals_folder", &self.originals_folder),
+        ] {
+            match path {
+                Some(path) if path.as_os_str().is_empty() => {
+                    return Err(format!("{name} must not be empty"));
+                }
+                Some(path) if !path.is_absolute() => {
+                    return Err(format!("{name} must be an absolute path"));
+                }
+                _ => {}
             }
-            Some(path) if !path.is_absolute() => {
-                return Err("catalog must be an absolute path".into());
-            }
-            _ => {}
-        }
-        match &self.originals_folder {
-            Some(path) if path.as_os_str().is_empty() => {
-                return Err("originals_folder must not be empty".into());
-            }
-            Some(path) if !path.is_absolute() => {
-                return Err("originals_folder must be an absolute path".into());
-            }
-            _ => {}
         }
         if let Some(last) = &self.export_last {
             last.settings
@@ -537,7 +538,6 @@ pub(crate) struct PreferenceChange {
     pub(crate) canvas_background: Option<Option<CanvasBackground>>,
     pub(crate) interface_size: Option<Option<u16>>,
     pub(crate) catalog: Option<Option<PathBuf>>,
-    pub(crate) originals_folder: Option<Option<PathBuf>>,
     pub(crate) workspace: Option<Option<WorkspacePreference>>,
     pub(crate) brush: Option<Option<BrushPreference>>,
     pub(crate) window: Option<Option<WindowFrame>>,
@@ -551,6 +551,7 @@ pub(crate) struct PreferenceChange {
     pub(crate) update_ask_to_move: Option<Option<bool>>,
     pub(crate) select_introduction_seen: Option<Option<bool>>,
     pub(crate) develop_last: Option<Option<DevelopLastPreference>>,
+    pub(crate) originals_folder: Option<Option<PathBuf>>,
 }
 
 impl PreferenceChange {
@@ -577,7 +578,6 @@ impl PreferenceChange {
         put(&mut preferences.canvas_background, self.canvas_background);
         put(&mut preferences.interface_size, self.interface_size);
         put(&mut preferences.catalog, self.catalog);
-        put(&mut preferences.originals_folder, self.originals_folder);
         put(&mut preferences.workspace, self.workspace);
         put(&mut preferences.brush, self.brush);
         put(&mut preferences.window, self.window);
@@ -600,6 +600,7 @@ impl PreferenceChange {
             self.select_introduction_seen,
         );
         put(&mut preferences.develop_last, self.develop_last);
+        put(&mut preferences.originals_folder, self.originals_folder);
     }
 }
 
@@ -865,7 +866,6 @@ mod tests {
             canvas_background: Some(Some(CanvasBackground::Grey)),
             interface_size: Some(Some(125)),
             catalog: Some(Some(PathBuf::from("/Volumes/Photos/catalog.sqlite"))),
-            originals_folder: Some(Some(PathBuf::from("/Volumes/Photos/Originals"))),
             workspace: Some(Some(WorkspacePreference {
                 state_panel: false,
                 tools_panel: true,
@@ -914,6 +914,7 @@ mod tests {
                 folder_id: Some(crate::catalog_types::CatalogFolderId::new()),
                 asset_id: Some(crate::AssetId::new()),
             })),
+            originals_folder: Some(Some(PathBuf::from("/Volumes/Photos/Originals"))),
         }
     }
 
@@ -1094,7 +1095,6 @@ mod tests {
             canvas_background: Some(None),
             interface_size: Some(None),
             catalog: Some(None),
-            originals_folder: Some(None),
             workspace: Some(None),
             brush: Some(None),
             window: Some(None),
@@ -1108,6 +1108,7 @@ mod tests {
             update_ask_to_move: Some(None),
             select_introduction_seen: Some(None),
             develop_last: Some(None),
+            originals_folder: Some(None),
         };
         let (_, after) = store.set(reset).unwrap();
         assert!(after.update_checks() && !after.update_install_automatically());
@@ -1287,6 +1288,13 @@ mod tests {
                     ..PreferenceChange::default()
                 },
                 "develop_last must name a folder_id, an asset_id or both",
+            ),
+            (
+                PreferenceChange {
+                    originals_folder: Some(Some(PathBuf::from("Pictures/Luxforge"))),
+                    ..PreferenceChange::default()
+                },
+                "originals_folder must be an absolute path",
             ),
         ] {
             let error = store.set(change).unwrap_err();

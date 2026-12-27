@@ -1012,6 +1012,9 @@ const SOURCE_RULES: &[SourceRule] = &[
             // The WebAssembly engine's epoch ticker, which sleeps one tick between epochs while an
             // external module's call runs: the resolution of every call's deadline.
             "crates/luxforge-wasm/src/engine.rs",
+            // The scripted device's per-call delay, which stands in for a camera's transfer time
+            // in the lanes' tests of a slow device.
+            "crates/luxforge-devices/src/scripted.rs",
         ],
         mode: Match::Whole,
         tests: true,
@@ -1034,10 +1037,6 @@ const SOURCE_RULES: &[SourceRule] = &[
             "crates/luxforge-core/src/latest.rs",
             "crates/luxforge-core/src/tiles/reference.rs",
             "crates/luxforge-core/src/previews/region.rs",
-            // A connected device's read queue, whose callers wait their turn at the port, and the
-            // spool for device files, whose callers wait for room or for another's fill.
-            "crates/luxforge-core/src/device_reads/queue.rs",
-            "crates/luxforge-core/src/device_reads/spool.rs",
             // Production cancellation/completion waits for active DNS and resource-lock work.
             "crates/luxforge-core/src/jobs.rs",
             // Production RGBA handoff backpressure, not a test gate; keeps the overlay byte bound.
@@ -1056,6 +1055,12 @@ const SOURCE_RULES: &[SourceRule] = &[
             "crates/luxforge-cli/src/mcp/changes.rs",
             // The WebAssembly engine's epoch ticker, asleep while no external module's call runs.
             "crates/luxforge-wasm/src/engine.rs",
+            // A connected device's thread, asleep until a request is queued; its port's event
+            // forwarder, asleep until an event; and, on macOS, its wait for the catalog the
+            // platform reports complete on the main thread.
+            "crates/luxforge-devices/src/queue.rs",
+            "crates/luxforge-devices/src/registry.rs",
+            "crates/luxforge-devices/src/macos/link.rs",
         ],
         mode: Match::Whole,
         tests: true,
@@ -1160,11 +1165,18 @@ const SOURCE_RULES: &[SourceRule] = &[
             // (blocking on its completion port); macOS delivers on a dispatch queue instead.
             "crates/luxforge-watch/src/linux.rs",
             "crates/luxforge-watch/src/windows.rs",
-            // Connected devices: one thread per device, which owns its session and ends with its
-            // last queue; and the worker a command-line tool's main thread runs the macOS run
-            // loop beside (`with_main_loop`), which the desktop never calls.
-            "crates/luxforge-devices/src/service.rs",
-            "crates/luxforge-devices/src/macos.rs",
+            // A connected device's one thread, owning its session and serving its bounded queue
+            // until it disconnects, and its port's one event forwarder; and, on macOS, the work a
+            // command-line tool runs beside a main thread serving ImageCaptureCore.
+            "crates/luxforge-devices/src/registry.rs",
+            "crates/luxforge-devices/src/macos/mod.rs",
+            // The catalog owner's one forwarder of its device port's events into its channel,
+            // started only while `sources.devices` is on (`docs/design/connected-cameras.md`).
+            "crates/luxforge-core/src/device_source.rs",
+            // A `device.sync` or `card.sync` job's thread, at most one per connected device or
+            // mounted card, alive only while it copies and joined at its end; it waits on the
+            // device's bounded queue or the card's file system.
+            "crates/luxforge-core/src/api/owner/files/folder_sync.rs",
             // The local model runtime's load watcher: one scoped thread, alive only while a model
             // loads, that cancels the load through ONNX Runtime when its job is cancelled.
             "crates/luxforge-onnx/src/cancel.rs",
@@ -1204,6 +1216,8 @@ const SOURCE_RULES: &[SourceRule] = &[
             "xtask/src/verify.rs",
             "xtask/src/check.rs",
             "xtask/src/grade_align.rs",
+            // `device-probe`'s one scoped sampler of the main queue's delay, alive for the probe.
+            "xtask/src/device_probe.rs",
             // `lr-align measure`'s scoped render and decode pool, its workers bounded by the frame
             // memory they hold, and the alignment fit's scoped pool, one search per Lightroom
             // sample.
@@ -1447,6 +1461,7 @@ const DEPENDENCY_RULES: &[DependencyRule] = &[
             "luxforge-diffusion",
             "luxforge-raw",
             "luxforge-watch",
+            "luxforge-devices",
             "luxforge-jpeg",
             "rusqlite",
             "rfd",
@@ -1617,8 +1632,9 @@ const DEPENDENCY_RULES: &[DependencyRule] = &[
         reason: "luxforge-watch may depend on no workspace crate and no path, except in its \
                  [dev-dependencies]",
     },
-    // The device port's platform code is a leaf the core's lanes read through: it builds against
-    // no workspace crate. Its tests may use the test base, which reaches no workspace crate either.
+    // The device port and its ImageCaptureCore binding are a leaf the catalog's lanes will use,
+    // as the watcher is: it builds against no workspace crate, and it is the only crate that
+    // binds ImageCaptureCore.
     DependencyRule {
         name: "devices-leaf",
         refuses: Depends::WorkspaceCrate,
@@ -1627,6 +1643,14 @@ const DEPENDENCY_RULES: &[DependencyRule] = &[
         allowed: &[],
         reason: "luxforge-devices may depend on no workspace crate and no path, except in its \
                  [dev-dependencies]",
+    },
+    DependencyRule {
+        name: "image-capture-binding",
+        refuses: Depends::On("objc2-image-capture-core"),
+        manifests: &["crates/*", "xtask"],
+        tables: EVERY_TABLE,
+        allowed: &["crates/luxforge-devices"],
+        reason: "only luxforge-devices binds ImageCaptureCore",
     },
     // One HTTP client: `ureq` and `ureq-proto` belong to the module transport in `luxforge-net`.
     DependencyRule {
@@ -5631,39 +5655,37 @@ mod tests {
     }
 
     #[test]
-    fn the_device_port_builds_against_no_workspace_crate_but_its_tests_may_use_the_test_base() {
+    fn the_device_port_builds_against_no_workspace_crate_and_alone_binds_image_capture() {
         let tmp = tempfile::tempdir().unwrap();
         let manifest = tmp.path().join("crates/luxforge-devices/Cargo.toml");
         fs::create_dir_all(manifest.parent().unwrap()).unwrap();
-        let clean = "[package]\nname = \"luxforge-devices\"\n\n[dependencies]\n\n\
+        let clean = "[package]\nname = \"luxforge-devices\"\n\n[dependencies]\n\
+                     sha2.workspace = true\n\n\
                      [target.'cfg(target_os = \"macos\")'.dependencies]\n\
-                     objc2-image-capture-core.workspace = true\n\n[dev-dependencies]\n\
+                     objc2-image-capture-core = \"=0.3.2\"\n\n[dev-dependencies]\n\
                      luxforge-testbase = { path = \"../luxforge-testbase\" }\n";
         fs::write(&manifest, clean).unwrap();
-        let rule = &["devices-leaf"];
-        assert_eq!(read(tmp.path(), rule).unwrap(), (0, 1));
-        for (what, extra) in [
-            (
-                "the watcher",
-                "[dependencies]\nluxforge-watch = { path = \"../luxforge-watch\" }\n",
-            ),
-            (
-                "the core, for one platform",
-                "[target.'cfg(target_os = \"macos\")'.dependencies]\nluxforge-core = { path = \"../luxforge-core\" }\n",
-            ),
-            (
-                "a path in its build",
-                "[build-dependencies]\nhelper = { path = \"../helper\" }\n",
-            ),
-        ] {
-            fs::write(&manifest, format!("{clean}\n{extra}")).unwrap();
-            let error = refusal(tmp.path(), rule, what);
-            assert!(
-                error.contains("luxforge-devices/Cargo.toml:")
-                    && error.contains("no workspace crate"),
-                "{what}: {error}"
-            );
-        }
+        let rules = &["devices-leaf", "image-capture-binding"];
+        assert_eq!(read(tmp.path(), rules).unwrap(), (0, 1));
+        fs::write(
+            &manifest,
+            format!("{clean}\n[target.'cfg(windows)'.dependencies]\nluxforge-core = {{ path = \"../luxforge-core\" }}\n"),
+        )
+        .unwrap();
+        let error = refusal(tmp.path(), rules, "the core, for one platform");
+        assert!(
+            error.contains("luxforge-devices/Cargo.toml:") && error.contains("no workspace crate")
+        );
+        fs::write(&manifest, clean).unwrap();
+        let other = tmp.path().join("crates/luxforge-core/Cargo.toml");
+        fs::create_dir_all(other.parent().unwrap()).unwrap();
+        fs::write(
+            &other,
+            "[package]\nname = \"luxforge-core\"\n\n[dependencies]\nobjc2-image-capture-core = \"=0.3.2\"\n",
+        )
+        .unwrap();
+        let error = refusal(tmp.path(), rules, "a second binding");
+        assert!(error.contains("luxforge-core/Cargo.toml:") && error.contains("ImageCaptureCore"));
     }
 
     #[test]

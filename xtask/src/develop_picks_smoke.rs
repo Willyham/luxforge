@@ -13,23 +13,33 @@
 //! own client, for the answers the frames are checked against (`develop-picks-expected.json`): the
 //! card's folder as the desktop first views it, and `pick.plan` of its first three files picked.
 //!
+//! The pristine owner keeps its preferences in its scratch folder and, as the editor's own step
+//! does, chooses `generated/originals` as its originals folder, so the plan names the dated folders
+//! copies go into there: an evidence run has no Pictures folder, and nothing is ever copied into the
+//! person's.
+//!
 //! The editor then opens that catalog with nothing open, which shows Select, as an empty catalog
-//! starts there. Its frames, in [`plan`] order: the launch's own; the card's `DCIM` folder browsed; its first file clicked and picked with `P`; its second
+//! starts there. Its frames, in [`plan`] order: the launch's own; Settings › General's Copy
+//! photographs from cameras and cards to set to `generated/originals` through its own control; the card's `DCIM` folder browsed; its first file clicked and picked with `P`; its second
 //! the same; its third clicked and picked with `P`, then Develop N's confirmation opened;
 //! Or add to an existing folder choosing "Portfolio picks"; a place name typed over it, back to a
-//! place, with the year, place and day folders it makes shown beneath; Leave them on the card
-//! turned on, which says the pick without a copy is developed from the card and would send
-//! `confirm_removable`; Escape, which changes nothing; Develop N again; the place typed again; Develop, captured once the Develop has ended
+//! place, with the year, place and day folders it makes shown beneath; Escape, which changes
+//! nothing; Develop N again; the place typed again; Develop, captured once the Develop has ended
 //! and Develop shows the first photograph it developed, with the place's folders in the filmstrip;
 //! the neighbours' large previews decoded; `→`, captured in the frame after the key with the next
-//! photograph's cached preview drawn; and that photograph's exact render.
+//! photograph's cached preview drawn; and that photograph's exact render. Then `G` back to Select,
+//! the card's fourth file clicked and picked, Develop N, Leave them on the card chosen, and
+//! Develop.
 //!
-//! Every frame's confirmation is checked against the core's own `pick.plan` answer, the Develop's
-//! request against what an agent writes for the same choice, and its `job.read` record against
-//! where the catalog the editor left points each photograph (`develop-picks-after.json`): the two
-//! picks with copies at their copies, the third at the copy Develop made of it in the run's own
-//! originals folder (the evidence directory's, never the person's), with the card's bytes, each
-//! filed under the place typed.
+//! Every frame's confirmation is checked against the core's own `pick.plan` answer — one sentence
+//! saying the pick without a copy is copied from the card into the originals folder, Leave them on
+//! the card off — the Develop's request against what an agent writes for the same choice
+//! (`use_copies` and `copy_to_originals`), and its `job.read` record against where the catalog the
+//! editor left points each photograph (`develop-picks-after.json`): the two picks with copies at
+//! their copies, the third at its copy in `generated/originals`, byte for byte the card's file,
+//! each filed under the place typed; the card's files unchanged. The fourth pick's request is
+//! `confirm_removable` with no copy, its photograph points at the card, and the originals folder
+//! holds only the one copy.
 //! Each photograph drawn is its own:
 //! the picture's middle against its file's, decoded independently.
 use crate::{
@@ -48,12 +58,12 @@ pub const NOTE: &str = "The run first generates real JPEGs with `cargo xtask gen
     --images 120 --seed 1`, copies the generated card's first Nikon Z 8 folder onto a disk image \
     labelled NIKON Z 8, made with `hdiutil` and attached inside the run with `-noautoopen` as a \
     removable volume, as a card is (a scratch folder elsewhere than macOS), and makes `generated/catalog.sqlite` with a catalog folder, \
-    Portfolio picks, and an indexed folder holding copies of two of the card's first three files \
-    (the third is copied by Develop into the evidence directory's own originals folder); \
-    it asks the core for the answers the frames are checked against over a pristine copy \
-    (`develop-picks-expected.json`) and launches the editor over that catalog with `--catalog`; \
-    after the run it reads the catalog the editor left (`develop-picks-after.json`) and detaches \
-    the image.";
+    Portfolio picks, and an indexed folder holding copies of two of the card's first three files; \
+    it asks the core for the answers the frames are checked against over a pristine copy, with \
+    `generated/originals` as its originals folder (`develop-picks-expected.json`), and launches the \
+    editor over that catalog with `--catalog`, whose first step chooses the same originals folder; \
+    after the run it reads the catalog the editor left, the card's files and the originals folder \
+    (`develop-picks-after.json`) and detaches the image.";
 /// Where the run writes its photographs, image and catalog.
 pub const GENERATED: &str = "generated";
 pub const EXPECTED: &str = "develop-picks-expected.json";
@@ -70,6 +80,10 @@ const NAMED: &str = "Konstanz trip";
 /// The card's first files picked, and how many of them have copies.
 const PICKS: usize = 3;
 const COPIED: usize = 2;
+/// The card's file picked afterwards and developed with Leave them on the card: its position.
+const LEFT: usize = 3;
+/// The originals folder the run chooses, inside its own `generated` folder: never the person's.
+const ORIGINALS: &str = "originals";
 /// How far a patch of the drawn picture may be from the same patch of its file, in 8-bit codes
 /// of luminance: the decoders differ in rounding and the picture is resampled to the screen.
 const DRAWN_TOLERANCE: f64 = 10.0;
@@ -82,6 +96,9 @@ pub fn plan(expected: &Value) -> Result<Plan> {
     let count = expected["count"]
         .as_u64()
         .ok_or("The expected answers hold no card view")?;
+    let originals = expected["originals"]
+        .as_str()
+        .ok_or("The expected answers name no originals folder")?;
     let select = |name: &str, step: SelectStep| Step::new(name, script::Step::Select(step));
     let develop = |name: &str, step: DevelopStep| Step::new(name, script::Step::Develop(step));
     let click = |name: &str, position| {
@@ -97,6 +114,12 @@ pub fn plan(expected: &Value) -> Result<Plan> {
     let key = |name: &str, key: &str| Step::new(name, script::Step::key(key));
     Ok(Plan::new(vec![
         Step::opened("opened"),
+        // Settings › General's Copy photographs from cameras and cards to, through its own control:
+        // the run's own folder, as the folder dialog would answer.
+        Step::new(
+            "originals",
+            script::Step::preference([("originals_folder", json!(originals))]),
+        ),
         select("card", SelectStep::Folder(card.into()))
             .status(format!("DCIM \u{b7} {count} in view")),
         click("first", 0),
@@ -120,7 +143,6 @@ pub fn plan(expected: &Value) -> Result<Plan> {
                 text: NAMED.into(),
             },
         ),
-        develop("left", DevelopStep::Leave(true)),
         develop("cancel", DevelopStep::Cancel).status("Nothing developed"),
         develop("again", DevelopStep::Picks),
         develop(
@@ -134,11 +156,23 @@ pub fn plan(expected: &Value) -> Result<Plan> {
         develop("ready", DevelopStep::Ready),
         develop("next", DevelopStep::Step(StripStep::Next)),
         develop("settled", DevelopStep::Settle),
+        // Back in Select, one more file picked and developed with Leave them on the card.
+        key("select", "g"),
+        click("fourth", LEFT as u32),
+        key("pick-4", "p").status_starts("Picked "),
+        develop("leave-open", DevelopStep::Picks),
+        develop("leave", DevelopStep::Leave(true)),
+        develop("left", DevelopStep::Confirm),
     ]))
 }
 
 /// One request through the runner's own client.
-fn ask(owner: &OwnerHandle, client: ClientId, method: &str, params: Value) -> Result<Value> {
+pub(crate) fn ask(
+    owner: &OwnerHandle,
+    client: ClientId,
+    method: &str,
+    params: Value,
+) -> Result<Value> {
     let response = owner
         .call(
             client,
@@ -157,7 +191,7 @@ fn ask(owner: &OwnerHandle, client: ClientId, method: &str, params: Value) -> Re
 }
 
 /// Read a job until it ends.
-fn settle(owner: &OwnerHandle, client: ClientId, job: &Value) -> Result<Value> {
+pub(crate) fn settle(owner: &OwnerHandle, client: ClientId, job: &Value) -> Result<Value> {
     let started = std::time::Instant::now();
     loop {
         let read = ask(owner, client, "job.read", json!({ "job_id": job }))?;
@@ -177,8 +211,21 @@ fn with_owner<T>(
     catalog: &Path,
     body: impl FnOnce(&OwnerHandle, ClientId) -> Result<T>,
 ) -> Result<T> {
-    let (owner, join) = OwnerHandle::start(catalog)
-        .map_err(|error| format!("the core cannot open the catalog: {error}"))?;
+    with_host(catalog, luxforge_core::HostConfig::unconfigured(), body)
+}
+
+/// `body` through an owner of the runner's own over `catalog` on `host`.
+pub(crate) fn with_host<T>(
+    catalog: &Path,
+    host: luxforge_core::HostConfig,
+    body: impl FnOnce(&OwnerHandle, ClientId) -> Result<T>,
+) -> Result<T> {
+    let (owner, join) = OwnerHandle::start_with_host(
+        catalog,
+        std::sync::Arc::new(luxforge_core::ModuleRegistry::builtin()),
+        host,
+    )
+    .map_err(|error| format!("the core cannot open the catalog: {error}"))?;
     let client = owner.register();
     let outcome = body(&owner, client);
     owner.stop();
@@ -186,7 +233,7 @@ fn with_owner<T>(
     outcome
 }
 
-fn mutation(id: &str) -> Value {
+pub(crate) fn mutation(id: &str) -> Value {
     json!({"request_id": format!("setup-{id}"), "actor": "setup"})
 }
 
@@ -202,6 +249,48 @@ fn copy_dir(from: &Path, to: &Path) -> Result {
         }
     }
     Ok(())
+}
+
+/// The SHA-256 of the file at `path`, as the catalog's fingerprints are written.
+pub(crate) fn sha(path: &Path) -> Result<String> {
+    use sha2::Digest;
+    Ok(format!("{:x}", sha2::Sha256::digest(fs::read(path)?)))
+}
+
+/// The card's files the run picks, by path, with their length and SHA-256.
+fn card_files(rows: &[Value]) -> Result<Value> {
+    let mut files = serde_json::Map::new();
+    for row in rows.iter().take(LEFT + 1) {
+        let path = row["path"].as_str().ok_or("a row without a path")?;
+        files.insert(
+            path.to_owned(),
+            json!({"len": fs::metadata(path)?.len(), "sha": sha(Path::new(path))?}),
+        );
+    }
+    Ok(Value::Object(files))
+}
+
+/// Every file under `dir`, by path, with its length and SHA-256; none when it does not exist.
+pub(crate) fn listing(dir: &Path) -> Result<Value> {
+    let mut files = serde_json::Map::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries {
+            let path = entry?.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                files.insert(
+                    path.to_string_lossy().into_owned(),
+                    json!({"len": fs::metadata(&path)?.len(), "sha": sha(&path)?}),
+                );
+            }
+        }
+    }
+    Ok(Value::Object(files))
 }
 
 /// The card's folder read by the index lane and viewed as the desktop first views it: its listed
@@ -326,26 +415,46 @@ fn make(generated: &Path) -> Result<(DiskImage, Value)> {
             &scratch.join(format!("{}.index", generate_catalog::CATALOG)),
         )?;
     }
-    let answers = with_owner(&scratch.join(generate_catalog::CATALOG), |owner, client| {
-        let view = card_view(owner, client, &dcim)?;
-        ask(
-            owner,
-            client,
-            "pick.set",
-            json!({"targets": {"kind": "paths", "paths": picks}, "picked": true,
+    // The originals folder the editor's own step chooses, in the run's `generated` folder; the
+    // pristine owner keeps its preferences in the scratch folder, as the editor keeps its own in
+    // the run's evidence directory.
+    let originals = generated.canonicalize()?.join(ORIGINALS);
+    let host = luxforge_core::HostConfig {
+        preferences_dir: Some(scratch.join("config")),
+        ..luxforge_core::HostConfig::unconfigured()
+    };
+    let answers = with_host(
+        &scratch.join(generate_catalog::CATALOG),
+        host,
+        |owner, client| {
+            ask(
+                owner,
+                client,
+                "preferences.set",
+                json!({"originals_folder": originals}),
+            )?;
+            let view = card_view(owner, client, &dcim)?;
+            ask(
+                owner,
+                client,
+                "pick.set",
+                json!({"targets": {"kind": "paths", "paths": picks}, "picked": true,
                 "mutation": mutation("picks")}),
-        )?;
-        ask(owner, client, "browse.view", view["view"].clone())?;
-        let plan = ask(owner, client, "pick.plan", json!({}))?;
-        let journal = ask(owner, client, "library.journal", json!({"limit": 500}))?;
-        Ok(json!({"plan": plan, "journal": journal["changes"].as_array().map_or(0, Vec::len)}))
-    });
+            )?;
+            ask(owner, client, "browse.view", view["view"].clone())?;
+            let plan = ask(owner, client, "pick.plan", json!({}))?;
+            let journal = ask(owner, client, "library.journal", json!({"limit": 500}))?;
+            Ok(json!({"plan": plan, "journal": journal["changes"].as_array().map_or(0, Vec::len)}))
+        },
+    );
     let _ = fs::remove_dir_all(&scratch);
     let answers = answers?;
     let copies = copies.canonicalize()?;
     Ok((
         card,
         json!({
+            "originals": originals,
+            "card_files": card_files(&rows)?,
             "card": dcim.canonicalize()?,
             "listed": view["listed"],
             "count": view["count"],
@@ -409,11 +518,19 @@ fn after(generated: &Path, expected: &Value) -> Result<Value> {
                 json!({"method": change["method"], "label": change["label"], "actor": change["actor"]})
             })
             .collect();
+        let rows = expected["rows"].as_array().ok_or("no rows")?;
+        let originals = expected["originals"]
+            .as_str()
+            .ok_or("no originals folder")?;
         Ok(json!({
             "folders": folders["folders"],
             "photographs": photographs,
             "picks": picks["picks"],
             "changes": changes,
+            // The card's files as the run left them, read while it is still attached, and every
+            // file in the originals folder.
+            "card_files": card_files(rows)?,
+            "originals": listing(Path::new(originals))?,
         }))
     })
 }
@@ -494,56 +611,22 @@ fn drawn_luminance(frame: &Frame) -> Result<f64> {
     )
 }
 
-/// A plan without the folders its copies would go to, which are the host's: the runner's client
-/// has no originals folder, and the editor's is its evidence directory's.
-fn without_copy_folders(plan: &Value) -> Value {
-    let mut plan = plan.clone();
-    for event in plan["events"].as_array_mut().into_iter().flatten() {
-        for removable in event["removable"].as_array_mut().into_iter().flatten() {
-            if let Some(object) = removable.as_object_mut() {
-                object.remove("copy_to");
-            }
-        }
-    }
-    plan
-}
-
-/// Whether `path` is inside the run's own output, however either is spelled.
-fn inside_run(path: &Path, out: &Path) -> bool {
-    path.starts_with(out) || out.canonicalize().is_ok_and(|out| path.starts_with(out))
-}
-
 /// The confirmation a frame shows is the core's plan, its one event's folder as `field` (a place,
-/// with the folders it makes listed beneath) or `existing` says, the card's picks with their
-/// copies said and the other copied to the run's own originals folder, or with `leave` developed
-/// from the card, and the request it would send.
+/// with the folders it makes listed beneath) or `existing` says, the card's picks with their copies said, and the request it would send.
 fn confirmation(
     frame: &Frame,
     name: &str,
-    (expected, out): (&Value, &Path),
+    expected: &Value,
     folder: Value,
     model_folder: (&str, Option<&str>),
-    leave: bool,
 ) -> Result {
     let confirm = &develop(frame)["confirm"];
     ensure(
-        without_copy_folders(&confirm["plan"]) == without_copy_folders(&expected["plan"]),
+        confirm["plan"] == expected["plan"],
         format!(
             "{name}: the confirmation shows {}, the core planned {}",
             confirm["plan"], expected["plan"]
         ),
-    )?;
-    let copy_to = &confirm["plan"]["events"][0]["removable"][0]["copy_to"];
-    ensure(
-        copy_to.as_array().is_some_and(|folders| {
-            !folders.is_empty()
-                && folders.iter().all(|folder| {
-                    folder
-                        .as_str()
-                        .is_some_and(|folder| inside_run(Path::new(folder), out))
-                })
-        }),
-        format!("{name}: the copies would go to {copy_to}, outside the run"),
     )?;
     let model = &confirm["model"];
     ensure(
@@ -570,33 +653,42 @@ fn confirmation(
             },
         format!("{name}: the event's folder is {event}"),
     )?;
+    // One copy sentence for the card: the pick without a copy is copied into the run's originals
+    // folder, the two with copies use them, and Leave them on the card is offered, off.
     let notes = model["notes"].as_array().ok_or("no notes")?;
+    let to = Path::new(expected["originals"].as_str().unwrap_or_default());
+    let breadcrumb = format!(
+        "{} \u{203a} {}",
+        to.parent()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy())
+            .unwrap_or_default(),
+        to.file_name()
+            .map(|name| name.to_string_lossy())
+            .unwrap_or_default()
+    );
+    let copied = PICKS - COPIED;
     ensure(
         notes.len() == 1
             && notes[0].as_str().is_some_and(|note| {
-                note.starts_with(&format!("{PICKS} picks are on {CARD}."))
-                    && note.contains(&format!("{COPIED} have copies in indexed folders"))
-                    && note.contains(if leave {
-                        "the other is developed from it"
-                    } else {
-                        "the other will be copied to "
-                    })
+                note.starts_with(&format!(
+                    "{copied} photograph will be copied from {CARD} to {breadcrumb} (up to "
+                )) && note.contains(&format!(
+                    "the size of all {PICKS}). The other {COPIED} have copies in indexed folders"
+                ))
             })
             && model["copies"] == true
-            && model["leave"] == leave,
-        format!("{name}: the card's picks are said as {notes:?}"),
+            && model["leave"] == false
+            && model["leave_label"] == "Leave them on the card"
+            && model["footnote"] == "Nothing on the card changes.",
+        format!("{name}: the card's picks are said as {notes:?} in {model}"),
     )?;
     let event_id = &expected["plan"]["events"][0]["event_id"];
     let mut into = json!({"folder": folder});
     if !event_id.is_null() {
         into["event_id"] = event_id.clone();
     }
-    let mut wanted = json!({"into": [into], "use_copies": true});
-    wanted[if leave {
-        "confirm_removable"
-    } else {
-        "copy_to_originals"
-    }] = json!(true);
+    let wanted = json!({"into": [into], "use_copies": true, "copy_to_originals": true});
     ensure(
         params(frame) == wanted,
         format!(
@@ -642,6 +734,29 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         opened.state()["select"]["shown"] == "select",
         format!("The launch showed {}", opened.state()["select"]["shown"]),
     )?;
+    // An evidence run has no Pictures folder: no originals folder until the run chooses its own,
+    // through the General row, which then shows it.
+    let originals = expected["originals"]
+        .as_str()
+        .ok_or("no originals folder")?;
+    ensure(
+        opened.state()["preferences"]["applied"]["originals_folder"].is_null(),
+        format!(
+            "opened: an originals folder before the run chose one: {}",
+            opened.state()["preferences"]["applied"]
+        ),
+    )?;
+    // The General row is derived only while Settings is open; its own test covers it.
+    let chosen = launch.at("originals")?;
+    let preferences = &chosen.state()["preferences"];
+    ensure(
+        preferences["stored"]["originals_folder"] == originals
+            && preferences["applied"]["originals_folder"] == originals,
+        format!(
+            "originals: the preference stored is {}, applied {}",
+            preferences["stored"], preferences["applied"]
+        ),
+    )?;
 
     // The card's folder is the core's view; the picks are Select's own `pick.set`s.
     let card = launch.at("card")?;
@@ -672,37 +787,25 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     confirmation(
         active,
         "active",
-        (&expected, run.out()),
+        &expected,
         json!({"kind": "place", "name": proposed}),
         ("place", Some(proposed)),
-        false,
     )?;
     let existing_id = expected["existing"]["id"].clone();
     confirmation(
         launch.at("existing")?,
         "existing",
-        (&expected, run.out()),
+        &expected,
         json!({"kind": "existing", "folder_id": existing_id}),
         ("existing folder", Some(EXISTING)),
-        false,
     )?;
     let named = json!({"kind": "place", "name": NAMED});
     confirmation(
         launch.at("named")?,
         "named",
-        (&expected, run.out()),
+        &expected,
         named.clone(),
         ("place", Some(NAMED)),
-        false,
-    )?;
-    // Leave them on the card: the pick without a copy would be developed from the card.
-    confirmation(
-        launch.at("left")?,
-        "left",
-        (&expected, run.out()),
-        named.clone(),
-        ("place", Some(NAMED)),
-        true,
     )?;
     // Escape changes nothing: no confirmation, nothing sent.
     let cancel = launch.at("cancel")?;
@@ -713,18 +816,16 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     confirmation(
         launch.at("again")?,
         "again",
-        (&expected, run.out()),
+        &expected,
         json!({"kind": "place", "name": proposed}),
         ("place", Some(proposed)),
-        false,
     )?;
     confirmation(
         launch.at("renamed")?,
         "renamed",
-        (&expected, run.out()),
+        &expected,
         named.clone(),
         ("place", Some(NAMED)),
-        false,
     )?;
 
     // Develop: the request the confirmation showed, its job ready, and Develop on what it answered.
@@ -781,45 +882,37 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         if copied.contains(&name.as_str()) {
             ensure(
                 used.is_some_and(|used| Path::new(used) == Path::new(copies).join(&name))
+                    && pick["copied_to"].is_null()
                     && photograph["locator"] == json!(used),
                 format!("{name}: its copy was not used: {pick}, {photograph}"),
             )?;
         } else {
-            // Copied into the run's own originals folder, with the card's bytes, and developed
-            // from the copy: the catalog no longer points at the card.
-            let copy = pick["copied_to"].as_str().map(Path::new);
-            let source = run
-                .out()
-                .join(GENERATED)
-                .join("source")
-                .join("images")
-                .join("card")
-                .join("DCIM")
-                .join(CARD_FOLDER)
-                .join(&name);
+            // Copied into the run's originals folder, byte for byte; the catalog names the copy.
+            let copy = pick["copied_to"].as_str().unwrap_or_default();
+            let card_file = &expected["card_files"][pick["path"].as_str().unwrap_or_default()];
             ensure(
                 used.is_none()
-                    && copy.is_some_and(|copy| {
-                        inside_run(copy, run.out())
-                            && copy
-                                .components()
-                                .any(|part| part.as_os_str() == "originals")
-                            && copy.file_name().is_some_and(|file| file == name.as_str())
-                    })
-                    && photograph["locator"] == pick["copied_to"],
-                format!("{name}: not developed from a copy in the run: {pick}, {photograph}"),
+                    && Path::new(copy).starts_with(originals)
+                    && Path::new(copy).file_name() == Some(std::ffi::OsStr::new(&name))
+                    && photograph["locator"] == json!(copy)
+                    && after["originals"][copy] == *card_file
+                    && !card_file.is_null(),
+                format!(
+                    "{name}: not copied into the originals folder: {pick}, {photograph}, the \
+                     folder holds {}",
+                    after["originals"]
+                ),
             )?;
-            if let Some(copy) = copy.filter(|_| !run.replaying()) {
-                ensure(
-                    fs::read(copy)? == fs::read(&source)?,
-                    format!(
-                        "{name}: its copy at {} is not the card's bytes",
-                        copy.display()
-                    ),
-                )?;
-            }
         }
     }
+    // Nothing on the card changed.
+    ensure(
+        after["card_files"] == expected["card_files"],
+        format!(
+            "The card's files changed: {} before, {} after",
+            expected["card_files"], after["card_files"]
+        ),
+    )?;
     // The filmstrip is the folder the photographs were filed into, beneath the place typed, open
     // on the first photograph the Develop answered.
     let strip = &develop(developed)["filmstrip"];
@@ -869,13 +962,16 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 .is_some_and(|name| name.len() == 4 && name.bytes().all(|b| b.is_ascii_digit())),
         format!("The place is in {year}"),
     )?;
+    // The first Develop's photographs, and the one left on the card after them.
     let photographs: Vec<&Value> = after["photographs"]
         .as_array()
         .into_iter()
         .flatten()
+        .filter(|photo| assets.contains(&&photo["asset_id"]))
         .collect();
     ensure(
-        photographs.len() == PICKS
+        after["photographs"].as_array().map(Vec::len) == Some(PICKS + 1)
+            && photographs.len() == PICKS
             && photographs.iter().all(|photo| {
                 by_id(&photo["folder_id"]).is_some_and(|day| day["parent_id"] == place["id"])
             }),
@@ -891,10 +987,12 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         .filter(|change| change["method"] == "pick.set" && change["actor"] == "desktop")
         .count();
     ensure(
-        picks_recorded == PICKS
+        picks_recorded == PICKS + 1
             && changes
                 .iter()
-                .any(|change| change["method"] == "pick.develop" && change["actor"] == "desktop")
+                .filter(|change| change["method"] == "pick.develop" && change["actor"] == "desktop")
+                .count()
+                >= 2
             && changes.iter().all(|change| {
                 change["actor"] == "desktop"
                     && matches!(change["method"].as_str(), Some("pick.set" | "pick.develop"))
@@ -977,10 +1075,95 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         file_luminance(&path_of(next_asset)?)?,
         Tolerance::Within(DRAWN_TOLERANCE),
     )?;
+
+    // One more pick, developed with Leave them on the card: the confirmation offers the copy, then
+    // says today's sentence once it is chosen, and Develop sends `confirm_removable` with no copy;
+    // the catalog points at the card and nothing more is in the originals folder.
+    let left_row = &expected["rows"][LEFT];
+    let left_path = left_row["path"].as_str().ok_or("no fourth row")?;
+    let left_name = left_row["file_name"].as_str().unwrap_or_default();
+    let offered = &develop(launch.at("leave-open")?)["confirm"];
+    let on_card = &offered["plan"]["events"][0]["removable"][0];
+    ensure(
+        offered["plan"]["count"] == 1
+            && on_card["label"] == CARD
+            && on_card["count"] == 1
+            && on_card["with_copy"] == 0
+            && on_card["copy_to"].as_array().is_some_and(|folders| {
+                !folders.is_empty()
+                    && folders.iter().all(|folder| {
+                        folder
+                            .as_str()
+                            .is_some_and(|folder| folder.starts_with(originals))
+                    })
+            })
+            && offered["model"]["leave"] == false
+            && offered["model"]["notes"][0].as_str().is_some_and(|note| {
+                note.starts_with(&format!("1 photograph will be copied from {CARD} to "))
+            })
+            && offered["params"]["copy_to_originals"] == true,
+        format!("leave-open: the confirmation is {offered}"),
+    )?;
+    let leave = &develop(launch.at("leave")?)["confirm"];
+    ensure(
+        leave["leave"] == true
+            && leave["model"]["leave"] == true
+            && leave["model"]["notes"]
+                == json!([format!(
+                    "1 pick is on {CARD}. It is developed from it, and the catalog points at it."
+                )])
+            && leave["params"]["confirm_removable"] == true
+            && leave["params"].get("copy_to_originals").is_none()
+            && leave["params"].get("use_copies").is_none(),
+        format!("leave: the confirmation is {leave}"),
+    )?;
+    let left = launch.at("left")?;
+    let last = &develop(left)["last"];
+    let mut sent = last["request"].clone();
+    if let Some(object) = sent.as_object_mut() {
+        object.remove("mutation");
+    }
+    ensure(
+        sent == params(launch.at("leave")?),
+        format!(
+            "left: sent {sent}, the confirmation showed {}",
+            params(launch.at("leave")?)
+        ),
+    )?;
+    let record = &last["record"];
+    let developed = &record["result"]["developed"];
+    let asset = &developed[0]["asset_id"];
+    ensure(
+        record["status"] == "ready"
+            && developed.as_array().map(Vec::len) == Some(1)
+            && developed[0]["path"] == left_path
+            && developed[0]["copied_to"].is_null()
+            && developed[0]["used"].is_null()
+            && path_of(asset)? == left_path,
+        format!("left: the Develop answered {record}"),
+    )?;
+    let in_originals: Vec<&String> = after["originals"]
+        .as_object()
+        .into_iter()
+        .flat_map(|files| files.keys())
+        .collect();
+    ensure(
+        in_originals.len() == PICKS - COPIED
+            && !in_originals
+                .iter()
+                .any(|path| Path::new(path).file_name() == Some(std::ffi::OsStr::new(left_name))),
+        format!("The originals folder holds {in_originals:?}"),
+    )?;
+    checks.note(
+        left,
+        "left: Leave them on the card developed the pick where it is",
+        json!({"request": sent, "developed": developed}),
+    );
     checks.write(
         &launch.evidence,
         "develop-picks",
-        json!({"expected": {"plan": plan, "copied": copied}, "tolerance": DRAWN_TOLERANCE}),
+        json!({"expected": {"plan": plan, "copied": copied, "originals": originals},
+               "tolerance": DRAWN_TOLERANCE}),
     )
 }
 
@@ -990,10 +1173,11 @@ mod tests {
 
     #[test]
     fn the_develop_picks_plan_is_well_formed() {
-        let expected = json!({"card": "/Volumes/NIKON Z 8/DCIM", "count": 20});
+        let expected = json!({"card": "/Volumes/NIKON Z 8/DCIM", "count": 20,
+                              "originals": "/tmp/run/generated/originals"});
         let plan = plan(&expected).unwrap();
         plan.validate().unwrap();
-        assert_eq!(plan.len(), 19);
+        assert_eq!(plan.len(), 25);
         assert!(plan.scripted());
     }
 }

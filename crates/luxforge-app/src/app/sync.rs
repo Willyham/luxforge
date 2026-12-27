@@ -298,9 +298,9 @@ impl Editor {
                         // Another client's layout change, or a gap, reads the layout again: the
                         // workspace's, and an open Settings › Modules tab's.
                         let layout = self.module_layout_changed_elsewhere(sync.module_layout);
-                        // A device connected, unlocked or taken away: Select's sources.
-                        let devices = if sync.devices {
-                            self.select_devices_changed()
+                        // A device connected, locked, unlocked or gone: Select's sources again.
+                        let devices = if sync.index_watch {
+                            self.select_index_watched()
                         } else {
                             Task::none()
                         };

@@ -656,12 +656,37 @@ fn published_preference_failure_reads_the_visible_value_without_a_saved_message(
     finish(editor, root);
 }
 
-/// Copy photographs from cameras and cards to: the row shows the folder `preferences.read`
-/// answers, a folder chosen in its dialog writes `originals_folder` through `preferences.set`, as
-/// another client reads it, and Use Default removes it again.
+/// Settings › General's Copy photographs from cameras and cards to shows the folder
+/// `preferences.read` answers — the host's Pictures folder's Luxforge folder by default, with no
+/// Use Default — writes a chosen folder as `originals_folder` through `preferences.set`, and Use
+/// Default sends `null`, which an independent client then reads back as the default again.
 #[test]
-fn develop_copy_originals_folder_row_reads_and_writes_the_core_preference() {
-    let (mut editor, root) = launch();
+fn develop_copy_the_settings_row_reads_sets_and_resets_the_originals_folder() {
+    let root = luxforge_testbase::paths::temp_path("settings-originals");
+    let pictures = root.join("Pictures");
+    let host = luxforge_core::HostConfig {
+        preferences_dir: Some(root.join("config")),
+        pictures_dir: Some(pictures.clone()),
+        ..luxforge_core::HostConfig::unconfigured()
+    };
+    let (owner, join) = luxforge_core::OwnerHandle::start_with_host(
+        &root.join("catalog.sqlite"),
+        std::sync::Arc::new(luxforge_core::ModuleRegistry::builtin()),
+        host,
+    )
+    .unwrap();
+    let (mut editor, _) = Editor::new(super::Boot {
+        owner,
+        join,
+        live_server: None,
+        config: crate::Config::default(),
+        client: None,
+        initial_import: None,
+        window: (1440.0, 900.0),
+    });
+    let default = pictures.join("Luxforge");
+    // The launch gives the desktop the default the core uses, from the same Pictures folder.
+    editor.preferences.originals_default = Some(default.clone());
     let _ = editor.update(Message::Settings(SettingsMessage::Open(
         SettingsTab::General,
     )));
@@ -674,43 +699,43 @@ fn develop_copy_originals_folder_row_reads_and_writes_the_core_preference() {
             .iter()
             .find(|row| row.preference == GeneralPreference::OriginalsFolder)
             .cloned()
-            .unwrap()
+            .expect("the originals row")
     };
-    let before = read(&editor)["originals_folder"].clone();
+    let shown = row(&editor);
     assert_eq!(
-        row(&editor).control.value(),
-        before,
-        "what the host answers"
-    );
-    assert_eq!(
-        row(&editor).preference.title(),
+        shown.preference.title(),
         "Copy photographs from cameras and cards to"
     );
+    assert_eq!(read(&editor)["originals_folder"], json!(default));
+    assert_eq!(shown.control.value(), json!(default));
+    assert!(
+        !shown.control.offers_default(),
+        "the default needs no Use Default"
+    );
 
-    // The dialog's answer is the row's own gesture: the folder itself is stored.
-    let folder = root.join("Originals");
-    let text = json!(folder.to_string_lossy());
-    let _ = editor.update(Message::Settings(SettingsMessage::OriginalsFolder(Some(
-        folder.clone(),
-    ))));
+    let chosen = root.join("Originals");
+    general(
+        &mut editor,
+        GeneralPreference::OriginalsFolder,
+        GeneralValue::Folder(chosen.clone()),
+    );
     assert_eq!(
         editor.preferences.writing().unwrap().params(),
-        json!({"originals_folder": text})
+        json!({"originals_folder": chosen})
     );
-    assert_eq!(row(&editor).control.value(), text, "shown at once");
+    assert_eq!(row(&editor).control.value(), json!(chosen), "shown at once");
     answer_preference(&mut editor);
-    assert_eq!(read(&editor)["originals_folder"], text);
+    assert_eq!(read(&editor)["originals_folder"], json!(chosen));
+    let shown = row(&editor);
+    assert_eq!(shown.control.value(), json!(chosen));
+    assert!(shown.control.offers_default());
+    // An evidence step names the folder as the dialog's answer would.
     assert_eq!(
-        row(&editor).control,
-        GeneralControl::Originals {
-            folder: Some(folder.clone())
-        }
+        shown.control.gesture(&json!(chosen)),
+        Some(GeneralValue::Folder(chosen.clone()))
     );
-    assert!(row(&editor).control.shows(GeneralValue::Folder(folder)));
+    assert_eq!(shown.control.gesture(&json!("relative/folder")), None);
 
-    // A cancelled dialog changes nothing; Use Default sends null, and the host's own is read.
-    let _ = editor.update(Message::Settings(SettingsMessage::OriginalsFolder(None)));
-    assert!(editor.preferences.writing().is_none());
     general(
         &mut editor,
         GeneralPreference::OriginalsFolder,
@@ -720,8 +745,13 @@ fn develop_copy_originals_folder_row_reads_and_writes_the_core_preference() {
         editor.preferences.writing().unwrap().params(),
         json!({"originals_folder": null})
     );
+    assert_eq!(row(&editor).control.value(), json!(default));
     answer_preference(&mut editor);
-    assert_eq!(read(&editor)["originals_folder"], before);
-    assert_eq!(row(&editor).control.value(), before);
+    assert_eq!(read(&editor)["originals_folder"], json!(default));
+    assert!(!row(&editor).control.offers_default());
+    assert!(
+        !root.join("Originals").exists(),
+        "choosing a folder makes nothing"
+    );
     finish(editor, root);
 }

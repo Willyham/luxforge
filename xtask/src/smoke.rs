@@ -1421,7 +1421,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: connected_camera::SCENARIO,
-        about: "A scripted camera on a cable, with Connected cameras and phones turned on in Settings: its row under Cameras and cards and its notice when connected, Browse showing its grid, the loupe and the 100% focus check on its first frame, two picks developed through a confirmation that copies them with no Leave them, the copies in the run's originals folder, and the camera taken away leaving its row gone, its view offline and a third pick picked",
+        about: "A scripted camera connected by cable: its row under Cameras and cards with its count and the connection notice, Browse to its view with its days, moments and the items it does not show, Info placing a frame by the camera's name and folder, the loupe and 100% focus check, two frames picked, Develop N's camera sentence with no Leave choice, Develop copying the picks byte for byte into the run's originals folder, and the camera disconnected leaving the view offline",
         launches: &[],
         verify: connected_camera::verify,
         source: Source::Fixtures(&[]),

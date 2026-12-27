@@ -217,9 +217,6 @@ pub struct Launch {
     evidence_catalog: Option<(PathBuf, String)>,
     /// Show the move into Applications question wherever the run's app is, so it can be captured.
     move_question: bool,
-    /// A folder of scripted cameras, each subfolder one, standing in for the platform's connected
-    /// devices.
-    devices: Option<PathBuf>,
     /// Show the Select introduction the first time Select is shown, so it can be captured.
     introduction: bool,
     /// Pace a developer run's model downloads, so a setup's progress can be captured.
@@ -228,6 +225,8 @@ pub struct Launch {
     cut_download: Option<String>,
     /// The machine memory model minimums are held against, in place of this machine's.
     machine_memory: Option<u64>,
+    /// A device fixture whose scripted cameras and phones stand in for the platform's.
+    evidence_devices: Option<PathBuf>,
     sources: Vec<PathBuf>,
     script: Option<(Value, ScriptFile)>,
     window: Option<[String; 2]>,
@@ -260,11 +259,11 @@ impl Launch {
             evidence_data: None,
             evidence_catalog: None,
             move_question: false,
-            devices: None,
             introduction: false,
             paced_downloads: false,
             cut_download: None,
             machine_memory: None,
+            evidence_devices: None,
             sources: Vec::new(),
             script: None,
             window: None,
@@ -390,13 +389,6 @@ impl Launch {
         self
     }
 
-    /// Stand the scripted cameras under `dir`, each subfolder one named by it, in for the
-    /// platform's connected devices, for `device` steps to connect. Passed beside `--evidence-dir`.
-    pub fn devices(mut self, dir: &Path) -> Self {
-        self.devices = Some(dir.into());
-        self
-    }
-
     /// Show the Select introduction the first time Select is shown, as a person's launch does, so
     /// it can be captured. Passed beside `--evidence-dir`.
     pub fn introduction(mut self) -> Self {
@@ -416,6 +408,14 @@ impl Launch {
     /// captured. Passed beside `--evidence-dir`.
     pub fn machine_memory(mut self, bytes: u64) -> Self {
         self.machine_memory = Some(bytes);
+        self
+    }
+
+    /// Serve the scripted cameras and phones the JSON `fixture` names in place of the platform's
+    /// device port, with `sources.devices` on, for this evidence run only. Passed beside
+    /// `--evidence-dir`.
+    pub fn evidence_devices(mut self, fixture: &Path) -> Self {
+        self.evidence_devices = Some(fixture.into());
         self
     }
 
@@ -575,9 +575,6 @@ impl Launch {
                     if self.move_question {
                         args.push("--evidence-move-to-applications".into());
                     }
-                    if let Some(dir) = &self.devices {
-                        args.extend(["--evidence-devices".into(), dir.into()]);
-                    }
                     if self.introduction {
                         args.push("--evidence-select-introduction".into());
                     }
@@ -589,6 +586,9 @@ impl Launch {
                     }
                     if let Some(bytes) = self.machine_memory {
                         args.extend(["--evidence-machine-memory".into(), bytes.to_string().into()]);
+                    }
+                    if let Some(fixture) = &self.evidence_devices {
+                        args.extend(["--evidence-devices".into(), fixture.into()]);
                     }
                 }
                 Flag::GpuIdentity => {

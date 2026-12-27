@@ -190,11 +190,11 @@ pub(crate) struct Evidence {
     /// The GPU identity hook, for a run launched with `--evidence-gpu-identity`: the photograph at
     /// Fit is drawn through the GPU stage, and a capture waits for that draw.
     pub(crate) gpu_identity: Option<super::gpu_identity::GpuIdentity>,
-    /// The run's scripted cameras, for a run launched with `--evidence-devices`.
-    pub(crate) devices: Option<super::device_fixture::DeviceFixture>,
-    /// A running `device` step: the camera's name and whether the sources panel is to list it
-    /// (connected) or to have let it go.
-    pub(crate) device_wait: Option<(String, bool)>,
+    /// `--evidence-devices`' scripted cameras and phones, which `device` steps connect and
+    /// disconnect.
+    pub(crate) devices: Option<std::sync::Arc<super::device_fixture::DeviceFixture>>,
+    /// What the running `device` step waits for.
+    pub(crate) device_wait: Option<DeviceWait>,
 }
 
 /// What only a captured frame's state reports, kept by the evidence driver from the outcomes the
@@ -308,6 +308,18 @@ impl Evidence {
             device_wait: None,
         }
     }
+}
+
+/// What a `device` step waits for before its frame is captured, besides Select settling.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DeviceWait {
+    /// The device's row is listed and counted, and the connection notice offers it.
+    Listed(luxforge_core::catalog_types::DeviceKey),
+    /// The device's row has left.
+    Gone(luxforge_core::catalog_types::DeviceKey),
+    /// Copying everything off the shown device has ended, and its notice says what it came to; or it
+    /// runs, for a device scripted to go on listing.
+    Copied,
 }
 
 /// A native idle check in progress ([`luxforge_evidence::IdleStep`]): the settle, then the
@@ -1673,6 +1685,7 @@ impl Editor {
             Step::Usage(step) => self.usage_step(step),
             Step::Agents(step) => self.agents_step(step),
             Step::Update(step) => self.update_step(step),
+            Step::Device(step) => self.device_step(step),
             Step::Wait { ms } => self.wait_step(ms),
             Step::Open { path } => self.open_step(path),
             Step::GpuWarmed { quiet_ms, ms } => self.warm_wait_step(quiet_ms, ms),

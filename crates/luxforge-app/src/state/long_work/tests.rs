@@ -562,3 +562,25 @@ fn a_cancelled_catalog_job_reads_cancelled_in_the_section() {
         "a finished job has no Cancel"
     );
 }
+
+/// While a Develop copies picks into the originals folder, the status bar's busiest job says so in
+/// the job's own words; once it is developing again, its label as before.
+#[test]
+fn develop_copy_the_status_bar_says_copying_k_of_n() {
+    let mut develop = running(
+        1,
+        "pick.develop",
+        None,
+        LONG_JOB_MS,
+        Some((Some(2.0 / 18.0), "Copying 3 of 18")),
+    );
+    develop.entry.phase = Some(Cow::Borrowed("copying"));
+    let mut state = LongWorkState::default();
+    state.observe(board(vec![develop.clone()]));
+    let busiest = model(&state, false, home()).busiest.expect("shown");
+    assert_eq!(busiest.label, "Copying 3 of 18");
+    develop.entry.phase = Some(Cow::Borrowed("developing"));
+    state.observe(board(vec![develop.clone()]));
+    let label = model(&state, false, home()).busiest.expect("shown").label;
+    assert_eq!(label, work_label(&develop.entry, home()));
+}

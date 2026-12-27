@@ -14,8 +14,8 @@ use serde::{Deserialize, Serialize};
 /// selected name of the confirmation's event at that index, as typing does. `{"existing":
 /// {"event": 0, "folder": "Konstanz · Sep 2026"}}` opens that event's Or add to an existing folder
 /// and chooses the folder listed so. `{"copies": false}` sets whether a card's picks use their
-/// copies in indexed folders, and `{"leave": true}` whether the rest are left on the card rather than
-/// copied to the originals folder. `"confirm"` presses Develop (Return), and is captured once the Develop
+/// copies in indexed folders. `{"leave": true}` chooses Leave them on the card, so a card's picks
+/// are developed where they are rather than copied into the originals folder. `"confirm"` presses Develop (Return), and is captured once the Develop
 /// has ended, the folder holding what it developed is read into the filmstrip and Develop shows the
 /// first developed photograph's exact render, or the reason it did not. `"cancel"` is Escape, captured at once.
 ///

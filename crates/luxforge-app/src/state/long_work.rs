@@ -29,7 +29,10 @@ use crate::state::select::{Shown, shown_path, thousands};
 use luxforge_core::{
     ActivitySnapshot,
     activity::{ActiveActivity, ActivityEntry, Outcome, RecentActivity},
-    catalog_types::jobs::{BATCH_EXPORT, BATCH_SETTINGS, CatalogJob, INDEX_REFRESH, catalog_job},
+    catalog_types::jobs::{
+        BATCH_EXPORT, BATCH_SETTINGS, CARD_SYNC, CatalogJob, DEVELOP_PICKS, DEVICE_SYNC,
+        INDEX_REFRESH, catalog_job,
+    },
 };
 use serde_json::Value;
 use std::{collections::VecDeque, path::Path};
@@ -192,7 +195,7 @@ pub(crate) fn model(
         .collect();
     let busiest = shown.first().map(|job| BusiestJob {
         job_id: job.entry.job_id.clone().unwrap_or_default(),
-        label: work_label(&job.entry, home),
+        label: copying_label(&job.entry).unwrap_or_else(|| work_label(&job.entry, home)),
         fraction: fraction(&job.entry),
         jobs: u32::try_from(shown.len()).unwrap_or(u32::MAX),
     });
@@ -243,6 +246,23 @@ pub(crate) fn work_info(job: &ActiveActivity, rates: &Rates) -> Option<WorkInfo>
         count: count(&job.entry),
         estimate: rates.remaining_ms(job.entry.id).map(format_remaining),
     })
+}
+
+/// What the status bar says of a Develop while it copies picks into the originals folder, and of a
+/// device or card copied to a folder: the job's own words, "Copying 3 of 18".
+fn copying_label(entry: &ActivityEntry) -> Option<String> {
+    let copying = match entry.phase.as_deref() {
+        Some(crate::state::develop::COPYING_PHASE) => {
+            entry.kind == DEVELOP_PICKS.activity || copies_to_folder(entry)
+        }
+        _ => false,
+    };
+    copying.then(|| count(entry)).flatten()
+}
+
+/// The entry is a device or card being copied to a folder.
+fn copies_to_folder(entry: &ActivityEntry) -> bool {
+    entry.kind == DEVICE_SYNC.activity || entry.kind == CARD_SYNC.activity
 }
 
 /// The work's own count, as it words it.
@@ -321,6 +341,12 @@ pub(crate) fn finished_sentence(
             None => format!("{what} failed"),
         },
         Outcome::Completed => {
+            if copies_to_folder(entry)
+                && let Some(report) =
+                    record.and_then(|record| serde_json::from_value(record["result"].clone()).ok())
+            {
+                return Some(super::select_copy_all::copied_sentence(&report));
+            }
             let indexed = record
                 .and_then(|record| record["result"]["files"].as_u64())
                 .filter(|_| entry.kind == INDEX_REFRESH.activity);
@@ -365,6 +391,8 @@ fn past_tense(entry: &ActivityEntry, home: Option<&Path>) -> String {
         "source.locate" => "Verified original",
         "batch.apply-settings" => "Applied settings",
         "batch.export" => "Exported",
+        "device.sync" => "Copied from device",
+        "card.sync" => "Copied from card",
         "merge.hdr" => "Merged HDR",
         _ => job.label,
     });

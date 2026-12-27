@@ -27,16 +27,17 @@ pub(in crate::api) fn pick_set(
     if let Some(answer) = retried(owner, request)? {
         return value(answer);
     }
-    let files = targets::files(&owner.service, &params.targets, || {
+    let files = targets::places(&owner.service, &params.targets, || {
         selected(owner, call.client)
     })?;
+    let devices = &owner.catalog.files.devices;
     let planned = picks::changes(
         &owner.service.connection,
         files,
         params.picked,
         request,
         now_ms(),
-        &owner.catalog.files.device_volumes(),
+        |key| devices.label(key),
     )?;
     let answer = change(owner, &call.origin, |tx| {
         for volume in &planned.volumes {
@@ -56,6 +57,7 @@ pub(in crate::api) fn pick_list(
 ) -> Result<Value, Error> {
     let limit = params.limit.unwrap_or(1000).clamp(1, MAX_PICK_PAGE);
     let canonical;
+    let device_volume;
     let scope = match &params.source {
         None => PickScope::All,
         Some(ViewSource::Folder { path, subfolders }) => {
@@ -66,7 +68,10 @@ pub(in crate::api) fn pick_list(
             }
         }
         Some(ViewSource::Card { volume_id }) => PickScope::Volume(volume_id),
-        Some(ViewSource::Device { device_id }) => PickScope::Volume(device_id),
+        Some(ViewSource::Device { device_id }) => {
+            device_volume = device_id.volume_id();
+            PickScope::Volume(&device_volume)
+        }
         Some(ViewSource::Event { .. }) => {
             return Err(Error::validation(
                 "pick.list cannot list an event's picks until events are evaluated",
@@ -95,7 +100,7 @@ pub(in crate::api) fn pick_list(
             .prepare_cached("SELECT id FROM files WHERE path = ?1")?;
         for pick in &mut picks {
             pick.file_id = row
-                .query_row([pick.path.text()], |found| found.get(0))
+                .query_row([pick.path.to_stored()], |found| found.get(0))
                 .optional()?
                 .map(crate::catalog_types::FileId);
         }

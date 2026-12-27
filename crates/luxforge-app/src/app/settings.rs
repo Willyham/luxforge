@@ -272,8 +272,7 @@ impl Editor {
             }
         }
         self.remove_follow_flags();
-        // Connected devices turned on or off: Select's sources are read again.
-        self.select_follow_flags()
+        Task::none()
     }
 
     /// Read the flags alone, off the update loop: what a live flag gates outside the sheet (the
@@ -349,7 +348,10 @@ impl Editor {
                     GeneralControl::Catalog { path, notes, .. } => json!({
                         "catalog": path, "stored": row.control.value(), "notes": notes
                     }),
-                    GeneralControl::Originals { folder } => json!({"folder": folder}),
+                    GeneralControl::Originals { folder, default } => json!({
+                        "folder": folder, "default": default,
+                        "offers_default": row.control.offers_default()
+                    }),
                 };
                 json!({"id": row.preference.field(), "control": control, "saving": row.saving})
             })

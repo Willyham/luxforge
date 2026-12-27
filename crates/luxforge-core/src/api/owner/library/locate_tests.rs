@@ -814,7 +814,7 @@ fn a_check_finds_a_same_volume_move_by_identity_and_nothing_else() {
         let path = path.canonicalize().unwrap();
         FileRecord {
             path: path.clone().into(),
-            folder: path.parent().unwrap().into(),
+            folder: path.parent().unwrap().to_path_buf().into(),
             name: path.file_name().unwrap().to_string_lossy().into(),
             volume_id: volume.clone(),
             signature: FileSignature::of(&path.metadata().unwrap()),
