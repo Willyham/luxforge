@@ -307,6 +307,10 @@ pub(crate) struct ViewPlan {
     pub(crate) in_flight: bool,
     /// Moves on every view motion; a plan carries the epoch it was asked under.
     pub(crate) epoch: u64,
+    /// The content whose newest job was planned for a reduced view the zoom has left for 100% or
+    /// more, so the GPU was handed no region to present and the reference was asked in its place:
+    /// the view is planned again although that render is on its way.
+    pub(crate) misplanned: Option<u64>,
     /// The core draft a release settled, whose drafted frames are no longer taken up.
     pub(crate) released_draft: Option<DraftId>,
 }
@@ -1231,11 +1235,12 @@ impl Editor {
                         (frame.raster.width, frame.raster.height) == stage
                             && frame.content == Some(content)
                     }))
-                    || self
-                        .presentation
-                        .pending_content
-                        .values()
-                        .any(|pending| *pending == content)
+                    || (self.view_plan.misplanned != Some(content)
+                        && self
+                            .presentation
+                            .pending_content
+                            .values()
+                            .any(|pending| *pending == content))
             }
         };
         if whole {
@@ -1941,6 +1946,17 @@ impl Editor {
             }
             self.gpu.rest_planned_at = planned_at.filter(|_| !region_view);
         }
+        let misplanned = committed
+            && region_view
+            && self.gpu_preview_allowed().is_ok()
+            && self.gpu.refused_content != Some(content)
+            && job.gpu_rest.as_ref().is_some_and(|rest| {
+                rest.view
+                    .boundary
+                    .as_ref()
+                    .is_some_and(|request| request.key.region().is_none())
+            });
+        self.view_plan.misplanned = misplanned.then_some(content);
         self.gpu_resident_from(job.gpu_rest.take(), region_view, committed);
         // A job that asks for a report needs one of this content.
         let complete_analysis = !job.analyse
@@ -2062,6 +2078,12 @@ impl Editor {
         // The whole frame holds every view at 100% and above.
         if layer_count.is_none() {
             self.view_plan.dirty = false;
+        }
+        // Unless the zoom overtook its plan: the region planned now is the GPU's to present, and
+        // ends this render when it is.
+        if self.view_plan.misplanned.is_some() {
+            self.view_plan.request_generation = Some(generation);
+            self.view_plan.dirty = true;
         }
         (generation, at)
     }
