@@ -551,12 +551,12 @@ impl Editor {
                     ..held.spec.clone()
                 }
         });
+        // Another photograph invalidates everything here, the held grid with it.
         let same_view = same_question
-            && self.document.state.as_ref().map(|state| &state.asset.id)
-                == Some(&held.identity.asset_id)
             && worker.requested.as_ref().is_none_or(|wanted| {
-                (wanted.identity.width, wanted.identity.height)
-                    == (held.identity.width, held.identity.height)
+                wanted.identity.asset_id == held.identity.asset_id
+                    && (wanted.identity.width, wanted.identity.height)
+                        == (held.identity.width, held.identity.height)
             });
         let region = self.gpu_view_region();
         let generation = self.presentation.presented_generation;
@@ -1278,6 +1278,53 @@ mod tests {
         );
         assert_eq!(editor.presentation.presenter.photo_version(), photo_version);
         assert!(!editor.presentation.queue.is_busy());
+        finish(editor, catalog);
+    }
+
+    /// A committed stroke puts the tool down and arms it again in one update. The grid on screen
+    /// stays, without counting as the new one, until its replacement arrives; an overlay turned off
+    /// for good goes at once.
+    #[test]
+    fn the_grid_on_screen_stays_until_its_replacement_arrives() {
+        use crate::app::testing::{boot, finish};
+        let (mut editor, catalog) = boot();
+        let (evaluation, mask) = fixture();
+        editor.request_preview(PreviewJob::new(evaluation.clone()).unwrap());
+        drain_photo(&mut editor);
+        editor.session.workspace.mode = luxforge_core::MASK_MODE.into();
+        editor.session.workspace.mask_overlay = MaskOverlayMode::Tint;
+        editor.mask_panel.selected_mask = Some(mask.id.clone());
+        let content = editor.presentation.presented_content;
+        let job = PreviewJob::new(evaluation).unwrap();
+        editor.reconcile_coverage_spec();
+        editor.request_mask_coverage(&job, content);
+        let first =
+            luxforge_testbase::wait_for("the first grid", || editor.coverage_worker.queue.poll());
+        editor.mask_coverage_ready(first);
+
+        let painting = editor.coverage_worker.queue.hold_painting();
+        editor.session.workspace.mask_overlay = MaskOverlayMode::Off;
+        assert!(editor.reconcile_coverage_spec());
+        editor.session.workspace.mask_overlay = MaskOverlayMode::Tint;
+        assert!(editor.reconcile_coverage_spec());
+        editor.request_mask_coverage(&job, content);
+        editor.hold_mask_coverage();
+        assert!(editor.presentation.coverage().is_some(), "it is held");
+        assert!(editor.mask_coverage_summary()["adopted"].is_null());
+        drop(painting);
+        let second =
+            luxforge_testbase::wait_for("its replacement", || editor.coverage_worker.queue.poll());
+        editor.mask_coverage_ready(second);
+        assert!(editor.coverage_worker.held.is_none());
+        assert!(!editor.mask_coverage_summary()["adopted"].is_null());
+
+        editor.session.workspace.mask_overlay = MaskOverlayMode::Off;
+        editor.reconcile_coverage_spec();
+        editor.hold_mask_coverage();
+        assert!(
+            editor.presentation.coverage().is_none(),
+            "Off takes it down"
+        );
         finish(editor, catalog);
     }
 
