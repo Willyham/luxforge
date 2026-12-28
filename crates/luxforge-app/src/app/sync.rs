@@ -749,6 +749,8 @@ impl Editor {
         let method = method.into();
         let asset = state.asset.id.clone();
         self.busy = true;
+        #[cfg(test)]
+        LAST_COMMAND.set(method.clone());
         self.status.text = super::WORKING.into();
         let proxy = self.drawn();
         state_task(
@@ -776,4 +778,15 @@ pub(super) fn after_message(editor: &mut Editor, _: &Before) -> Task<Message> {
 /// is woken the same way.
 pub(super) fn subscription(_: &Editor) -> Subscription<Message> {
     waker::events_subscription()
+}
+
+#[cfg(test)]
+thread_local! {
+    static LAST_COMMAND: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// The method this test's last [`Editor::command`] sent, which the status line does not name.
+#[cfg(test)]
+pub(crate) fn last_command() -> String {
+    LAST_COMMAND.with_borrow(Clone::clone)
 }

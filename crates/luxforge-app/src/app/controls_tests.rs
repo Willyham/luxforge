@@ -891,7 +891,7 @@ fn group_module_and_field_resets_each_run_one_declared_action() {
             }));
             assert!(editor.busy, "{label}: {}", editor.status.text);
             assert!(
-                editor.status.text.starts_with("Working"),
+                crate::app::sync::last_command().starts_with(&format!("edit.{}", reset.action)),
                 "{label}: {}",
                 editor.status.text
             );
@@ -905,7 +905,7 @@ fn group_module_and_field_resets_each_run_one_declared_action() {
         )));
         assert!(editor.busy, "{}: {}", module.id, editor.status.text);
         assert!(
-            editor.status.text.starts_with("Working"),
+            crate::app::sync::last_command().starts_with(&format!("edit.{}", reset.action)),
             "{}: {}",
             module.id,
             editor.status.text
@@ -933,7 +933,7 @@ fn group_module_and_field_resets_each_run_one_declared_action() {
         Some(default.as_str())
     );
     assert!(
-        editor.status.text.starts_with("Working"),
+        crate::app::sync::last_command().starts_with(&format!("edit.{action}")),
         "{}",
         editor.status.text
     );
@@ -1196,7 +1196,7 @@ fn every_generated_action_control_matches_its_declared_schema() {
         }));
         assert!(editor.busy, "{action} did not run through RunAction");
         assert!(
-            editor.status.text.starts_with("Working"),
+            crate::app::sync::last_command().starts_with(&format!("edit.{action}")),
             "{action}: {}",
             editor.status.text
         );
@@ -1220,7 +1220,7 @@ fn every_generated_action_control_matches_its_declared_schema() {
         )));
         assert!(editor.busy, "{} reset did not run", module.id);
         assert!(
-            editor.status.text.starts_with("Working"),
+            crate::app::sync::last_command().starts_with(&format!("edit.{}", reset.action)),
             "{}: {}",
             module.id,
             editor.status.text
@@ -1257,7 +1257,7 @@ fn reset_group_dispatches_the_action_at_its_declared_position() {
     }));
     assert!(editor.busy, "{}", editor.status.text);
     assert!(
-        editor.status.text.starts_with("Working"),
+        crate::app::sync::last_command().starts_with("edit.crop-reset"),
         "{}",
         editor.status.text
     );
@@ -1696,7 +1696,7 @@ fn reset_group_runs_the_reset_the_panel_resolved() {
         path: vec![path],
     }));
     assert!(
-        editor.status.text.starts_with("Working"),
+        crate::app::sync::last_command().starts_with(&format!("edit.{}", shown.action)),
         "{}",
         editor.status.text
     );
@@ -1727,7 +1727,7 @@ fn reset_group_in_a_collapsed_section_runs_the_reset_its_open_header_showed() {
         path: vec![path],
     }));
     assert!(
-        editor.status.text.starts_with("Working"),
+        crate::app::sync::last_command().starts_with(&format!("edit.{}", shown.action)),
         "{}",
         editor.status.text
     );

@@ -70,7 +70,7 @@ fn a_sample_apply_pick_queries_the_located_pixel_and_submits_the_answer_once() {
         editor.status.text
     );
     assert!(
-        editor.status.text.starts_with("Working"),
+        crate::app::sync::last_command().starts_with(&format!("edit.{action}")),
         "{}",
         editor.status.text
     );
@@ -493,7 +493,7 @@ fn a_point_pick_commits_only_when_its_module_declares_it() {
         "the pick was not committed: {}",
         editor.status.text
     );
-    assert_eq!(editor.status.text, "Working…");
+    assert_eq!(crate::app::sync::last_command(), format!("edit.{action}"));
     editor.busy = false;
 
     // Without the declaration the same pick fills the coordinates and commits nothing.

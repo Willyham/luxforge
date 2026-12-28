@@ -297,7 +297,8 @@ fn a_multi_parameter_actions_slider_sends_nothing_until_release() {
 
     let _ = testing::let_go(&mut editor, &action, &parameter);
     assert_eq!(
-        editor.status.text, "Working…",
+        crate::app::sync::last_command(),
+        format!("edit.{action}"),
         "release submits the whole action once"
     );
     assert!(editor.busy, "and exactly one request is in flight");
@@ -411,7 +412,7 @@ fn a_reset_during_a_gesture_commit_waits_and_names_the_revision_the_commit_produ
             sent[0]["field"],
             json!({"action": action, "parameter": parameter})
         );
-        assert_eq!(editor.status.text, "Working…");
+        assert_eq!(crate::app::sync::last_command(), format!("edit.{reset}"));
         assert!(editor.busy && editor.controls.pending_reset.is_none());
         finish(editor, catalog);
     }
@@ -514,7 +515,7 @@ fn a_double_click_on_a_raw_white_balance_field_returns_to_as_shot() {
         assert_eq!(sent.len(), 1, "{parameter}: {records:?}");
         assert_eq!(sent[0]["action"], as_shot["action"]);
         assert_eq!(sent[0]["preset"], as_shot["preset"]);
-        assert_eq!(editor.status.text, "Working…");
+        assert_eq!(crate::app::sync::last_command(), "edit.set-raw");
         assert!(editor.controls.editing.is_none());
         assert_eq!(
             editor
@@ -687,7 +688,7 @@ fn releasing_a_drafting_slider_that_never_moved_sends_nothing() {
             None
         );
         assert!(
-            !editor.status.text.starts_with("Running"),
+            !editor.status.text.starts_with("Working"),
             "{action}: {}",
             editor.status.text
         );
@@ -736,7 +737,8 @@ fn the_double_click_reset_of_a_single_parameter_action_sends_its_declared_defaul
         "the field returns to its default"
     );
     assert_eq!(
-        editor.status.text, "Working…",
+        crate::app::sync::last_command(),
+        format!("edit.{action}"),
         "and the reset runs once as that action"
     );
     finish(editor, catalog);
@@ -973,7 +975,7 @@ fn a_gesture_and_a_json_client_send_the_same_one_field_patch() {
         parameter: Some(parameter.clone()),
     }));
     assert!(
-        editor.status.text.starts_with("Working"),
+        crate::app::sync::last_command().starts_with(&format!("edit.{action}")),
         "{}",
         editor.status.text
     );
@@ -1262,7 +1264,7 @@ fn a_slider_drag_of_many_moves_and_one_release_sends_exactly_one_request() {
         let _ = testing::slide(&mut editor, &action, &x, f64::from(step));
         assert!(!editor.busy, "a drag never starts a request");
         assert!(
-            !editor.status.text.starts_with("Working"),
+            !crate::app::sync::last_command().starts_with("edit."),
             "a drag never runs the action: {}",
             editor.status.text
         );
@@ -1270,7 +1272,7 @@ fn a_slider_drag_of_many_moves_and_one_release_sends_exactly_one_request() {
     let _ = testing::let_go(&mut editor, &action, &x);
     assert!(editor.busy, "release submits exactly one request");
     assert!(
-        editor.status.text.starts_with("Working"),
+        crate::app::sync::last_command().starts_with(&format!("edit.{action}")),
         "{}",
         editor.status.text
     );
