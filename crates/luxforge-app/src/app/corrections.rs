@@ -1745,7 +1745,7 @@ impl Editor {
                     };
                     let line = match listed.origin.as_deref() {
                         Some("auto") => format!(
-                            "Added {} \u{b7} source picked {source} \u{b7} / tries the next",
+                            "Added {} \u{b7} source picked {source} \u{b7} press / to try the next",
                             listed.name
                         ),
                         _ => format!("Added {} \u{b7} from the set source {source}", listed.name),
