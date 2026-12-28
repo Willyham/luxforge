@@ -2219,28 +2219,28 @@
           {
             "action": "mask.set-linear",
             "kind": "number",
-            "label": "X0",
+            "label": "Start X",
             "parameter": "x0",
             "style": "field"
           },
           {
             "action": "mask.set-linear",
             "kind": "number",
-            "label": "Y0",
+            "label": "Start Y",
             "parameter": "y0",
             "style": "field"
           },
           {
             "action": "mask.set-linear",
             "kind": "number",
-            "label": "X1",
+            "label": "End X",
             "parameter": "x1",
             "style": "field"
           },
           {
             "action": "mask.set-linear",
             "kind": "number",
-            "label": "Y1",
+            "label": "End Y",
             "parameter": "y1",
             "style": "field"
           },
@@ -4261,7 +4261,7 @@
           }
         ],
         "enabled": true,
-        "hint": "A point curve over the photograph's tones",
+        "hint": "A point curve over the photo's tones",
         "id": "luxforge.curve",
         "layout": "stacked",
         "origin": "built-in",
@@ -7106,7 +7106,7 @@
               "ai.analysis"
             ],
             "id": "analyse",
-            "notes": "Runs the segmenter's image encoder over this photograph, so query.pick-object can answer. Result: {cached, input, guide, models}. Reads the repair stage's output through the host-planned reference read, reduced to the analysis input (at most 1024 px on its long side) and the guide (the stage's luminance, at most 4096 px); everything it computes is kept in the analysis cache under the photograph's source, its repair prefix and the models' versions, and a request over what the cache already holds answers from it. Runs on the module lane; the photograph is not locked. Offered only while the ai.analysis flag is on.",
+            "notes": "Runs the segmenter's image encoder over this photo, so query.pick-object can answer. Result: {cached, input, guide, models}. Reads the repair stage's output through the host-planned reference read, reduced to the analysis input (at most 1024 px on its long side) and the guide (the stage's luminance, at most 4096 px); everything it computes is kept in the analysis cache under the photograph's source, its repair prefix and the models' versions, and a request over what the cache already holds answers from it. Runs on the module lane; the photograph is not locked. Offered only while the ai.analysis flag is on.",
             "parameters": [],
             "profile": false,
             "reads": "repair-output",
@@ -12675,7 +12675,7 @@
       "task.analyse": {
         "mutates": true,
         "mutation": "request",
-        "notes": "Runs the segmenter's image encoder over this photograph, so query.pick-object can answer. Result: {cached, input, guide, models}. Reads the repair stage's output through the host-planned reference read, reduced to the analysis input (at most 1024 px on its long side) and the guide (the stage's luminance, at most 4096 px); everything it computes is kept in the analysis cache under the photograph's source, its repair prefix and the models' versions, and a request over what the cache already holds answers from it. Runs on the module lane; the photograph is not locked. Offered only while the ai.analysis flag is on. Checks the task's requirements (not-ready with data.requirements) and a live grant for each capability it uses (consent-required naming the first missing one) before anything is queued, then queues a task job on the module lane; returns {job_id, status, deduplicated}, and a retry with the same request_id returns the first job and starts none; the job's result, read with job.read, is {result, artifacts} when it succeeds",
+        "notes": "Runs the segmenter's image encoder over this photo, so query.pick-object can answer. Result: {cached, input, guide, models}. Reads the repair stage's output through the host-planned reference read, reduced to the analysis input (at most 1024 px on its long side) and the guide (the stage's luminance, at most 4096 px); everything it computes is kept in the analysis cache under the photograph's source, its repair prefix and the models' versions, and a request over what the cache already holds answers from it. Runs on the module lane; the photograph is not locked. Offered only while the ai.analysis flag is on. Checks the task's requirements (not-ready with data.requirements) and a live grant for each capability it uses (consent-required naming the first missing one) before anything is queued, then queues a task job on the module lane; returns {job_id, status, deduplicated}, and a retry with the same request_id returns the first job and starts none; the job's result, read with job.read, is {result, artifacts} when it succeeds",
         "optional": {},
         "parameters": [],
         "read_only": false,
