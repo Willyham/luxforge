@@ -506,7 +506,8 @@ fn gpu_window_a_spatial_step_over_a_window_draws_the_whole_boundarys_frame() {
 /// (`WindowPlan::of_gpu_rect`), since outside its bounds a masked layer returns its input: over the
 /// window a crop reads through three of them, their radials inside the crop, across its edge and
 /// outside it, anchored as every window is, the frame is the whole boundary's bit for bit, codes
-/// and values, on both formats. The window is smaller than the unmasked layers' own.
+/// and values, on both formats. The window is smaller than the one the
+/// same layers take under masks covering the stage.
 #[test]
 #[slow]
 fn gpu_window_a_masked_step_widens_the_window_only_where_its_mask_covers() {
@@ -541,22 +542,22 @@ fn gpu_window_a_masked_step_widens_the_window_only_where_its_mask_covers() {
             ("bottom right", [0.65, 0.65, 0.3, 0.3]),
         ] {
             let name = format!("{format:?}, {place}");
-            let windowed = |masked: bool| {
+            // The three layers, each inside its own radial, or inside one that covers the stage.
+            let windowed = |small: bool| {
                 let mut recipe = Recipe::default();
                 for (x, y, radius) in [(0.5, 0.5, 0.05), (0.36, 0.42, 0.06), (0.8, 0.75, 0.07)] {
+                    let radius = if small { radius } else { 1.0 };
+                    let mut mask = luxforge_core::Mask::new(format!("Mask at {x}, {y}"));
+                    mask.components.push(luxforge_core::Component::new(
+                        "Radial".to_owned(),
+                        luxforge_core::ComponentMode::Add,
+                        "radial",
+                        json!({"x": x, "y": y, "radius_x": radius, "radius_y": radius,
+                               "angle": 0.0, "feather": 40.0}),
+                    ));
                     let mut layer = presence();
-                    if masked {
-                        let mut mask = luxforge_core::Mask::new(format!("Mask at {x}, {y}"));
-                        mask.components.push(luxforge_core::Component::new(
-                            "Radial".to_owned(),
-                            luxforge_core::ComponentMode::Add,
-                            "radial",
-                            json!({"x": x, "y": y, "radius_x": radius, "radius_y": radius,
-                                   "angle": 0.0, "feather": 40.0}),
-                        ));
-                        layer.mask = Some(mask.id.clone());
-                        recipe.masks.push(mask);
-                    }
+                    layer.mask = Some(mask.id.clone());
+                    recipe.masks.push(mask);
                     recipe.layers.push(layer);
                 }
                 recipe.layers.push(crop(rect));
@@ -593,8 +594,8 @@ fn gpu_window_a_masked_step_widens_the_window_only_where_its_mask_covers() {
                 (plan, window)
             };
             let (plan, window) = windowed(true);
-            let (_, unmasked) = windowed(false);
-            narrower += usize::from(window.pixels() < unmasked.pixels());
+            let (_, covered) = windowed(false);
+            narrower += usize::from(window.pixels() < covered.pixels());
             let draw = |window: Region| {
                 let held = boundary_as(
                     format,
@@ -618,7 +619,7 @@ fn gpu_window_a_masked_step_widens_the_window_only_where_its_mask_covers() {
                 width: WIDTH,
                 height: HEIGHT,
             });
-            eprintln!("{name}: window {window:?}, unmasked {unmasked:?}");
+            eprintln!("{name}: window {window:?}, covered {covered:?}");
             assert!(codes == whole_codes, "{name}: the codes over {window:?}");
             assert!(values == whole_values, "{name}: the values over {window:?}");
         }
