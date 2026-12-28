@@ -98,6 +98,9 @@ struct FluxRun {
             return;
         }
         run.reuse_reference = request.reuse_reference != 0;
+        if (const char* whole = getenv("LF_LAB_WHOLE_STEPS")) {
+            run.whole_steps = atoi(whole);
+        }
         if (request.token_margin >= 0) {
             keep_near_mask(request);
         }

@@ -52,9 +52,12 @@ fn main() {
         let mut init = im.to_vec();
         for (i, _) in hole.iter().enumerate().filter(|(_, h)| **h) { init[i * 3..i * 3 + 3].copy_from_slice(&[128; 3]); }
         let mask: Vec<u8> = hole.iter().map(|&h| if h { 255 } else { 0 }).collect();
+        let part = |i: usize, or: i64| p.get(i).map_or(or, |v| v.parse().unwrap());
+        // SAFETY: the lab's only thread.
+        unsafe { std::env::set_var("LF_LAB_WHOLE_STEPS", part(5, 0).to_string()) };
         let t = Instant::now();
         let mut last = Instant::now();
-        let r = c.generate_watched(&native::Request { init: &init, mask: Some(&mask), width: w, height: h, reference: Some((&reference, w, h)), prompt: LORA_PROMPT, lora: Some((&d.join("lora.safetensors"), 1.0)), steps, cfg_scale: 1.0, strength: 1.0, seed: 7, sample_method: None, token_margin: p[3].parse::<i32>().ok().and_then(|m| u32::try_from(m).ok()), reuse_reference: p[4] == "1" }, &mut |s, n, _| { println!("  step {s}/{n} {:.1}s", last.elapsed().as_secs_f32()); last = Instant::now(); }, &|| false).unwrap();
+        let r = c.generate_watched(&native::Request { init: &init, mask: Some(&mask), width: w, height: h, reference: Some((&reference, w, h)), prompt: LORA_PROMPT, lora: Some((&d.join("lora.safetensors"), 1.0)), steps, cfg_scale: 1.0, strength: 1.0, seed: part(6, 7), sample_method: None, token_margin: p[3].parse::<i32>().ok().and_then(|m| u32::try_from(m).ok()), reuse_reference: p[4] == "1" }, &mut |s, n, _| { println!("  step {s}/{n} {:.1}s", last.elapsed().as_secs_f32()); last = Instant::now(); }, &|| false).unwrap();
         println!("{spec} {:.1}s", t.elapsed().as_secs_f32());
         image::RgbImage::from_raw(w, h, r).unwrap().save(format!("{}/{}.png", a[2], p[0])).unwrap();
     }

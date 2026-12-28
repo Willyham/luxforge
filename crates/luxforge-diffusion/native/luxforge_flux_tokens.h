@@ -27,6 +27,19 @@ struct LuxforgeFluxRun {
     std::vector<int32_t> keep;
     std::vector<int32_t> restore;
     bool reuse_reference = false;
+    // Steps run whole before either shortcut starts.
+    int whole_steps = 0;
+
+    // Whether the step at `timestep` runs whole; a graph is built more than once a step.
+    bool whole_step(float timestep) {
+        if (steps_seen == 0 || timestep != last_timestep) {
+            steps_seen++;
+            last_timestep = timestep;
+        }
+        return steps_seen <= whole_steps;
+    }
+    int steps_seen      = 0;
+    float last_timestep = 0.f;
 
     // The graph being built.
     Reference reference       = Reference::WHOLE;
@@ -47,7 +60,7 @@ inline std::vector<float> luxforge_flux_positions(const LuxforgeFluxRun& run, co
         kept.insert(kept.end(), all.begin() + from * width, all.begin() + to * width);
     };
     take(0, text);
-    if (run.keep.empty()) {
+    if (run.keep_rows == nullptr) {
         take(text, text + image);
     } else {
         for (int32_t token : run.keep) {

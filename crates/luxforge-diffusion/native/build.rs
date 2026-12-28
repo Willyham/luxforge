@@ -186,13 +186,14 @@ const FLUX_PATCHES: &[(&str, &str)] = &[
                 run.reference               = LuxforgeFluxRun::Reference::WHOLE;
                 run.keep_rows               = nullptr;
                 run.restore_rows            = nullptr;
-                if (run.reuse_reference && run.reference_tokens > 0) {
+                const bool whole            = run.whole_step(timesteps_tensor.data()[0]);
+                if (!whole && run.reuse_reference && run.reference_tokens > 0) {
                     auto stored   = get_cache_tensor_by_name(\"luxforge.reference.double.0.k\");
                     run.reference = stored != nullptr && stored->ne[1] == run.reference_tokens
                                         ? LuxforgeFluxRun::Reference::REUSE
                                         : LuxforgeFluxRun::Reference::STORE;
                 }
-                if (!run.keep.empty()) {
+                if (!whole && !run.keep.empty()) {
                     GGML_ASSERT(static_cast<int64_t>(run.restore.size()) == image_tokens);
                     run.keep_rows    = ggml_new_tensor_1d(compute_ctx, GGML_TYPE_I32, run.keep.size());
                     run.restore_rows = ggml_new_tensor_1d(compute_ctx, GGML_TYPE_I32, run.restore.size());
