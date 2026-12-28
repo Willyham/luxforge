@@ -63,10 +63,6 @@ impl Placement {
         let (ox, oy) = self.view.stage_point(point);
         self.map.to_content(ox, oy)
     }
-    pub(crate) fn tolerance(&self, point: Point) -> Option<f64> {
-        let (x, y) = self.view.stage_point(point);
-        self.map.tolerance_at(x, y, self.view.tolerance(HIT_RADIUS))
-    }
     fn visible_handle(&self, x: f64, y: f64) -> Option<Point> {
         let (ox, oy) = self.map.to_output(x, y)?;
         self.map
