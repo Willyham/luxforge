@@ -378,7 +378,7 @@ pub fn reference_plan(sources: &[PathBuf]) -> Plan {
 /// `result.json`; the scenario passes when every one does, and every one always runs.
 pub fn run(mut run: Run, scenario: &'static Scenario, sources: Vec<PathBuf>) -> Result {
     run.note(
-        "One run per photograph, each in its own directory named for it with two launches: `gpu`, the ordinary editor, and `reference`, with `--no-gpu-render`. The default is the generated 24 MP JPEG (`cargo xtask generate-fixtures --output fixtures/generated`); `--source` names others, such as the 60 MP JPEG or a supplied RAW file.",
+        "One run per photo, each in its own directory named for it with two launches: `gpu`, the ordinary editor, and `reference`, with `--no-gpu-render`. The default is the generated 24 MP JPEG (`cargo xtask generate-fixtures --output fixtures/generated`); `--source` names others, such as the 60 MP JPEG or a supplied RAW file.",
     );
     let mut failures = Vec::new();
     for source in sources {
@@ -820,7 +820,7 @@ fn verify_launch(launch: &Checked, rows: &[Row], reference: bool) -> Result {
         };
         checks.note(
             frame,
-            "the minimap's placement, stage, rectangle, gesture, overview and its agreement with the photograph",
+            "the minimap's placement, stage, rectangle, gesture, overview and its agreement with the photo",
             json!({
                 "step": row.name,
                 "action": format!("{:?}", row.action),
@@ -892,7 +892,7 @@ fn verify_launch(launch: &Checked, rows: &[Row], reference: bool) -> Result {
             "pan_slack_points": PAN_SLACK,
             "agreement_codes": AGREEMENT,
             "agreement_share": AGREEMENT_SHARE,
-            "scope": "Minimap placement, stage, rectangle, navigation, lifecycle counters and the thumbnail's agreement with the photograph, read back from the window renderer and the editor's state; gestures are mouse events routed through the laid-out widgets, not the OS pointer; not display scanout, colour calibration or timing",
+            "scope": "Minimap placement, stage, rectangle, navigation, lifecycle counters and the thumbnail's agreement with the photo, read back from the window renderer and the editor's state; gestures are mouse events routed through the laid-out widgets, not the OS pointer; not display scanout, colour calibration or timing",
         }),
     )
 }
@@ -1117,7 +1117,7 @@ fn agree(frame: &Frame, view: &View, image: [f64; 4], scale_factor: f64) -> Resu
     ensure(
         difference <= AGREEMENT,
         format!(
-            "the thumbnail's mean {thumbnail:.1?} over the middle of the visible region is {difference:.1} codes from the photograph's {photo:.1?}"
+            "the thumbnail's mean {thumbnail:.1?} over the middle of the visible region is {difference:.1} codes from the photo's {photo:.1?}"
         ),
     )?;
     Ok(json!({

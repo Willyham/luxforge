@@ -658,7 +658,7 @@ fn bracket_preview_measures_nothing_it_cannot_tell() {
         ViewItem::Photo(crate::catalog_types::AssetRowId(9)),
         items[2],
     ];
-    assert_eq!(probe(embedded, 3).measure(&photo), None, "a photograph");
+    assert_eq!(probe(embedded, 3).measure(&photo), None, "a photo");
     assert_eq!(probe(embedded, 3).measure(&[]), None);
 }
 

@@ -37,7 +37,7 @@ use luxforge_evidence::{
 use luxforge_reference::preview_error::{self, Class, Rgb8};
 
 pub const SCENARIO: &str = "raw-corrections";
-pub const NOTE: &str = "Six launches over a supplied RAW. The first develops it and walks automatic Heal spots, a set-source Clone stroke, `/`, undo, redo, a version, a history preview, Restore and its undo, and exports on the GPU and the reference renderer; the second reopens its catalog, shows the rendered preview in Select, removes and puts back the photograph and returns to Develop; the third reopens it and checks the overlay through the lens profile and a Perspective warp, then exports again. The run then exports the same entry in its own owner through export.plan, batch.export and export.write. The fourth to sixth (launch6 to launch8) are the Locate journey over a copy of the RAW the run makes in locate/original.";
+pub const NOTE: &str = "Six launches over a supplied RAW. The first develops it and walks automatic Heal spots, a set-source Clone stroke, `/`, undo, redo, a version, a history preview, Restore and its undo, and exports on the GPU and the reference renderer; the second reopens its catalog, shows the rendered preview in Select, removes and puts back the photo and returns to Develop; the third reopens it and checks the overlay through the lens profile and a Perspective warp, then exports again. The run then exports the same entry in its own owner through export.plan, batch.export and export.write. The fourth to sixth (launch6 to launch8) are the Locate journey over a copy of the RAW the run makes in locate/original.";
 
 /// Where things are, in normalized content coordinates.
 const SPOTS: [[f64; 2]; 2] = [[0.30, 0.35], [0.45, 0.62]];
@@ -149,7 +149,7 @@ pub fn launch2(_: &[PathBuf]) -> Plan {
     Plan::new(vec![
         Step::opened("reopened").label("New source Clone 3"),
         Step::new("select", SelectStep::Switch(SelectWorkspace::Select)).commits(0),
-        Step::new("all", SelectStep::Source("All photographs".into())).commits(0),
+        Step::new("all", SelectStep::Source("All photos".into())).commits(0),
         Step::new(
             "selected",
             SelectStep::Click {
@@ -473,7 +473,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let back = launch2.at("mode")?;
     ensure(
         band(back)["count"] == json!(3),
-        format!("The reopened photograph's corrections: {}", band(back)),
+        format!("The reopened photo's corrections: {}", band(back)),
     )?;
     same(
         &mut checks,
@@ -571,7 +571,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         SCENARIO,
         json!({
             "same_codes": SAME,
-            "scope": "Mean 8-bit RGB of small patches of the captured photograph at Fit: a Clone's destination against its source read before it, history and restore against the photograph as opened, reopen and Locate against the frame before. Exports decoded here: each GPU export against the reference renderer's export of the same entry by the spatial display limit (CIEDE2000, luxforge_reference::preview_error) over every pixel, and the batch and single exports of the run's own owner byte for byte. Overlay placement as the corrections scenario reads it. The original's hash is checked unchanged by the run",
+            "scope": "Mean 8-bit RGB of small patches of the captured photo at Fit: a Clone's destination against its source read before it, history and restore against the photo as opened, reopen and Locate against the frame before. Exports decoded here: each GPU export against the reference renderer's export of the same entry by the spatial display limit (CIEDE2000, luxforge_reference::preview_error) over every pixel, and the batch and single exports of the run's own owner byte for byte. Overlay placement as the corrections scenario reads it. The original's hash is checked unchanged by the run",
         }),
     )
 }

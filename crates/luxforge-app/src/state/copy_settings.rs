@@ -116,10 +116,10 @@ impl Clipboard {
         let names = names.join(", ");
         match kinds {
             Some(_) => format!(
-                "{names} will be skipped on {count} photographs of a different source kind; they keep their own."
+                "{names} will be skipped on {count} photos of a different source kind; they keep their own."
             ),
             None => format!(
-                "{names} {verb} skipped on photographs of a different source kind; each keeps its own. The report identifies any skips."
+                "{names} {verb} skipped on photos of a different source kind; each keeps its own. The report identifies any skips."
             ),
         }
     }
@@ -467,16 +467,16 @@ mod tests {
         let raw = clipboard(Raw);
         assert_eq!(
             raw.skip_notice(Some(&[Raw, Jpeg, Jpeg])),
-            "White balance will be skipped on 2 photographs of a different source kind; they keep their own."
+            "White balance will be skipped on 2 photos of a different source kind; they keep their own."
         );
         assert_eq!(raw.skip_notice(Some(&[Raw, Raw])), "");
         assert_eq!(
             clipboard(Jpeg).skip_notice(Some(&[Raw, Jpeg])),
-            "White balance will be skipped on 1 photographs of a different source kind; they keep their own."
+            "White balance will be skipped on 1 photos of a different source kind; they keep their own."
         );
         assert_eq!(
             raw.skip_notice(None),
-            "White balance is skipped on photographs of a different source kind; each keeps its own. The report identifies any skips."
+            "White balance is skipped on photos of a different source kind; each keeps its own. The report identifies any skips."
         );
         let tone_only = Clipboard {
             groups: vec![group("luxforge.basic/tone")],

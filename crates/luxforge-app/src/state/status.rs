@@ -354,7 +354,7 @@ impl Happened {
                 .locator
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_else(|| "a photograph".to_owned()),
+                .unwrap_or_else(|| "a photo".to_owned()),
         }
     }
 
@@ -1069,7 +1069,7 @@ mod stale_tests {
         assert_eq!(two.phrase, "2 patches stale");
         assert!(two.tooltip.starts_with(
             "Patch 3: the RAW development changed since it was generated.\n\
-             Patch 5: the original changed, the photograph's dimensions changed since it was generated."
+             Patch 5: the original changed, the photo's dimensions changed since it was generated."
         ));
     }
 }

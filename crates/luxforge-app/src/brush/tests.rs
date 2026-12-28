@@ -489,7 +489,7 @@ fn a_press_waits_for_a_map_of_the_displayed_frame_and_refuses_what_it_cannot_pla
     assert_eq!(MapRefusal::Stale.token(), "stale");
     assert_eq!(
         MapRefusal::Waiting.sentence(),
-        "Waiting for photograph coordinates"
+        "Waiting for photo coordinates"
     );
 }
 

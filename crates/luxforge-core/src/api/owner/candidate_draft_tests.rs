@@ -385,7 +385,7 @@ fn a_candidate_draft_is_refused_what_its_accept_is_refused_and_stays_as_it_was()
         .unwrap();
     assert_eq!(elsewhere.code, "validation", "{elsewhere:?}");
     assert!(
-        elsewhere.message.contains("another photograph"),
+        elsewhere.message.contains("another photo"),
         "{elsewhere:?}"
     );
     // Candidate 0 accepted by an API client: candidate 2 was generated against the stack without

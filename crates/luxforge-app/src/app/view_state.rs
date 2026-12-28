@@ -375,7 +375,7 @@ impl Editor {
             .canvas
             .as_ref()?
             .title();
-        Some(format!("{title} · click the photograph to pick from it"))
+        Some(format!("{title} · click the photo to pick from it"))
     }
 
     pub(super) fn gallery_page(&self) -> Option<usize> {

@@ -729,7 +729,7 @@ fn a_percentage_views_backdrop_fills_what_its_region_frame_does_not_cover() {
             assert_eq!(seen.drawn_path, Some(DrawingPath::Gpu));
             assert_eq!(
                 seen.drawn_rest, None,
-                "a backdrop, not the photograph's picture"
+                "a backdrop, not the photo's picture"
             );
             assert!(!seen.drawn_photo_uncovered);
             break drawn;

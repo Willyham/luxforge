@@ -168,7 +168,7 @@ pub(super) fn plan(input: &ActionInput, context: &StageContext<'_>) -> Result<Ac
             let to = usize::try_from(to).unwrap_or(usize::MAX);
             if to >= count {
                 return Err(Error::validation(format!(
-                    "index {to} is outside the {count} corrections of this photograph"
+                    "index {to} is outside the {count} corrections of this photo"
                 )));
             }
             if to == position {
@@ -261,7 +261,7 @@ fn accept(
     }
     if current.next > MAX_ID {
         return Err(Error::resource_limit(
-            "this photograph has used every correction number",
+            "this photo has used every correction number",
         ));
     }
     let now = top_input(context, index, current)?;
@@ -284,7 +284,7 @@ fn accept(
         || u64::from(y) + u64::from(height) > u64::from(content.height)
     {
         return Err(Error::validation(format!(
-            "the patch [{x}, {y}, {width}, {height}] leaves the {}x{} photograph",
+            "the patch [{x}, {y}, {width}, {height}] leaves the {}x{} photo",
             content.width, content.height
         )));
     }
@@ -303,7 +303,7 @@ fn accept(
     }));
     if next.artifacts().len() > crate::artifacts::MAX_LAYER_ARTIFACTS {
         return Err(Error::resource_limit(format!(
-            "{} patches is this photograph's limit",
+            "{} patches is this photo's limit",
             crate::artifacts::MAX_LAYER_ARTIFACTS
         ))
         .with_data(json!({"limit": crate::artifacts::MAX_LAYER_ARTIFACTS})));
@@ -330,7 +330,7 @@ fn add(
     }
     if current.next > MAX_ID {
         return Err(Error::resource_limit(
-            "this photograph has used every correction number",
+            "this photo has used every correction number",
         ));
     }
     let path = points(
@@ -345,7 +345,7 @@ fn add(
     let destination = geometry::footprint(&stroke, stage);
     if !geometry::meets_frame(destination) {
         return Err(Error::validation(
-            "a correction's destination must meet the photograph's frame",
+            "a correction's destination must meet the photo's frame",
         ));
     }
     let (offset, origin) = match source(parameters) {

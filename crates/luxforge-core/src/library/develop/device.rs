@@ -227,7 +227,7 @@ impl DeviceReaders {
         let Some(spool) = &self.spool else {
             return Err(Error::unsupported_input(format!(
                 "{} does not answer part reads, and there is no device spool to copy its \
-                 photographs through",
+                 photos through",
                 source.device_name
             )));
         };

@@ -475,7 +475,7 @@ impl Editor {
                 Some(RowItem::File { file_id }) => file_ids.push(*file_id),
                 Some(RowItem::Photo { .. }) => {
                     return self.fail_step(format!(
-                        "position {position} is a developed photograph, not a file to pick"
+                        "position {position} is a developed photo, not a file to pick"
                     ));
                 }
                 Some(RowItem::Input { .. }) => {

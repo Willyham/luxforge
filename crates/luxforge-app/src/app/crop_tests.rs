@@ -336,7 +336,7 @@ fn a_double_click_on_the_angle_rail_resets_the_angle_as_one_change() {
         .document
         .state
         .as_ref()
-        .expect("a photograph")
+        .expect("a photo")
         .revision;
     let _ = editor.update(Message::Crop(CropMessage::Start));
     step_angle(&mut editor, 1);
@@ -372,7 +372,7 @@ fn a_double_click_on_the_angle_rail_resets_the_angle_as_one_change() {
             .document
             .state
             .as_ref()
-            .expect("a photograph")
+            .expect("a photo")
             .revision,
         revision,
         "nothing committed"
@@ -866,7 +866,7 @@ fn the_crop_draft_is_the_clients_core_draft_in_its_session() {
         .document
         .state
         .as_ref()
-        .expect("a photograph")
+        .expect("a photo")
         .revision;
 
     let _ = editor.update(Message::Crop(CropMessage::Start));
@@ -903,7 +903,7 @@ fn the_crop_draft_is_the_clients_core_draft_in_its_session() {
     assert!(crate::app::testing::run_commit(&mut editor));
     assert!(editor.gesture.is_none() && editor.crop().is_none());
     assert_eq!(session(client)["draft"], Value::Null);
-    let state = editor.document.state.as_ref().expect("a photograph");
+    let state = editor.document.state.as_ref().expect("a photo");
     assert_eq!(state.revision, revision + 1, "one entry");
     let layer = state
         .current_entry
@@ -935,7 +935,7 @@ fn the_crop_draft_is_the_clients_core_draft_in_its_session() {
             .document
             .state
             .as_ref()
-            .expect("a photograph")
+            .expect("a photo")
             .revision,
         revision + 1
     );
@@ -1862,10 +1862,10 @@ fn a_raw_develops_again_while_a_crop_draft_is_open() {
         .join("../../fixtures/s0/orientation-1.jpg");
     let (_, job) = crate::app::testing::develop_and_prepare(&owner, client, &jpeg);
     let import_owner = owner.clone();
-    bounded("another photograph", move || {
+    bounded("another photo", move || {
         tasks::wait_source_job(&import_owner, client, &job)
     })
-    .expect("another photograph prepares");
+    .expect("another photo prepares");
     assert!(editor.crop().is_some(), "the draft is still open");
     finish(editor, catalog);
 }

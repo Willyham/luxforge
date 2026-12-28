@@ -270,7 +270,7 @@ impl Editor {
             .as_ref()
             .is_none_or(|state| state.asset.id != reset.asset)
         {
-            Some("another photograph is open")
+            Some("another photo is open")
         } else if !self.at_current() {
             Some("a historical entry is shown")
         } else {

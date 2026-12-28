@@ -552,7 +552,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             "covered_within": COVERED_WITHIN,
             "uncovered_within": UNCOVERED,
             "partial_within": PARTIAL_WITHIN,
-            "scope": "Mean Rec. 709 luminance of patches of the photograph the editor records drawing, read back from the renderer; the coverage readings are of the mask-on-black overlay, which paints coverage straight into all three channels, and are not a colorimetric claim",
+            "scope": "Mean Rec. 709 luminance of patches of the photo the editor records drawing, read back from the renderer; the coverage readings are of the mask-on-black overlay, which paints coverage straight into all three channels, and are not a colorimetric claim",
         }),
     )
 }

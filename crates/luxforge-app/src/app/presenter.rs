@@ -355,7 +355,7 @@ mod tests {
             2,
             "the surface's frame is the render's own buffer"
         );
-        let shown = presenter.photo().expect("a photograph");
+        let shown = presenter.photo().expect("a photo");
         assert_eq!((shown.size(), shown.version()), ((4, 2), 1));
         assert_eq!(presenter.photo_version(), 1);
         assert!(presenter.show_photo(&raster(4, 2)));

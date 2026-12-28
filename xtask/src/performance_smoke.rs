@@ -894,7 +894,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     let compared = expect_expanded("opened", opened)?;
     checks.note(
         opened,
-        "the photograph opened with the Performance section open and sampling",
+        "the photo opened with the Performance section open and sampling",
         compared,
     );
 

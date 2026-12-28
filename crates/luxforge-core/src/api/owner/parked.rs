@@ -323,7 +323,7 @@ impl Owner {
                 return self.refuse(
                     call,
                     Error::cancelled(
-                        "superseded: this client asked again, or for another photograph, while \
+                        "superseded: this client asked again, or for another photo, while \
                          the pixels were read",
                     ),
                 );

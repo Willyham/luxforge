@@ -249,7 +249,7 @@ mod tests {
 
     #[test]
     fn another_key_gives_an_unrelated_id_and_neither_key_nor_fingerprint_appears() {
-        let fingerprint: [u8; 32] = Sha256::digest(b"the same photograph").into();
+        let fingerprint: [u8; 32] = Sha256::digest(b"the same photo").into();
         let first = ImageKey::from_bytes([1; 32]);
         let second = ImageKey::from_bytes([2; 32]);
         assert_ne!(first.image_id(&fingerprint), second.image_id(&fingerprint));

@@ -209,7 +209,7 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
             ..iced::Padding::default()
         }))
         .height(Length::Fixed(360.0)),
-        text("Crop, orientation, lens, perspective, RAW look and masks stay with each photograph.")
+        text("Crop, orientation, lens, perspective, RAW look and masks stay with each photo.")
             .size(theme::SIZE_CAPTION),
         text("Checked Original groups reset those groups on the target.").size(theme::SIZE_CAPTION),
         row![
@@ -239,7 +239,7 @@ pub(crate) fn confirmation(model: &CopyModel) -> Option<Element<'_, Message>> {
         text(format!("Paste settings to {count} photographs?")).size(theme::SIZE_TITLE),
         text(format!("Settings from {}", confirm.clipboard.source.name)),
         text(confirm.clipboard.labels().join(" · ")).size(theme::SIZE_CAPTION),
-        text("Each photograph gets its own history entry. Undo in each photograph’s history; there is no undo for the whole paste."),
+        text("Each photo gets its own history entry. Undo in each photo’s history; there is no undo for the whole paste."),
         text(confirm.skip.clone()).size(theme::SIZE_CAPTION),
         row![button("Cancel", C::Cancel), text_button(&format!("Paste to {count}"), ButtonTone::Primary, ButtonSize::Compact, Some(msg(C::Confirm)))].spacing(8),
     ].spacing(14);
@@ -310,7 +310,7 @@ pub(crate) fn cell_menu(model: &CopyModel) -> Option<Element<'_, Message>> {
     use crate::app::message::develop::DevelopMessage;
     let items = vec![
         (
-            format!("Paste settings to {} photographs", targets.count()),
+            format!("Paste settings to {} photos", targets.count()),
             msg(C::PasteTo(targets.clone())),
         ),
         (
@@ -332,7 +332,7 @@ pub(crate) fn cell_menu(model: &CopyModel) -> Option<Element<'_, Message>> {
             Message::Develop(DevelopMessage::SelectAll),
         ),
         (
-            "Select only the open photograph".into(),
+            "Select only the open photo".into(),
             Message::Develop(DevelopMessage::SelectOnly),
         ),
     ];

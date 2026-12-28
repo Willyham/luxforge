@@ -41,8 +41,8 @@ impl MapRefusal {
     /// The status line's words.
     pub(crate) fn sentence(&self) -> &'static str {
         match self {
-            Self::Waiting | Self::Stale => "Waiting for photograph coordinates",
-            Self::Outside => "Outside the photograph",
+            Self::Waiting | Self::Stale => "Waiting for photo coordinates",
+            Self::Outside => "Outside the photo",
             Self::Unconverged => "The lens correction cannot place this position",
         }
     }

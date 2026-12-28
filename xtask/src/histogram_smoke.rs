@@ -679,7 +679,7 @@ fn same_rect(a: [u32; 4], b: [u32; 4], what: &str) -> Result {
     ensure(
         a == b,
         format!(
-            "{what}: the photograph moved between the frames being compared, {a:?} against {b:?}"
+            "{what}: the photo moved between the frames being compared, {a:?} against {b:?}"
         ),
     )
 }
@@ -900,7 +900,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         hundred_width.abs_diff(SOURCE.0) <= 2,
         format!(
-            "At 100% the photograph is {hundred_width} physical pixels wide, expected {}",
+            "At 100% the photo is {hundred_width} physical pixels wide, expected {}",
             SOURCE.0
         ),
     )?;
@@ -986,7 +986,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         off,
-        "both overlays off: the photograph is the fixture again and the counts are unchanged",
+        "both overlays off: the photo is the fixture again and the counts are unchanged",
         json!({"photo_rect":off_rect,"points_compared":covered}),
     );
 
@@ -1049,7 +1049,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         )?;
         checks.note(
             drag,
-            "an Exposure drag left open: the photograph is the drafted render and the plot is that render, its identity carrying the draft revision and its counts equal to an independent reduction of the drafted stack",
+            "an Exposure drag left open: the photo is the drafted render and the plot is that render, its identity carrying the draft revision and its counts equal to an independent reduction of the drafted stack",
             json!({"draft": drafted, "histogram": drafted_detail}),
         );
     } else {
@@ -1217,14 +1217,14 @@ fn expect_placement(checks: &mut Checks, frame: &Frame, ratio: f64, what: &str) 
     )?;
     checks.compare(
         frame,
-        &format!("{what}: the photograph's centre against the photo surface's"),
+        &format!("{what}: the photo's centre against the photo surface's"),
         f64::from(left + right) / 2.0,
         f64::from(surface_left + surface_right) / 2.0,
         Tolerance::Within(6.0),
     )?;
     checks.compare(
         frame,
-        &format!("{what}: the photograph's width against 40% of the photo surface's"),
+        &format!("{what}: the photo's width against 40% of the photo surface's"),
         f64::from(right - left),
         f64::from(surface_right - surface_left) * 0.4,
         Tolerance::Above(0.0),

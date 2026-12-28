@@ -433,7 +433,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     let quarter = launch.at("compare-quarter")?;
     ensure(
         middle.state()["surface"]["texture_writes"] == quarter.state()["surface"]["texture_writes"],
-        "divider motion uploaded an unchanged photograph",
+        "divider motion uploaded an unchanged photo",
     )?;
     let full_held = launch.at("compare-full-held")?;
     ensure(
@@ -558,7 +558,7 @@ pub fn verify_unavailable(run: &mut Run, launches: &[Checked]) -> Result {
     let mut checks = Checks::new();
     checks.note(
         frame2,
-        "the crop reported unavailable: a render error naming it, and no photograph drawn",
+        "the crop reported unavailable: a render error naming it, and no photo drawn",
         json!({
             "render_error": frame2.state()["render_error"],
             "histogram_notice": histogram["notice"],

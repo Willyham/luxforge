@@ -75,7 +75,7 @@ impl Editor {
     /// Run one Corrections step.
     pub(super) fn correction_step(&mut self, step: CorrectionStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         if !self.corrections_active() {
             return self.fail_step("a correction step needs the Corrections mode");

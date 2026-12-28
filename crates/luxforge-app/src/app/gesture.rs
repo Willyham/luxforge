@@ -214,7 +214,7 @@ impl Starting {
             Self::Correction => "before adding or editing a correction",
             Self::Fill => "before generating",
             Self::Mode => "before entering this mode",
-            Self::Pick => "before picking from the photograph",
+            Self::Pick => "before picking from the photo",
             Self::Gallery => "before opening Components",
             Self::Compare => "before comparing with the original",
             Self::Preset => "before applying a preset",
@@ -223,7 +223,7 @@ impl Starting {
             Self::Refit => "before refitting the preview",
             Self::Export => "before exporting",
             Self::Workspace => "before switching to Select",
-            Self::Photograph => "before switching photographs",
+            Self::Photograph => "before switching photos",
         }
     }
 }

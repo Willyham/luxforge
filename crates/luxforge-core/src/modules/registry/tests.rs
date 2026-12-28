@@ -770,7 +770,7 @@ fn one_action_shortcut_runs_one_action_and_no_module_takes_a_host_chord() {
         ("Command+C", "is the host's Copy settings"),
         (
             "Command+Option+V",
-            "is the host's Paste settings from the previous photograph",
+            "is the host's Paste settings from the previous photo",
         ),
         ("Shift+U", "must hold Command"),
     ] {

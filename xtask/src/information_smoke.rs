@@ -136,7 +136,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         after,
-        "overlay draws without rendering or uploading the photograph",
+        "overlay draws without rendering or uploading the photo",
         json!({"changed_card_pixels":changed}),
     );
     checks.write(&launch.evidence, "information", json!({"scope":"native captures, correlated state and logs; source hash checked by the smoke runner"}))

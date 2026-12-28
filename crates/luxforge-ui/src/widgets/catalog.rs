@@ -414,7 +414,7 @@ mod tests {
         }
         let confirm = CatalogSheetModel {
             icon: Icon::Trash,
-            title: "Remove 5 photographs from the catalog?".into(),
+            title: "Remove 5 photos from the catalog?".into(),
             note: "The files stay on disk.".into(),
             sections: Vec::new(),
             dismiss: "Cancel".into(),
@@ -423,7 +423,7 @@ mod tests {
         let _: Element<'_, u8> = catalog_sheet(&confirm, 0, Some(1));
         let report = CatalogSheetModel {
             icon: Icon::Export,
-            title: "Exported 4 of 5 photographs".into(),
+            title: "Exported 4 of 5 photos".into(),
             note: "Into ~/Exports.".into(),
             sections: vec![SheetSectionModel {
                 heading: "Left out \u{b7} 1".into(),

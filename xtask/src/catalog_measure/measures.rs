@@ -339,8 +339,8 @@ pub const DEVELOP: [Figure; 2] = [
     Figure {
         name: "first_committed",
         unit: "ms",
-        target: "Develop shows the first photograph's preview as soon as it is committed",
-        scope: "from the pick.develop request to the first library change its job recorded (events.wait): the first photograph committed",
+        target: "Develop shows the first photo's preview as soon as it is committed",
+        scope: "from the pick.develop request to the first library change its job recorded (events.wait): the first photo committed",
     },
     Figure {
         name: "picks",
@@ -594,7 +594,7 @@ pub fn browse_generated(cx: &Context) -> Result<Vec<Row>> {
         ),
         (
             "photos",
-            "every photograph of the generated catalog (all-photographs)",
+            "every photo of the generated catalog (all-photographs)",
             json!({"kind": "all-photographs"}),
         ),
     ] {
@@ -635,7 +635,7 @@ pub fn browse_generated(cx: &Context) -> Result<Vec<Row>> {
         };
         rows.push(
             Row::measured(&format!("browse_view.{name}"), "ms", views)
-                .target("browse.view over 10,000 files or 100,000 photographs: p95 under 50 ms")
+                .target("browse.view over 10,000 files or 100,000 photos: p95 under 50 ms")
                 .scope(format!(
                     "browse.view of {what}, {count} items, evaluated again with the same query after a first evaluation, through the owner in the harness's process.{queued}"
                 ))
@@ -644,7 +644,7 @@ pub fn browse_generated(cx: &Context) -> Result<Vec<Row>> {
         );
         rows.push(
             Row::measured(&format!("browse_view.{name}.first"), "ms", [first])
-                .target("browse.view over 10,000 files or 100,000 photographs: p95 under 50 ms")
+                .target("browse.view over 10,000 files or 100,000 photos: p95 under 50 ms")
                 .scope(format!(
                     "the first browse.view of {what}, {count} items, after the owner opened the catalog{queued}"
                 ))
@@ -664,7 +664,7 @@ pub fn browse_generated(cx: &Context) -> Result<Vec<Row>> {
                 Row::measured("memory.owner_view_photos", "MiB", [after - before])
                     .target("The owner grows by the view's id list")
                     .scope(format!(
-                        "the harness process's footprint (resources.read, memory.bytes) once settled after the first browse.view of {count} photographs, less the settled footprint before it: the view's id list, its layout, the preview lane's queued tasks for it (at most its queue's capacity) and anything else the evaluation keeps, not the working set it freed"
+                        "the harness process's footprint (resources.read, memory.bytes) once settled after the first browse.view of {count} photos, less the settled footprint before it: the view's id list, its layout, the preview lane's queued tasks for it (at most its queue's capacity) and anything else the evaluation keeps, not the working set it freed"
                     ))
                     .detail(json!({"before_mib": before, "after_mib": after, "count": count})),
             );
@@ -672,7 +672,7 @@ pub fn browse_generated(cx: &Context) -> Result<Vec<Row>> {
                 Row::measured("memory.owner_view_photos_growth", "MiB", [again - after])
                     .target("The same view evaluated again holds nothing more")
                     .scope(format!(
-                        "the settled footprint after {} more browse.view of the same {count} photographs, less the settled footprint after the first",
+                        "the settled footprint after {} more browse.view of the same {count} photos, less the settled footprint after the first",
                         cx.samples
                     ))
                     .detail(json!({"after_first_mib": after, "after_again_mib": again, "views": cx.samples})),

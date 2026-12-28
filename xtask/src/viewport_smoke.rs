@@ -114,7 +114,7 @@ fn checked_blank_draws(frame: &Frame, index: usize) -> Result {
     let blanks = gpu(frame, "blank_photo_draws")?;
     ensure(
         blanks == 0,
-        format!("Frame {index} encoded {blanks} blank photograph draws"),
+        format!("Frame {index} encoded {blanks} blank photo draws"),
     )
 }
 
@@ -365,7 +365,7 @@ pub fn verify_region(run: &mut Run, launches: &[Checked]) -> Result {
         gpu(launch.at("settled-pause")?, "photo_writes")?
             == gpu(launch.at("release-pause")?, "photo_writes")?
             && full_reused,
-        "Settled pan did not reuse the full photograph texture",
+        "Settled pan did not reuse the full photo texture",
     )?;
     let tint_pixels = changed_pixels(launch.at("settled-pause")?, launch.at("mask-overlay-off")?)?;
     let clipping_state = at("mask-overlay-off")?;
@@ -424,7 +424,7 @@ pub fn verify_region(run: &mut Run, launches: &[Checked]) -> Result {
     );
     checks.note(
         launch.at("clipping-off")?,
-        "the mask and clipping overlays each changed the photograph's pixels",
+        "the mask and clipping overlays each changed the photo's pixels",
         json!({"mask_overlay_changed_pixels":tint_pixels,"clipping_overlay_changed_pixels":clipping_pixels}),
     );
     checks.write(run.out(), REGION, json!({"gpu": all_draws(launch)?}))
@@ -465,7 +465,7 @@ pub fn verify_idle(run: &mut Run, launches: &[Checked]) -> Result {
             })
             && detail["drawn_stale_photo"] == false
             && detail["drawn_fallback_content"].is_null(),
-        format!("Idle Fit did not draw the requested photograph version: {detail}"),
+        format!("Idle Fit did not draw the requested photo version: {detail}"),
     )?;
     let recorded = &launch.app["script"][4]["view_idle_check"];
     ensure(
@@ -508,7 +508,7 @@ mod tests {
             checked_blank_draws(&blank, 1)
                 .unwrap_err()
                 .to_string()
-                .contains("1 blank photograph draws")
+                .contains("1 blank photo draws")
         );
     }
 

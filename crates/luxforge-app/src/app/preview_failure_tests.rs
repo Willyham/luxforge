@@ -394,7 +394,7 @@ fn a_commit_whose_render_fails_withdraws_the_earlier_picture_instead_of_presenti
             line.starts_with("Preview unavailable: ") && line.contains("512 MiB"),
             "{line}"
         ),
-        other => panic!("the canvas still draws a photograph: {other:?}"),
+        other => panic!("the canvas still draws a photo: {other:?}"),
     }
     assert!(
         canvas
@@ -593,7 +593,7 @@ fn a_draft_whose_input_stage_fails_ends_explicitly_and_keeps_the_photograph() {
     );
     assert!(
         editor.presentation.render_error.is_none(),
-        "the photograph's own state did not fail"
+        "the photo's own state did not fail"
     );
     assert!(editor.presentation.presenter.photo().is_some());
     // The update's end discards the start's core draft, at the owner too.
@@ -1016,7 +1016,7 @@ fn a_draft_shows_its_input_stage_in_the_update_that_takes_it_up() {
     assert_eq!(
         editor.presentation.presenter.photo_version(),
         photo,
-        "the stage is not a photograph"
+        "the stage is not a photo"
     );
     assert!(editor.presentation.presenter.photo().is_some());
     assert_ne!(editor.presentation.presented_generation, draft);

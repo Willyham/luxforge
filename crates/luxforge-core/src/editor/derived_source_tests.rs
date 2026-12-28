@@ -444,7 +444,7 @@ fn linking_refuses_any_source_but_the_photographs_own_and_keeps_the_rows() {
     assert!(error.detail.contains("is derived from"), "{error}");
     let error = attempt(&mut service, &|tx| attach_source(tx, &jpeg, &first.id)).unwrap_err();
     assert!(
-        error.detail.contains("is not a derived photograph"),
+        error.detail.contains("is not a derived photo"),
         "{error}"
     );
     // A source is recorded only with every object present at its recorded length.
@@ -668,7 +668,7 @@ fn paged_source_is_retained_with_every_level_until_emptying_removed_releases_it(
     assert_eq!(
         (collected.source_rows, collected.source_objects),
         (0, 0),
-        "a removed photograph still holds its source"
+        "a removed photo still holds its source"
     );
     let (emptied, collection) = service.empty_removed(10).unwrap();
     assert_eq!(emptied.assets, std::slice::from_ref(&paged_asset));

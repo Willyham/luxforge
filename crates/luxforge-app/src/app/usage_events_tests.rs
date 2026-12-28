@@ -48,7 +48,7 @@ fn events(editor: &Editor) -> Vec<EventKind> {
 }
 
 fn image(editor: &Editor) -> ImageId {
-    let state = editor.document.state.as_ref().expect("an open photograph");
+    let state = editor.document.state.as_ref().expect("an open photo");
     key().image_id_of_hex(&state.asset.fingerprint).unwrap()
 }
 

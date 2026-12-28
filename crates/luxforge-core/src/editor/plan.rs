@@ -1577,7 +1577,7 @@ pub fn operations_limit(operations: crate::EffectOperations) -> Error {
         _ => "operations",
     };
     Error::resource_limit(format!(
-        "{} {noun} is this photograph's limit",
+        "{} {noun} is this photo's limit",
         operations.max
     ))
     .with_data(json!({"limit": operations.max}))

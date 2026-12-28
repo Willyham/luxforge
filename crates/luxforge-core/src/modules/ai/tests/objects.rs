@@ -140,7 +140,7 @@ fn a_fill_removes_the_objects_picked_on_the_photograph_as_it_is_and_names_them()
         &owner,
         objects(&other, json!([again["artifact"]])),
         "conflict",
-        "another photograph",
+        "another photo",
     );
     let unknown = format!("artifact-{}", "0".repeat(64));
     refused(

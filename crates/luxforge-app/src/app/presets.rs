@@ -311,7 +311,7 @@ impl Editor {
             .document
             .state
             .as_ref()
-            .ok_or("No photograph is open")?;
+            .ok_or("No photo is open")?;
         let entry = self
             .displayed_entry()
             .ok_or("No history entry is displayed")?;

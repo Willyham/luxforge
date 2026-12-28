@@ -145,7 +145,7 @@ pub(crate) enum MenuTarget {
 }
 
 /// Why a start that needs the editable state is refused with no photograph open.
-pub(crate) const NO_PHOTOGRAPH: &str = "No photograph is open";
+pub(crate) const NO_PHOTOGRAPH: &str = "No photo is open";
 /// Why a start that needs the editable state is refused while a history entry is previewed.
 pub(crate) const NOT_CURRENT: &str = "Return to the current state before editing";
 /// Why a start that waits for requests is refused while one is in flight.
@@ -153,7 +153,7 @@ pub(crate) const IN_FLIGHT: &str = "Waiting for the last request";
 /// Why an edit of a photograph is refused while a generation this desktop started runs on it: the
 /// owner locks the photograph until the job ends.
 pub(crate) const GENERATING: &str =
-    "A generation is running on this photograph \u{b7} Esc cancels it";
+    "A generation is running on this photo \u{b7} Esc cancels it";
 
 /// The editable state, as one rule: a photograph is open ([`NO_PHOTOGRAPH`]) and the current state,
 /// not a previewed entry, is on screen ([`NOT_CURRENT`]). `None` is editable. The app's one start
@@ -1372,7 +1372,7 @@ mod tests {
             section(&scene.derive(), &crop.id)
                 .disabled_reason
                 .as_deref(),
-            Some("No photograph is open")
+            Some("No photo is open")
         );
         scene = scene.opened(Vec::new());
         assert!(section(&scene.derive(), &crop.id).enabled);
@@ -3135,7 +3135,7 @@ mod tests {
             canvas::PhotoView::Empty(
                 "Preview unavailable: Crop is unavailable: disabled by --disable-module".into()
             ),
-            "a photograph is open but nothing has ever rendered for it"
+            "a photo is open but nothing has ever rendered for it"
         );
 
         // Nothing open at all still invites opening one, never "unavailable".
@@ -3394,7 +3394,7 @@ mod tests {
         // An entry with no parent has nothing to undo, and nothing has been undone to redo.
         assert!(!title.can_undo && !title.can_redo);
         let mut undone = Scene::new(vec![crop_descriptor()]).opened(Vec::new());
-        let state = undone.document.state.as_mut().expect("an open photograph");
+        let state = undone.document.state.as_mut().expect("an open photo");
         state.redo.push(EntryId::new());
         state.current_entry.undo_parent = Some(EntryId::new());
         let title = undone.derive().title;
@@ -4114,7 +4114,7 @@ mod tests {
         };
         assert_eq!(
             enabled(&scene),
-            (false, Some("No photograph is open".into()))
+            (false, Some("No photo is open".into()))
         );
         scene = scene.opened(Vec::new());
         scene
@@ -4241,7 +4241,7 @@ mod tests {
         scene.document.state = None;
         assert!(
             !form(&scene).can_create,
-            "capture reads the displayed photograph"
+            "capture reads the displayed photo"
         );
     }
 
@@ -4469,7 +4469,7 @@ mod tests {
         let on_derived = offered(Some(derived));
         assert_eq!(
             on_derived, jpeg,
-            "a derived photograph is offered a JPEG's tools"
+            "a derived photo is offered a JPEG's tools"
         );
         let ids: Vec<&str> = on_derived.0.iter().map(|(id, _)| id.as_str()).collect();
         assert!(ids.contains(&"luxforge.basic"), "{ids:?}");

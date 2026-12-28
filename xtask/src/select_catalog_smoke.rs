@@ -42,7 +42,7 @@ use luxforge_evidence::{
 };
 
 /// The catalog folder the run develops real photographs into.
-pub const FOLDER: &str = "Real photographs";
+pub const FOLDER: &str = "Real photos";
 /// The library preset the setup makes and the run applies: Basic's exposure, which every
 /// photograph takes, and a RAW development, which no JPEG takes, so each is listed in the report.
 const PRESET: &str = "Warm";
@@ -154,7 +154,7 @@ pub fn prepare(generated: &Path) -> Result {
         let developed = settle(&owner, client, &started["job_id"])?;
         ensure(
             developed["status"] == "ready",
-            format!("the setup could not develop the photographs: {developed}"),
+            format!("the setup could not develop the photos: {developed}"),
         )?;
         ask(
             &owner,
@@ -225,7 +225,7 @@ pub fn expect(generated: &Path) -> Result<Value> {
                     .is_some_and(|key| key.contains("iPhone"))
             })
             .cloned()
-            .ok_or("the developed photographs hold no iPhone")?;
+            .ok_or("the developed photos hold no iPhone")?;
         let view = |filter: Value| {
             ask(
                 owner,
@@ -356,7 +356,7 @@ pub fn steps(expected: &Value) -> Result<Vec<Step>> {
         select("catalog-batch-first", click(0, false)),
         select("catalog-batch", click(4, true)),
         catalog("catalog-preset", CatalogStep::ApplyPreset(PRESET.into())).status(format!(
-            "Applied {PRESET} to 5 photographs \u{b7} 5 without some settings"
+            "Applied {PRESET} to 5 photos \u{b7} 5 without some settings"
         )),
         catalog("catalog-preset-report", CatalogStep::Report),
         catalog("catalog-export-sheet", CatalogStep::Export),
@@ -368,7 +368,7 @@ pub fn steps(expected: &Value) -> Result<Vec<Step>> {
             }),
         ),
         Step::new("catalog-exported", script::Step::export_write())
-            .status_starts("Exported 5 photographs to "),
+            .status_starts("Exported 5 photos to "),
         // Sending back: an edited photograph's Send back is refused with the core's reason; an
         // unedited one is right-clicked and sent back from its menu.
         select("catalog-edited", click(0, false)),
@@ -392,7 +392,7 @@ pub fn steps(expected: &Value) -> Result<Vec<Step>> {
         select("catalog-pair", click(6, true)),
         catalog("catalog-delete-asked", CatalogStep::DeleteKey),
         catalog("catalog-removed-two", CatalogStep::Confirm)
-            .status("Removed 2 photographs \u{b7} Undo \u{2318}Z"),
+            .status("Removed 2 photos \u{b7} Undo \u{2318}Z"),
         select("catalog-removed-view", SelectStep::Source("Removed".into())),
         select("catalog-put-back-one", click(0, false)),
         catalog("catalog-put-back", CatalogStep::PutBack).status_starts("Put back "),
@@ -541,7 +541,7 @@ pub fn verify(
     )?;
     checks.note(
         frame,
-        "a catalog folder viewed with its photographs' rendered previews",
+        "a catalog folder viewed with its photos' rendered previews",
         json!({"previews": previews, "grid": grid_drawn(frame)?, "title": select(frame)["title"]}),
     );
 
@@ -679,7 +679,7 @@ pub fn verify(
     viewing(frame, "catalog-moved", &folder, &json!({}), &json!(left))?;
     checks.note(
         frame,
-        "a photograph moved to another folder",
+        "a photo moved to another folder",
         json!({"request": sent}),
     );
 
@@ -707,7 +707,7 @@ pub fn verify(
     )?;
     checks.note(
         frame,
-        "five photographs added to a collection",
+        "five photos added to a collection",
         json!({"request": sent, "info": info}),
     );
     let frame = launch.at("catalog-undone")?;
@@ -784,7 +784,7 @@ pub fn verify(
     )?;
     checks.note(
         frame,
-        "a library preset applied to five photographs, its report job.read's",
+        "a library preset applied to five photos, its report job.read's",
         json!({"request": sent, "report": preset, "band": info["band"]}),
     );
     let frame = launch.at("catalog-preset-report")?;
@@ -902,7 +902,7 @@ pub fn verify(
     )?;
     checks.note(
         frame,
-        "an edited photograph's Send back, refused with the core's reason",
+        "an edited photo's Send back, refused with the core's reason",
         json!({"send_back": info["send_back"]}),
     );
     let moved_count = expected["folder"]["count"].as_u64().unwrap_or(0) - 1;
@@ -925,7 +925,7 @@ pub fn verify(
     )?;
     checks.note(
         frame,
-        "a right-click selects the photograph and opens its menu",
+        "a right-click selects the photo and opens its menu",
         json!({"menu": menu, "photograph": sent_name}),
     );
     let frame = launch.at("catalog-sent-back")?;
@@ -941,7 +941,7 @@ pub fn verify(
             && catalog_count(frame, 0) == Some(photographs - 1)
             && catalog_block(frame)["context"].is_null(),
         format!(
-            "catalog-sent-back: the status says {:?}, the view holds {}, All photographs {:?}",
+            "catalog-sent-back: the status says {:?}, the view holds {}, All photos {:?}",
             frame.status()?,
             select(frame)["count"],
             catalog_count(frame, 0)
@@ -949,7 +949,7 @@ pub fn verify(
     )?;
     checks.note(
         frame,
-        "Send back from the menu: one library change, the photograph out of the catalog",
+        "Send back from the menu: one library change, the photo out of the catalog",
         json!({"request": sent, "status": frame.status()?, "count": select(frame)["count"]}),
     );
 
@@ -1015,7 +1015,7 @@ pub fn verify(
         checks.note(
             frame,
             match name {
-                "catalog-removed" => "one photograph removed, one library change",
+                "catalog-removed" => "one photo removed, one library change",
                 "catalog-remove-undone" => "Cmd+Z puts it back",
                 _ => "two removed with Delete",
             },
@@ -1067,9 +1067,9 @@ pub fn verify(
     let frame = launch.at("catalog-empty-asked")?;
     let sheet = &catalog_block(frame)["sheet"];
     let deleting = if removed + 1 == 1 {
-        "Delete 1 photograph".to_owned()
+        "Delete 1 photo".to_owned()
     } else {
-        format!("Delete {} photographs", removed + 1)
+        format!("Delete {} photos", removed + 1)
     };
     ensure(
         sheet["kind"] == "empty"
@@ -1089,7 +1089,7 @@ pub fn verify(
             && removed_and_viewed(frame) == (Some(0), Some(0))
             && catalog_count(frame, 0) == Some(photographs - 2),
         format!(
-            "{LAST}: emptying answered {calls}; Removed and its view count {:?}, All photographs {:?}",
+            "{LAST}: emptying answered {calls}; Removed and its view count {:?}, All photos {:?}",
             removed_and_viewed(frame),
             catalog_count(frame, 0)
         ),
@@ -1164,13 +1164,13 @@ pub fn verify(
             .count();
         ensure(
             presets == 1,
-            format!("A photograph the preset reached has {presets} preset entries: {history}"),
+            format!("A photo the preset reached has {presets} preset entries: {history}"),
         )?;
     }
     ensure(
         after["counts"]["removed"] == 0 && after["counts"]["photographs"] == photographs - 2,
         format!(
-            "The catalog left counts {}, {photographs} photographs before",
+            "The catalog left counts {}, {photos} photos before",
             after["counts"]
         ),
     )?;
@@ -1182,7 +1182,7 @@ pub fn verify(
             .as_array()
             .is_some_and(|refusals| refusals.contains(&json!(refusal))),
         format!(
-            "The core refuses the edited photographs with {}, the desktop said {edited_reason:?}",
+            "The core refuses the edited photos with {}, the desktop said {edited_reason:?}",
             after["refusals"]
         ),
     )?;
@@ -1249,7 +1249,7 @@ pub fn verify(
     )?;
     checks.note(
         launch.at(LAST)?,
-        "the catalog the editor left: the smart collection's query as shown, the folder renamed and nested, the photograph moved, the add undone, one preset entry on each photograph the preset reached, the edited ones refused a send-back with the reason the desktop said, the sent-back file picked again, Removed empty",
+        "the catalog the editor left: the smart collection's query as shown, the folder renamed and nested, the photo moved, the add undone, one preset entry on each photo the preset reached, the edited ones refused a send-back with the reason the desktop said, the sent-back file picked again, Removed empty",
         json!({"smart": stored, "folder": renamed, "moved": after["moved"], "print": print, "histories": after["histories"], "counts": after["counts"], "refusals": after["refusals"], "repicked": repicked}),
     );
     Ok(())

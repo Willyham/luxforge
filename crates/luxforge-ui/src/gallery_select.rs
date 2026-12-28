@@ -132,7 +132,7 @@ fn sources_over_the_catalog() -> Element<'static, ()> {
     };
     let catalog = section(vec![
         heading("Catalog", Some("New catalog folder"), None),
-        row_of(source(Icon::Photos, "All photographs", total("842"))),
+        row_of(source(Icon::Photos, "All photos", total("842"))),
         row_of(source(Icon::Clock, "Recently developed", total("18"))),
         row_of(SourceRowModel {
             disclosure: Some(true),
@@ -171,7 +171,7 @@ fn search_fields() -> Element<'static, ()> {
         search_field(
             &SearchFieldModel {
                 id: None,
-                placeholder: "Search photographs".into(),
+                placeholder: "Search photos".into(),
                 value: value.into(),
                 key_hint: Some("\u{2318}F".into()),
                 compact: false,
@@ -257,7 +257,7 @@ fn filter_bar_over_the_catalog() -> Element<'static, ()> {
                 search_field(
                     &SearchFieldModel {
                         id: None,
-                        placeholder: "Search photographs".into(),
+                        placeholder: "Search photos".into(),
                         value: String::new(),
                         key_hint: Some("\u{2318}F".into()),
                         compact: false,

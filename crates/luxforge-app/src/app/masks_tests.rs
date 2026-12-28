@@ -748,7 +748,7 @@ impl Masking {
         identified(
             self.editor
                 .mask_request(&target, &fields)
-                .expect("a photograph is open"),
+                .expect("a photo is open"),
         )
     }
 
@@ -846,7 +846,7 @@ fn mask_is_a_canvas_mode_and_leaving_it_with_an_open_gesture_is_refused() {
     // The tools panel shows the Masks panel in place of the module list.
     assert_eq!(
         masking.editor.workspace.masks.caption.as_deref(),
-        Some("No masks yet · New mask draws one on the photograph")
+        Some("No masks yet · New mask draws one on the photo")
     );
     // New mask names the kinds it can create, from the host's own table.
     let kinds: Vec<&str> = masking
@@ -3135,7 +3135,7 @@ fn a_refused_coverage_grid_ends_the_step_waiting_for_it() {
     );
     assert!(
         masking.editor.presentation.coverage().is_none(),
-        "nothing is drawn over the photograph for a mask that has no grid"
+        "nothing is drawn over the photo for a mask that has no grid"
     );
 
     // The refusal is not only an event: the open mask's row carries it as a note, the status bar
@@ -4211,7 +4211,7 @@ fn cancelled_masked_adjustments_restore_committed_pixels_history_and_coverage() 
         );
         assert!(
             masking.editor.presentation.queue.is_busy(),
-            "the candidate photograph is queued"
+            "the candidate photo is queued"
         );
         let drafted = call(
             &masking.owner(),
@@ -4397,7 +4397,7 @@ fn every_start_answers_to_the_one_refusal() {
     );
     assert_eq!(
         masking.editor.gesture_refusal(Starting::Pick).as_deref(),
-        Some("Finish or cancel the mask gesture before picking from the photograph")
+        Some("Finish or cancel the mask gesture before picking from the photo")
     );
     assert_eq!(
         masking.editor.gesture_refusal(Starting::Preset).as_deref(),
@@ -5537,7 +5537,7 @@ fn an_evidence_overlay_choice_rejects_a_grid_that_beats_its_session_answer() {
         assert_eq!(
             masking.editor.presentation.presenter.photo_version(),
             photo_version,
-            "a presentation-only choice never rerenders the photograph"
+            "a presentation-only choice never rerenders the photo"
         );
     }
 }
@@ -6587,7 +6587,7 @@ fn the_coverage_overlay_of_a_curve_only_mask_reads_the_curve_layers_input() {
     let lifted = grid(&mut masking);
     assert!(
         lifted.iter().any(|&cell| cell > 0) && lifted.iter().any(|&cell| cell < 255),
-        "the band selects part of the photograph"
+        "the band selects part of the photo"
     );
 
     agent_edits(

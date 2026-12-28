@@ -704,7 +704,7 @@ fn develop_copy_the_settings_row_reads_sets_and_resets_the_originals_folder() {
     let shown = row(&editor);
     assert_eq!(
         shown.preference.title(),
-        "Copy photographs from cameras and cards to"
+        "Copy photos from cameras and cards to"
     );
     assert_eq!(read(&editor)["originals_folder"], json!(default));
     assert_eq!(shown.control.value(), json!(default));

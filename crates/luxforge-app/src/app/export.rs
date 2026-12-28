@@ -255,7 +255,7 @@ impl Editor {
     /// displayed entry an export writes — and no file dialog is open.
     pub(crate) fn export_refusal(&self) -> Option<String> {
         if self.document.state.is_none() {
-            return Some("Open a photograph to export it".into());
+            return Some("Open a photo to export it".into());
         }
         if self.export.active() {
             return Some("An export is already running".into());
@@ -863,7 +863,7 @@ impl Editor {
             .document
             .state
             .as_ref()
-            .ok_or("Open a photograph to export it")?
+            .ok_or("Open a photo to export it")?
             .asset
             .id
             .clone();

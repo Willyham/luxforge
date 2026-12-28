@@ -884,7 +884,7 @@ impl Editor {
             .ok_or_else(|| format!("{} declares no task {task}", module.title))?;
         let asset = match (declared.asset, &self.document.state) {
             (true, Some(state)) => Some(state.asset.id.clone()),
-            (true, None) => return Err("No photograph is open".into()),
+            (true, None) => return Err("No photo is open".into()),
             (false, _) => None,
         };
         let profile = task_profile(self.capabilities.module(module_id), declared.profile);

@@ -366,7 +366,7 @@ impl Editor {
             return Task::none();
         }
         if self.document.display_entry != self.presentation.presented_entry {
-            self.status.text = "Wait for the photograph before comparing".into();
+            self.status.text = "Wait for the photo before comparing".into();
             return Task::none();
         }
         // Retain the GPU's whole After picture when it covers this view. A region or clipping
@@ -377,7 +377,7 @@ impl Editor {
         {
             self.gpu.refused_content = Some(self.presentation.presented_content);
             self.gpu.compare_waits = true;
-            self.status.text = "Rendering the photograph to compare…".into();
+            self.status.text = "Rendering the photo to compare…".into();
             return self.request_current_preview();
         }
         // Prefer an already-rendered whole-detail frame. Retaining it clones only its Arc;
@@ -402,7 +402,7 @@ impl Editor {
                     .cloned()
             });
         let Some(after) = after else {
-            self.status.text = "Wait for the photograph before comparing".into();
+            self.status.text = "Wait for the photo before comparing".into();
             return Task::none();
         };
         // A frame the surface cannot give mip levels (one held in tiles) would alias at Fit, so

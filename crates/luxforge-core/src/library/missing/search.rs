@@ -212,7 +212,7 @@ pub(crate) fn search(
         };
         control.set_progress(
             Some(fraction),
-            &format!("{done} of {count} photographs checked"),
+            &format!("{done} of {count} photos checked"),
         );
     };
     report(0, 0);

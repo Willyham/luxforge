@@ -620,7 +620,7 @@ fn device_develop_copies_device_picks_into_dated_folders_by_ranged_reads() {
         assert_eq!(
             asset["locator"],
             json!(copy),
-            "the photograph names the copy"
+            "the photo names the copy"
         );
         assert_eq!(asset["fingerprint"], json!(sha(&file.bytes)));
     }

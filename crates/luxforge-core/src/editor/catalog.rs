@@ -1414,7 +1414,7 @@ mod tests {
         let (header, place) =
             super::super::capture_of(&service.connection, crate::catalog_types::AssetRowId(row))
                 .unwrap()
-                .expect("every imported photograph has a capture row");
+                .expect("every imported photo has a capture row");
         assert_eq!(place, None);
         assert_eq!(
             header.dimensions,

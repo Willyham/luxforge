@@ -286,7 +286,7 @@ fn delete_reorder_and_reset_keep_numbers_growing() {
     assert_eq!(outside.kind, ErrorKind::Validation);
     assert_eq!(
         outside.detail,
-        "index 3 is outside the 3 corrections of this photograph"
+        "index 3 is outside the 3 corrections of this photo"
     );
     session.ok("delete-correction", json!({"operation": "correction-1"}));
     assert_eq!(session.label(), "Delete Heal 1");
@@ -315,12 +315,12 @@ fn refusals_name_what_is_wrong_and_change_nothing() {
         (
             "update-correction",
             json!({"operation": "correction-9", "opacity": 10}),
-            "no correction correction-9 in this photograph",
+            "no correction correction-9 in this photo",
         ),
         (
             "delete-correction",
             json!({"operation": "correction-9"}),
-            "no correction correction-9 in this photograph",
+            "no correction correction-9 in this photo",
         ),
         (
             "add-correction",
@@ -330,7 +330,7 @@ fn refusals_name_what_is_wrong_and_change_nothing() {
         (
             "add-correction",
             spot(1.8, 0.5, 0.5, 0.5),
-            "a correction's destination must meet the photograph's frame",
+            "a correction's destination must meet the photo's frame",
         ),
         (
             "add-correction",
@@ -807,7 +807,7 @@ fn the_hundred_and_first_add_is_refused_before_and_at_commit() {
     assert_eq!(session.payload().unwrap().operations.len(), 100);
     let refused = session.refused("add-correction", spot(0.5, 0.8, 0.5, 0.3));
     assert_eq!(refused.kind, ErrorKind::ResourceLimit);
-    assert_eq!(refused.detail, "100 corrections is this photograph's limit");
+    assert_eq!(refused.detail, "100 corrections is this photo's limit");
     assert_eq!(refused.data.as_deref(), Some(&json!({"limit": 100})));
     // draft.begin refuses the same before any draft opens; an edit of one still begins.
     let begun = session
@@ -827,7 +827,7 @@ fn the_hundred_and_first_add_is_refused_before_and_at_commit() {
             .draft_target(&session.asset, "update-correction", unknown)
             .unwrap_err()
             .detail,
-        "no correction correction-700 in this photograph"
+        "no correction correction-700 in this photo"
     );
 }
 

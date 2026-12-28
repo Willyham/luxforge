@@ -42,7 +42,7 @@ fn request(editor: &Editor, name: &str) -> ExportRequest {
         .document
         .state
         .as_ref()
-        .expect("a photograph is open");
+        .expect("a photo is open");
     ExportRequest {
         asset_id: state.asset.id.clone(),
         entry_id: state.current_entry.id.clone(),
@@ -65,7 +65,7 @@ fn sent(editor: &mut Editor, name: &str, plan: Value, result: Result<Value, Call
         .document
         .state
         .as_ref()
-        .expect("a photograph is open");
+        .expect("a photo is open");
     let choice = ExportChoice {
         asset_id: state.asset.id.clone(),
         entry_id: state.current_entry.id.clone(),
@@ -96,7 +96,7 @@ fn with_no_photograph_export_is_disabled_and_refused() {
     assert!(!editor.workspace.title.can_export);
     open_sheet(&mut editor);
     assert!(editor.export.sheet.is_none());
-    assert_eq!(editor.status.text, "Open a photograph to export it");
+    assert_eq!(editor.status.text, "Open a photo to export it");
     let _ = editor.update(Message::Export(ExportMessage::Again));
     assert!(editor.export.run.is_none());
     assert!(editor.export_reader_subscription().is_none());

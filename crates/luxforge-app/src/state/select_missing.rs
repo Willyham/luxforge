@@ -552,10 +552,10 @@ pub(crate) fn derive(state: &SelectState) -> MissingModel {
     let heading = (list.count > 0).then(|| {
         (
             if list.count == 1 {
-                "1 photograph whose original is not where it was".to_owned()
+                "1 photo whose original is not where it was".to_owned()
             } else {
                 format!(
-                    "{} photographs whose originals are not where they were",
+                    "{} photos whose originals are not where they were",
                     thousands(list.count)
                 )
             },
@@ -566,7 +566,7 @@ pub(crate) fn derive(state: &SelectState) -> MissingModel {
         Some("Every original is where it was".to_owned())
     } else if groups.is_empty() {
         Some(format!(
-            "No photograph is {}",
+            "No photo is {}",
             match missing.filter {
                 MissingFilter::Found => "found yet",
                 MissingFilter::NeedsYou => "waiting for you",
@@ -902,7 +902,7 @@ fn row_model(
         ),
         FindResult::Claimed { .. } => (
             ResultGlyph::Refused,
-            "Another photograph uses this file".to_owned(),
+            "Another photo uses this file".to_owned(),
             Some("never taken".to_owned()),
             locate,
         ),
@@ -1026,7 +1026,7 @@ fn info(state: &MissingState, list: &MissingOriginals, home: Option<&Path>) -> M
         ),
         FindResult::Claimed { path, .. } => (
             short_path(path, home, INFO_PATH),
-            "Same bytes, another photograph's file".to_owned(),
+            "Same bytes, another photo's file".to_owned(),
             false,
         ),
         FindResult::NotFound => (

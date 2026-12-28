@@ -44,7 +44,7 @@ pub(crate) const REPORT_ROWS: usize = 200;
 
 /// What the Develop band says under Apply preset… and Export…, as the catalog board does: a batch
 /// is not a library change, so `Cmd+Z` in Select does not undo it.
-pub(crate) const BATCH_NOTE: &str = "Each photograph gets its own history entry; one that cannot \
+pub(crate) const BATCH_NOTE: &str = "Each photo gets its own history entry; one that cannot \
     take the change is listed, not skipped silently.";
 
 // -- What the catalog seam holds -------------------------------------------------------------------
@@ -168,7 +168,7 @@ impl BatchRun {
                     BatchKind::Preset { name } if done > 0 => {
                         format!("Applied {name} to {}", photographs(done))
                     }
-                    BatchKind::Preset { name } => format!("Applied {name} to no photographs"),
+                    BatchKind::Preset { name } => format!("Applied {name} to no photos"),
                     BatchKind::Paste { source } => {
                         format!("Pasted settings from {source} to {}", photographs(done))
                     }
@@ -177,7 +177,7 @@ impl BatchRun {
                         photographs(done),
                         export_place(settings, home)
                     ),
-                    BatchKind::Export { .. } => "Exported no photographs".to_owned(),
+                    BatchKind::Export { .. } => "Exported no photos".to_owned(),
                 };
                 if !report.skipped.is_empty() {
                     text.push_str(&format!(
@@ -194,10 +194,10 @@ impl BatchRun {
                 text
             }
             (BatchEnd::Cancelled, BatchKind::Preset { name }) => {
-                format!("Cancelled applying {name}: the photographs it reached keep their entries")
+                format!("Cancelled applying {name}: the photos it reached keep their entries")
             }
             (BatchEnd::Cancelled, BatchKind::Paste { .. }) => {
-                "Cancelled pasting: finished photographs keep their entries".into()
+                "Cancelled pasting: finished photos keep their entries".into()
             }
             (BatchEnd::Cancelled, BatchKind::Export { settings, .. }) => format!(
                 "Cancelled exporting: the files it wrote stay in {}",
@@ -520,7 +520,7 @@ impl CatalogGesture {
             Self::MoveFolder => "Moved the folder \u{b7} Undo \u{2318}Z",
             Self::MergeFolder => "Merged the folder \u{b7} Undo \u{2318}Z",
             Self::DeleteFolder => "Deleted the folder \u{b7} Undo \u{2318}Z",
-            Self::MovePhotos => "Moved the photographs \u{b7} Undo \u{2318}Z",
+            Self::MovePhotos => "Moved the photos \u{b7} Undo \u{2318}Z",
             Self::CreateCollection => "Created the collection \u{b7} Undo \u{2318}Z",
             Self::CreateGroup => "Created the group \u{b7} Undo \u{2318}Z",
             Self::CreateSmart => "Saved the smart collection \u{b7} Undo \u{2318}Z",
@@ -542,7 +542,7 @@ impl CatalogGesture {
             Self::MoveFolder => "Could not move the folder",
             Self::MergeFolder => "Could not merge the folder",
             Self::DeleteFolder => "Could not delete the folder",
-            Self::MovePhotos => "Could not move the photographs",
+            Self::MovePhotos => "Could not move the photos",
             Self::CreateCollection | Self::CreateGroup => "Could not create the collection",
             Self::CreateSmart => "Could not save the smart collection",
             Self::RenameCollection => "Could not rename the collection",
@@ -1325,7 +1325,7 @@ pub(crate) fn sheet(state: &SelectState, selection: &SelectionModel) -> Option<C
                     "{} in Removed {} deleted from the catalog with {} edits, history and \
                      versions. The files stay on disk. This cannot be undone.",
                     if count == 1 {
-                        "The 1 photograph".to_owned()
+                        "The 1 photo".to_owned()
                     } else {
                         format!("The {}", photographs(count))
                     },
@@ -1399,14 +1399,14 @@ pub(crate) fn sheet(state: &SelectState, selection: &SelectionModel) -> Option<C
                 thousands(report.done.len() as u32),
                 photographs(batch.count)
             ),
-            "Each photograph got its own history entry, which its history in Develop undoes. \
+            "Each photo got its own history entry, which its history in Develop undoes. \
              Every one left out is listed with why."
                 .to_owned(),
         ),
         BatchKind::Paste { source } => (
             SheetKind::Preset,
             format!("Pasted settings from {source}"),
-            "Each photograph has its own history entry; undo in that photograph’s history.".into(),
+            "Each photo has its own history entry; undo in that photo’s history.".into(),
         ),
         BatchKind::Export { settings, .. } => {
             let written: Vec<(String, String)> = report
@@ -2596,11 +2596,11 @@ pub(crate) fn info(state: &SelectState, selection: &SelectionModel) -> Option<Ph
     let Some(rows) = rows else {
         info.organize_note = Some(if count > MAX_SELECTION_ROWS {
             format!(
-                "Folders and collections are listed for up to {} selected photographs",
+                "Folders and collections are listed for up to {} selected photos",
                 thousands(MAX_SELECTION_ROWS)
             )
         } else {
-            "Reading the selected photographs\u{2026}".to_owned()
+            "Reading the selected photos\u{2026}".to_owned()
         });
         info.move_menu =
             (catalog.menu == Some(CatalogMenu::MovePhotos)).then(|| move_choices(catalog, None));
@@ -2705,7 +2705,7 @@ fn batch_band(state: &SelectState, count: u32) -> BatchBand {
     let refused = if let Some(batch) = catalog.running() {
         Some(format!("Waiting for the batch: {}", batch.running()))
     } else if over_removed(state) {
-        Some("Put them back first: a batch leaves photographs in Removed out".to_owned())
+        Some("Put them back first: a batch leaves photos in Removed out".to_owned())
     } else {
         None
     };

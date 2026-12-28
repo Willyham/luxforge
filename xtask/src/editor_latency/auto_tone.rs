@@ -143,7 +143,7 @@ pub(super) fn run(
             && options.zoom.is_none()
             && options.action.is_none()
             && options.parameter.is_none(),
-        "Auto tone is measured on the photograph as opened, at Fit; omit the recipe and view flags",
+        "Auto tone is measured on the photo as opened, at Fit; omit the recipe and view flags",
     )?;
     ensure(
         auto.cold || source_tag(options.source)? != SourceTag::Raw,
@@ -282,7 +282,7 @@ fn measure(run: &mut Run, options: &Options, auto: AutoTone) -> Result {
                 frames
                     .last()
                     .is_some_and(|last| last["state"]["renderer"]["record"] == "reference"),
-                "--reference-renderer left the GPU drawing the photograph",
+                "--reference-renderer left the GPU drawing the photo",
             )?;
         }
         let frame = frame_at(frames, 0, "auto-tone")?;

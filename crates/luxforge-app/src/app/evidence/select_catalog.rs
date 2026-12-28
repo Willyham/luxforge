@@ -158,7 +158,7 @@ impl Editor {
                 {
                     Some(button) if button.action == wanted => Ok(vec![act(wanted)]),
                     Some(button) => Err(format!("the Info panel offers {:?}", button.label)),
-                    None => Err("the Info panel describes no photograph".to_owned()),
+                    None => Err("the Info panel describes no photo".to_owned()),
                 }
             }
             CatalogStep::DeleteKey => self.delete_key(),
@@ -266,7 +266,7 @@ impl Editor {
             .catalog
             .info
             .as_ref()
-            .ok_or("the Info panel describes no photograph")?;
+            .ok_or("the Info panel describes no photo")?;
         match &info.batch.refused {
             None => Ok(()),
             Some(reason) => Err(format!("the Develop band is refused: {reason}")),

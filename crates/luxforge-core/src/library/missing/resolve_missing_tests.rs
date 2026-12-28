@@ -230,7 +230,7 @@ fn resolve_missing_settles_each_result_from_what_was_found_and_who_names_it() {
             },
             vec![]
         ),
-        "a file another photograph names is never offered, even with a different file beside it"
+        "a file another photo names is never offered, even with a different file beside it"
     );
     assert_eq!(
         result(&one, &[vec![sought.asset_id.clone(), other.clone()]],).0,
@@ -291,7 +291,7 @@ fn resolve_missing_remembers_verified_files_bounded_and_replaced() {
     let (first, second) = (AssetId::new(), AssetId::new());
     memory.remember(first.clone(), vec![verified(&file), verified(&other)]);
     assert!(memory.get(&first, &file).is_some());
-    assert!(memory.get(&second, &file).is_none(), "per photograph");
+    assert!(memory.get(&second, &file).is_none(), "per photo");
     memory.forget(&first, &file);
     assert!(memory.get(&first, &file).is_none());
     assert!(memory.get(&first, &other).is_some());
@@ -312,7 +312,7 @@ fn resolve_missing_remembers_verified_files_bounded_and_replaced() {
     }
     assert!(
         memory.get(&first, &file).is_none(),
-        "the photograph remembered longest ago is forgotten first"
+        "the photo remembered longest ago is forgotten first"
     );
     assert!(memory.get(&second, &other).is_some());
     assert!(memory.get(many.last().unwrap(), &file).is_some());

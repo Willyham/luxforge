@@ -275,8 +275,8 @@ fn publication_refuses_what_it_cannot_store_and_returns_the_reservation() {
         assert_eq!(store.held_bytes(), 0, "a refused publish returns its bytes");
         assert!(files(&store, &sink.job_id).is_empty(), "and leaves no file");
     };
-    refuse(patch(SHAPE, [93, 0], &good), "leaves the 100×50 photograph");
-    refuse(patch(SHAPE, [0, 43], &good), "leaves the 100×50 photograph");
+    refuse(patch(SHAPE, [93, 0], &good), "leaves the 100×50 photo");
+    refuse(patch(SHAPE, [0, 43], &good), "leaves the 100×50 photo");
     let mut bad = content(SHAPE, 0);
     bad.linear[17] = f32::NAN;
     refuse(patch(SHAPE, [0, 0], &bad), "not a finite half float");

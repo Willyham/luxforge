@@ -323,7 +323,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     )?;
     ensure(
         band(off, VIGNETTE).is_none(),
-        "A photograph without a Vignette layer still draws Vignette's band while it is off",
+        "A photo without a Vignette layer still draws Vignette's band while it is off",
     )?;
     ensure(
         drawn(off)["off_footer"] == "1 module off: Vignette",
@@ -336,7 +336,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     );
 
     let kept = launch.at("kept-band")?;
-    let kept_band = band(kept, VIGNETTE).ok_or("The reopened photograph draws no Vignette band")?;
+    let kept_band = band(kept, VIGNETTE).ok_or("The reopened photo draws no Vignette band")?;
     ensure(
         kept_band["kept"].is_array() && bands(kept).first() == Some(&VIGNETTE),
         format!(
@@ -456,7 +456,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     }
     ensure(
         renders.len() == 2,
-        format!("Expected two photographs' renders, found {}", renders.len()),
+        format!("Expected two photos' renders, found {}", renders.len()),
     )?;
     for (asset, hashes) in &renders {
         ensure(
@@ -469,7 +469,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
             format!("{asset}'s on-screen render changed with the layout: {hashes:?}"),
         )?;
     }
-    let vignetted = photo(opened).ok_or("The first photograph is not named")?;
+    let vignetted = photo(opened).ok_or("The first photo is not named")?;
     let kept_frames: Vec<&str> = renders[vignetted]
         .iter()
         .map(|(name, _)| name.as_str())
@@ -479,7 +479,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
             .iter()
             .all(|name| kept_frames.contains(name)),
         format!(
-            "The Vignette photograph's render is not compared across its layouts: {kept_frames:?}"
+            "The Vignette photo's render is not compared across its layouts: {kept_frames:?}"
         ),
     )?;
 
@@ -488,7 +488,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
         "module-layout",
         json!({
             "renders": renders,
-            "scope": "SHA-256 of the photograph's on-screen pixels, read back from the window's \
+            "scope": "SHA-256 of the photo's on-screen pixels, read back from the window's \
                       renderer, in every frame showing it with no sheet or menu over it; the \
                       layout each frame draws by against the owner's module.layout.read and \
                       module.list read beside it",

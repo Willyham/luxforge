@@ -2903,12 +2903,12 @@ mod tests {
         let (polled, calls) = poll(0, held);
         assert!(
             polled.refresh.is_none(),
-            "another photograph's import and edit read nothing back"
+            "another photo's import and edit read nothing back"
         );
         assert_eq!(calls, ["events.since"], "and plan no preview job");
         assert!(
             polled.moved.assets.contains(&other) && !polled.moved.all,
-            "but the edited photograph is named as moved, for its cached previews"
+            "but the edited photo is named as moved, for its cached previews"
         );
         let cursor = polled.sequence;
 
@@ -2922,7 +2922,7 @@ mod tests {
         let (polled, calls) = poll(cursor, held);
         let refresh = polled
             .refresh
-            .expect("the open photograph's edit is read back");
+            .expect("the open photo's edit is read back");
         assert_eq!(refresh.state.revision, held + 1);
         assert!(calls.contains(&"preview_job".to_owned()));
         let (again, calls) = poll(cursor, held + 1);
@@ -2943,7 +2943,7 @@ mod tests {
         assert_eq!(
             polled.moved,
             MovedPhotos::default(),
-            "a version moves no photograph's entry"
+            "a version moves no photo's entry"
         );
         let versions = polled
             .refresh
@@ -3034,7 +3034,7 @@ mod tests {
                 .document
                 .state
                 .as_ref()
-                .expect("a photograph")
+                .expect("a photo")
                 .revision;
             let polled = sync_now(
                 &owner,

@@ -766,7 +766,7 @@ fn render_checks(checks: &mut Checks, launch: &Checked, base: &str) -> Result<Va
     let bounds: [f64; 4] = serde_json::from_value(placed["bounds"].clone())?;
     ensure(
         after.columns()? == before.columns()? && after.photo()? == before.photo()?,
-        "The photograph moved between the frames",
+        "The photo moved between the frames",
     )?;
     let capture_mean = |frame: &Frame| -> Result<[f64; 3]> {
         let image = frame.image()?;
@@ -828,14 +828,14 @@ fn render_checks(checks: &mut Checks, launch: &Checked, base: &str) -> Result<Va
     }
     Ok(json!({
         "photo_bounds": bounds,
-        "window": {"fractions": WINDOW_FRACTIONS, "of": "the photograph's own bounds in the capture and the raster"},
+        "window": {"fractions": WINDOW_FRACTIONS, "of": "the photo's own bounds in the capture and the raster"},
         "untinted_mean": untinted,
         "tinted_mean": tinted,
         "core_render_mean": rendered,
         "gains": gains,
         "tolerance_codes": MEAN_TOLERANCE,
         "raster": [raster.width, raster.height],
-        "scope": "Mean 8-bit sRGB of the centred half of the displayed photograph, read back from the renderer, against EditorService::render_entry of the committed stack; not a colorimetric claim",
+        "scope": "Mean 8-bit sRGB of the centred half of the displayed photo, read back from the renderer, against EditorService::render_entry of the committed stack; not a colorimetric claim",
     }))
 }
 

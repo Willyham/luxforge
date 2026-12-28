@@ -532,7 +532,7 @@ mod tests {
                 add: true,
             },
         )
-        .expect("inside the photograph");
+        .expect("inside the photo");
         assert!(close(click.x, 120.0 / 480.0), "{click:?}");
         assert!(close(click.y, 240.0 / 320.0), "{click:?}");
         assert!(click.add && click.size.is_none());
@@ -546,7 +546,7 @@ mod tests {
                 add: false,
             },
         )
-        .expect("inside the photograph");
+        .expect("inside the photo");
         assert!(close(area.x, 200.0 / 480.0), "{area:?}");
         assert!(close(area.y, 200.0 / 320.0), "{area:?}");
         let (width, height) = area.size.expect("a drag has a size");

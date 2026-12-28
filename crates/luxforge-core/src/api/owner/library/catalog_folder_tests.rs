@@ -501,7 +501,7 @@ fn catalog_folders_are_created_renamed_nested_merged_and_deleted_with_undo_and_r
             named("Konstanz · Sep 2026", None, 3, Some(2026)),
             named("Travel", None, 0, None),
         ],
-        "three photographs are not removed, the earliest instant is on 1 January 2026 local time"
+        "three photos are not removed, the earliest instant is on 1 January 2026 local time"
     );
     assert_eq!(
         initial["folders"][0]["event"],
@@ -605,7 +605,7 @@ fn catalog_folders_are_created_renamed_nested_merged_and_deleted_with_undo_and_r
     );
     assert_eq!(
         merged["items"], 6,
-        "four photographs, Alps taking the event span it lacked, and the folder"
+        "four photos, Alps taking the event span it lacked, and the folder"
     );
     let detail = ok(
         &owner,
@@ -639,7 +639,7 @@ fn catalog_folders_are_created_renamed_nested_merged_and_deleted_with_undo_and_r
         .unwrap();
     assert_eq!(
         alps_now["event"], initial["folders"][0]["event"],
-        "later picks from Konstanz's event still find its photographs' folder"
+        "later picks from Konstanz's event still find its photos' folder"
     );
     assert_eq!(
         tree(&owner, client),
@@ -725,7 +725,7 @@ fn catalog_folder_delete_of_a_folder_that_holds_anything_is_refused() {
     assert_eq!(code, "conflict");
     assert_eq!(
         message,
-        "folder Konstanz · Sep 2026 cannot be deleted: it holds 4 photographs (1 of them in Removed)"
+        "folder Konstanz · Sep 2026 cannot be deleted: it holds 4 photos (1 of them in Removed)"
     );
     // Only the removed photograph left: still refused, and said so.
     ok(
@@ -745,7 +745,7 @@ fn catalog_folder_delete_of_a_folder_that_holds_anything_is_refused() {
         json!({"folder_id": fixture.konstanz, "mutation": envelope("d2")}),
     );
     assert!(
-        message.ends_with("it holds 1 photograph (all in Removed)"),
+        message.ends_with("it holds 1 photo (all in Removed)"),
         "{message}"
     );
     ok(
@@ -770,7 +770,7 @@ fn catalog_folder_delete_of_a_folder_that_holds_anything_is_refused() {
         (code.as_str(), message.as_str()),
         (
             "conflict",
-            "folder Travel cannot be deleted: it holds 3 photographs and 2 folders"
+            "folder Travel cannot be deleted: it holds 3 photos and 2 folders"
         )
     );
     let inside = folder_id(&owner, client, "Inside");
@@ -1002,16 +1002,16 @@ fn catalog_folder_moves_of_photographs_are_journaled_and_never_touch_a_file() {
             named("Konstanz · Sep 2026", None, 2, Some(2026)),
             named("Travel", None, 1, Some(2026)),
         ],
-        "the first photograph stays where the first move put it"
+        "the first photo stays where the first move put it"
     );
     assert_eq!(
         labels(&owner, client),
         [
             "Moved DSC_0000.JPG to Travel",
-            "Moved 3 photographs to Travel",
+            "Moved 3 photos to Travel",
             "Merged Travel into Konstanz · Sep 2026",
             "Undo Merged Travel into Konstanz · Sep 2026",
-            "Undo Moved 3 photographs to Travel",
+            "Undo Moved 3 photos to Travel",
         ]
     );
     stop(owner, join);
@@ -1312,7 +1312,7 @@ fn catalog_folder_smart_collection_queries_are_validated() {
         ),
         (
             json!({"kind": "collection", "collection_id": group}),
-            "Prints is a group, which holds no photographs",
+            "Prints is a group, which holds no photos",
         ),
         (
             json!({"kind": "collection", "collection_id": CollectionId::new()}),
@@ -1324,11 +1324,11 @@ fn catalog_folder_smart_collection_queries_are_validated() {
         ),
         (
             json!({"kind": "folder", "path": fixture.dir}),
-            "a smart collection's query is over photographs",
+            "a smart collection's query is over photos",
         ),
         (
             json!({"kind": "card", "volume_id": "volume-catalog-folder-tests"}),
-            "a smart collection's query is over photographs",
+            "a smart collection's query is over photos",
         ),
     ];
     for (index, (source, words)) in refusals.iter().enumerate() {
@@ -1501,7 +1501,7 @@ fn catalog_folder_list_counts_and_years_follow_the_photographs() {
             named("Travel", None, 1, Some(2026)),
             named("A", Some("Travel"), 1, Some(2025)),
         ],
-        "Konstanz keeps the second photograph and the removed fourth, which is neither counted nor dated"
+        "Konstanz keeps the second photo and the removed fourth, which is neither counted nor dated"
     );
     stop(owner, join);
 }

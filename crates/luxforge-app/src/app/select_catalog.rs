@@ -534,15 +534,15 @@ impl Editor {
             return Some("Waiting for the settings request".into());
         }
         if !state.over_catalog() || self.missing_shown() {
-            return Some("Select developed photographs first".into());
+            return Some("Select developed photos first".into());
         }
         if let Some(batch) = state.catalog.running() {
             return Some(format!("Waiting for the batch: {}", batch.running()));
         }
         if model::over_removed(state) {
-            return Some("Put them back first: a batch leaves photographs in Removed out".into());
+            return Some("Put them back first: a batch leaves photos in Removed out".into());
         }
-        (self.catalog_selection().count == 0).then(|| "Select photographs first".into())
+        (self.catalog_selection().count == 0).then(|| "Select photos first".into())
     }
 
     /// Export N…: the Export sheet in batch mode over the selection.
@@ -837,7 +837,7 @@ impl Editor {
         }
         let count = self.catalog_selection().count;
         if count == 0 {
-            self.status.text = "Select photographs to remove".into();
+            self.status.text = "Select photos to remove".into();
             return;
         }
         self.close_catalog_menus();

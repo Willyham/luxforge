@@ -336,7 +336,7 @@ fn gpu_shared_scratch_measured() {
     ];
     eprintln!(
         "{test}: adapter {}; budget {GPU_PREVIEW_BUDGET} B; Fit: a 2292x1528 boundary at (0, 0) \
-         of a 2292x1528 proxy stage of a {}x{} photograph, the whole stage drawn; 100%: a {}x{} \
+         of a 2292x1528 proxy stage of a {}x{} photo, the whole stage drawn; 100%: a {}x{} \
          window at ({}, {}) of the {}x{} exact stage, centred on the desktop's 100% view region \
          in the largest window ({}x{} at ({}, {})), drawing the window itself as its region",
         qualifier.adapter(),
@@ -510,7 +510,7 @@ fn gpu_shared_scratch_measured() {
     ] {
         eprintln!(
             "{test}: 100%, {source}: drawing the view's {}x{} region inside the window instead of \
-             the window charges {} B less in every cell; the window's output in the photograph's \
+             the window charges {} B less in every cell; the window's output in the photo's \
              square size bucket, as a plan that is not a region takes, would charge {} B more",
             view.width,
             view.height,

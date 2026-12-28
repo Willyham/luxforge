@@ -718,7 +718,7 @@ pub(crate) fn catalog_toast(
     let (noun, named) = match merge {
         Some(MergeKind::Hdr) => ("HDR merge", "an HDR merge"),
         Some(MergeKind::Panorama) => ("panorama merge", "a panorama merge"),
-        None => ("photograph", "a developed photograph"),
+        None => ("photo", "a developed photo"),
     };
     if !only {
         return PickToast {
@@ -738,7 +738,7 @@ pub(crate) fn catalog_toast(
         body: if merge.is_some() {
             "A merge joins the catalog when it is made, so it needs no pick."
         } else {
-            "A developed photograph needs no pick: only files are picked."
+            "A developed photo needs no pick: only files are picked."
         }
         .to_owned(),
     }
@@ -794,7 +794,7 @@ pub(crate) fn refusal_text(
         LibraryItem::MergeStack { merge_id } => {
             super::select_merge::stack_name(stack_kind(merge_id)).to_owned()
         }
-        _ => "a photograph".to_owned(),
+        _ => "a photo".to_owned(),
     };
     let others = match count.saturating_sub(1) {
         0 => String::new(),
@@ -2113,9 +2113,9 @@ pub(crate) fn title(state: &SelectState) -> SelectTitle {
         other => {
             parts.extend(count.map(|count| {
                 if count == 1 {
-                    "1 developed photograph".to_owned()
+                    "1 developed photo".to_owned()
                 } else {
-                    format!("{} developed photographs", thousands(count))
+                    format!("{} developed photos", thousands(count))
                 }
             }));
             // A catalog folder or collection by its own name, once its list is read.
@@ -2135,7 +2135,7 @@ pub(crate) fn title(state: &SelectState) -> SelectTitle {
 
 fn catalog_name(source: &ViewSource) -> &'static str {
     match source {
-        ViewSource::AllPhotographs => "All photographs",
+        ViewSource::AllPhotographs => "All photos",
         ViewSource::RecentlyDeveloped { .. } => "Recently developed",
         ViewSource::CatalogFolder { .. } => "Catalog folder",
         ViewSource::Collection { .. } => "Collection",
@@ -2226,7 +2226,7 @@ fn forget_sheet(state: &SelectState) -> Option<ForgetSheet> {
         title: format!("Remove {} from indexed folders?", file_name(path)),
         note: format!(
             "{} is no longer indexed, and what Luxforge read from its files is forgotten. \
-             Nothing on disk changes, and picks and developed photographs stay. Undo with \
+             Nothing on disk changes, and picks and developed photos stay. Undo with \
              \u{2318}Z.",
             shown_path(path, state.home.as_deref())
         ),
@@ -2300,7 +2300,7 @@ pub(crate) fn cable_hint(device: &ConnectedDevice) -> Option<String> {
 fn still_read(device: &ConnectedDevice) -> String {
     match device.files.filter(|files| *files > 0) {
         Some(files) => format!("{} so far\u{2026}", photographs(files)),
-        None => "finding photographs\u{2026}".to_owned(),
+        None => "finding photos\u{2026}".to_owned(),
     }
 }
 
@@ -3083,7 +3083,7 @@ fn note(state: &SelectState) -> Option<String> {
                     device.state == ConnectedState::Listing
                 })) =>
         {
-            Some("Photographs appear here as they are found".to_owned())
+            Some("Photos appear here as they are found".to_owned())
         }
         Some(summary) if summary.count == 0 => Some("Nothing in this view".to_owned()),
         Some(_) => None,
@@ -3108,9 +3108,9 @@ pub(crate) fn thousands(n: u32) -> String {
 /// `1 photograph`, `1,042 photographs`.
 pub(crate) fn photographs(count: u32) -> String {
     if count == 1 {
-        "1 photograph".to_owned()
+        "1 photo".to_owned()
     } else {
-        format!("{} photographs", thousands(count))
+        format!("{} photos", thousands(count))
     }
 }
 

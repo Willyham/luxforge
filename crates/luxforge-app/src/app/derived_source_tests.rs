@@ -77,11 +77,11 @@ fn a_derived_source_photograph_opens_in_develop() {
         generation,
         opened.map(Box::new),
     )));
-    wait_until("the derived photograph's frame on screen", || {
+    wait_until("the derived photo's frame on screen", || {
         let _ = editor.update(Message::Preview(PreviewMessage::Poll));
         editor.presentation.presented_entry.is_some() && !editor.presentation.queue.is_busy()
     });
-    let state = editor.document.state.as_ref().expect("an open photograph");
+    let state = editor.document.state.as_ref().expect("an open photo");
     assert_eq!(state.asset.id, asset);
     assert_eq!(state.asset.source.tag(), SourceTag::Derived);
     assert_eq!((state.asset.width, state.asset.height), (1600, 1000));
@@ -104,7 +104,7 @@ fn a_derived_source_photograph_opens_in_develop() {
     for raw_only in ["luxforge.raw", "luxforge.look"] {
         assert!(
             !sections.iter().any(|id| id == raw_only),
-            "{raw_only} on a derived photograph: {sections:?}"
+            "{raw_only} on a derived photo: {sections:?}"
         );
     }
     owner.stop();

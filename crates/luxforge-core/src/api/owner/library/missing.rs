@@ -50,14 +50,14 @@ pub(in crate::api) fn source_find(
         (None, Some(folder)) => missing::sought_from(&owner.service.connection, folder)?,
         _ => {
             return Err(Error::validation(
-                "name exactly one of targets and source_folder: the photographs to look for",
+                "name exactly one of targets and source_folder: the photos to look for",
             ));
         }
     };
     let root = missing::search_root(&params.search_root)?;
     let detail = match sought.len() {
         1 => format!("{} in {}", sought[0].file_name, root.display()),
-        count => format!("{count} photographs in {}", root.display()),
+        count => format!("{count} photos in {}", root.display()),
     };
     let asset_id = (sought.len() == 1).then(|| sought[0].asset_id.clone());
     let task = Task {

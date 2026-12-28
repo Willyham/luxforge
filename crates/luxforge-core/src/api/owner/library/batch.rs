@@ -356,7 +356,7 @@ pub(in crate::api) fn batch_export(
             .any(|earlier| earlier.asset_id == acknowledgement.asset_id)
         {
             return Err(Error::validation(format!(
-                "acknowledge_stale names {} twice; send at most one a photograph",
+                "acknowledge_stale names {} twice; send at most one a photo",
                 acknowledgement.asset_id
             )));
         }
@@ -642,7 +642,7 @@ fn only(assets: &[(AssetId, crate::catalog_types::AssetRowId)]) -> Option<AssetI
 
 fn photographs(count: usize) -> String {
     match count {
-        1 => "1 photograph".to_owned(),
-        count => format!("{count} photographs"),
+        1 => "1 photo".to_owned(),
+        count => format!("{count} photos"),
     }
 }

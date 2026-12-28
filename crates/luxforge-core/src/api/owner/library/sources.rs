@@ -51,8 +51,8 @@ pub(in crate::api) fn source_check(
         job: &SOURCE_CHECK,
         asset_id: None,
         detail: Some(match plan.count {
-            1 => "1 photograph".to_owned(),
-            count => format!("{count} photographs"),
+            1 => "1 photo".to_owned(),
+            count => format!("{count} photos"),
         }),
         origin: origin.clone(),
         work: Box::new(move |job| {

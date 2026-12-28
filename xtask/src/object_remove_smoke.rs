@@ -219,7 +219,7 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
         json!({
             "tinted_codes": TINTED,
             "still_codes": STILL,
-            "scope": "State, history, log and mean 8-bit RGB of small patches of the captured photograph over the generated twelve-patch fixture with the developer fake segmenter, whose masks follow colour similarity so an object is a flat patch, and the fake generator: a wiring, parity and overlay claim, not a model-quality or latency claim",
+            "scope": "State, history, log and mean 8-bit RGB of small patches of the captured photo over the generated twelve-patch fixture with the developer fake segmenter, whose masks follow colour similarity so an object is a flat patch, and the fake generator: a wiring, parity and overlay claim, not a model-quality or latency claim",
         }),
     )
 }
@@ -311,14 +311,14 @@ fn picking(launch: &Checked, checks: &mut Checks) -> Result {
     )?;
     checks.compare(
         clicked,
-        "the selected orange patch's tint, against the photograph before it",
+        "the selected orange patch's tint, against the photo before it",
         apart(rgb(clicked, ORANGE)?, rgb(installed, ORANGE)?),
         0.0,
         Tolerance::Above(TINTED),
     )?;
     checks.compare(
         clicked,
-        "the red patch beside it, against the photograph before it",
+        "the red patch beside it, against the photo before it",
         apart(rgb(clicked, RED)?, rgb(installed, RED)?),
         0.0,
         Tolerance::AtMost(STILL),
@@ -434,7 +434,7 @@ fn removing_them(launch: &Checked, checks: &mut Checks) -> Result {
     )?;
     checks.compare(
         shadow,
-        "the painted shadow's tint, against the photograph before it",
+        "the painted shadow's tint, against the photo before it",
         apart(rgb(shadow, SHADE)?, rgb(armed, SHADE)?),
         0.0,
         Tolerance::Above(TINTED),

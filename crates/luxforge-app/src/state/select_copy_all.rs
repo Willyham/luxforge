@@ -49,7 +49,7 @@ pub(crate) fn offer_label(narrowed: Option<&Narrowed>) -> String {
 pub(crate) fn offer_tooltip(name: &str, narrowed: Option<&Narrowed>) -> String {
     let Some(narrowed) = narrowed else {
         return format!(
-            "Copy every photograph and video on {name} to a folder, without adding them to the \
+            "Copy every photo and video on {name} to a folder, without adding them to the \
              catalog"
         );
     };

@@ -204,7 +204,7 @@ fn measure(run: &mut Run, options: &Options) -> Result {
         "load": launch::load(load_start),
         "load_average_1m_end": load_end,
         "resources": {"rss_samples": usage["rss_samples"]},
-        "scope": "A range pick on an unbound colour range at Fit on this source: the press on the photograph to the pick's command sent, and to the overlay adopted for the entry it committed. A drag reads the whole frame's area at the mask's input site; area_renderer names the renderer that answered it. Not display scanout.",
+        "scope": "A range pick on an unbound colour range at Fit on this source: the press on the photo to the pick's command sent, and to the overlay adopted for the entry it committed. A drag reads the whole frame's area at the mask's input site; area_renderer names the renderer that answered it. Not display scanout.",
     });
     report_geometry(&mut result, options);
     stamp(&mut result, &header);

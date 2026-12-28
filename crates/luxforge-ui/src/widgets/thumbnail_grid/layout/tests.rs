@@ -27,7 +27,7 @@ fn header(kind: MomentKind) -> MomentHeader {
 }
 
 fn day() -> GridBlock {
-    GridBlock::Day(heading("Saturday 12 September 2026", "618 photographs"))
+    GridBlock::Day(heading("Saturday 12 September 2026", "618 photos"))
 }
 
 fn camera() -> GridBlock {

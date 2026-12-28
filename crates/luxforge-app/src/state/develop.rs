@@ -373,9 +373,9 @@ fn copy_sentence(volume: &OnRemovable, originals: &Path, copies_used: bool) -> S
     let copied = volume.count - covered.min(volume.count);
     let photographs = |count: u32| {
         if count == 1 {
-            "1 photograph".to_owned()
+            "1 photo".to_owned()
         } else {
-            format!("{} photographs", thousands(count))
+            format!("{} photos", thousands(count))
         }
     };
     if covered == 0 {
@@ -900,10 +900,10 @@ pub(crate) fn developed_sentence(
         for (device, count) in gone {
             let name = device_name(device).unwrap_or_else(|| "The camera".to_owned());
             parts.push(if count == 1 {
-                format!("{name} was disconnected; 1 photograph was not copied and is still picked")
+                format!("{name} was disconnected; 1 photo was not copied and is still picked")
             } else {
                 format!(
-                    "{name} was disconnected; {} photographs were not copied and are still picked",
+                    "{name} was disconnected; {} photos were not copied and are still picked",
                     thousands(count)
                 )
             });

@@ -149,7 +149,7 @@ pub(super) fn of_this_input(
     let candidate = read.candidate;
     if read.asset_id != *asset_id {
         return Err(Error::validation(format!(
-            "candidate {candidate} of job {job_id} belongs to another photograph"
+            "candidate {candidate} of job {job_id} belongs to another photo"
         )));
     }
     let Some(generated) = &read.input else {

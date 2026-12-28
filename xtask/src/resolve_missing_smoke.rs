@@ -749,7 +749,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         found,
-        "each photograph's result, as source.find answered",
+        "each photo's result, as source.find answered",
         json!({"rows": rows, "bar": bar, "centre": centre_drawn(found)?}),
     );
 
@@ -942,7 +942,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         located,
-        "the deleted photograph located at its copy; the catalog the editor left",
+        "the deleted photo located at its copy; the catalog the editor left",
         json!({"after": after}),
     );
     checks.write(

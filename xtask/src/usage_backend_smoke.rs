@@ -798,7 +798,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     ensure(
         image_of(a0).as_deref() == Some(image_a.as_str()),
-        "The same photograph has another image ID in the same installation's next launch",
+        "The same photo has another image ID in the same installation's next launch",
     )?;
     let retry_after = if profile == Profile::Reference {
         let seconds: u64 = requests[3]["ingress"]["headers"]
@@ -920,7 +920,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     );
     checks.note(
         rotated,
-        "off and on: a new installation, session and image ID for the same photograph",
+        "off and on: a new installation, session and image ID for the same photo",
         json!({"diagnostics": diagnostics(rotated)}),
     );
 

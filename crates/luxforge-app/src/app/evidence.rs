@@ -2088,7 +2088,7 @@ impl Editor {
             .as_ref()
             .map(|state| (state.asset.id.clone(), state.revision))
         else {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         };
         if self.busy {
             return self.fail_step("a request is already in flight");
@@ -2126,7 +2126,7 @@ impl Editor {
             .as_ref()
             .map(|state| (state.asset.id.clone(), state.revision))
         else {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         };
         let owner = self.owner.clone();
         let Some(evidence) = &mut self.evidence else {
@@ -2547,7 +2547,7 @@ impl Editor {
     fn mask_step(&mut self, step: MaskStep) -> Task<Message> {
         use crate::app::message::mask::MaskPointer;
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         // Object picking's steps wait for what they started, picks and selections included; the
         // gestures run in whichever tool is picking, Masks › Object or Corrections › Object.
@@ -3244,7 +3244,7 @@ impl Editor {
     /// while `paced_slider` holds them, so this function's own frame is never captured for it.
     fn slider_step(&mut self, step: SliderStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         if step.values.is_empty() {
             return self.fail_step("a slider step needs at least one value");
@@ -3357,7 +3357,7 @@ impl Editor {
     /// press is sent by its own one-shot timer `gap_ms` later, whatever the commit is doing then.
     fn double_click_step(&mut self, step: DoubleClickStep) -> Task<Message> {
         let Some(revision) = self.document.state.as_ref().map(|state| state.revision) else {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         };
         if !crate::state::tools::drafts(&self.modules, &step.action, &step.parameter) {
             return self.fail_step(format!(
@@ -3589,7 +3589,7 @@ impl Editor {
     /// driver as ordinary pointer input. The `slider` step is the same path, scripted in values.
     fn controls_step(&mut self, step: ControlsStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         match step {
             ControlsStep::Action { action, background } => {
@@ -3786,7 +3786,7 @@ impl Editor {
 
     fn picker_step(&mut self, step: PickerStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         let key = (step.action.clone(), step.parameter.clone());
         let current_open = self.controls.ui.color(&key).is_some_and(|local| local.open);
@@ -3826,7 +3826,7 @@ impl Editor {
 
     fn curve_step(&mut self, step: CurveStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         let mut tasks = Vec::new();
         match step.event {
@@ -4245,7 +4245,7 @@ impl Editor {
     /// frame was drawn at.
     fn pan_step(&mut self, x: f32, y: f32) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         if !matches!(
             self.session.preview.view.zoom,
@@ -4278,7 +4278,7 @@ impl Editor {
     /// that one field without a draft.
     fn field_step(&mut self, step: FieldStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         if crate::state::tools::declared_action(&self.modules, &step.action)
             .and_then(|declared| declared.parameter(&step.parameter))
@@ -4319,7 +4319,7 @@ impl Editor {
     /// the action the descriptor declares, with its preset, exactly as the buttons do.
     fn reset_step(&mut self, step: ResetStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         let Some(module) = crate::state::tools::module_of(&self.modules, &step.module) else {
             return self.fail_step(format!("no module is registered as {}", step.module));
@@ -4351,7 +4351,7 @@ impl Editor {
     /// query and submits the answer once. Nothing here names any of them.
     fn pick_step(&mut self, step: PickStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         // In Mask mode with the eyedropper armed, the pick is the range picker's pointer: a press
         // and a release at the pixel's centre is a click, with Shift read at the release, and a
@@ -4427,7 +4427,7 @@ impl Editor {
     /// A view change through the same session call the zoom controls make.
     fn view_step(&mut self, step: ViewStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         if self.busy {
             return self.fail_step("a request is already in flight");
@@ -4460,7 +4460,7 @@ impl Editor {
     /// capture's own frame can conceal a missed GPU retirement wake.
     fn view_idle_step(&mut self, step: ViewIdleStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         if self.busy {
             return self.fail_step("a request is already in flight");
@@ -4652,7 +4652,7 @@ impl Editor {
             evidence.allow_unready_capture = !passed;
         }
         if !passed {
-            self.fail_step("view idle did not draw the requested photograph without a blank frame")
+            self.fail_step("view idle did not draw the requested photo without a blank frame")
         } else {
             self.capture_next_frame();
             Task::none()
@@ -4664,7 +4664,7 @@ impl Editor {
     /// and `ToggleThirds` each already do for their one field. Captured on the session round trip.
     fn workspace_step(&mut self, step: WorkspaceStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         let mask_mode = match step.mask_overlay.as_deref() {
             Some(value) => match luxforge_core::MaskOverlayMode::ALL
@@ -4824,7 +4824,7 @@ impl Editor {
     /// state panel's rows and "Return to current" do. Captured once its pixels reach the GPU.
     fn preview_step(&mut self, step: PreviewStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         if self.busy {
             return self.fail_step("a request is already in flight");
@@ -4867,7 +4867,7 @@ impl Editor {
             return self.fail_step("canvas_hover needs an armed brush cursor");
         }
         let Some(photo) = self.drawn_photo() else {
-            return self.fail_step("no photograph is drawn");
+            return self.fail_step("no photo is drawn");
         };
         let title = &self.workspace.title;
         let [left, top, right, bottom] = crate::layout::canvas_logical(
@@ -4881,7 +4881,7 @@ impl Editor {
             iced::Size::new(right - left, bottom - top),
         );
         let Some(visible) = photo.intersection(&canvas) else {
-            return self.fail_step("no photograph is visible");
+            return self.fail_step("no photo is visible");
         };
         // A fraction at the far edge stays inside the half-open widget bounds.
         let positions: Vec<_> = points
@@ -5612,7 +5612,7 @@ impl Editor {
     /// fields, through the action path every declared control takes. Captured on the render.
     fn preset_step(&mut self, pick: PresetPick) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         let row = match self.preset_row(&pick) {
             Ok(row) => row,
@@ -5646,7 +5646,7 @@ impl Editor {
     /// Fill and submit the create form through its own messages, in the order a person would.
     fn preset_create_step(&mut self, step: PresetCreateStep) -> Task<Message> {
         if self.document.state.is_none() {
-            return self.fail_step("no photograph is open");
+            return self.fail_step("no photo is open");
         }
         // The script names groups by the labels the form shows, and steps by identity.
         let offered = settings_groups(&self.modules, self.developer, self.settings.flags.as_ref());
@@ -7787,7 +7787,7 @@ mod tests {
             .document
             .state
             .as_ref()
-            .expect("a photograph")
+            .expect("a photo")
             .revision;
         let requested = editor.activity.requested;
 
@@ -7846,7 +7846,7 @@ mod tests {
             "another client's change is read back"
         );
         let _ = editor.update(Message::Sync(SyncMessage::Synced(Ok(polled))));
-        let state = editor.document.state.as_ref().expect("a photograph");
+        let state = editor.document.state.as_ref().expect("a photo");
         assert_eq!(state.revision, held + 1);
         assert_eq!(state.current_entry.actor, AGENT_ACTOR);
         assert_eq!(

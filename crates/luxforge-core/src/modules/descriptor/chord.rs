@@ -129,7 +129,7 @@ pub const HOST_CHORDS: &[(Chord, &str)] = &[
     (Chord::command('V'), "Paste settings"),
     (
         Chord::command('V').option(),
-        "Paste settings from the previous photograph",
+        "Paste settings from the previous photo",
     ),
     (Chord::command('A'), "Select all"),
     (Chord::command('D'), "Select none"),

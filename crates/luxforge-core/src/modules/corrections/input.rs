@@ -64,7 +64,7 @@ impl StaleReason {
     pub fn sentence(self) -> &'static str {
         match self {
             Self::Source => "the original changed",
-            Self::Dimensions => "the photograph's dimensions changed",
+            Self::Dimensions => "the photo's dimensions changed",
             Self::Development => "the RAW development changed",
             Self::EarlierCorrection => "a correction below it changed",
         }

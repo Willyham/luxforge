@@ -738,7 +738,7 @@ fn a_cancelled_search_shows_its_progress_and_changes_nothing() {
     let read = harness.ok("job.read", json!({"job_id": started["job_id"]}));
     assert_eq!(read["status"], "running", "{read}");
     assert_eq!(read["kind"], "source-find");
-    assert_eq!(read["progress"]["message"], "1 of 3 photographs checked");
+    assert_eq!(read["progress"]["message"], "1 of 3 photos checked");
     let fraction = read["progress"]["fraction"].as_f64().unwrap();
     assert!((fraction - 1.0 / 3.0).abs() < 1e-6, "{read}");
     let rows = read["result"]["rows"].as_array().unwrap();
@@ -757,12 +757,12 @@ fn a_cancelled_search_shows_its_progress_and_changes_nothing() {
     assert_eq!(
         entry["detail"],
         format!(
-            "3 photographs in {}",
+            "3 photos in {}",
             search.canonicalize().unwrap().display()
         )
     );
     assert_eq!(entry["phase"], "verifying");
-    assert_eq!(entry["progress"]["message"], "1 of 3 photographs checked");
+    assert_eq!(entry["progress"]["message"], "1 of 3 photos checked");
 
     let cancelled = harness.ok("job.cancel", json!({"job_id": started["job_id"]}));
     assert_eq!(cancelled["kind"], "source-find");

@@ -1349,7 +1349,7 @@ fn a_pick_refuses_a_missing_component_and_a_component_of_another_kind() {
     assert!(
         unpicked
             .detail
-            .ends_with("not a colour range; a linear component is not picked from the photograph"),
+            .ends_with("not a colour range; a linear component is not picked from the photo"),
         "{unpicked}"
     );
     let mut unknown = recipe.clone();

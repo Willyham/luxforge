@@ -190,7 +190,7 @@ fn a_select_group_layout_becomes_days_cameras_moments_and_singles() {
             heading(
                 true,
                 "Saturday 12 September 2026",
-                "12 photographs \u{b7} 2 picked"
+                "12 photos \u{b7} 2 picked"
             ),
             heading(false, "Leica Q2", "7"),
             Block::Singles(1),
@@ -224,7 +224,7 @@ fn a_select_group_layout_becomes_days_cameras_moments_and_singles() {
             heading(
                 true,
                 "Sunday 13 September 2026",
-                "8 photographs \u{b7} 1 picked"
+                "8 photos \u{b7} 1 picked"
             ),
             Block::Singles(2),
             numbered(
@@ -315,9 +315,9 @@ fn select_day_and_no_grouping_follow_the_layout_they_are_given() {
     assert_eq!(
         grid_content(&days, &BTreeSet::new()).blocks,
         vec![
-            heading(true, "Saturday 12 September 2026", "3 photographs"),
+            heading(true, "Saturday 12 September 2026", "3 photos"),
             Block::Singles(3),
-            heading(true, "Undated", "2 photographs"),
+            heading(true, "Undated", "2 photos"),
             Block::Singles(2),
         ]
     );
@@ -553,7 +553,7 @@ fn select_words_for_days_spans_and_steps() {
     assert_eq!(ev_step(f32::NAN), "0");
     assert_eq!(thousands(1042), "1,042");
     assert_eq!(thousands(1_000_000), "1,000,000");
-    assert_eq!(photographs(1), "1 photograph");
+    assert_eq!(photographs(1), "1 photo");
     assert_eq!(
         exposure_text(&Exposure {
             time_s: Some(1.0 / 2000.0),
@@ -776,7 +776,7 @@ fn the_select_sources_panel_lists_on_disk_and_the_catalog() {
     assert_eq!(
         names(&model.catalog),
         vec![
-            "All photographs".to_owned(),
+            "All photos".to_owned(),
             "Recently developed".into(),
             "Missing originals".into(),
             "Removed".into()
@@ -1004,7 +1004,7 @@ fn the_select_filter_bar_reads_its_query_and_facets() {
     assert_eq!(bar.kind.label, "RAW");
     assert!(bar.kind.menu.is_none());
     assert_eq!(bar.group.as_ref().unwrap().label, "Group: Day");
-    assert_eq!(bar.count, "18 photographs");
+    assert_eq!(bar.count, "18 photos");
     // The kind menu counts from the facets; the group menu is the three groupings.
     state.menu = Some(SelectMenu::Kind);
     let kinds = filter_bar(&state).kind.menu.unwrap();
@@ -1469,7 +1469,7 @@ fn the_select_title_and_status_line_sum_up_the_view() {
     let model = super::model(&state, &session(7, &[(0, 2)], Some(0)), "", None, false);
     assert_eq!(
         model.title.summary,
-        "1,040 photographs \u{b7} ~/Pictures/Dumps"
+        "1,040 photos \u{b7} ~/Pictures/Dumps"
     );
     assert_eq!(model.title.picks, 18);
     assert_eq!(model.note, None);
@@ -1484,8 +1484,8 @@ fn the_select_title_and_status_line_sum_up_the_view() {
     state.query = Some(catalog.query.clone());
     state.summary = Some(catalog);
     let model = super::model(&state, &session(7, &[(0, 5)], Some(0)), "", None, false);
-    assert_eq!(model.title.name, "All photographs");
-    assert_eq!(model.title.summary, "9 developed photographs");
+    assert_eq!(model.title.name, "All photos");
+    assert_eq!(model.title.summary, "9 developed photos");
     assert_eq!(model.title.picks, 0);
     assert_eq!(model.status.line, "9 in view \u{b7} 5 selected");
     assert!(model.catalog_cells);
@@ -1852,7 +1852,7 @@ fn a_card_connected_while_select_runs_is_offered_by_its_notice() {
     });
     assert_eq!(
         card_notice(&state).unwrap().body,
-        "612 photographs. Nothing is copied or changed."
+        "612 photos. Nothing is copied or changed."
     );
     // Taken out: the notice goes with it.
     state.take_cards(Cards {
@@ -2187,7 +2187,7 @@ fn connected_camera_on_a_slow_cable_says_so() {
     state.take_devices(device_list(vec![device.clone()]));
     assert_eq!(
         card_notice(&state).unwrap().body,
-        format!("12 photographs. Nothing is copied or changed. {sentence}")
+        format!("12 photos. Nothing is copied or changed. {sentence}")
     );
     let line = |state: &SelectState| status_line(state, &SelectionModel::default());
     assert!(!line(&state).contains("USB"), "only while copying");
@@ -2245,12 +2245,12 @@ fn connected_camera_still_being_read_shows_its_growing_count() {
     let row = sources(&state).cards[0].clone();
     assert_eq!(
         (row.secondary.as_deref(), row.press),
-        (Some("finding photographs\u{2026}"), None)
+        (Some("finding photos\u{2026}"), None)
     );
     let notice = card_notice(&state).unwrap();
     assert_eq!(
         notice.body,
-        "Finding photographs\u{2026} Nothing is copied or changed."
+        "Finding photos\u{2026} Nothing is copied or changed."
     );
     assert_eq!(notice.browse, None);
     assert!(notice.copy_all.is_some());
@@ -2261,14 +2261,14 @@ fn connected_camera_still_being_read_shows_its_growing_count() {
     let row = sources(&state).cards[0].clone();
     assert_eq!(
         row.secondary.as_deref(),
-        Some("1,420 photographs so far\u{2026}")
+        Some("1,420 photos so far\u{2026}")
     );
     assert_eq!(row.count, Count::None, "the count is said once");
     assert!(row.press.is_some());
     let notice = card_notice(&state).unwrap();
     assert_eq!(
         notice.body,
-        "1,420 photographs so far\u{2026} Nothing is copied or changed."
+        "1,420 photos so far\u{2026} Nothing is copied or changed."
     );
     assert!(notice.browse.is_some());
     let query = ViewQuery::of(ViewSource::Device { device_id: id });
@@ -2284,7 +2284,7 @@ fn connected_camera_still_being_read_shows_its_growing_count() {
     );
     assert_eq!(
         note(&state).as_deref(),
-        Some("Photographs appear here as they are found")
+        Some("Photos appear here as they are found")
     );
 }
 
@@ -2321,7 +2321,7 @@ fn connected_camera_notice_offers_a_device_connected_later() {
     let notice = card_notice(&state).unwrap();
     assert_eq!(
         notice.body,
-        "1,240 photographs. Nothing is copied or changed."
+        "1,240 photos. Nothing is copied or changed."
     );
     assert_eq!(
         notice.browse,

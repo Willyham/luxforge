@@ -56,7 +56,7 @@ impl FieldPatch for Curve {
         Spec::new(
             "luxforge.curve",
             "Tone curve",
-            "A point curve over the photograph's tones",
+            "A point curve over the photo's tones",
             CURVE_EFFECT,
             EffectStage::Color,
         )

@@ -142,7 +142,7 @@ fn picture(
             Some(bounds) => (GpuView::Fit(bounds), Some(bounds)),
             None => {
                 return Ok(gap(format!(
-                    "at {zoom}% the photograph is not drawn below its size"
+                    "at {zoom}% the photo is not drawn below its size"
                 )));
             }
         },

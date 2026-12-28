@@ -603,7 +603,7 @@ mod tests {
             assert_eq!(
                 program.mouse_interaction(&state, bounds, Cursor::Available(empty)),
                 mouse::Interaction::None,
-                "{kind}: the pointer away from the handles is the photograph's"
+                "{kind}: the pointer away from the handles is the photo's"
             );
         }
     }
@@ -648,7 +648,7 @@ mod tests {
                 bounds,
                 Cursor::Available(at),
             );
-            assert!(action.is_some(), "a press on the photograph paints");
+            assert!(action.is_some(), "a press on the photo paints");
             assert!(
                 state.sweep_from.is_none(),
                 "a painted gesture never begins a sweep"

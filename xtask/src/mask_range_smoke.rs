@@ -910,7 +910,7 @@ fn agrees(
         ensure(
             (lifted >= MOVED) == (*value >= 128.0),
             format!(
-                "{what}: {name} read {value:.1} of coverage where the photograph moved by \
+                "{what}: {name} read {value:.1} of coverage where the photo moved by \
                  {lifted:.2} under the same mask"
             ),
         )?;
@@ -1003,7 +1003,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             "stroke_latency": latency,
             "moved_threshold": MOVED,
             "untouched_threshold": UNTOUCHED,
-            "scope": "Mean Rec. 709 luminance of the twelve fixture patches in the photograph the editor records drawing, read back from the renderer with no JPEG between; every claim about what a selection stopped selecting is an equality against a control patch of the same colour in the same frame, or against the frame before it in the same launch, and none is a colorimetric claim",
+            "scope": "Mean Rec. 709 luminance of the twelve fixture patches in the photo the editor records drawing, read back from the renderer with no JPEG between; every claim about what a selection stopped selecting is an equality against a control patch of the same colour in the same frame, or against the frame before it in the same launch, and none is a colorimetric claim",
         }),
     )
 }
@@ -1042,7 +1042,7 @@ fn stroke_latency(root: &Path, events: &[Value], recipe: Value) -> Result<Value>
     let feedback = editor_latency::paced_stroke_latencies(events)?;
     ensure(
         !feedback.photograph_ms.is_empty() || !feedback.coverage_ms.is_empty(),
-        "The run painted no stroke with photograph or authoritative coverage feedback",
+        "The run painted no stroke with photo or authoritative coverage feedback",
     )?;
     let displayed = feedback.photograph_ms.len();
     Ok(json!({
@@ -1055,7 +1055,7 @@ fn stroke_latency(root: &Path, events: &[Value], recipe: Value) -> Result<Value>
         "positions": STROKE_POSITIONS,
         "recipe": recipe,
         "load": launch::load(launch::load_average(root)),
-        "scope": "Photograph timing pairs mask_draft_set with preview_displayed by generation/revision. An unbound change that reuses photograph pixels pairs accepted draft ID/revision with mask_coverage_ready instead, in its own authoritative coverage row; it is not a photograph render or display scanout. This smoke workload uses a 1440x960 fixture and records its masked layers beside the timings; it is not a 24/60 MP baseline.",
+        "scope": "Photo timing pairs mask_draft_set with preview_displayed by generation/revision. An unbound change that reuses photo pixels pairs accepted draft ID/revision with mask_coverage_ready instead, in its own authoritative coverage row; it is not a photo render or display scanout. This smoke workload uses a 1440x960 fixture and records its masked layers beside the timings; it is not a 24/60 MP baseline.",
     }))
 }
 
@@ -1652,7 +1652,7 @@ fn photograph_only(frame: &Frame) -> Result {
         overlay["effective"] == json!("off")
             && overlay["forced"] == json!(false)
             && overlay["coverage"]["adopted"] == Value::Null,
-        format!("A photograph baseline retained mask coverage: {overlay}"),
+        format!("A photo baseline retained mask coverage: {overlay}"),
     )
 }
 
@@ -1809,7 +1809,7 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "The run painted no stroke with photograph or authoritative coverage feedback"
+            "The run painted no stroke with photo or authoritative coverage feedback"
         );
     }
 

@@ -262,13 +262,13 @@ pub(crate) fn sought_from(connection: &Connection, folder: &Path) -> Result<Vec<
     }
     if sought.len() > MAX_LIBRARY_BATCH {
         return Err(Error::resource_limit(format!(
-            "more than {MAX_LIBRARY_BATCH} missing photographs were developed from {}",
+            "more than {MAX_LIBRARY_BATCH} missing photos were developed from {}",
             folder.display()
         )));
     }
     if sought.is_empty() {
         return Err(Error::validation(format!(
-            "no photograph whose original is missing was developed from {}",
+            "no photo whose original is missing was developed from {}",
             folder.display()
         )));
     }
@@ -277,7 +277,7 @@ pub(crate) fn sought_from(connection: &Connection, folder: &Path) -> Result<Vec<
 
 fn nonempty(sought: Vec<Sought>) -> Result<Vec<Sought>, Error> {
     if sought.is_empty() {
-        return Err(Error::validation("targets name no photograph to look for"));
+        return Err(Error::validation("targets name no photo to look for"));
     }
     Ok(sought)
 }
@@ -519,11 +519,11 @@ impl Refused {
     fn describe(&self) -> String {
         match self {
             Self::NotVerified => {
-                "no finished search verified it as this photograph's original".to_owned()
+                "no finished search verified it as this photo's original".to_owned()
             }
             Self::Changed => "it changed after it was verified".to_owned(),
             Self::Gone => "it is no longer there".to_owned(),
-            Self::Claimed(other) => format!("it is already the original of photograph {other}"),
+            Self::Claimed(other) => format!("it is already the original of photo {other}"),
             Self::SameFile => "it is the same file as another pair's".to_owned(),
         }
     }
@@ -544,7 +544,7 @@ pub(crate) fn plan_relink(
     pairs: &[RelinkPair],
 ) -> Result<Vec<Relink>, Error> {
     if pairs.is_empty() {
-        return Err(Error::validation("pairs names no photograph to relink"));
+        return Err(Error::validation("pairs names no photo to relink"));
     }
     if pairs.len() > MAX_LIBRARY_BATCH {
         return Err(Error::resource_limit(format!(
@@ -567,7 +567,7 @@ pub(crate) fn plan_relink(
         }
         if !photographs.insert(asset_id) {
             return Err(Error::validation(format!(
-                "photograph {asset_id} is named by two pairs"
+                "photo {asset_id} is named by two pairs"
             )));
         }
         let source = library_rows::asset_source(connection, asset_id)?
@@ -581,7 +581,7 @@ pub(crate) fn plan_relink(
         };
         if !paths.insert(canonical.clone()) {
             return Err(Error::validation(format!(
-                "{} is named by two pairs: one file is the original of one photograph",
+                "{} is named by two pairs: one file is the original of one photo",
                 canonical.display()
             )));
         }
@@ -632,7 +632,7 @@ fn refusal(refused: &[(&RelinkPair, Refused)]) -> Error {
         count => format!(", and {} more pairs cannot be relinked", count - 1),
     };
     let detail = format!(
-        "nothing was relinked: {} for photograph {}: {}{more}",
+        "nothing was relinked: {} for photo {}: {}{more}",
         first.path.display(),
         first.asset_id,
         why.describe()

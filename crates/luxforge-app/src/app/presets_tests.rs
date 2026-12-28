@@ -103,7 +103,7 @@ impl Library {
             .document
             .state
             .as_ref()
-            .expect("a photograph")
+            .expect("a photo")
             .revision;
         (self.asset.clone(), revision)
     }

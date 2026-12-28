@@ -136,7 +136,7 @@ pub fn plan(expected: &Value) -> Result<Plan> {
         key("burst-loupe", "e"),
         key("burst-pick", "p").status(picked(burst + 1)?),
         key("photos-grid", script::KEY_ESCAPE),
-        select("photographs", SelectStep::Source("All photographs".into())),
+        select("photographs", SelectStep::Source("All photos".into())),
         click("photo", photo),
         key("photo-loupe", "e"),
         key("develop-switch", "d").status("Choose a catalog folder to develop"),
@@ -149,7 +149,7 @@ pub fn plan(expected: &Value) -> Result<Plan> {
         key("e-loupe", "e"),
         select(
             "photographs-return",
-            SelectStep::Source("All photographs".into()),
+            SelectStep::Source("All photos".into()),
         ),
     ]))
 }
@@ -171,7 +171,7 @@ fn photo_position(expected: &Value) -> Result<u32> {
         })
         .and_then(|row| row["position"].as_u64())
         .map(|position| position as u32)
-        .ok_or_else(|| "The expected answers show no imported photograph".into())
+        .ok_or_else(|| "The expected answers show no imported photo".into())
 }
 
 /// One request through the runner's own client.
@@ -399,7 +399,7 @@ fn develop(generated: &Path, expected: &Value) -> Result<Value> {
         let developed = settle(&owner, client, &started["job_id"])?;
         ensure(
             developed["status"] == "ready",
-            format!("the core could not develop the photographs: {developed}"),
+            format!("the core could not develop the photos: {developed}"),
         )?;
         let view = ask(
             &owner,
@@ -413,7 +413,7 @@ fn develop(generated: &Path, expected: &Value) -> Result<Value> {
         )?;
         let count = view["count"]
             .as_u64()
-            .ok_or("All photographs has no count")?;
+            .ok_or("All photos has no count")?;
         let rows = ask(
             &owner,
             client,
@@ -422,7 +422,7 @@ fn develop(generated: &Path, expected: &Value) -> Result<Value> {
         )?;
         Ok(rows["rows"]
             .as_array()
-            .ok_or("All photographs answered no rows")?
+            .ok_or("All photos answered no rows")?
             .iter()
             .map(|row| json!({"position": row["position"], "file_name": row["file_name"]}))
             .collect())
@@ -886,7 +886,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             && strip["folder"] == held["folder"]
             && strip["assets"][strip["active"].as_u64().unwrap_or(u64::MAX) as usize]
                 == held["document"]["asset_id"],
-        format!("The photograph did not open in Develop with its folder: {held}"),
+        format!("The photo did not open in Develop with its folder: {held}"),
     )?;
     photo_loupe(&mut checks, &expected, launch.at("select-return")?)?;
     loupe_frame(
@@ -946,7 +946,7 @@ fn photo_loupe(checks: &mut Checks, expected: &Value, frame: &Frame) -> Result {
         .find(|row| row["file_name"] == active["name"])
         .ok_or_else(|| {
             format!(
-                "photo-loupe: the loupe shows {}, not an imported photograph",
+                "photo-loupe: the loupe shows {}, not an imported photo",
                 active["name"]
             )
         })?;
@@ -955,7 +955,7 @@ fn photo_loupe(checks: &mut Checks, expected: &Value, frame: &Frame) -> Result {
             && active["item"]["kind"] == "photo"
             && active["position"] == position
             && select(frame)["selection"]["active"] == position,
-        format!("photo-loupe: the loupe is not on the photograph at {position}: {active}"),
+        format!("photo-loupe: the loupe is not on the photo at {position}: {active}"),
     )?;
     let picture = &block["picture"];
     ensure(
@@ -965,7 +965,7 @@ fn photo_loupe(checks: &mut Checks, expected: &Value, frame: &Frame) -> Result {
             && picture["stand_in"] == false
             && block["info"]["source"] == RENDERED,
         format!(
-            "photo-loupe: the picture is not the photograph's own rendered tier: {picture}, {}",
+            "photo-loupe: the picture is not the photo's own rendered tier: {picture}, {}",
             block["info"]["source"]
         ),
     )?;
@@ -987,7 +987,7 @@ fn photo_loupe(checks: &mut Checks, expected: &Value, frame: &Frame) -> Result {
                 && thumbnail["picture"]["item"] == thumbnail["item"]
                 && thumbnail["picture"]["origin"] == "rendered"
                 && thumbnail["picture"]["stand_in"] == false,
-            format!("photo-loupe: a strip frame is not its photograph's grid tier: {thumbnail}"),
+            format!("photo-loupe: a strip frame is not its photo's grid tier: {thumbnail}"),
         )?;
     }
     ensure(
@@ -997,14 +997,14 @@ fn photo_loupe(checks: &mut Checks, expected: &Value, frame: &Frame) -> Result {
     )?;
     checks.compare(
         frame,
-        "photo-loupe: the drawn photograph's middle against its original's",
+        "photo-loupe: the drawn photo's middle against its original's",
         drawn_luminance(frame, &active["rect"])?,
         file_luminance(original["path"].as_str().unwrap_or_default(), None)?,
         Tolerance::Within(DRAWN_TOLERANCE),
     )?;
     checks.note(
         frame,
-        "photo-loupe: a developed photograph in the loupe, the strip its own grid tiers",
+        "photo-loupe: a developed photo in the loupe, the strip its own grid tiers",
         json!({"active": active, "picture": picture, "info": block["info"],
             "strip": block["strip"], "frames": frames}),
     );

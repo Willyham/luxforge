@@ -437,7 +437,7 @@ impl ModuleDescriptor {
         }
         if add.preset {
             return Err(Error::validation(format!(
-                "brush-mask action {action} paints one photograph's path and must declare \
+                "brush-mask action {action} paints one photo's path and must declare \
                  preset: false"
             )));
         }

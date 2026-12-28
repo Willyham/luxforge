@@ -970,7 +970,7 @@ pub(crate) fn model(
                 "{expected} and the next names after it are all taken in this folder; choose \
                  another folder or suffix"
             ),
-            None => "This photograph has no file name to export under".to_owned(),
+            None => "This photo has no file name to export under".to_owned(),
         });
     }
     let fresh = sheet

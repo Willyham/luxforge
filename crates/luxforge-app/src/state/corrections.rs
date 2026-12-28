@@ -476,7 +476,7 @@ fn patch_description(stale: Option<&Value>) -> String {
 pub(crate) fn stale_phrase(reason: &str) -> &str {
     match reason {
         "source" => "the original changed",
-        "dimensions" => "the photograph's dimensions changed",
+        "dimensions" => "the photo's dimensions changed",
         "development" => "the RAW development changed",
         "earlier-correction" => "a correction below it changed",
         other => other,

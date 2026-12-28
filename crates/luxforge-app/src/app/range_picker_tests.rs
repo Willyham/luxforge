@@ -13,7 +13,7 @@ use iced::keyboard::key::Named;
 /// The pick command a kind's eyedropper sends.
 fn pick_method(kind: &str) -> &'static str {
     luxforge_core::mask::commands::pick(kind)
-        .expect("the kind is picked from the photograph")
+        .expect("the kind is picked from the photo")
         .method
 }
 
@@ -603,7 +603,7 @@ fn the_luminance_rows_pick_sends_a_tone_pick_and_copies_it() {
         masking
             .editor
             .mask_request(&target, &fields)
-            .expect("a photograph is open"),
+            .expect("a photo is open"),
     );
     let mut sent_fields = sent.clone();
     let mut copied_fields = copied.clone();

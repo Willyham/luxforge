@@ -63,7 +63,7 @@ pub(crate) fn locked(asset_id: &AssetId, running: &LockingTask) -> Error {
     Error::new(
         crate::ErrorKind::Conflict,
         format!(
-            "photograph {asset_id} is locked while {} runs as job {}; cancel it or wait for it to end",
+            "photo {asset_id} is locked while {} runs as job {}; cancel it or wait for it to end",
             running.method, running.job_id
         ),
     )
@@ -177,7 +177,7 @@ fn ready_artifacts(
     }
     let Some(asset_id) = asset_id else {
         return Err(Error::validation(format!(
-            "artifact {} is not ready and the task names no photograph to prepare it with",
+            "artifact {} is not ready and the task names no photo to prepare it with",
             unprepared[0]
         )));
     };

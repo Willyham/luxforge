@@ -798,7 +798,7 @@ fn object_notice(inputs: &Inputs<'_>) -> Option<Notice> {
             tone: NoticeTone::Neutral,
             icon: NoticeIcon::Information,
             title: crate::object_pick::FINDING_OBJECTS.into(),
-            body: "The object under the pointer is outlined once the photograph is read.".into(),
+            body: "The object under the pointer is outlined once the photo is read.".into(),
             actions: Vec::new(),
         });
     }

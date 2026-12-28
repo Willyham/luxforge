@@ -1314,7 +1314,7 @@ fn a_region_plans_output_takes_a_bucket_of_its_rectangle() {
     assert_eq!(
         seen.gpu_preview_in_use_bytes,
         u64::from(width * height) * 8 + 192 * 128 * 4 + UNIFORM_SIZE as u64 + 2 * MIN_BUFFER,
-        "the region's bucket, where the photograph's would be 256 × 256"
+        "the region's bucket, where the photo's would be 256 × 256"
     );
     assert_eq!(
         texture_charge(

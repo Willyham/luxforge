@@ -26,7 +26,7 @@ use luxforge_evidence::{
 use std::time::Duration;
 
 pub const METRIC: &str = "desktop.develop_switch.key_to_presented";
-pub const TARGET: &str = "Switching photographs in Develop with a cached large preview: presented in the frame after the key";
+pub const TARGET: &str = "Switching photos in Develop with a cached large preview: presented in the frame after the key";
 
 /// The most samples one launch takes: at most four scripted steps reach Develop, and each sample is two
 /// more, within the evidence script's 64 — the 30 a p95 needs.
@@ -86,7 +86,7 @@ pub fn key_to_presented<'a>(
                 && moved_to == Some(&timing["asset_id"])
                 && (preview.is_null()
                     || (preview["drawn"] == true && preview["asset_id"] == timing["asset_id"])),
-            format!("{name}: no cached preview of the photograph moved to was drawn: {develop}"),
+            format!("{name}: no cached preview of the photo moved to was drawn: {develop}"),
         )?;
         let frames = timing["presented_after"]
             .as_u64()

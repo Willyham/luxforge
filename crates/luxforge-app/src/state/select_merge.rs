@@ -72,7 +72,7 @@ const HDR_WORDS: KindWords = KindWords {
     frames: "exposures",
     original: "Original",
     action: "Merge HDR",
-    hint: "Merge the frames into one HDR photograph in the catalog",
+    hint: "Merge the frames into one HDR photo in the catalog",
     icon: KindIcon::Bracket,
 };
 

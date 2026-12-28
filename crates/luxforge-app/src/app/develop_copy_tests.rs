@@ -218,7 +218,7 @@ fn develop_copy_copies_a_cards_picks_by_default() {
     assert_eq!(
         model.notes,
         [format!(
-            "2 photographs will be copied from {CARD} to {} (up to {}, the size of all 3). The \
+            "2 photos will be copied from {CARD} to {} (up to {}, the size of all 3). The \
              other has a copy in indexed folders, used once the fingerprints match.",
             breadcrumb(&originals),
             decimal_bytes(on_card.bytes)

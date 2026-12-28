@@ -79,16 +79,16 @@ impl PickedObjects {
                 }
                 let why = match of_asset.next() {
                     Some(held) if held.source != identity.source => {
-                        "the photograph's original has changed since it was picked"
+                        "the photo's original has changed since it was picked"
                     }
-                    Some(_) => "the photograph was repaired since it was picked",
+                    Some(_) => "the photo was repaired since it was picked",
                     None if entries.iter().any(|held| held.artifact == *id) => {
-                        "it was picked on another photograph"
+                        "it was picked on another photo"
                     }
-                    None => "task.select-object did not publish it for this photograph in this session",
+                    None => "task.select-object did not publish it for this photo in this session",
                 };
                 Err(Error::conflict(format!(
-                    "artifact {id} is not a selection of photograph {} as it is now: {why}; select the object again",
+                    "artifact {id} is not a selection of photo {} as it is now: {why}; select the object again",
                     identity.asset
                 ))
                 .with_data(json!({
@@ -173,7 +173,7 @@ mod tests {
                 &identity(&other, "source", "prefix"),
             )
             .unwrap_err();
-        assert!(reason(&elsewhere).contains("another photograph"));
+        assert!(reason(&elsewhere).contains("another photo"));
         let unknown = ArtifactId::for_hash(&"b".repeat(64)).unwrap();
         assert!(reason(&record.resolve(&[unknown], &now).unwrap_err()).contains("did not publish"));
     }

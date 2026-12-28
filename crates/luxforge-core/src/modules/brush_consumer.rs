@@ -188,7 +188,7 @@ impl ToolModule for RepairBrushModule {
             operations
                 .iter()
                 .position(|held| held["id"] == wanted.number())
-                .ok_or_else(|| Error::validation(format!("no repair {wanted} in this photograph")))
+                .ok_or_else(|| Error::validation(format!("no repair {wanted} in this photo")))
         };
         match input.action_id.as_str() {
             ADD => {

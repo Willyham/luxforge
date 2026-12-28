@@ -32,7 +32,7 @@ fn seed(folder: &Path, format: i64) -> PathBuf {
     let mut service = luxforge_core::EditorService::open(&catalog).unwrap();
     service
         .import(&luxforge_testbase::paths::jpeg())
-        .expect("a photograph in the catalog");
+        .expect("a photo in the catalog");
     drop(service);
     let wal = luxforge_testbase::paths::wal(&catalog);
     let connection = rusqlite::Connection::open(&catalog).unwrap();

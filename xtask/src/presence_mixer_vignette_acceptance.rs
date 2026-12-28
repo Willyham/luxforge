@@ -480,7 +480,7 @@ fn grading_journey(
         .unwrap_or_default();
     ensure(
         settled["status"] == "ready" && written.len() == 1,
-        format!("The batch export did not write the photograph: {settled}"),
+        format!("The batch export did not write the photo: {settled}"),
     )?;
     let batch_file = PathBuf::from(written[0]["path"].as_str().ok_or("a written path")?);
     ensure(

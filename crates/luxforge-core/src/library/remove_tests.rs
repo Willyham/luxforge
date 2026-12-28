@@ -259,7 +259,7 @@ fn remove_emptying_restores_the_triggers_it_lifts_and_a_failure_keeps_everything
     assert_eq!(
         references(&service),
         1,
-        "the removed photograph's reference went"
+        "the removed photo's reference went"
     );
     assert_eq!(
         triggers(&service),

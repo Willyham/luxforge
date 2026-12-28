@@ -99,7 +99,7 @@ pub(crate) const STRIP_WINDOW: usize = MAX_VIEW_ROWS;
 /// What `D` says with no Develop folder chosen and no photograph open.
 pub(crate) const DEVELOP_GUIDANCE: &str = "Choose a catalog folder to develop";
 /// What `D` says when the Develop folder holds no photographs.
-pub(crate) const EMPTY_FOLDER: &str = "This catalog folder has no photographs";
+pub(crate) const EMPTY_FOLDER: &str = "This catalog folder has no photos";
 
 /// The last Develop this desktop sent, for evidence: its request, what `pick.develop` answered
 /// and the job's record when it ended.
@@ -601,7 +601,7 @@ impl Editor {
         }
         if self.select.state.over_catalog() {
             self.status.text =
-                "Only picks are developed: a photograph in the catalog is developed already".into();
+                "Only picks are developed: a photo in the catalog is developed already".into();
             return Task::none();
         }
         let picks = self
@@ -611,7 +611,7 @@ impl Editor {
             .as_ref()
             .map_or(0, |summary| summary.picked);
         if picks == 0 {
-            self.status.text = "Pick the photographs to develop first".into();
+            self.status.text = "Pick the photos to develop first".into();
             return Task::none();
         }
         self.select.state.menu = None;
@@ -1058,7 +1058,7 @@ impl Editor {
                     strip.reading = false;
                 }
                 self.status.text =
-                    format!("Could not find the photograph's catalog folder: {error}");
+                    format!("Could not find the photo's catalog folder: {error}");
             }
         }
     }
@@ -1110,7 +1110,7 @@ impl Editor {
     /// once, and its own catalog folder becomes the Develop folder, read into the strip.
     fn open_from_view(&mut self, position: u32) -> Task<Message> {
         let Some(row) = self.select.state.rows.read(position) else {
-            self.status.text = "Reading the photograph\u{2026}".into();
+            self.status.text = "Reading the photo\u{2026}".into();
             return Task::none();
         };
         let RowItem::Photo { asset_id } = &row.item else {

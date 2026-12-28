@@ -396,7 +396,7 @@ pub(super) fn counted(owner: &mut Owner, key: DeviceKey, files: u32, hidden: u32
 
 /// Why a device whose first files have not been reported yet is refused.
 fn still_read(name: &str) -> String {
-    format!("{name} is still being read by the Mac; its photographs appear as they are found")
+    format!("{name} is still being read by the Mac; its photos appear as they are found")
 }
 
 /// The port's handle on the connected device `key`, its name and whether it answers part reads, for

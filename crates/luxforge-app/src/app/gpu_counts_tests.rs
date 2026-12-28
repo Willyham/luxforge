@@ -60,7 +60,7 @@ fn opened_on_the_gpu(name: &str) -> (Editor, std::path::PathBuf) {
             .shown_analysis()
             .map(|analysis| analysis.source),
         Some(AnalysisSource::Reference),
-        "an open is the reference's: no frame of the photograph was on screen to draw over"
+        "an open is the reference's: no frame of the photo was on screen to draw over"
     );
     editor.renderer.stage = Some(GpuStageState::Available);
     (editor, catalog)

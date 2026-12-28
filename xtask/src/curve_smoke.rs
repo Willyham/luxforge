@@ -400,7 +400,7 @@ fn photo_difference(a: &Frame, b: &Frame) -> Result<u8> {
     ensure(
         bounds == b.photo()?,
         format!(
-            "The photograph is drawn at {bounds:?} in one frame and {:?} in the other",
+            "The photo is drawn at {bounds:?} in one frame and {:?} in the other",
             b.photo()?
         ),
     )?;
@@ -422,7 +422,7 @@ fn photo_difference(a: &Frame, b: &Frame) -> Result<u8> {
 fn relative(checks: &mut Checks, name: &str, frame: &Frame, neutral: &Frame) -> Result {
     ensure(
         frame.photo()? == neutral.photo()?,
-        format!("{name}: the photograph is not drawn where the neutral frame draws it"),
+        format!("{name}: the photo is not drawn where the neutral frame draws it"),
     )?;
     let mut decreases = 0usize;
     let mut first_decrease = Value::Null;
@@ -728,7 +728,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
         checks.compare(
             frame,
             &format!(
-                "{step}: the largest channel difference from the neutral frame over the photograph"
+                "{step}: the largest channel difference from the neutral frame over the photo"
             ),
             f64::from(photo_difference(frame, neutral)?),
             0.0,
@@ -866,7 +866,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
             "hue_degrees": HUE,
             "clipped_code": CLIPPED,
             "changed_codes": CHANGED,
-            "scope": "Capture pixels of the photograph the editor records drawing, read back from the renderer and compared with the neutral frame of the same launch at the same capture pixels; hue is the Oklab angle of a patch's mean sRGB, not a colorimetric claim",
+            "scope": "Capture pixels of the photo the editor records drawing, read back from the renderer and compared with the neutral frame of the same launch at the same capture pixels; hue is the Oklab angle of a patch's mean sRGB, not a colorimetric claim",
         }),
     )
 }

@@ -481,14 +481,14 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     }
     checks.compare(
         at("hover")?,
-        "Hover changes the displayed photograph",
+        "Hover changes the displayed photo",
         change(&patches_of("hover")?, &before_apply),
         0.0,
         Tolerance::Above(CHANGED),
     )?;
     checks.compare(
         at("hover-left")?,
-        "Leaving hover restores the photograph",
+        "Leaving hover restores the photo",
         change(&patches_of("hover-left")?, &before_apply),
         0.0,
         Tolerance::Under(SAME),
@@ -538,7 +538,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let merged_patches = patches_of("soft-film-xmp-settled")?;
     checks.compare(
         merged_frame,
-        "Soft Film over Soft film changes the photograph (mean change)",
+        "Soft Film over Soft film changes the photo (mean change)",
         change(&merged_patches, &soft_patches),
         0.0,
         Tolerance::Above(CHANGED),
@@ -578,7 +578,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.compare(
         undo,
-        "the undone photograph against the document import's (mean change)",
+        "the undone photo against the document import's (mean change)",
         change(&patches_of("undo")?, &before_apply),
         0.0,
         Tolerance::Under(SAME),
@@ -633,7 +633,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let at_original = patches_of("undo-original")?;
     checks.compare(
         at_original_frame,
-        "the Original against the opened photograph (mean change)",
+        "the Original against the opened photo (mean change)",
         change(&at_original, &original),
         0.0,
         Tolerance::Under(SAME),
@@ -689,7 +689,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             "same_tolerance": SAME,
             "changed_threshold": CHANGED,
             "patches": PATCHES.iter().map(|(name, x, y)| json!({"quadrant":name,"x":x,"y":y})).collect::<Vec<_>>(),
-            "scope": "Stored payloads against a stepwise merge of the fixtures' imported settings; mean RGB of one patch per quadrant of the photograph the editor records drawing, read back from the renderer. A direction and correlation check, not a colorimetric claim",
+            "scope": "Stored payloads against a stepwise merge of the fixtures' imported settings; mean RGB of one patch per quadrant of the photo the editor records drawing, read back from the renderer. A direction and correlation check, not a colorimetric claim",
         }),
     )
 }

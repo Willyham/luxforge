@@ -651,7 +651,7 @@ pub fn pick_payload(
     }
     let rule = component_pick(&component.kind).ok_or_else(|| {
         Error::validation(format!(
-            "component {} is not picked from the photograph",
+            "component {} is not picked from the photo",
             component.name
         ))
     })?;

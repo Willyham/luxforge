@@ -104,7 +104,7 @@ fn standard_payload(amount: f64) -> Value {
             preferences: luxforge_core::OriginalPreferences::default(),
         })
         .expect("the look module answers the Original hook")
-        .expect("a RAW photograph starts from the Standard look")
+        .expect("a RAW photo starts from the Standard look")
         .payload;
     payload[AMOUNT] = json!(amount);
     payload
@@ -340,7 +340,7 @@ fn central_luma(frame: &Frame) -> Result<Vec<f64>> {
     }
     ensure(
         !luma.is_empty(),
-        format!("{} draws no photograph", frame["file"]),
+        format!("{} draws no photo", frame["file"]),
     )?;
     Ok(luma)
 }
@@ -404,7 +404,7 @@ fn difference(first: &Frame, second: &Frame) -> Result<(f64, f64)> {
             count += 1;
         }
     }
-    ensure(count > 0, "No photograph to compare")?;
+    ensure(count > 0, "No photo to compare")?;
     Ok((
         total as f64 / (3 * count) as f64,
         over as f64 / count as f64,
@@ -707,7 +707,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let written = checks.write(
         &launch.evidence,
         SCENARIO,
-        json!({"scope": "a supplied RAW photograph's central half at Fit, 8-bit display codes",
+        json!({"scope": "a supplied RAW photo's central half at Fit, 8-bit display codes",
                "neutral_look_reported_neutral": neutral_row}),
     );
     ensure(

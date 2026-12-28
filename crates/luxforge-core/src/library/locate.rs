@@ -358,7 +358,7 @@ pub(crate) fn commit(
 /// The refusal of a file that is not the photograph's original, saying why.
 fn not_the_original(path: &Path, why: &str) -> Error {
     Error::source_unavailable(format!(
-        "{} is not this photograph's original: {why}",
+        "{} is not this photo's original: {why}",
         path.display()
     ))
 }
@@ -366,7 +366,7 @@ fn not_the_original(path: &Path, why: &str) -> Error {
 /// The refusal of a file another photograph names: Locate never merges two photographs.
 fn claimed(path: &Path, other: &AssetId) -> Error {
     Error::conflict(format!(
-        "{} is already the original of photograph {other}",
+        "{} is already the original of photo {other}",
         path.display()
     ))
     .with_data(json!({"asset_id": other, "path": path}))

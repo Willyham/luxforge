@@ -787,7 +787,7 @@ fn mask_object_a_model_row_goes_stale_and_recompute_and_keep_answer_it() {
     assert_eq!(model.stale, None);
     assert!(
         model.reasons.is_empty(),
-        "recomputed against the photograph now"
+        "recomputed against the photo now"
     );
 }
 

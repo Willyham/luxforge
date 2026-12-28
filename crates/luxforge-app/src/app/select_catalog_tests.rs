@@ -401,7 +401,7 @@ fn catalog_browse_queries_counts_and_a_smart_collection_on_a_real_owner() {
     assert_eq!(
         sources.folders[0].count.as_deref(),
         Some("1"),
-        "a folder counts its subfolders' photographs"
+        "a folder counts its subfolders' photos"
     );
     assert_eq!(sources.folders[0].open, Some(false));
     let collections: Vec<&str> = sources
@@ -946,7 +946,7 @@ fn catalog_browse_the_batch_form_moves_and_collects_the_selection_on_a_real_owne
             ]),
             json!([
                 "asset.move",
-                "Moved 2 photographs to Brighton \u{b7} Sep 2026"
+                "Moved 2 photos to Brighton \u{b7} Sep 2026"
             ]),
         ]
     );
@@ -1091,7 +1091,7 @@ fn catalog_browse_applies_a_preset_and_exports_the_selection_on_a_real_owner() {
     assert_eq!(
         done.len() + skipped.len(),
         5,
-        "every photograph is done or left out: {report}"
+        "every photo is done or left out: {report}"
     );
     assert!(!done.is_empty(), "{report}");
     // Each one done has exactly one new entry, the preset's.
@@ -1221,7 +1221,7 @@ fn catalog_browse_applies_a_preset_and_exports_the_selection_on_a_real_owner() {
     assert_eq!(left_out.len(), 5, "{record}");
     assert_eq!(
         editor.status.text,
-        "Exported no photographs \u{b7} 5 left out"
+        "Exported no photos \u{b7} 5 left out"
     );
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     act(&mut editor, CatalogAction::Report(true));
@@ -1284,7 +1284,7 @@ fn catalog_browse_removes_puts_back_and_empties_removed_on_a_real_owner() {
         Some(crate::state::select_catalog::Confirm::Remove { count: 2 })
     );
     let sheet = editor.workspace.select.catalog.sheet.clone().unwrap();
-    assert_eq!(sheet.title, "Remove 2 photographs from the catalog?");
+    assert_eq!(sheet.title, "Remove 2 photos from the catalog?");
     act(&mut editor, CatalogAction::Menu(None));
     assert_eq!(editor.select.state.catalog.confirm, None);
     assert!(editor.select.library.is_none(), "nothing was sent");
@@ -1306,7 +1306,7 @@ fn catalog_browse_removes_puts_back_and_empties_removed_on_a_real_owner() {
     assert_eq!(editor.select.state.counts.as_ref().unwrap().removed, 2);
     assert_eq!(
         editor.status.text,
-        "Removed 2 photographs \u{b7} Undo \u{2318}Z"
+        "Removed 2 photos \u{b7} Undo \u{2318}Z"
     );
     let _ = editor.update(Message::Select(SelectMessage::Undo));
     settle(&mut editor);
@@ -1348,7 +1348,7 @@ fn catalog_browse_removes_puts_back_and_empties_removed_on_a_real_owner() {
     settle(&mut editor);
     assert_eq!(
         editor.status.text,
-        "Emptied Removed: 1 photograph deleted from the catalog"
+        "Emptied Removed: 1 photo deleted from the catalog"
     );
     let after = counts(&editor);
     assert_eq!(after["removed"], 0);

@@ -124,7 +124,7 @@ mod tests {
         };
         assert_eq!(pairs(&frames, kind), [(0, 1), (3, 2), (8, 9)]);
         frames[0].item = ViewItem::Photo(crate::catalog_types::AssetRowId(1));
-        assert_eq!(pairs(&frames, kind), [(3, 2), (8, 9)], "a photograph");
+        assert_eq!(pairs(&frames, kind), [(3, 2), (8, 9)], "a photo");
         assert!(pairs(&frames, |_| Some(SourceTag::Jpeg)).is_empty());
     }
 }

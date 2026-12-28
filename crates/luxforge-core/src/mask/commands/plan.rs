@@ -885,7 +885,7 @@ fn picked_component(component: &Component, pick: PickMethod) -> Result<(), Error
         let remedy = match super::declare::pick(&component.kind) {
             Some(command) => format!("; pick it with {}", command.method),
             None => format!(
-                "; a {} component is not picked from the photograph",
+                "; a {} component is not picked from the photo",
                 spoken(&component.kind)
             ),
         };

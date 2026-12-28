@@ -341,7 +341,7 @@ fn plan(sources: &[PathBuf]) -> Plan {
     let last = u32::try_from(sources.len() - 1).unwrap_or_default();
     steps.extend([
         Step::new("select", SelectStep::Switch(SelectWorkspace::Select)).commits(0),
-        Step::new("all", SelectStep::Source("All photographs".into())).commits(0),
+        Step::new("all", SelectStep::Source("All photos".into())).commits(0),
         Step::new(
             "first",
             SelectStep::Click {
@@ -718,7 +718,7 @@ fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         refused,
-        "the WebP of a 16,384-pixel-wide photograph refused",
+        "the WebP of a 16,384-pixel-wide photo refused",
         json!({"refusals": model(refused)["refusals"], "notices": sheet(refused)["plan"]["notices"]}),
     );
     let carries = |frame: &Frame, code: &str| {
@@ -845,7 +845,7 @@ fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 ))
             }),
         format!(
-            "The batch sheet does not say which photograph it leaves out: {}",
+            "The batch sheet does not say which photo it leaves out: {}",
             model(edited)
         ),
     )?;
@@ -887,7 +887,7 @@ fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 .as_str()
                 .is_some_and(|path| path.contains(&large))
         }),
-        format!("The batch did not write the 60 MP photograph's WebP: {report}"),
+        format!("The batch did not write the 60 MP photo's WebP: {report}"),
     )?;
     let shown = &launch.at("batch-report")?.state()["select"]["catalog"]["sheet"];
     ensure(
@@ -896,7 +896,7 @@ fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         batch,
-        "the batch with one photograph left out",
+        "the batch with one photo left out",
         json!({"request": request, "report": report, "sheet": shown}),
     );
 

@@ -554,7 +554,7 @@ fn check_mapping(
     ensure(
         ((photo[2] - photo[0]) as f64 - w * mapping.zoom).abs() <= 1.0
             && ((photo[3] - photo[1]) as f64 - h * mapping.zoom).abs() <= 1.0,
-        format!("The photograph is drawn in {photo:?}, not a {zoom}% box of {stage:?}"),
+        format!("The photo is drawn in {photo:?}, not a {zoom}% box of {stage:?}"),
     )?;
     let pixel = |x: u32, y: u32| image.get_pixel(x, y).0;
     let (mut checked, mut matched) = (0u32, 0u32);
@@ -789,7 +789,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         let image = frame.image()?;
         ensure(
             state["phase"] == "ready" && state["source_dimensions"] == json!([stage.0, stage.1]),
-            format!("{what}: not a ready frame of the opened photograph"),
+            format!("{what}: not a ready frame of the opened photo"),
         )?;
         let surface = &state["surface"];
         let plain = *over == Over::Nothing;

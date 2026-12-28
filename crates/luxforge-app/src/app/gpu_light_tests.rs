@@ -484,7 +484,7 @@ fn gpu_light_the_gpu_light_is_the_cpus_preparation_of_the_same_stage() {
     let registry = ModuleRegistry::builtin();
     let photos = [
         (
-            "a 1001 x 667 synthetic photograph",
+            "a 1001 x 667 synthetic photo",
             Photo::synthetic(1001, 667, 0x11),
         ),
         ("the 1440 x 960 Presence fixture", Photo::presence_fixture()),
@@ -1377,7 +1377,7 @@ fn gpu_light_a_light_behind_a_spatial_layer_is_the_cpus_over_its_exact_prefix() 
     let registry = ModuleRegistry::builtin();
     let photos = [
         (
-            "a 1001 x 667 synthetic photograph",
+            "a 1001 x 667 synthetic photo",
             Photo::synthetic(1001, 667, 0x11),
         ),
         ("the 1440 x 960 Presence fixture", Photo::presence_fixture()),
@@ -1519,7 +1519,7 @@ fn gpu_light_the_stage_free_light_is_the_stage_textures_bit_for_bit() {
     eprintln!("{test}: adapter {}", qualifier.adapter());
     let photos = [
         (
-            "a 1001 x 667 synthetic photograph",
+            "a 1001 x 667 synthetic photo",
             Photo::synthetic(1001, 667, 0x11),
         ),
         ("the 1440 x 960 Presence fixture", Photo::presence_fixture()),

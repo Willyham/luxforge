@@ -82,7 +82,7 @@ pub(crate) fn places(
                     }
                     ViewItem::Photo(_) => {
                         return Err(Error::validation(
-                            "the selection holds photographs, and only files are picked",
+                            "the selection holds photos, and only files are picked",
                         ));
                     }
                 }
@@ -90,7 +90,7 @@ pub(crate) fn places(
         }
         Targets::Assets { .. } => {
             return Err(Error::validation(
-                "targets name photographs, and only files are picked",
+                "targets name photos, and only files are picked",
             ));
         }
     }
@@ -128,7 +128,7 @@ pub(crate) fn assets(
         }
         Targets::Paths { paths } => {
             for path in paths {
-                add(asset_at(catalog, path.on_disk("a photograph's original")?)?);
+                add(asset_at(catalog, path.on_disk("a photo's original")?)?);
             }
         }
         Targets::Files { file_ids } => {
@@ -137,7 +137,7 @@ pub(crate) fn assets(
                 let file = listed(index.connection(), id)?;
                 add(asset_at(
                     catalog,
-                    file.place.on_disk("a photograph's original")?,
+                    file.place.on_disk("a photo's original")?,
                 )?);
             }
         }
@@ -155,13 +155,13 @@ pub(crate) fn assets(
                             .query_row([row.0], |found| found.get(0))
                             .optional()?;
                         let id = id.ok_or_else(|| {
-                            Error::conflict("a selected photograph is no longer in the catalog")
+                            Error::conflict("a selected photo is no longer in the catalog")
                         })?;
                         add((AssetId::parse(id)?, row));
                     }
                     ViewItem::File(_) | ViewItem::Input(_) => {
                         return Err(Error::validation(
-                            "the selection holds files, and this names photographs",
+                            "the selection holds files, and this names photos",
                         ));
                     }
                 }
@@ -276,7 +276,7 @@ fn asset_at(catalog: &Connection, path: &Path) -> Result<(AssetId, AssetRowId), 
         .optional()?;
     let (id, row) = found.ok_or_else(|| {
         Error::validation(format!(
-            "no photograph in the catalog has its original at {}",
+            "no photo in the catalog has its original at {}",
             path.display()
         ))
     })?;

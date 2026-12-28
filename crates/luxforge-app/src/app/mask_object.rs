@@ -379,7 +379,7 @@ impl Editor {
             .document
             .state
             .as_ref()
-            .ok_or("No photograph is open")?
+            .ok_or("No photo is open")?
             .asset
             .id;
         let prompted = || {
@@ -413,7 +413,7 @@ impl Editor {
                     object_command(&commit, &payload).ok_or("This build declares no model kind")?;
                 let params = self
                     .mask_request(&target, &fields)
-                    .ok_or("No photograph is open")?;
+                    .ok_or("No photo is open")?;
                 json!({"method": method, "params": params})
             }
         })

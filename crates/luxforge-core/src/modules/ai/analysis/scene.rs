@@ -127,10 +127,10 @@ pub(crate) fn analyse_scene(
     let (found, cached) = match cache.get::<SceneAnalysis>(&scene_key) {
         Some(found) => (found, true),
         None => {
-            context.progress(Some(0.0), "reading the photograph");
+            context.progress(Some(0.0), "reading the photo");
             let (raster, _, _) = prepared(context)?;
             let input = scene_input(&raster)?;
-            context.progress(Some(0.4), "finding what is in the photograph");
+            context.progress(Some(0.4), "finding what is in the photo");
             let run = |model: &SessionModel| -> Result<Vec<Tensor>, Error> {
                 context
                     .session(model.runtime)?
@@ -335,7 +335,7 @@ pub(crate) fn analyse_depth(
     let (found, cached) = match cache.get::<DepthAnalysis>(&depth_key) {
         Some(found) => (found, true),
         None => {
-            context.progress(Some(0.0), "reading the photograph");
+            context.progress(Some(0.0), "reading the photo");
             let (raster, _, _) = prepared(context)?;
             let input = scene_input(&raster)?;
             context.progress(Some(0.4), "estimating depth");

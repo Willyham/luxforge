@@ -184,7 +184,7 @@ pub(super) fn sources(
     let content = context.stage_before(index)?;
     if !geometry::meets_frame(geometry::footprint(&stroke, content)) {
         return Err(Error::validation(
-            "a correction's destination must meet the photograph's frame",
+            "a correction's destination must meet the photo's frame",
         ));
     }
     let planned = search::plan(&stroke, content);

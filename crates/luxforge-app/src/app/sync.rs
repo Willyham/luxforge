@@ -383,7 +383,7 @@ impl Editor {
         // the image for this newer open request.
         self.presentation.preview_generation = self.cancel_preview_queue();
         self.busy = true;
-        self.status.text = "Importing photograph…".into();
+        self.status.text = "Importing photo…".into();
         let file = path
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())

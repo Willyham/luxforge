@@ -356,7 +356,7 @@ fn beside_photo(frame: &Frame, expected: [u8; 3]) -> Result<(f64, [u32; 2])> {
     ensure(
         left >= canvas_left + 12,
         format!(
-            "No canvas beside the photograph: it starts at {left}, the canvas at {canvas_left}"
+            "No canvas beside the photo: it starts at {left}, the canvas at {canvas_left}"
         ),
     )?;
     let centre = [(canvas_left + left) / 2, (top + bottom) / 2];
@@ -415,10 +415,10 @@ fn title_bar_height(frame: &Frame) -> Result<u32> {
     let x = (left + right) / 2;
     let mut y = top
         .checked_sub(2)
-        .ok_or("The photograph touches the window's top")?;
+        .ok_or("The photo touches the window's top")?;
     ensure(
         image.get_pixel(x, y).0 == DARK,
-        format!("The canvas above the photograph is not the dark surface at {x},{y}"),
+        format!("The canvas above the photo is not the dark surface at {x},{y}"),
     )?;
     while y > 0 && image.get_pixel(x, y - 1).0 == DARK {
         y -= 1;
@@ -433,7 +433,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let mut checks = Checks::new();
     checks.note(
         opened,
-        "the unedited photograph before the sheet",
+        "the unedited photo before the sheet",
         pixels::identity_photo(opened)?,
     );
     ensure(
@@ -589,7 +589,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         closed,
-        "the unedited photograph after the sheet",
+        "the unedited photo after the sheet",
         pixels::identity_photo(closed)?,
     );
 
@@ -608,7 +608,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         &launch.evidence,
         "settings",
         json!({"canvas": {"dark": DARK, "grey": GREY, "tolerance_per_channel": CANVAS_TOLERANCE,
-               "scope": "a 5 × 5 patch of the canvas beside the photograph"}}),
+               "scope": "a 5 × 5 patch of the canvas beside the photo"}}),
     )
 }
 
@@ -1014,7 +1014,7 @@ fn general_preferences(run: &Run, launch: &Checked, checks: &mut Checks) -> Resu
     let (before, _) = beside_photo(closed, DARK)?;
     checks.compare(
         closed,
-        "the dark canvas beside the photograph before the change",
+        "the dark canvas beside the photo before the change",
         before,
         0.0,
         Tolerance::Within(CANVAS_TOLERANCE),
@@ -1032,7 +1032,7 @@ fn general_preferences(run: &Run, launch: &Checked, checks: &mut Checks) -> Resu
     let (difference, at) = beside_photo(grey, GREY)?;
     checks.compare(
         grey,
-        "the grey canvas beside the photograph, largest channel difference from #777777",
+        "the grey canvas beside the photo, largest channel difference from #777777",
         difference,
         0.0,
         Tolerance::Within(CANVAS_TOLERANCE),
@@ -1048,26 +1048,26 @@ fn general_preferences(run: &Run, launch: &Checked, checks: &mut Checks) -> Resu
     let photo = grey.photo()?;
     ensure(
         photo == closed.photo()?,
-        "The grey canvas moved the photograph",
+        "The grey canvas moved the photo",
     )?;
     let changed = photo_changed(closed, grey, photo)?;
     checks.compare(
         grey,
-        "pixels of the photograph changed by the grey canvas",
+        "pixels of the photo changed by the grey canvas",
         changed as f64,
         0.0,
         Tolerance::Within(0.0),
     )?;
     checks.note(
         grey,
-        "the grey canvas around the unedited photograph",
+        "the grey canvas around the unedited photo",
         json!({"beside_photo": at, "photo": photo}),
     );
     let dark = launch.at("dark")?;
     let (difference, _) = beside_photo(dark, DARK)?;
     checks.compare(
         dark,
-        "the dark canvas beside the photograph, largest channel difference from #19191b",
+        "the dark canvas beside the photo, largest channel difference from #19191b",
         difference,
         0.0,
         Tolerance::Within(CANVAS_TOLERANCE),

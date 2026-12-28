@@ -110,7 +110,7 @@ pub(crate) fn label(rows: &[LibraryChangeRow]) -> String {
                 .and_then(|path| path.as_str())
                 .map_or_else(|| one.item.key(), |path| file_name(Path::new(path)))
         ),
-        many => format!("Sent back {} photographs", many.len()),
+        many => format!("Sent back {} photos", many.len()),
     }
 }
 

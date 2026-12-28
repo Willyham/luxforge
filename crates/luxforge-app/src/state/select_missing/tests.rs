@@ -151,7 +151,7 @@ fn searched(status: SearchStatus) -> (SelectState, Vec<AssetId>) {
         Search {
             root: ARCHIVE.into(),
             status,
-            progress: Some("5 of 7 photographs checked".into()),
+            progress: Some("5 of 7 photos checked".into()),
             rows,
             chosen: BTreeMap::new(),
         },
@@ -310,7 +310,7 @@ fn resolve_missing_rows_say_each_result_with_its_action() {
             ),
             (
                 ResultGlyph::Refused,
-                "Another photograph uses this file",
+                "Another photo uses this file",
                 Some("never taken")
             ),
             (ResultGlyph::Checking, "Checking\u{2026}", None),
@@ -389,7 +389,7 @@ fn resolve_missing_groups_say_where_and_why() {
     assert_eq!(
         model.heading,
         Some((
-            "46 photographs whose originals are not where they were".into(),
+            "46 photos whose originals are not where they were".into(),
             "grouped by the folder on disk each was developed from".into()
         ))
     );
@@ -403,15 +403,15 @@ fn resolve_missing_groups_say_where_and_why() {
         vec![
             (
                 "~/Pictures/Card dumps/2026-09-10",
-                "2 photographs \u{b7} in Brighton \u{b7} Sep 2026 \u{b7} the folder is gone from Macintosh HD"
+                "2 photos \u{b7} in Brighton \u{b7} Sep 2026 \u{b7} the folder is gone from Macintosh HD"
             ),
             (
                 WINTER,
-                "38 photographs \u{b7} in Winter \u{b7} Jan 2025 \u{b7} Photos SSD is not connected: connect it, or find the files elsewhere"
+                "38 photos \u{b7} in Winter \u{b7} Jan 2025 \u{b7} Photos SSD is not connected: connect it, or find the files elsewhere"
             ),
             (
                 LAKE,
-                "6 photographs \u{b7} in Reichenau \u{b7} Aug 2026 and Lake walks \u{b7} Photos SSD is not connected: connect it, or find the files elsewhere"
+                "6 photos \u{b7} in Reichenau \u{b7} Aug 2026 and Lake walks \u{b7} Photos SSD is not connected: connect it, or find the files elsewhere"
             ),
         ]
     );
@@ -459,7 +459,7 @@ fn resolve_missing_one_search_runs_at_a_time() {
     let group = lake(&model);
     assert_eq!(
         group.status.as_deref(),
-        Some("Searching /Volumes/Archive \u{b7} 5 of 7 photographs checked")
+        Some("Searching /Volumes/Archive \u{b7} 5 of 7 photos checked")
     );
     assert_eq!(group.find, None);
     for group in model

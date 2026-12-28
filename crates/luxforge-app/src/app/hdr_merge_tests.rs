@@ -802,7 +802,7 @@ fn hdr_merge_from_a_selection_refuses_imports_reuses_removes_and_puts_back() {
     assert_eq!(hdr.entries[0].label, "Merge HDR");
     assert_eq!(
         hdr.entries[0].hint,
-        Some("Merge the frames into one HDR photograph in the catalog")
+        Some("Merge the frames into one HDR photo in the catalog")
     );
     assert_eq!(hdr.entries.len(), 1, "one merge action: {menu:?}");
     assert!(hdr.entries[0].action.is_none());

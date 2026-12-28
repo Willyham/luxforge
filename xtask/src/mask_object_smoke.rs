@@ -227,14 +227,14 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
     )?;
     checks.compare(
         hovered,
-        "the hovered quadrant's outline, against the photograph before it",
+        "the hovered quadrant's outline, against the photo before it",
         apart(rgb(hovered, LEFT)?, rgb(entered, LEFT)?),
         0.0,
         Tolerance::Above(TINTED),
     )?;
     checks.compare(
         hovered,
-        "the quadrant beside it, against the photograph before it",
+        "the quadrant beside it, against the photo before it",
         apart(rgb(hovered, RIGHT)?, rgb(entered, RIGHT)?),
         0.0,
         Tolerance::AtMost(NEAR),

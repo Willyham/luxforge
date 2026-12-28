@@ -445,7 +445,7 @@ fn surface_difference(first: &Frame, second: &Frame) -> Result<(f64, f64)> {
             count += 1;
         }
     }
-    ensure(count > 0, "The frame draws no photograph on its surface")?;
+    ensure(count > 0, "The frame draws no photo on its surface")?;
     Ok((
         total as f64 / (3 * count) as f64,
         over as f64 / count as f64,
@@ -682,7 +682,7 @@ fn white_balance_group(frame: &Value) -> Result<Value> {
     ];
     ensure(
         group.len() == expected.len() && group.iter().zip(&expected).all(|(a, b)| *a == b),
-        format!("The White balance group on a RAW photograph draws {group:?}"),
+        format!("The White balance group on a RAW photo draws {group:?}"),
     )?;
     Ok(json!({"white_balance_group": group}))
 }
@@ -1132,7 +1132,7 @@ fn fit_placement(frame: &Frame, output: [u32; 2]) -> Result<Value> {
             && (centre.0 - wanted_centre.0).abs() <= tolerance
             && (centre.1 - wanted_centre.1).abs() <= tolerance,
         format!(
-            "The photograph measures {measured:?} at {centre:?}; the {output:?} crop fits as {expected:?} at {wanted_centre:?}"
+            "The photo measures {measured:?} at {centre:?}; the {output:?} crop fits as {expected:?} at {wanted_centre:?}"
         ),
     )?;
     Ok(json!({

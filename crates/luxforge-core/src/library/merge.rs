@@ -326,13 +326,13 @@ fn recheck_inputs(connection: &Connection, provenance: &MergeProvenance) -> Resu
             match row {
                 None => {
                     return Err(Error::conflict(format!(
-                        "{name}'s photograph {asset} is no longer in the catalog"
+                        "{name}'s photo {asset} is no longer in the catalog"
                     )));
                 }
                 Some((_, kind)) if kind == "derived" => return Err(generated(asset)),
                 Some((locator, _)) if Path::new(&locator) != input.path => {
                     return Err(Error::conflict(format!(
-                        "photograph {asset} is no longer developed from {name}"
+                        "photo {asset} is no longer developed from {name}"
                     )));
                 }
                 Some(_) => {}
@@ -358,7 +358,7 @@ pub(crate) fn refuse_generated(connection: &Connection, asset: &AssetId) -> Resu
 
 fn generated(asset: &AssetId) -> Error {
     Error::validation(format!(
-        "photograph {asset} is a merged photograph; a merge takes original files only"
+        "photo {asset} is a merged photo; a merge takes original files only"
     ))
 }
 
@@ -375,7 +375,7 @@ pub(crate) fn merged(connection: &Connection, asset: &AssetId) -> Result<Option<
 /// durable derived source, and there is no file anywhere to find. Names it in `data.asset_id`.
 pub(crate) fn no_original(asset: &AssetId, file_name: &str, action: &str) -> Error {
     Error::validation(format!(
-        "{file_name} is a merged photograph and has no original file to {action}"
+        "{file_name} is a merged photo and has no original file to {action}"
     ))
     .with_data(json!({ "asset_id": asset }))
 }
@@ -622,7 +622,7 @@ pub(crate) fn merges_of(
     assets: &[AssetId],
 ) -> Result<HashMap<AssetId, (MergeId, MergeState)>, Error> {
     let ids = serde_json::to_string(assets)
-        .map_err(|error| Error::internal(format!("cannot encode photographs: {error}")))?;
+        .map_err(|error| Error::internal(format!("cannot encode photos: {error}")))?;
     let mut statement = connection.prepare_cached(
         "SELECT m.result_asset_id, m.id, s.state FROM merges m
          JOIN merge_stacks s ON s.merge_id = m.id

@@ -214,7 +214,7 @@ impl MaskDraft {
     /// drag on the photograph.
     pub(crate) fn placement_refusal(&self) -> Option<String> {
         self.unplaced()
-            .then(|| "Click and drag on the photograph to place the mask".to_owned())
+            .then(|| "Click and drag on the photo to place the mask".to_owned())
     }
 
     /// The pointer went down on the photograph: this stroke starts here.

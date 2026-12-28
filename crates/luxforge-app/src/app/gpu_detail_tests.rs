@@ -1896,7 +1896,7 @@ mod drags {
         let stage = editor
             .presentation
             .dimensions
-            .expect("the photograph's stage");
+            .expect("the photo's stage");
         let wanted = editor.desired_view_for(stage).expect("a visible region");
         editor.gpu.surface = Some(SurfaceReport::default());
         let log = attach_log(&mut editor);

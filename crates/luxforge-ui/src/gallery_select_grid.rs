@@ -192,7 +192,7 @@ static DAY: LazyLock<GridLayout> = LazyLock::new(|| {
         vec![
             GridBlock::Day(heading(
                 "Saturday 12 September 2026",
-                "618 photographs \u{b7} 9 picked",
+                "618 photos \u{b7} 9 picked",
             )),
             GridBlock::Camera(heading("Leica Q2", "318")),
             moment(
@@ -370,7 +370,7 @@ pub(crate) fn ten_thousand_blocks() -> Vec<GridBlock> {
                 if date < 30 { date + 1 } else { date - 29 },
                 if date < 30 { "September" } else { "October" }
             ),
-            &format!("{day_items} photographs"),
+            &format!("{day_items} photos"),
         )));
         blocks.extend(day);
         items += day_items;
@@ -621,7 +621,7 @@ fn merge_pending() -> Element<'static, ()> {
 static MERGE_RESULT: LazyLock<GridLayout> = LazyLock::new(|| {
     GridLayout::new(
         vec![
-            GridBlock::Day(heading("Saturday 12 September 2026", "4 photographs")),
+            GridBlock::Day(heading("Saturday 12 September 2026", "4 photos")),
             GridBlock::Singles(1),
             hdr_stack(1),
             GridBlock::Singles(2),
@@ -770,7 +770,7 @@ fn merge_menu() -> Element<'static, ()> {
         vec![
             MenuEntry::Heading("HDR".into()),
             item(format!("Merge HDR{ellipsis}"), enabled),
-            MenuEntry::Hint("Merge the frames into one HDR photograph in the catalog".into()),
+            MenuEntry::Hint("Merge the frames into one HDR photo in the catalog".into()),
         ]
     };
     iced::widget::row![

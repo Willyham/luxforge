@@ -114,7 +114,7 @@ impl ModelStale {
     pub fn sentence(self) -> &'static str {
         match self {
             Self::Source => "the original changed",
-            Self::RepairPrefix => "the photograph was developed or repaired differently",
+            Self::RepairPrefix => "the photo was developed or repaired differently",
             Self::ModelVersion => "the model was updated",
         }
     }

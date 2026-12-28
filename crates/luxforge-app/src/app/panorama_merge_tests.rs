@@ -557,7 +557,7 @@ fn panorama_merge_menu_and_sheet_requests_are_a_json_clients() {
     assert_eq!((summary.count, summary.stacks), (2, 1), "{summary:?}");
     assert_eq!(
         editor.workspace.select.filter.count,
-        "1 photograph \u{b7} 1 merge"
+        "1 photo \u{b7} 1 merge"
     );
     assert!(
         editor

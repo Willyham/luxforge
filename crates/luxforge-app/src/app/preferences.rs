@@ -290,7 +290,7 @@ impl Editor {
         Task::perform(
             async move {
                 let mut dialog = rfd::AsyncFileDialog::new()
-                    .set_title("Copy Photographs from Cameras and Cards To");
+                    .set_title("Copy Photos from Cameras and Cards To");
                 // The folder need not exist yet: start in the nearest one that does, looked for
                 // here, off the update loop.
                 let start = start.and_then(|folder| {

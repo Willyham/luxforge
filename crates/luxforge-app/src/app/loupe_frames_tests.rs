@@ -571,7 +571,7 @@ fn photo_info(id: u32, tier: PreviewTier, origin: PreviewOrigin) -> PreviewInfo 
 /// its camera preview as the fallback.
 fn photo_answer(slot: &Slot, rendered: bool, job: &JobId) -> Result<PreviewAnswer, Refusal> {
     let PreviewItem::Photo { asset_id, .. } = &slot.item else {
-        unreachable!("a photograph's slot")
+        unreachable!("a photo's slot")
     };
     let id: u32 = asset_id.as_str()["asset-photo-".len()..].parse().unwrap();
     Ok(if rendered {
@@ -660,7 +660,7 @@ fn loupe_frames_read_a_photographs_strip_thumbnail_at_the_grid_tier_beside_its_f
     let own = frames
         .held(&Slot::thumbnail(photo(2)))
         .picture
-        .expect("photograph 2's thumbnail");
+        .expect("photo 2's thumbnail");
     assert_eq!(own.item, photo(2));
     assert_eq!(own.origin, PreviewOrigin::Rendered);
     assert!(!own.stand_in && own.key.contains(":grid:"));
@@ -669,7 +669,7 @@ fn loupe_frames_read_a_photographs_strip_thumbnail_at_the_grid_tier_beside_its_f
     let camera = frames
         .held(&Slot::thumbnail(photo(1)))
         .picture
-        .expect("photograph 1's camera preview meanwhile");
+        .expect("photo 1's camera preview meanwhile");
     assert!(camera.stand_in && camera.origin == PreviewOrigin::Embedded);
     let frame = frames.held(&Slot::frame(photo(1))).picture.unwrap();
     assert_eq!(frame.key, camera.key, "the same preview, held twice");
@@ -692,7 +692,7 @@ fn loupe_frames_read_a_photographs_strip_thumbnail_at_the_grid_tier_beside_its_f
             })
             .is_none()
     );
-    assert!(!frames.settled(&wants), "photograph 1 is still rendering");
+    assert!(!frames.settled(&wants), "photo 1 is still rendering");
     assert_accounted(&frames);
     assert_eq!(frames.usage.handles, 3);
     // The render lands: both of photograph 1's slots read again, each replaced in place.
@@ -779,7 +779,7 @@ fn loupe_frames_keep_the_strips_thumbnails_on_screen_within_the_budget() {
             assert!(
                 held.picture
                     .is_some_and(|picture| picture.item == photo(id)),
-                "moment {moment}: photograph {id}'s thumbnail is drawn, as its own"
+                "moment {moment}: photo {id}'s thumbnail is drawn, as its own"
             );
         }
         assert!(
@@ -812,7 +812,7 @@ fn loupe_frames_a_real_owner_renders_a_photographs_strip_thumbnail() {
     let asset_id: AssetId = EditorService::open(&catalog)
         .expect("a catalog")
         .import(&original)
-        .expect("the photograph")
+        .expect("the photo")
         .asset
         .id;
     let (owner, join) = OwnerHandle::start(&catalog).expect("an owner");
@@ -866,7 +866,7 @@ fn loupe_frames_a_real_owner_renders_a_photographs_strip_thumbnail() {
 /// entry was current.
 fn entry_info(id: u32, entry: &EntryId, origin: PreviewOrigin) -> PreviewInfo {
     let PreviewItem::Photo { asset_id, .. } = photo(id) else {
-        unreachable!("a photograph")
+        unreachable!("a photo")
     };
     PreviewInfo {
         renderer: None,

@@ -115,7 +115,7 @@ fn the_clipping_overlay_follows_the_drafted_raster() {
     );
     assert!(
         editor.overlay_surface().is_none(),
-        "the previous frame's mask was drawn over the drafted photograph"
+        "the previous frame's mask was drawn over the drafted photo"
     );
     finish(editor, catalog);
 }

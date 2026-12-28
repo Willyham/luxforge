@@ -825,7 +825,7 @@ impl canvas::Program<Message, Theme> for CompareLoadingBar {
 }
 
 /// What the empty canvas invites, under its art ([`luxforge_ui::empty_canvas`]).
-const INVITATION: &str = "Open a photograph";
+const INVITATION: &str = "Open a photo";
 
 /// The canvas with nothing to draw: the invitation to open a photograph, or why the open one has no
 /// preview. Title-sized, so a long reason still reads as one line of chrome rather than a headline.
@@ -884,7 +884,7 @@ fn plain<'a>(
     match model.zoom {
         ZoomView::Fit => {
             let Some(raster) = raster else {
-                return empty("Rendering photograph…");
+                return empty("Rendering photo…");
             };
             // Fit needs the available size to know where the toolkit draws the contained image.
             responsive(move |available| {
@@ -1109,7 +1109,7 @@ fn plain<'a>(
                         .gpu_overview(surfaces.overview)
                         .dissolve(dissolve)
                         .into(),
-                        None => empty("Rendering photograph…"),
+                        None => empty("Rendering photo…"),
                     }
                 } else {
                     luxforge_ui::viewport_surface(
@@ -1623,7 +1623,7 @@ mod tests {
     fn the_render_bar_lies_along_the_bottom_of_the_photograph_on_screen() {
         let height = theme::RENDER_BAR_HEIGHT;
         let fit = render_bar_rect((200, 100), ZoomView::Fit, 2.0, Size::new(400.0, 400.0))
-            .expect("a fitted photograph");
+            .expect("a fitted photo");
         assert_eq!(
             fit,
             Rectangle::new(Point::new(0.0, 300.0 - height), Size::new(400.0, height))
@@ -1636,7 +1636,7 @@ mod tests {
             2.0,
             Size::new(400.0, 400.0),
         )
-        .expect("a zoomed photograph");
+        .expect("a zoomed photo");
         assert_eq!(
             small,
             Rectangle::new(Point::new(50.0, 250.0 - height), Size::new(300.0, height))
@@ -1649,7 +1649,7 @@ mod tests {
             2.0,
             Size::new(400.0, 400.0),
         )
-        .expect("a zoomed photograph");
+        .expect("a zoomed photo");
         assert_eq!(
             large,
             Rectangle::new(Point::new(0.0, 400.0 - height), Size::new(400.0, height))
@@ -1854,7 +1854,7 @@ mod tests {
         assert_eq!(
             fit_pick(image, available, Point::new(200.0, 200.0)),
             Some((100, 50)),
-            "the centre of the surface is the centre of the photograph"
+            "the centre of the surface is the centre of the photo"
         );
         for outside in [
             Point::new(0.0, 99.0),
@@ -1910,7 +1910,7 @@ mod tests {
             assert!(
                 FIT_INSET_BOTTOM
                     >= theme::CHROME_INSET + theme::STRIP_HEIGHT + 2.0 * theme::STRIP_SPACING,
-                "at Fit no photograph pixel lies under the strip"
+                "at Fit no photo pixel lies under the strip"
             )
         };
         for panels in [true, false] {
@@ -1929,7 +1929,7 @@ mod tests {
                 let bottom = FIT_PADDING.top + rect.y + rect.height;
                 assert!(
                     bottom <= strip_top,
-                    "{image:?}: the photograph ends at {bottom}, the strip starts at {strip_top}"
+                    "{image:?}: the photo ends at {bottom}, the strip starts at {strip_top}"
                 );
                 assert!(FIT_PADDING.top + rect.y >= FIT_PADDING.top);
             }
@@ -2000,7 +2000,7 @@ mod tests {
         let canvas = Rectangle::new(Point::new(241.0, 44.0), Size::new(898.0, 830.0));
         // Fit: 858 × 754 available after the padding, so the width binds: 858 × 572, centred in
         // the 754 rows under the top padding.
-        let fit = drawn_photo(&model, &surfaces, canvas, (0.0, 0.0)).expect("a photograph");
+        let fit = drawn_photo(&model, &surfaces, canvas, (0.0, 0.0)).expect("a photo");
         assert_eq!((fit.x, fit.width, fit.height), (261.0, 858.0, 572.0));
         assert_eq!(fit.y, 64.0 + (754.0 - 572.0) / 2.0);
         assert_eq!(snapped(fit, 2.0), [522, 310, 2238, 1454]);
@@ -2017,7 +2017,7 @@ mod tests {
             dimensions: Some((6558, 3688)),
             ..model.clone()
         };
-        let crop = drawn_photo(&cropped, &surfaces, canvas, (0.0, 0.0)).expect("a photograph");
+        let crop = drawn_photo(&cropped, &surfaces, canvas, (0.0, 0.0)).expect("a photo");
         assert_eq!(snapped(crop, 2.0), [522, 399, 2238, 1365]);
 
         // 100% at scale 2: 240 × 160 logical, smaller than the canvas, so centred and never moved.
@@ -2025,7 +2025,7 @@ mod tests {
             zoom: ZoomView::Percent(100.0),
             ..model.clone()
         };
-        let small = drawn_photo(&percent, &surfaces, canvas, (30.0, 30.0)).expect("a photograph");
+        let small = drawn_photo(&percent, &surfaces, canvas, (30.0, 30.0)).expect("a photo");
         assert_eq!(
             (small.x, small.y, small.width, small.height),
             (241.0 + 329.0, 44.0 + 335.0, 240.0, 160.0)
@@ -2036,9 +2036,9 @@ mod tests {
             zoom: ZoomView::Percent(800.0),
             ..model.clone()
         };
-        let panned = drawn_photo(&large, &surfaces, canvas, (100.0, 50.0)).expect("a photograph");
+        let panned = drawn_photo(&large, &surfaces, canvas, (100.0, 50.0)).expect("a photo");
         assert_eq!((panned.x, panned.y), (141.0, -6.0));
-        let clamped = drawn_photo(&large, &surfaces, canvas, (5000.0, -9.0)).expect("a photograph");
+        let clamped = drawn_photo(&large, &surfaces, canvas, (5000.0, -9.0)).expect("a photo");
         assert_eq!((clamped.x, clamped.y), (241.0 - (1920.0 - 898.0), 44.0));
 
         // Nothing is drawn: no photograph open, or none rendered yet at Fit.

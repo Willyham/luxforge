@@ -135,7 +135,7 @@ fn forgetting_photographs_removes_their_rows_and_files_and_stops_their_work() {
             "every row of it is gone at once"
         );
     }
-    wait_until("the forgotten photograph's files are removed", || {
+    wait_until("the forgotten photo's files are removed", || {
         a_files.iter().all(|file| !file.exists())
     });
     for job in [&a_large, &b_grid, &c_grid, &c_large] {
@@ -152,7 +152,7 @@ fn forgetting_photographs_removes_their_rows_and_files_and_stops_their_work() {
     assert_eq!(
         setup.ok("job.read", json!({"job_id": kept_large["job_id"]}))["status"],
         "queued",
-        "another photograph's render waits on"
+        "another photo's render waits on"
     );
     assert!(setup.has_row(kept, &kept.entry, GRID, "rendered"));
     assert!(kept_grid.exists());
@@ -276,7 +276,7 @@ fn a_send_back_then_forgetting_leaves_no_preview_of_the_photograph() {
     setup.owner.forget_photographs(vec![sent.asset.clone()]);
 
     assert!(setup.rows(sent).is_empty());
-    wait_until("the sent-back photograph's files are removed", || {
+    wait_until("the sent-back photo's files are removed", || {
         files.iter().all(|file| !file.exists())
     });
     assert!(setup.has_row(kept, &kept.entry, GRID, "rendered"));

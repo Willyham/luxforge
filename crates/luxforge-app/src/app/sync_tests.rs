@@ -157,7 +157,7 @@ fn a_frame_of_the_photograph_on_screen_does_not_end_an_open_still_in_flight() {
     editor.settle_reused_pixels();
     assert!(
         editor.activity.pending,
-        "the open ended on another photograph's frame"
+        "the open ended on another photo's frame"
     );
     assert_eq!(editor.activity.phase, "loading");
     // The import's refusal is then the open's outcome.

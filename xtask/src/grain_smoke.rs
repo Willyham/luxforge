@@ -297,7 +297,7 @@ fn greys(frame: &Frame) -> Result<Vec<Reading>> {
             )?;
             ensure(
                 (left as f64) < cx && cx < right as f64,
-                "Grey patch off the photograph",
+                "Grey patch off the photo",
             )?;
             let (cx, cy) = (cx as u32, cy as u32);
             read(
@@ -620,7 +620,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
         json!({
             "thresholds": {"shown": SHOWN, "mean_kept": MEAN_KEPT, "no_cast": NO_CAST, "untouched": UNTOUCHED, "even": EVEN, "coarser": COARSER, "same_grain": SAME_GRAIN, "rougher": ROUGHER},
             "sample_geometry": {"grey_at": GREY_AT, "grey_half": GREY_HALF, "patch_inset": PATCH_INSET},
-            "scope": "8-bit captures of the photograph the editor records drawing, read in capture pixels at 100% against the same view before any grain; grain's statistics, not its reference values, which the GPU qualification and unit tests hold",
+            "scope": "8-bit captures of the photo the editor records drawing, read in capture pixels at 100% against the same view before any grain; grain's statistics, not its reference values, which the GPU qualification and unit tests hold",
         }),
     )
 }

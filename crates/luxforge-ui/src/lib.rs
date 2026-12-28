@@ -297,7 +297,7 @@ pub const GALLERY_PAGES: &[(&str, &[&str])] = &[
             "100% inset · a camera preview and a Luxforge development",
             "Moment frames · the middle of a 1,000-frame burst",
             "Region box · the 100% region under the pointer",
-            "Filmstrip · a catalog folder's first photograph",
+            "Filmstrip · a catalog folder's first photo",
             "Key hints · the loupe's keys",
             "Filmstrip · deep in a large folder, two previews still loading",
         ],

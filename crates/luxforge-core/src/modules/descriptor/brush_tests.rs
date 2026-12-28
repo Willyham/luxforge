@@ -224,7 +224,7 @@ fn malformed_brush_bindings_are_refused_by_name() {
         ),
         (
             with_action(ADD, |action| action.preset = true),
-            "brush-mask action add-repair paints one photograph's path and must declare preset: false",
+            "brush-mask action add-repair paints one photo's path and must declare preset: false",
         ),
         (
             with_action(ADD, |action| action.parameters.push(correction())),

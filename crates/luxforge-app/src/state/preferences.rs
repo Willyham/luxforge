@@ -370,11 +370,11 @@ pub(crate) const MASK_OVERLAY_COLOUR_DESCRIPTION: &str =
     "The colour the mask overlay's tint is drawn in. The Masks panel's colour control sets it too.";
 
 /// What the canvas background row says under its title.
-pub(crate) const CANVAS_BACKGROUND_DESCRIPTION: &str = "The colour around the photograph. Grey is \
+pub(crate) const CANVAS_BACKGROUND_DESCRIPTION: &str = "The colour around the photo. Grey is \
      an 18% grey, for judging tone the way a print is judged.";
 
 /// What the interface size row says under its title.
-pub(crate) const INTERFACE_SIZE_DESCRIPTION: &str = "Scales the whole interface. The photograph \
+pub(crate) const INTERFACE_SIZE_DESCRIPTION: &str = "Scales the whole interface. The photo \
      at 100% stays one pixel per display pixel.";
 
 /// The interface size row's labels, one per size in the core's `INTERFACE_SIZES`, in its order.
@@ -532,7 +532,7 @@ impl GeneralPreference {
             Self::CanvasBackground => "Canvas background",
             Self::InterfaceSize => "Interface size",
             Self::Catalog => "Catalog",
-            Self::OriginalsFolder => "Copy photographs from cameras and cards to",
+            Self::OriginalsFolder => "Copy photos from cameras and cards to",
         }
     }
 

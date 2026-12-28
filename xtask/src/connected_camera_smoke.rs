@@ -502,7 +502,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let id = expected["device_id"].as_str().ok_or("no device id")?;
     ensure(
         count == FILES as u64,
-        format!("The core lists {count} of the camera's {FILES} photographs"),
+        format!("The core lists {count} of the camera's {FILES} photos"),
     )?;
 
     // Select over the empty catalog asks for devices and finds none.
@@ -536,7 +536,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         notice["title"] == format!("{CAMERA} connected")
             && notice["body"]
                 == format!(
-                    "{count} photographs. Nothing is copied or changed. {CAMERA} {SLOW_LINK}"
+                    "{count} photos. Nothing is copied or changed. {CAMERA} {SLOW_LINK}"
                 )
             && notice["browse"] == true,
         format!("connected: the notice is {notice}"),
@@ -604,7 +604,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 notes.len() == 1
                     && notes[0].as_str().is_some_and(|note| {
                         note.starts_with(&format!(
-                            "{PICKS} photographs will be copied from {CAMERA} to "
+                            "{PICKS} photos will be copied from {CAMERA} to "
                         ))
                     })
             })
@@ -645,7 +645,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 && photograph.is_some_and(|photo| photo["locator"] == json!(copy)),
             format!(
                 "developed: {pick} was not copied byte for byte into the originals folder, which \
-                 holds {}; the catalog holds {photograph:?}",
+                 holds {}; the catalog holds {photo:?}",
                 after["originals"]
             ),
         )?;
@@ -711,10 +711,10 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let row = row_of(growing, GROWING).ok_or("growing: no camera row")?;
     let notice = &select(growing)["card_notice"];
     ensure(
-        row["secondary"] == format!("{SO_FAR} photographs so far\u{2026}")
+        row["secondary"] == format!("{SO_FAR} photos so far\u{2026}")
             && notice["body"]
                 == format!(
-                    "{SO_FAR} photographs so far\u{2026} Nothing is copied or changed. {GROWING} {SLOW_LINK}"
+                    "{SO_FAR} photos so far\u{2026} Nothing is copied or changed. {GROWING} {SLOW_LINK}"
                 )
             && notice["browse"] == true,
         format!("growing: the row is {row}, the notice {notice}"),
@@ -734,7 +734,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         viewed,
-        "growing-browsed: the photographs of a camera whose card is still being read",
+        "growing-browsed: the photos of a camera whose card is still being read",
         json!({"row": row, "title": select(viewed)["title"]}),
     );
     // Copied while it is still being read, the copy waits and the status bar says why it will be slow.

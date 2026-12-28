@@ -304,7 +304,7 @@ fn hdr_merge_words_are_made_once_and_name_the_input_or_stage() {
     assert_eq!(stack_words(MergeKind::Hdr, 40), ("HDR", "HDR"));
     assert_eq!(
         words(MergeKind::Hdr).hint,
-        "Merge the frames into one HDR photograph in the catalog"
+        "Merge the frames into one HDR photo in the catalog"
     );
     assert_eq!(words(MergeKind::Panorama).action, "Merge panorama");
     let mut pending = PendingMerge::new("job".into(), request());
@@ -455,7 +455,7 @@ fn merge_preview_menu_offers_each_kind_and_option_drops_the_ellipsis() {
     assert_eq!(labels, ["Merge HDR\u{2026}"]);
     assert_eq!(
         hdr.entries[0].hint,
-        Some("Merge the frames into one HDR photograph in the catalog")
+        Some("Merge the frames into one HDR photo in the catalog")
     );
     assert_eq!(
         hdr.entries[0].action,

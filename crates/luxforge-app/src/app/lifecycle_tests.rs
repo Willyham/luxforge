@@ -284,7 +284,7 @@ fn the_windows_naming_follows_the_launchs() {
     assert_eq!(
         confirmed.status(),
         TileStatus::Gpu,
-        "the GPU's before any photograph"
+        "the GPU's before any photo"
     );
     assert_eq!(named(&confirmed), Some(AdapterNaming::Launch));
     assert_eq!(

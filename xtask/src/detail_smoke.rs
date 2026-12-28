@@ -491,7 +491,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     for (name, reference) in [("undo", "sharpen-restored"), ("redo", "moderate")] {
         checks.compare(
             launch.at(name)?,
-            "native history restores the expected Detail photograph",
+            "native history restores the expected Detail photo",
             difference(launch.at(name)?, launch.at(reference)?)?,
             0.0,
             Tolerance::Within(0.0),
@@ -550,7 +550,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     let picked = launch.at("neutral-through-detail")?;
     checks.compare(
         picked,
-        "neutral picker through active Detail restores the uncast photograph",
+        "neutral picker through active Detail restores the uncast photo",
         difference(launch.at("preset-applied")?, picked)?,
         0.0,
         Tolerance::Within(0.0),
@@ -631,7 +631,7 @@ pub fn verify_fit(_: &mut Run, launches: &[Checked]) -> Result {
     moving.displays_draft()?;
     checks.compare(
         moving,
-        "the downstream exposure draft changes the Detail photograph",
+        "the downstream exposure draft changes the Detail photo",
         difference(launch.at("moderate")?, moving)?,
         0.0,
         Tolerance::Beyond(0.001),
@@ -767,7 +767,7 @@ pub fn verify_raw(_: &mut Run, launches: &[Checked]) -> Result {
         ensure(
             moderate_state["stack"]["displayed"]["entry"] != moderate_state["stack"]["entry"]
                 && status.contains("Rendering selected history state"),
-            "a retained RAW photograph was not marked updating",
+            "a retained RAW photo was not marked updating",
         )?;
         checks.note(
             moderate,
@@ -804,7 +804,7 @@ pub fn verify_raw(_: &mut Run, launches: &[Checked]) -> Result {
     let fit = launch.at("fit")?;
     checks.compare(
         fit,
-        "active Detail changes the supplied RAW photograph",
+        "active Detail changes the supplied RAW photo",
         difference(opened, fit)?,
         0.0,
         Tolerance::Beyond(0.001),
@@ -812,10 +812,10 @@ pub fn verify_raw(_: &mut Run, launches: &[Checked]) -> Result {
     let white_balance = launch.at("white-balance")?;
     let custom = white_balance
         .payload("luxforge.raw")
-        .ok_or("the supplied photograph has no RAW development layer")?;
+        .ok_or("the supplied photo has no RAW development layer")?;
     let original = opened
         .payload("luxforge.raw")
-        .ok_or("the opened photograph has no RAW development layer")?;
+        .ok_or("the opened photo has no RAW development layer")?;
     ensure(
         custom["wb_mode"] == "custom"
             && custom["temperature_kelvin"] == 6500.0
@@ -824,7 +824,7 @@ pub fn verify_raw(_: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.compare(
         white_balance,
-        "6500 K changes the exact RAW photograph through Detail",
+        "6500 K changes the exact RAW photo through Detail",
         difference(fit, white_balance)?,
         0.0,
         Tolerance::Beyond(0.001),
@@ -836,7 +836,7 @@ pub fn verify_raw(_: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.compare(
         as_shot,
-        "As shot restores the preceding exact Fit photograph",
+        "As shot restores the preceding exact Fit photo",
         difference(fit, as_shot)?,
         0.0,
         Tolerance::Within(0.0),

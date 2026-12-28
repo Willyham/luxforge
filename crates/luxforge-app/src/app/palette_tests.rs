@@ -248,7 +248,7 @@ fn an_entry_shows_its_declared_chord_beside_its_label() {
         ),
         ("Paste settings", "\u{2318}V", HostCommand::PasteSettings),
         (
-            "Paste settings from previous photograph",
+            "Paste settings from previous photo",
             "\u{2325}\u{2318}V",
             HostCommand::PastePrevious,
         ),

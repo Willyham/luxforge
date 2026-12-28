@@ -337,7 +337,7 @@ fn usage_the_image_id_is_keyed_by_the_session_and_absent_while_off() {
     assert_eq!(
         collector.image_id(&fingerprint),
         Some(id),
-        "the same photograph keeps its ID within one key"
+        "the same photo keeps its ID within one key"
     );
     assert_ne!(collector.image_id(&"b".repeat(64)), Some(id));
     assert_eq!(collector.image_id("not a fingerprint"), None);

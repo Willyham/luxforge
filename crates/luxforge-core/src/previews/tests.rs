@@ -1039,7 +1039,7 @@ fn preview_cache_forgetting_photographs_deletes_every_row_and_file() {
 
     // A cancelled write: refused while it holds the write lock, its file removed.
     let stopped = JobControl::new();
-    stopped.cancel("the photograph left the catalog");
+    stopped.cancel("the photo left the catalog");
     let refused = write(
         &mut store,
         &gone,

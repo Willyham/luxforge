@@ -1438,7 +1438,7 @@ fn behind_detail_a_region_plan_reads_the_light_at_rest_or_its_stand_in() {
     assert_eq!(
         plan.spatial.len(),
         2,
-        "Detail's operation, then Presence's, from the photograph"
+        "Detail's operation, then Presence's, from the photo"
     );
     let request = preview.boundary.clone().expect("a boundary");
     let window = request.window.expect("the region's window");

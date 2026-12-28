@@ -208,7 +208,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         .sources()
         .first()
         .cloned()
-        .ok_or("The run opened no photograph")?;
+        .ok_or("The run opened no photo")?;
     let mut checks = Checks::new();
     let mut rows = Vec::new();
     for (index, pick) in picks(&source).iter().enumerate() {
@@ -258,7 +258,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             "source_sha256": hash(&source)?,
             "picks": rows,
             "unavailable": unavailable,
-            "scope": "Range picks sent through the API on one photograph, each into a new mask with nothing bound, read at the mask's input site; the coverage frames are the composed mask drawn on black at Fit, for a person to read. No selection's quality is judged.",
+            "scope": "Range picks sent through the API on one photo, each into a new mask with nothing bound, read at the mask's input site; the coverage frames are the composed mask drawn on black at Fit, for a person to read. No selection's quality is judged.",
         }),
     )
 }

@@ -102,7 +102,7 @@ pub(crate) fn make(
     if source.kind == SourceTag::Derived {
         ended.deferred = true;
         return Err(Error::not_ready(format!(
-            "{} is a derived photograph with no camera preview; its render is its first preview",
+            "{} is a derived photo with no camera preview; its render is its first preview",
             source.asset_id
         )));
     }

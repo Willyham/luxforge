@@ -206,7 +206,7 @@ host_params! {
     /// `collection.create-smart`.
     pub(crate) struct CollectionCreateSmart {
         name: String = string(MAX_LIBRARY_NAME),
-        query: ViewQuery = json("a browse query over photographs, never naming a smart collection"),
+        query: ViewQuery = json("a browse query over photos, never naming a smart collection"),
         mutation: MutationRequest,
         parent_id: Option<CollectionId> = collection().notes("a group; default the top level"),
     }
@@ -216,7 +216,7 @@ host_params! {
     /// `collection.update-smart`.
     pub(crate) struct CollectionUpdateSmart {
         collection_id: CollectionId = collection(),
-        query: ViewQuery = json("a browse query over photographs, never naming a smart collection"),
+        query: ViewQuery = json("a browse query over photos, never naming a smart collection"),
         mutation: MutationRequest,
     }
 }
@@ -296,7 +296,7 @@ host_params! {
     /// `source.find`.
     pub(crate) struct SourceFind {
         search_root: PathBuf = path().notes("the one folder searched, with its subfolders"),
-        targets: Option<Targets> = json("the photographs to look for; exactly one of targets and source_folder"),
+        targets: Option<Targets> = json("the photos to look for; exactly one of targets and source_folder"),
         source_folder: Option<PathBuf> = path().notes("every missing photograph developed from this folder on disk"),
     }
 }
@@ -736,25 +736,25 @@ mod contract_table {
             "folder.merge",
             "LibraryAnswer",
             &[Validation, Conflict, ResourceLimit, CatalogError],
-            "moves a folder's photographs and subfolders into another and deletes it, as one library change",
+            "moves a folder's photos and subfolders into another and deletes it, as one library change",
         ),
         method::<FolderDelete>(
             "folder.delete",
             "LibraryAnswer",
             &[Validation, Conflict, CatalogError],
-            "deletes an empty catalog folder; conflict when it holds photographs or folders",
+            "deletes an empty catalog folder; conflict when it holds photos or folders",
         ),
         method::<AssetMove>(
             "asset.move",
             "LibraryAnswer",
             &[Validation, ResourceLimit, CatalogError],
-            "moves photographs into a catalog folder as one library change",
+            "moves photos into a catalog folder as one library change",
         ),
         method::<AssetTargets>(
             "asset.send-back",
             "LibraryAnswer",
             &[Validation, Conflict, ResourceLimit, CatalogError],
-            "deletes unedited photographs' catalog records and picks their files again; conflict for a photograph with history beyond its Original",
+            "deletes unedited photos' catalog records and picks their files again; conflict for a photo with history beyond its Original",
         ),
         method::<NoParams>(
             "collection.list",
@@ -772,7 +772,7 @@ mod contract_table {
             "collection.create-smart",
             "CollectionAnswer",
             &[Validation, Conflict, CatalogError],
-            "saves a query over photographs as a smart collection; a query naming a smart collection is refused",
+            "saves a query over photos as a smart collection; a query naming a smart collection is refused",
         ),
         method::<CollectionUpdateSmart>(
             "collection.update-smart",
@@ -802,13 +802,13 @@ mod contract_table {
             "collection.add",
             "LibraryAnswer",
             &[Validation, ResourceLimit, CatalogError],
-            "adds photographs to a collection as one library change",
+            "adds photos to a collection as one library change",
         ),
         method::<CollectionMembers>(
             "collection.remove",
             "LibraryAnswer",
             &[Validation, ResourceLimit, CatalogError],
-            "removes photographs from a collection as one library change",
+            "removes photos from a collection as one library change",
         ),
         method::<LibraryJournalParams>(
             "library.journal",
@@ -838,66 +838,66 @@ mod contract_table {
             "asset.remove",
             "LibraryAnswer",
             &[Validation, ResourceLimit, CatalogError],
-            "moves photographs to Removed with their edits, history and collections kept; their files are untouched",
+            "moves photos to Removed with their edits, history and collections kept; their files are untouched",
         ),
         method::<AssetTargets>(
             "asset.restore",
             "LibraryAnswer",
             &[Validation, ResourceLimit, CatalogError],
-            "puts removed photographs back",
+            "puts removed photos back",
         ),
         method::<LibraryRequest>(
             "catalog.empty-removed",
             "EmptyRemovedAnswer",
             &[Forbidden, CatalogError],
-            "permanently deletes the removed photographs' catalog records, the only destructive catalog operation; forbidden to an edit-authority client",
+            "permanently deletes the removed photos' catalog records, the only destructive catalog operation; forbidden to an edit-authority client",
         )
         .authority(),
         method::<SourceCheck>(
             "source.check",
             "AvailabilityReport",
             &[Validation, ResourceLimit, Cancelled],
-            "checks and records where photographs' originals are: available, offline, missing or changed",
+            "checks and records where photos' originals are: available, offline, missing or changed",
         )
         .starts(&jobs::SOURCE_CHECK),
         method::<SourceMissing>(
             "source.missing",
             "MissingOriginals",
             &[Validation, CatalogError],
-            "photographs whose original is not where it was, grouped by the folder on disk each was developed from, with reasons and the catalog folders they are in",
+            "photos whose original is not where it was, grouped by the folder on disk each was developed from, with reasons and the catalog folders they are in",
         ),
         method::<SourceFind>(
             "source.find",
             "FindReport",
             &[Validation, FileAccess, SourceUnavailable, ResourceLimit, Cancelled],
-            "looks for each photograph's file under search_root by name and size, then fingerprint, and reports a result per photograph; changes nothing",
+            "looks for each photo's file under search_root by name and size, then fingerprint, and reports a result per photo; changes nothing",
         )
         .starts(&jobs::SOURCE_FIND),
         method::<SourceLocate>(
             "source.locate",
             "LibraryAnswer",
             &[Validation, FileAccess, SourceUnavailable, Conflict, ResourceLimit, Cancelled, CatalogError],
-            "verifies one chosen file against a photograph's fingerprint and relinks it as one library change; a mismatch or a file another photograph names changes nothing",
+            "verifies one chosen file against a photo's fingerprint and relinks it as one library change; a mismatch or a file another photo names changes nothing",
         )
         .starts(&jobs::SOURCE_LOCATE),
         method::<SourceRelink>(
             "source.relink",
             "LibraryAnswer",
             &[Validation, SourceUnavailable, Conflict, ResourceLimit, CatalogError],
-            "commits verified pairs in one transaction as one library change, updating each photograph's source folder; a file changed since it was verified is refused",
+            "commits verified pairs in one transaction as one library change, updating each photo's source folder; a file changed since it was verified is refused",
         ),
         method::<BatchApplySettings>(
             "batch.apply-settings",
             "BatchReport",
             &[Validation, Incompatible, ResourceLimit, Cancelled],
-            "applies a settings set, inline or a library preset's, to each photograph as its own history entry, reporting every skipped photograph and setting",
+            "applies a settings set, inline or a library preset's, to each photo as its own history entry, reporting every skipped photo and setting",
         )
         .starts(&jobs::BATCH_SETTINGS),
         method::<BatchExport>(
             "batch.export",
             "BatchReport",
             &[Validation, FileAccess, ResourceLimit, Cancelled],
-            "exports each photograph's current entry as the single export does, into one folder, reporting every one skipped with its reason",
+            "exports each photo's current entry as the single export does, into one folder, reporting every one skipped with its reason",
         )
         .starts(&jobs::BATCH_EXPORT),
         method::<PreviewRead>(

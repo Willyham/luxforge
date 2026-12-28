@@ -216,7 +216,7 @@ pub(crate) fn filter_bar<'a>(
     let search = search_field(
         &SearchFieldModel {
             id: Some(SEARCH_FIELD.into()),
-            placeholder: "Search photographs".into(),
+            placeholder: "Search photos".into(),
             value: model.search.clone(),
             key_hint: Some("\u{2318}F".into()),
             compact: false,
@@ -472,7 +472,7 @@ pub(crate) fn info<'a>(
             enabled.then(|| act(CatalogAction::SendBack)),
         );
         let reason = send_back.refused.clone().unwrap_or_else(|| {
-            "Delete the catalog record and pick the file again: only a photograph with nothing \
+            "Delete the catalog record and pick the file again: only a photo with nothing \
              but its Original"
                 .to_owned()
         });

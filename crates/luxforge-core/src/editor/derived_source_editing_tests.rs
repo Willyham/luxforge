@@ -75,7 +75,7 @@ fn cached_planes(service: &EditorService, asset: &AssetId) -> LinearImage {
         .unwrap()
     {
         crate::source::PreparedSource::Derived(derived) => derived.linear,
-        _ => panic!("a derived photograph prepares a derived source"),
+        _ => panic!("a derived photo prepares a derived source"),
     }
 }
 
@@ -414,7 +414,7 @@ fn a_derived_source_renders_every_stack_as_its_planes_in_memory_do() {
         );
         assert!(
             frame.rgba == expected.rgba,
-            "{action}: the derived photograph's frame is its planes' frame"
+            "{action}: the derived photo's frame is its planes' frame"
         );
         assert_eq!(frame.source_fingerprint, state.asset.fingerprint);
     }
@@ -471,7 +471,7 @@ fn paged_source_photograph_prepares_its_overview_and_refuses_whole_frame_paths()
         .verified_prepared(&state.asset, &state.current_entry.snapshot.recipe)
         .unwrap()
     else {
-        panic!("a paged photograph prepares a paged source");
+        panic!("a paged photo prepares a paged source");
     };
     assert_eq!(paged.source.id(), &source_id);
     let window = paged

@@ -242,7 +242,7 @@ fn floating_bar(model: &BarModel) -> Element<'_, Message> {
 pub(crate) fn info(model: &MissingModel) -> Element<'_, Message> {
     let content: Element<'_, Message> = match &model.info {
         MissingInfo::Nothing => {
-            caption("Select a photograph to see where its original was and what was found")
+            caption("Select a photo to see where its original was and what was found")
         }
         MissingInfo::One(info) => photo(info),
     };

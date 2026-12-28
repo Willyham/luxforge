@@ -50,7 +50,7 @@ impl Host {
         let file = std::io::BufWriter::new(std::fs::File::create(&original).unwrap());
         image::codecs::jpeg::JpegEncoder::new_with_quality(file, 95)
             .encode_image(photograph)
-            .expect("the photograph is written");
+            .expect("the photo is written");
         let (owner, join) = OwnerHandle::start_with_host(
             &dir.join("catalog.sqlite"),
             Arc::new(ModuleRegistry::builtin()),

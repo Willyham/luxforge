@@ -165,7 +165,7 @@ pub(crate) fn decide(
                 Match::Named { asset, same_bytes } if same_bytes => Becomes::Linked(asset),
                 Match::Named { asset, .. } => {
                     let error = Error::conflict(format!(
-                        "{} is already the original of photograph {asset}, which was developed \
+                        "{} is already the original of photo {asset}, which was developed \
                          from other bytes",
                         file.path.display()
                     ))
@@ -370,7 +370,7 @@ pub(crate) fn write(
         let file = &decided.developed.file;
         match &decided.becomes {
             Becomes::Created(photograph) => {
-                let folder_id = folder_id.as_ref().expect("a new photograph is filed");
+                let folder_id = folder_id.as_ref().expect("a new photo is filed");
                 upsert_volume(tx, &file.volume)?;
                 let canonical = file.path.to_string_lossy();
                 let file_name = file

@@ -99,7 +99,7 @@ impl Editor {
             return Task::none();
         }
         if !self.mask_mode_active() {
-            self.status.text = "Picking from the photograph is part of Mask mode".into();
+            self.status.text = "Picking from the photo is part of Mask mode".into();
             return Task::none();
         }
         // Arming is view state, like entering a mode: an open draft is finished first, and a brush
@@ -113,7 +113,7 @@ impl Editor {
             let kind = self
                 .selected_component_kind()
                 .unwrap_or_else(|| "unknown".to_owned());
-            self.status.text = format!("A {kind} component is not picked from the photograph");
+            self.status.text = format!("A {kind} component is not picked from the photo");
         }
         Task::none()
     }

@@ -594,7 +594,7 @@ fn another_clients_theme_change_reaches_a_window_with_no_photograph() {
     let _ = editor.update(Message::Sync(SyncMessage::Changed));
     assert!(
         editor.sync.poll.in_flight(),
-        "the sync polls with no photograph"
+        "the sync polls with no photo"
     );
     owner_calls::take();
     let polled = tasks::sync_now(

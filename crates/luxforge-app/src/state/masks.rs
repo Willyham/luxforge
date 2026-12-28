@@ -1355,12 +1355,12 @@ fn typed(inputs: &Inputs<'_>, target: &TypingTarget) -> Option<String> {
 
 fn caption(inputs: &Inputs<'_>, listed: bool, empty: bool) -> Option<String> {
     if inputs.document.state.is_none() {
-        return Some("No photograph is open".into());
+        return Some("No photo is open".into());
     }
     if !listed {
         return Some("Reading masks…".into());
     }
-    empty.then(|| "No masks yet · New mask draws one on the photograph".to_owned())
+    empty.then(|| "No masks yet · New mask draws one on the photo".to_owned())
 }
 
 /// The first component kind this mask holds that this build cannot evaluate, named. A retained kind

@@ -639,7 +639,7 @@ fn another_clients_commit_rerenders_a_cached_grid_tier() {
     setup.edit(agent, other, 1, 0.2);
     assert!(
         setup.owner.renders_dispatched().is_empty(),
-        "nothing follows commits before a photograph's preview is read"
+        "nothing follows commits before a photo's preview is read"
     );
 
     let grid = setup.ready(photo, GRID);
@@ -1449,7 +1449,7 @@ fn a_rendered_backlog_never_delays_an_open_develop_preview() {
                 })
                 .analyse(),
         )
-        .expect("the open photograph's preview job");
+        .expect("the open photo's preview job");
     let mut queue = PreviewQueue::default();
     queue.request(job);
     let exact = wait_for("Develop's exact frame", || queue.poll());
@@ -1761,7 +1761,7 @@ fn a_derived_source_photograph_renders_its_previews_with_no_camera_preview() {
             });
         },
     );
-    let photo = derived.into_inner().unwrap().expect("a derived photograph");
+    let photo = derived.into_inner().unwrap().expect("a derived photo");
     for (tier, size) in [(GRID, (512, 341)), (LARGE, (width, height))] {
         let preview = setup.ready(&photo, tier);
         assert_eq!(preview["origin"], "rendered", "{preview}");

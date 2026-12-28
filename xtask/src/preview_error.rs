@@ -25,7 +25,7 @@ pub mod corpus;
 
 /// The one place the measure's own description lives, so a report says what it measured.
 const MEASURE: &str = "CIEDE2000, f64, 8-bit sRGB through linear light, XYZ and CIELAB under D65, \
-                       over the photograph rectangle only";
+                       over the photo rectangle only";
 
 pub fn run(mut a: Args) -> Result {
     let class = a
@@ -138,9 +138,9 @@ pub fn report(
         "statistics": statistics(&stats, [left, top]),
         "definitions": {
             "block": format!(
-                "{0} x {0} pixels, tiled from the photograph's top-left in steps of {0}; the last \
-                 block in each direction is moved inward to end at the photograph's edge, so no \
-                 block is partial; a photograph under {0} across is one block",
+                "{0} x {0} pixels, tiled from the photo's top-left in steps of {0}; the last \
+                 block in each direction is moved inward to end at the photo's edge, so no \
+                 block is partial; a photo under {0} across is one block",
                 measure::BLOCK
             ),
             "p99": "nearest rank: the value at 1-based rank ceil(0.99 n) of the ascending per-pixel \
@@ -273,7 +273,7 @@ fn evidence_report(
     ensure(
         reference_frame.visible_photo()? == rect,
         format!(
-            "The frames record different photograph rectangles: {rect:?} and {:?}",
+            "The frames record different photo rectangles: {rect:?} and {:?}",
             reference_frame.visible_photo()?
         ),
     )?;
@@ -587,7 +587,7 @@ mod tests {
                 .unwrap_err()
                 .to_string()
         };
-        assert!(error(1, 3).contains("different photograph rectangles"));
+        assert!(error(1, 3).contains("different photo rectangles"));
         assert!(error(1, 9).contains("holds no frame-9.png"));
         // A capture the run did not record, or one that no longer matches its state file.
         write_json(&dir.join("state-2.json"), &json!({"file": "frame-2.png"})).unwrap();

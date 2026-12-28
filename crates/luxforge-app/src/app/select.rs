@@ -1039,7 +1039,7 @@ impl Editor {
                 self.select.state.home.as_deref(),
             )
         {
-            self.status.text = "Choose a specific subfolder to browse photographs".into();
+            self.status.text = "Choose a specific subfolder to browse photos".into();
             if self.select.state.open.contains(path) {
                 return Task::none();
             }
@@ -1971,7 +1971,7 @@ impl Editor {
             return Task::none();
         }
         if selection.count == 0 {
-            self.status.text = "Select a photograph to pick".into();
+            self.status.text = "Select a photo to pick".into();
             return Task::none();
         }
         let picked = model::pick_value(&selection, &self.select.state.rows);

@@ -152,7 +152,7 @@ fn paged_source_render_exports_and_samples_level_0_through_windows_bit_for_bit()
         .unwrap_or_else(|error| panic!("{test}: the preview job: {error}"));
     let paged = job.evaluation.source().clone();
     let PreviewSource::Paged(preview) = &paged else {
-        panic!("{test}: a paged photograph previews a paged source");
+        panic!("{test}: a paged photo previews a paged source");
     };
     assert_eq!(preview.dimensions(), (WIDTH, HEIGHT));
     assert!(preview.level().is_some(), "the resident level is read");
@@ -377,7 +377,7 @@ fn paged_source_render_surface_windows_follow_the_view_and_drop_stale_reads() {
     let job = tasks::ready_preview_job(&owner, PreviewRequest::new(client, asset))
         .unwrap_or_else(|error| panic!("{test}: the preview job: {error}"));
     let PreviewSource::Paged(paged) = job.evaluation.source() else {
-        panic!("{test}: a paged photograph previews a paged source");
+        panic!("{test}: a paged photo previews a paged source");
     };
     let identity = paged.identity();
     let view = Region {

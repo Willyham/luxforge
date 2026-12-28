@@ -157,10 +157,10 @@ pub fn filmstrip<'a, M: Clone + 'a>(
     let mut header = row![
         step_button(
             Icon::ChevronLeft,
-            "Previous photograph (\u{2190})",
+            "Previous photo (\u{2190})",
             on_previous
         ),
-        step_button(Icon::ChevronRight, "Next photograph (\u{2192})", on_next),
+        step_button(Icon::ChevronRight, "Next photo (\u{2192})", on_next),
         text(model.title.clone())
             .size(theme::SIZE_CAPTION)
             .wrapping(Wrapping::None)

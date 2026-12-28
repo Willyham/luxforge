@@ -102,7 +102,7 @@ fn paged_source_render_views_are_planned_over_the_overview_or_a_level_0_window()
         .preview_job(&asset, None, None, None, Some(bounds))
         .unwrap();
     let PreviewSource::Paged(paged) = job.evaluation.source() else {
-        panic!("a paged photograph previews a paged source");
+        panic!("a paged photo previews a paged source");
     };
     assert_eq!(paged.dimensions(), (WIDTH, HEIGHT));
     let level = paged.level().expect("the resident level is read");

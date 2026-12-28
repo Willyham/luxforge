@@ -331,7 +331,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
             "darker_margin": DARKER,
             "same_tolerance": SAME,
             "sample_geometry": {"corner_inset": CORNER_INSET, "centre_offset": CENTRE_OFFSET, "edge_x": EDGE_X, "edge_y_inset": EDGE_Y_INSET},
-            "scope": "Darkest Rec. 709 luminance of small patches of the photograph the editor records drawing, read back from the renderer; a mask-shape and recentring demonstration, not a colorimetric claim",
+            "scope": "Darkest Rec. 709 luminance of small patches of the photo the editor records drawing, read back from the renderer; a mask-shape and recentring demonstration, not a colorimetric claim",
         }),
     )
 }

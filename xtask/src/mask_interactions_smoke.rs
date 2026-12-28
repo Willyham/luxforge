@@ -195,7 +195,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             state["surface"]["version"] == opened["surface"]["version"]
                 && state["surface"]["gpu"]["upload_bytes"]
                     == opened["surface"]["gpu"]["upload_bytes"],
-            "Unbound coverage, selection or presentation uploaded unchanged photograph pixels",
+            "Unbound coverage, selection or presentation uploaded unchanged photo pixels",
         )?;
         if &frame["file"] == unchanged_end {
             break;

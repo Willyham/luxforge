@@ -115,12 +115,12 @@ mod tests {
     #[test]
     fn catalog_steps_round_trip() {
         let script = json!([
-            {"catalog": {"source": "Real photographs"}},
+            {"catalog": {"source": "Real photos"}},
             {"catalog": {"search": "Luzern"}},
             {"catalog": "metadata"},
             {"catalog": {"facet": {"column": "camera", "value": "iPhone 15 Pro"}}},
             {"catalog": {"edited": "Not edited"}},
-            {"catalog": {"rename": {"folder": "Real photographs", "name": "Swiss trip"}}},
+            {"catalog": {"rename": {"folder": "Real photos", "name": "Swiss trip"}}},
             {"catalog": {"nest": {"folder": "Swiss trip", "into": "Travel"}}},
             {"catalog": {"merge": {"folder": "A", "into": "B"}}},
             {"catalog": {"new_folder": "Lakes"}},
