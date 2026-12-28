@@ -1844,10 +1844,8 @@ mod tests {
                      than drawn; patch it with mask.set-linear"}),
                 json!({"code": "validation", "detail":
                     "component Brush 1 holds no stroke 00000000000000000000000000000000"}),
-                json!({"code": "validation", "detail": format!(
-                    "stroke {} is the only stroke of Brush 2; delete the component instead",
-                    only[0]
-                )}),
+                json!({"code": "validation", "detail":
+                    "this is the only stroke of Brush 2; delete the component instead"}),
             ]
         );
 

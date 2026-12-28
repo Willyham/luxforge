@@ -731,11 +731,11 @@ impl Masking {
         self.message(MaskMessage::Add(kind.to_owned()));
         self.open_gesture();
         self.sweep((0.25, 0.3), (0.7, 0.65));
-        // The Add row is left where every other gesture leaves it, so a later New mask is not
-        // refused by a mode this helper chose.
-        self.message(MaskMessage::SetAddMode(crate::state::masks::mode_index(
+        assert_eq!(
+            self.editor.mask_panel.mode,
             ComponentMode::Add,
-        )));
+            "the mode was the added component's, and the next starts from add"
+        );
     }
 
     /// The request one row edit would send, built through the panel's own builder — which is the
@@ -1390,8 +1390,10 @@ fn the_panel_shows_the_familys_refusals_instead_of_offering_them() {
         .delete_reason
         .as_ref()
         .expect("the only component names why it cannot be deleted");
-    assert!(reason.contains("one component"), "{reason}");
-    assert!(reason.contains("delete the mask"), "{reason}");
+    assert_eq!(
+        reason,
+        "This is the only component of Mask 1; delete the mask instead"
+    );
     // And the host agrees in the same words, because the panel's reason is the host's own rule.
     let revision = masking.editor.document.state.as_ref().unwrap().revision;
     let refused = call(
@@ -1402,7 +1404,7 @@ fn the_panel_shows_the_familys_refusals_instead_of_offering_them() {
     )
     .expect_err("the host refuses it too");
     assert!(
-        refused.contains(reason.as_str()),
+        refused.to_lowercase().contains(&reason.to_lowercase()),
         "{refused} against {reason}"
     );
 
@@ -2799,42 +2801,27 @@ fn a_radial_drags_as_one_draft_commits_once_and_matches_its_number_fields() {
     }
 }
 
-/// The panel refuses rather than silently coercing, and says why each time: a first component that
-/// is not an add, and a list that has reached its declared limit.
+/// New mask always starts an add, whatever mode the Add row holds, and a list that has reached its
+/// declared limit is refused with the reason.
 #[test]
 #[slow]
-fn the_panel_refuses_a_first_component_that_is_not_add_and_a_list_at_its_limit() {
+fn new_mask_starts_an_add_and_a_list_at_its_limit_is_refused() {
     let mut masking = Masking::opened();
     masking.enter_mask_mode();
     masking.draw_mask();
 
-    // With the next component set to subtract, New mask would have to create an add: it is refused
-    // with its reason rather than quietly creating one.
+    // The Add row's mode is the next component's alone: New mask stays offered while it says
+    // subtract, and starts an add.
     masking.message(MaskMessage::SetAddMode(crate::state::masks::mode_index(
         ComponentMode::Subtract,
     )));
-    let reason = masking
-        .editor
-        .workspace
-        .masks
-        .create_reason
-        .clone()
-        .expect("New mask names why it cannot run");
-    assert!(
-        reason.contains("always add") && reason.contains("subtract"),
-        "{reason}"
-    );
-    masking.message(MaskMessage::New(LINEAR.to_owned()));
-    assert!(
-        masking.editor.mask_shape().is_none(),
-        "a gesture opened anyway"
-    );
-    assert_eq!(masking.editor.status.text, reason);
-    // Setting it back to add clears the refusal, so nothing is permanently blocked.
-    masking.message(MaskMessage::SetAddMode(crate::state::masks::mode_index(
-        ComponentMode::Add,
-    )));
     assert_eq!(masking.editor.workspace.masks.create_reason, None);
+    masking.message(MaskMessage::New(LINEAR.to_owned()));
+    assert_eq!(
+        masking.editor.mask_shape().expect("a gesture opened").op,
+        MaskDraftOp::Create
+    );
+    masking.draft(DraftMessage::Cancel);
 
     // A mask at its component limit says so rather than offering an Add the host would refuse.
     let mask = masking.listing().masks[0].id.clone();
@@ -3322,8 +3309,8 @@ fn painting_commits_one_entry_a_stroke_and_the_brush_keys_size_it() {
         .expect("the menus list the brush");
     assert!(brush.paints && brush.drawable && brush.letter == Some('B'));
 
-    // The bracket keys move the brush by its command's own declared step, so a key and the panel's
-    // nudge can never disagree. `[` and `]` size it; shifted, they feather it.
+    // `[` and `]` size the brush by a tenth of itself, as they do the Corrections brush; shifted,
+    // they feather it by its command's own declared step.
     let declared = |name: &str| {
         luxforge_core::mask::commands::find("mask.add-stroke")
             .and_then(|command| command.action.parameter(name))
@@ -3334,12 +3321,12 @@ fn painting_commits_one_entry_a_stroke_and_the_brush_keys_size_it() {
     masking.key("]", Modifiers::default());
     assert_eq!(
         masking.editor.mask_panel.brush.size,
-        before.size + declared("size"),
-        "] grows the brush by its declared step"
+        before.size * crate::brush::SIZE_FACTOR,
+        "] grows the brush by a tenth"
     );
     masking.key("[", Modifiers::default());
-    assert_eq!(
-        masking.editor.mask_panel.brush.size, before.size,
+    assert!(
+        (masking.editor.mask_panel.brush.size - before.size).abs() < 1e-12,
         "[ shrinks it back"
     );
     masking.key("]", Modifiers::SHIFT);
@@ -3574,8 +3561,14 @@ fn deleting_a_stroke_is_a_forward_edit_the_panel_names_as_its_own() {
         held,
         "the row lists the component's own strokes, in the order they compose"
     );
-    // Each row reads the settings `mask.list` reports from the stroke store, the size at the brush
-    // size's display precision and the feather whole — the neutral brush, three times.
+    // Each row reads the settings `mask.list` reports from the stroke store, the size as the
+    // brush's diameter in the photograph's pixels and the feather whole: the neutral brush, three
+    // times.
+    let size = crate::state::corrections::size_text(
+        crate::mask_draft::NEUTRAL_BRUSH.size,
+        crate::state::masks::content_size(&masking.editor.document),
+    );
+    assert!(size.ends_with(" px"), "{size}");
     let listed = masking.listing().masks[0].components[0].strokes.clone();
     assert_eq!(listed.len(), 3);
     assert!(
@@ -3591,7 +3584,7 @@ fn deleting_a_stroke_is_a_forward_edit_the_panel_names_as_its_own() {
         rows.iter()
             .map(|row| row.summary.as_str())
             .collect::<Vec<_>>(),
-        ["size 0.100 \u{b7} feather 50"; 3]
+        [format!("{} \u{b7} feather 50", size.as_str()).as_str(); 3]
     );
     let edit = RowEdit::DeleteStroke {
         component: component.as_str().to_owned(),
@@ -4055,6 +4048,64 @@ fn a_discard_during_a_stroke_commit_puts_the_brush_down() {
         1,
         "the commit decided its entry"
     );
+}
+
+/// Strokes painted while the one before them commits are kept, in order, and each is drawn once the
+/// brush is back in hand: a whole one commits, and one still down carries on under the pointer.
+#[test]
+fn a_stroke_painted_during_a_commit_is_drawn_once_it_lands() {
+    let mut masking = Masking::opened();
+    masking.enter_mask_mode();
+    masking.message(MaskMessage::Paint(PaintTarget::NewMask));
+    masking.open_gesture();
+    let stroke = |masking: &mut Masking, x: f64, up: bool| {
+        masking.message(MaskMessage::Handle(MaskPointer::PaintBegin { x, y: 0.3 }));
+        masking.message(MaskMessage::Handle(MaskPointer::PaintTo { x, y: 0.6 }));
+        if up {
+            masking.message(MaskMessage::Handle(MaskPointer::PaintEnd));
+        }
+    };
+    stroke(&mut masking, 0.2, true);
+    stroke(&mut masking, 0.4, true);
+    stroke(&mut masking, 0.6, false);
+    masking.commit_open_draft();
+    masking.commit_open_draft();
+    let held = masking
+        .editor
+        .mask_shape()
+        .and_then(MaskDraft::brush)
+        .expect("the third stroke is under the pointer");
+    assert!(held.painting());
+    masking.message(MaskMessage::Handle(MaskPointer::PaintEnd));
+    masking.commit_open_draft();
+    let listing = masking.listing();
+    assert_eq!(listing.masks.len(), 1, "every stroke is on the one mask");
+    assert_eq!(listing.masks[0].components[0].strokes.len(), 3);
+    assert!(masking.editor.armed_brush());
+}
+
+/// A stroke the host refuses is dropped with the reason and the brush stays in hand, so painting
+/// carries on elsewhere.
+#[test]
+fn a_refused_stroke_is_dropped_and_the_brush_stays_in_hand() {
+    let mut masking = Masking::opened();
+    masking.enter_mask_mode();
+    masking.message(MaskMessage::Paint(PaintTarget::NewMask));
+    masking.open_gesture();
+    masking.message(MaskMessage::Handle(MaskPointer::PaintBegin {
+        x: 0.3,
+        y: 0.3,
+    }));
+    masking.message(MaskMessage::Handle(MaskPointer::PaintEnd));
+    testing::answer_commit(
+        &mut masking.editor,
+        Err("resource-limit: Brush 1 of Mask 1 is full".into()),
+    );
+    assert!(masking.editor.core_gesture().is_none());
+    assert!(masking.editor.armed_brush());
+    assert_eq!(masking.editor.status.text, "Brush 1 of Mask 1 is full");
+    masking.paint(&[(0.3, 0.3), (0.7, 0.6)]);
+    assert_eq!(masking.listing().masks.len(), 1);
 }
 
 /// (e) A slider's Discard holds back the drafted frames still queued, exactly as a mask gesture's

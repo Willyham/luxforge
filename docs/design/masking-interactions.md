@@ -144,7 +144,7 @@ consecutive positions in one grid cell cost only a count. A failed capture stops
 `ResourceLimit` or its original validation error, and cannot post/commit a truncated or empty
 successful stroke. Releasing it discards that stroke's draft and keeps the brush in hand on the
 same target, so the next press is the new stroke. The frozen grid and decimation rule apply; the stored limit
-is 1,024 positions and the 64-segment occupancy limit applies. Decimation is
+is 1,024 positions and the 256-segment occupancy limit applies. Decimation is
 cached per accepted capture/brush size, so summaries do not repeat whole-path work. No live path
 is tessellated to impersonate coverage.
 

@@ -308,9 +308,9 @@ fn a_compiled_mask_reports_its_densest_cell_and_never_refuses_for_it() {
     assert_eq!(
         refusal.detail,
         format!(
-            "this stroke would put {densest} stroke segments over one pixel of mask Mask 1 \
-             component Brush 1; the limit is {SEGMENTS_PER_PIXEL} segments tested per pixel by a \
-             brush component"
+            "Brush 1 of Mask 1 has too many strokes over one spot to add this one; add another brush \
+             to keep painting there ({densest} overlapping segments; the limit is \
+             {SEGMENTS_PER_PIXEL})"
         )
     );
     luxforge_core::mask::rules::segments_per_pixel("Mask 1", "Brush 1", SEGMENTS_PER_PIXEL)
@@ -482,11 +482,10 @@ fn a_stroke_that_would_pass_the_occupancy_cap_is_refused_where_it_is_painted() {
     });
     assert_eq!(error.kind, ErrorKind::ResourceLimit, "{}", error.detail);
     assert!(
-        error.detail.contains("mask Mask 1")
-            && error.detail.contains("component Brush 1")
+        error.detail.contains("Brush 1 of Mask 1")
             && error
                 .detail
-                .contains(&format!("{SEGMENTS_PER_PIXEL} segments tested per pixel")),
+                .contains(&format!("the limit is {SEGMENTS_PER_PIXEL}")),
         "{}",
         error.detail
     );

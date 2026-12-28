@@ -205,6 +205,7 @@ impl Message {
                     | M::OverlayColour(_)
                     | M::ToggleOverlay
                     | M::ToggleHandles
+                    | M::ToggleStrokes(_)
                     | M::Hover(_)
                     | M::Typing(
                         T::Text(_)

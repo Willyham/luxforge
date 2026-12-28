@@ -25,6 +25,7 @@ use crate::{
         histogram::HistogramModel,
         masks::{
             ComponentHelp, ComponentRow, DraftField, MaskDraftModel, MaskRow, MasksModel, ModelRow,
+            SIZE, SIZE_RAIL,
         },
         tools::{ControlModel, NumberControlStyle, drawn_by_range},
     },
@@ -46,8 +47,8 @@ use luxforge_ui::{
     SwatchSlotsModel, ToggleModel, ValueEdit, band_header, caption, compact_toggle, component_note,
     component_row, drop_feedback, dropdown_button, field_grid, group_rule, header_icon_button,
     help_sheet as sheet, mask_row, menu_list, menu_list_with_width, mode_control, mode_menu,
-    overlay_control, pick_line, popover, slider, stroke_row, swatch_slots, text_button, theme,
-    with_tooltip,
+    overlay_control, pick_line, popover, slider, stroke_list_row, stroke_row, swatch_slots,
+    text_button, theme, with_tooltip,
 };
 use luxforge_ui::{Element, Token};
 
@@ -272,7 +273,6 @@ fn drop_target<'a>(
 fn overlay_row(model: &MasksModel) -> Element<'_, Message> {
     let names = &model.overlay.modes;
     let colours = &model.overlay.colours;
-    let name = |index: usize, names: &[String]| names.get(index).cloned().unwrap_or_default();
     overlay_control(
         &OverlayControlModel {
             label: "Overlay".into(),
@@ -280,12 +280,12 @@ fn overlay_row(model: &MasksModel) -> Element<'_, Message> {
                 .get(model.overlay.selected)
                 .copied()
                 .unwrap_or(OverlayMode::Off),
-            mode_names: [0, 1, 2, 3].map(|index| name(index, names)),
+            mode_names: [0, 1, 2, 3].map(|index| crate::state::masks::overlay_title(names, index)),
             tint: OverlayTint::ALL
                 .get(model.overlay.colour_selected)
                 .copied()
                 .unwrap_or(OverlayTint::Green),
-            tint_names: [0, 1].map(|index| name(index, colours)),
+            tint_names: [0, 1].map(|index| crate::state::masks::overlay_title(colours, index)),
             hint: Some("O".into()),
             enabled: names.len() == OverlayMode::ALL.len(),
         },
@@ -688,6 +688,7 @@ fn add_row<'a>(model: &'a MasksModel, menu: Option<&'a MenuTarget>) -> Element<'
     let mode = mode_control(
         &ModeControlModel {
             selected,
+            named: true,
             tooltip: format!("How the next component combines: {}", selected.label()),
             open,
             enabled: model.enabled && modes == CombineMode::ALL.len(),
@@ -768,6 +769,7 @@ fn component_view<'a>(
             name: component.name.clone(),
             icon: component.icon.and_then(Icon::from_name),
             mode: choosable.then(|| ModeControlModel {
+                named: false,
                 selected: selected_mode,
                 tooltip: format!(
                     "{} \u{b7} how it combines with the ones above",
@@ -945,7 +947,7 @@ fn model_lines<'a>(
     lines.into()
 }
 
-/// A component's menu: Rename, Edit shape or Paint more, Move up, Move down, Delete (Delete mask
+/// A component's menu: Rename, Paint more for a brush, Move up, Move down, Delete (Delete mask
 /// for a mask's only component), and its requests.
 pub(crate) fn component_menu(
     model: &MasksModel,
@@ -1236,7 +1238,8 @@ fn typed_edit(field: &DraftField) -> ValueEdit {
     }
 }
 
-/// A brush component's strokes, in the order they compose. Each has its own delete, and that
+/// A brush component's strokes: how many there are, and unfolded, a row for each in the order they
+/// compose. Each has its own delete, and that
 /// delete is a **forward edit**: it appends an entry and removes only that stroke, leaving
 /// everything committed after it where it is. A right press on a stroke offers its request.
 fn strokes<'a>(
@@ -1245,7 +1248,17 @@ fn strokes<'a>(
     menu: Option<&'a MenuTarget>,
 ) -> Element<'a, Message> {
     let id = component.id.as_str().to_owned();
-    let rows = component.strokes.iter().map(|stroke| {
+    let toggle = stroke_list_row(
+        component.strokes.len(),
+        component.strokes_open,
+        mask(MaskMessage::ToggleStrokes(id.clone())),
+    );
+    let shown = if component.strokes_open {
+        component.strokes.as_slice()
+    } else {
+        &[]
+    };
+    let rows = shown.iter().map(|stroke| {
         let edit = RowEdit::DeleteStroke {
             component: id.clone(),
             stroke: stroke.stroke.clone(),
@@ -1291,7 +1304,9 @@ fn strokes<'a>(
             close_menu(),
         )
     });
-    Column::with_children(rows)
+    Column::new()
+        .push(toggle)
+        .extend(rows)
         .spacing(theme::STROKE_LIST_SPACING)
         .into()
 }
@@ -1620,18 +1635,24 @@ fn brush_slider(field: &DraftField, enabled: bool) -> Element<'_, Message> {
     };
     let name = field.name.clone();
     let fraction_name = name.clone();
+    // The size's rail is logarithmic, so the slider's own value is the position along it.
+    let size = name == SIZE;
     slider(
         &SliderModel {
             id: Some(brush_field_id(&name)),
             label: field.label.clone(),
-            min: spec.min,
-            max: spec.max,
-            soft_min: spec.soft_min,
-            soft_max: spec.soft_max,
-            value: field.value,
-            step: spec.step,
-            shift_step: spec.step * 10.0,
-            fine_step: spec.fine_step,
+            min: if size { 0.0 } else { spec.min },
+            max: if size { 1.0 } else { spec.max },
+            soft_min: if size { 0.0 } else { spec.soft_min },
+            soft_max: if size { 1.0 } else { spec.soft_max },
+            value: if size {
+                crate::brush::size_fraction(SIZE_RAIL, field.value)
+            } else {
+                field.value
+            },
+            step: if size { 0.01 } else { spec.step },
+            shift_step: if size { 0.1 } else { spec.step * 10.0 },
+            fine_step: if size { 0.001 } else { spec.fine_step },
             zero: None,
             rail: luxforge_ui::RailDecoration::Plain,
             over_range: None,

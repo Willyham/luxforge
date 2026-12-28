@@ -33,6 +33,9 @@ const HANDLE_RADIUS: f32 = 4.5;
 const ANCHOR_RADIUS: f32 = 3.5;
 /// The square rotation grip's corner radius.
 const SQUARE_CORNER: f32 = 2.0;
+/// The black drawn under every white outline: its opacity and its width in logical pixels.
+const OUTLINE_SHADE: f32 = 0.45;
+const OUTLINE_SHADE_WIDTH: f32 = 3.0;
 /// How much larger a held grip is drawn, so the one under the pointer reads as taken.
 const HELD_GROWTH: f32 = 1.0;
 /// Content-normalized to canvas-local, and back: the map and the view composed, which is the whole
@@ -60,10 +63,6 @@ impl Placement {
         let (ox, oy) = self.view.stage_point(point);
         self.map.to_content(ox, oy)
     }
-    pub(crate) fn tolerance(&self, point: Point) -> Option<f64> {
-        let (x, y) = self.view.stage_point(point);
-        self.map.tolerance_at(x, y, self.view.tolerance(HIT_RADIUS))
-    }
     fn visible_handle(&self, x: f64, y: f64) -> Option<Point> {
         let (ox, oy) = self.map.to_output(x, y)?;
         self.map
@@ -76,6 +75,9 @@ impl Placement {
 /// the move after it can be published as one sweep.
 #[derive(Debug, Default)]
 pub(crate) struct Interaction {
+    /// The button is down on a stroke. The draft cannot say so for a stroke pressed while the one
+    /// before it commits.
+    painting: bool,
     sweep_from: Option<(f64, f64)>,
 }
 
@@ -109,20 +111,21 @@ impl<'a> MaskCanvas<'a> {
         self
     }
 
+    /// The drawn handle nearest `point`, within [`HIT_RADIUS`] of it on screen at any aspect ratio.
     fn handle_at(&self, point: Point) -> Option<MaskHandle> {
         if !self.handles_visible {
             return None;
         }
-        let content = self.placement.content_point(point)?;
-        let tolerance = self.placement.tolerance(point)?;
         self.draft
             .handles()
             .into_iter()
-            .find(|(_, (x, y))| {
-                self.placement.visible_handle(*x, *y).is_some()
-                    && (content.0 - x).hypot(content.1 - y) <= tolerance
+            .filter_map(|(handle, (x, y))| {
+                let drawn = self.placement.visible_handle(x, y)?;
+                Some((handle, drawn.distance(point)))
             })
-            .map(|(h, _)| h)
+            .filter(|(_, distance)| *distance <= HIT_RADIUS)
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(handle, _)| handle)
     }
 
     fn pointer(&self, pointer: MaskPointer) -> Action<Message> {
@@ -181,17 +184,29 @@ struct FramePen<'c, 'f> {
     segments: usize,
 }
 
+impl FramePen<'_, '_> {
+    /// One outline: white over a wider, softer black, so it reads over a white shirt or the
+    /// Mask on black overlay as well as over a dark photograph.
+    fn outlined(&mut self, path: &Path, alpha: f32) {
+        self.frame.stroke(
+            path,
+            Stroke::default()
+                .with_color(iced::Color::BLACK.scale_alpha(OUTLINE_SHADE * alpha))
+                .with_width(OUTLINE_SHADE_WIDTH),
+        );
+        self.frame.stroke(
+            path,
+            Stroke::default().with_color(outline(alpha)).with_width(1.0),
+        );
+    }
+}
+
 impl Pen for FramePen<'_, '_> {
     fn line(&mut self, from: (f64, f64), to: (f64, f64), alpha: f32) {
         let outline = super::warped_path::line(&self.canvas.placement, from, to);
         self.approximate |= outline.approximate;
         self.segments += outline.segments.len();
-        self.frame.stroke(
-            &outline.path(),
-            Stroke::default()
-                .with_color(super::mask_canvas::outline(alpha))
-                .with_width(1.0),
-        );
+        self.outlined(&outline.path(), alpha);
     }
 
     fn ellipse(
@@ -205,10 +220,7 @@ impl Pen for FramePen<'_, '_> {
         let path = self.canvas.mask_ellipse(centre, radii, angle, dashed);
         self.approximate |= path.approximate;
         self.segments += path.segments.len();
-        self.frame.stroke(
-            &path.path(),
-            Stroke::default().with_color(outline(alpha)).with_width(1.0),
-        );
+        self.outlined(&path.path(), alpha);
     }
 }
 
@@ -237,12 +249,13 @@ impl canvas::Program<Message, Theme> for MaskCanvas<'_> {
             {
                 let point = cursor.position_in(bounds)?;
                 let (x, y) = self.placement.content_point(point)?;
+                state.painting = true;
                 Some(self.pointer(MaskPointer::PaintBegin { x, y }))
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) if self.draft.paints() => {
                 let point = local(cursor, bounds)?;
                 let (x, y) = self.placement.content_point(point)?;
-                if !self.draft.dragging() {
+                if !self.draft.dragging() && !state.painting {
                     // The cursor's circles follow the pointer whether or not it is down, so the
                     // brush's size is visible before the stroke starts. Redrawing is the canvas's
                     // own, and costs no message and no round trip.
@@ -253,9 +266,8 @@ impl canvas::Program<Message, Theme> for MaskCanvas<'_> {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
                 if self.draft.paints() =>
             {
-                self.draft
-                    .dragging()
-                    .then(|| self.pointer(MaskPointer::PaintEnd))
+                let painting = std::mem::take(&mut state.painting);
+                (painting || self.draft.dragging()).then(|| self.pointer(MaskPointer::PaintEnd))
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let point = cursor.position_in(bounds)?;
@@ -401,7 +413,11 @@ impl canvas::Program<Message, Theme> for MaskCanvas<'_> {
         };
         // A painted gesture draws its own cursor, so the pointer gets out of its way.
         if self.draft.paints() {
-            return mouse::Interaction::None;
+            return mouse::Interaction::Hidden;
+        }
+        // A held handle keeps the closed hand wherever the drag takes it.
+        if self.draft.held().is_some() {
+            return mouse::Interaction::Grabbing;
         }
         match self.handle_at(point) {
             // The handles that move the whole figure say so; the rest are grips.

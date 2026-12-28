@@ -27,6 +27,21 @@ pub(crate) fn clamp(action: &ActionDescriptor, name: &str, value: f64) -> Option
     }
 }
 
+/// A brush radius as a Size rail position between `min` and `max`: logarithmic, so a fine brush and
+/// one that covers the frame are both within easy reach. Outside the rail is its nearer end.
+pub(crate) fn size_fraction((min, max): (f64, f64), radius: f64) -> f64 {
+    ((radius.max(min) / min).ln() / (max / min).ln()).clamp(0.0, 1.0)
+}
+
+/// The radius at a Size rail position: [`size_fraction`] the other way.
+pub(crate) fn size_at((min, max): (f64, f64), fraction: f64) -> f64 {
+    min * (max / min).powf(fraction.clamp(0.0, 1.0))
+}
+
+/// `[` and `]` change a brush's size by this factor, so a key moves a small brush and a large one by
+/// the same visible share.
+pub(crate) const SIZE_FACTOR: f64 = 1.1;
+
 /// The keyboard and nudge increment `name` declares, when it declares a usable one.
 pub(crate) fn step(action: &ActionDescriptor, name: &str) -> Option<f64> {
     action
@@ -213,16 +228,17 @@ impl BrushBinding {
         }
     }
 
-    /// Move one bound number by `steps` of its own declared step: the brackets and a panel's nudges
-    /// are the same call.
+    /// Move one bound number by `steps`: the radius by [`SIZE_FACTOR`] a step, as the brackets do,
+    /// and every other number by its own declared step.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn nudge(&self, settings: &mut BrushSettings, name: &str, steps: f64) -> bool {
+        if name == self.radius {
+            return self.set(settings, name, settings.radius * SIZE_FACTOR.powf(steps));
+        }
         let Some(step) = step(&self.action, name) else {
             return false;
         };
-        let current = if name == self.radius {
-            Some(settings.radius)
-        } else if self.feather.as_deref() == Some(name) {
+        let current = if self.feather.as_deref() == Some(name) {
             settings.feather
         } else if self.opacity.as_deref() == Some(name) {
             settings.opacity

@@ -337,11 +337,11 @@ Declared limits, each with a `resource-limit` error naming it — the [limits ta
 | --- | --- |
 | Masks per recipe | 16 |
 | Components per mask | 32 |
-| Strokes per brush component | 64 |
+| Strokes per brush component | 256 |
 | Positions per posted path | 16384 before decimation |
 | Points per stroke | 1024 after decimation |
 | Points per mask | 8192 |
-| Segments tested per pixel by a brush component | 64 (the grid index's cell occupancy, checked when a stroke is painted) |
+| Segments tested per pixel by a brush component | 256 (the grid index's cell occupancy, checked when a stroke is painted) |
 | Masked colour layers per recipe | 16 |
 | Masked spatial layers per recipe | 16, masked Presence and Detail layers counted together — each is a stage boundary, so each is a sequential full frame |
 | Serialized mask bytes per recipe | 256 KiB |
@@ -359,7 +359,7 @@ The limits table's last row is load-bearing. Every history entry stores a comple
 
 ### The occupancy cap
 
-A brush component's grid index lists, in each cell, every segment whose radius-grown box reaches it, so the densest cell is the most segments one pixel of that component can be made to test. The cap is 64, and it is checked **where a stroke is painted**: `mask.add-stroke` indexes the component the stroke would leave behind, at the content stage the mask is drawn on (the asset's own dimensions, the stage admission compiles against), and a densest cell over 64 refuses the stroke with `resource-limit: this stroke would put N stroke segments over one pixel of mask <mask> component <component>; the limit is 64 segments tested per pixel by a brush component`. Nothing about the stroke commits, whether or not a layer draws the mask yet, and a drafted stroke is refused the same way while it is being painted, because a draft plans through the same function. The rule is one function in `luxforge_core::mask::rules` (`segments_per_pixel`), so a client that counts the same cells states the same sentence before it sends.
+A brush component's grid index lists, in each cell, every segment whose radius-grown box reaches it, so the densest cell is the most segments one pixel of that component can be made to test. The cap is 256, and it is checked **where a stroke is painted**: `mask.add-stroke` indexes the component the stroke would leave behind, at the content stage the mask is drawn on (the asset's own dimensions, the stage admission compiles against), and a densest cell over 256 refuses the stroke with `resource-limit: <component> of <mask> has too many strokes over one spot to add this one; add another brush to keep painting there (N overlapping segments; the limit is 256)`. Nothing about the stroke commits, whether or not a layer draws the mask yet, and a drafted stroke is refused the same way while it is being painted, because a draft plans through the same function. The rule is one function in `luxforge_core::mask::rules` (`segments_per_pixel`), so a client that counts the same cells states the same sentence before it sends.
 
 The stroke that would cross the cap pays for it in full: a mask whose strokes all committed is within it, so compiling a mask never refuses for occupancy, and an adjustment that first binds a layer to a mask painted long before is never refused for it. A stroke that reaches the cap does **not** spill into a new component, because components combine by maximum rather than by the screen union strokes use, so painting there would silently stop building up.
 
@@ -380,7 +380,7 @@ Measured on a realistic back-and-forth scrub (`mask::brush::a_realistic_scrub_re
 | | 0.02 | 331 | 270 → 107 | 55 → 23 | 13.9 → 8.0 | 55 → 23 |
 | | 0.01 | 331 | 270 → 192 | 36 → 28 | 8.9 → 7.2 | 36 → 28 |
 
-At a fixed two grid steps, ordinary painting passes the cap at every size from 0.02 up, and by the most at the largest brush: the cell side is the component's largest radius and a segment enters every cell its grown box reaches, so one cell counts every segment within about 1.5 radii of it, while two steps keep nearly every whole-pixel position a pointer posts. A tolerance that is a share of the radius drops those positions in proportion to the cells the radius makes larger. The share is sized from the same scrub: at two per cent the six-pass scrub still puts 66 segments in one cell at size 0.05, at three per cent the worst cell measured holds 55, and at the four per cent the host uses it holds 47, which leaves every workload at the default and smaller sizes under the cap with a margin of 17.
+At a fixed two grid steps, ordinary painting passes the cap at every size from 0.02 up, and by the most at the largest brush: the cell side is the component's largest radius and a segment enters every cell its grown box reaches, so one cell counts every segment within about 1.5 radii of it, while two steps keep nearly every whole-pixel position a pointer posts. A tolerance that is a share of the radius drops those positions in proportion to the cells the radius makes larger. The share is sized from the same scrub: at two per cent the six-pass scrub still puts 66 segments in one cell at size 0.05, at three per cent the worst cell measured holds 55, and at the four per cent the host uses it holds 47. One brush worked over a spot for a while holds several such scrubs, so the cap is about five of the worst workload measured: building up an area with ordinary dabs and scrubs stays inside it, and a brush's GPU block stays under 4.5 MiB.
 
 ### Stroke storage
 
@@ -388,7 +388,7 @@ Every history entry stores a complete recipe, not a delta ([history](../specs/ed
 
 Strokes therefore live in a **content-addressed stroke store**: each stroke is stored once under a hash of its contents, and an entry's recipe lists its strokes' hashes instead of embedding their points. A hash is 128 bits as 32 hex characters, so one reference costs 35 bytes of an entry's JSON.
 
-The figures below are measured, not predicted: `luxforge-core`'s own catalog on the JPEG fixture, counting every stored entry's bytes plus the stroke store's, against the same entries with each stroke's positions written into its payload (`two_hundred_strokes_cost_about_a_megabyte_rather_than_about_forty`). The 200 strokes are spread over four masks of 64, because the limits below do not admit 200 strokes of 100 positions in one mask: points-per-mask allows 81 and strokes-per-brush-component allows 64.
+The figures below are measured, not predicted: `luxforge-core`'s own catalog on the JPEG fixture, counting every stored entry's bytes plus the stroke store's, against the same entries with each stroke's positions written into its payload (`two_hundred_strokes_cost_about_a_megabyte_rather_than_about_forty`). The 200 strokes are spread over four masks of 64, because the limits below do not admit 200 strokes of 100 positions in one mask: points-per-mask allows 81.
 
 | 200 strokes of 100 positions | Embedded | Content-addressed |
 | --- | --- | --- |

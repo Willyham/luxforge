@@ -37,8 +37,7 @@ use luxforge_core::{
 };
 use serde_json::{Map, Value, json};
 
-/// `[` and `]` change the brush size by this factor, and `⇧[`/`⇧]` the feather by this much.
-const SIZE_FACTOR: f64 = 1.1;
+/// `⇧[` and `⇧]` change the feather by this much.
 const FEATHER_STEP: f64 = 10.0;
 /// How many ranked sources `/` asks for at once: the declared most.
 const RANKED: u64 = 8;
@@ -719,7 +718,11 @@ impl Editor {
                         binding.set(&mut settings, &name, value + delta);
                     }
                 } else {
-                    let factor = if up { SIZE_FACTOR } else { 1.0 / SIZE_FACTOR };
+                    let factor = if up {
+                        crate::brush::SIZE_FACTOR
+                    } else {
+                        1.0 / crate::brush::SIZE_FACTOR
+                    };
                     let radius = settings.radius * factor;
                     binding.set(&mut settings, &binding.radius.clone(), radius);
                 }

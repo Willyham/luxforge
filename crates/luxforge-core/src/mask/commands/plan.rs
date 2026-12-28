@@ -641,7 +641,7 @@ fn plan_delete_stroke(next: &mut Recipe, target: &MaskTarget) -> Result<Planned,
     // A component with no stroke covers nothing and is not a thing a person drew, so the last stroke
     // is removed by removing the component — the same rule, and the same wording, that keeps a mask
     // from existing empty.
-    rules::delete_stroke(wanted.as_str(), &component.name, held.len())?;
+    rules::delete_stroke(&component.name, held.len())?;
     held.remove(at);
     component.payload = strokes_payload(&held);
     let base = format!("Delete a stroke from {}", component.name);
@@ -1047,7 +1047,7 @@ fn plan_sample(
             // its samples by nearest and a duplicate changes no pixel's coverage. Storing it anyway
             // would spend one of the component's few swatches on nothing.
             if !stored.contains(&picked) {
-                rules::room_for_sample(&component.name, kind, stored.len(), limit)?;
+                rules::room_for_sample(&component.name, stored.len(), limit)?;
                 stored.push(picked);
             }
             format!("Sample {}", component.name)

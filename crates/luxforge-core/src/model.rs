@@ -1061,8 +1061,7 @@ mod tests {
         assert_eq!(error.kind, ErrorKind::Validation);
         assert_eq!(
             error.detail,
-            "mask Mask 1 begins with a subtract component; the first component of a mask is always \
-             add"
+            "Mask 1 would start with subtract; the first component of a mask is always add"
         );
         // A second component in any mode is ordinary: only the first is constrained.
         let second = Component::new("Radial 1", ComponentMode::Intersect, "radial", json!({}));

@@ -229,6 +229,18 @@ impl Presenter {
         }
     }
 
+    /// Keep the coverage of the photograph before this one over a photograph of the same stage
+    /// while its own is computed. `false` when there is none to keep or the view has moved.
+    pub(crate) fn hold_coverage(&mut self, generation: u64, region: Option<&ViewRegion>) -> bool {
+        if let (Some(region), Some(overlay)) = (region, self.region_coverage.as_mut())
+            && overlay.rect == rect_of(region)
+            && overlay.full_stage == region.stage
+        {
+            overlay.content_id = region.content;
+        }
+        self.restamp_coverage(generation, region)
+    }
+
     /// The mask coverage, when it belongs to `generation`.
     pub(crate) fn coverage(&self, generation: u64) -> Option<&Frame> {
         of(&self.coverage, generation)
@@ -339,6 +351,29 @@ mod tests {
                 })
             ),
             "another content's coverage is not this one's"
+        );
+        let next = ViewRegion {
+            content: 4,
+            generation: 9,
+            ..region
+        };
+        assert!(
+            presenter.hold_coverage(9, Some(&next)),
+            "the next content of the same stage and view keeps it until its own arrives"
+        );
+        let held = presenter.region_coverage(9).unwrap();
+        assert_eq!((held.content_id, held.rect), (4, [101, 1, 133, 33]));
+        let moved = ViewRegion {
+            rect: Region {
+                x0: 100,
+                ..region.rect
+            },
+            content: 5,
+            ..region
+        };
+        assert!(
+            !presenter.hold_coverage(10, Some(&moved)),
+            "a moved view keeps nothing"
         );
     }
 

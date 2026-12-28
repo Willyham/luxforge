@@ -3006,10 +3006,11 @@ mod tests {
         let mut painting =
             MaskDraft::editing(mask, brush, BRUSH, &Value::Null, held).expect("a drawn kind");
         scene.mask_draft = Some(painting.clone());
+        let mut scene = scene.sized(6000, 4000);
         let bar = scene.derive().canvas.draft_bar.expect("an open gesture");
         assert_eq!(bar.subject.as_deref(), Some("Brush 1 · Add"));
         assert!(bar.done && bar.can_apply && bar.apply_reason.is_none());
-        assert_eq!(bar.readout, "size 0.060 · feather 50");
+        assert_eq!(bar.readout, "480 px · feather 50");
         painting.paint_begin((0.5, 0.5));
         scene.mask_draft = Some(painting);
         let bar = scene.derive().canvas.draft_bar.expect("an open gesture");

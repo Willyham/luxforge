@@ -509,6 +509,9 @@ pub(crate) struct Editor {
     /// identity and content map, which the view model may not name, so it is not in the panel's
     /// view-model state.
     pub(crate) armed: Option<masks::ArmedBrush>,
+    /// Strokes painted while the one before them was still committing, oldest first. Each is drawn
+    /// once the brush is back in hand, so painting quickly loses none.
+    pub(crate) queued_strokes: std::collections::VecDeque<masks::QueuedStroke>,
     /// The selected gradient's handles, drawn while nothing is held so a committed gradient can be
     /// dragged again. Local view state holding no core draft: a press on a handle opens one.
     pub(crate) resting: Option<masks::RestingHandles>,
@@ -825,6 +828,7 @@ impl Editor {
             crop_section: Default::default(),
             mask_panel: Default::default(),
             armed: None,
+            queued_strokes: Default::default(),
             resting: None,
             corrections: Default::default(),
             correction_reads: Default::default(),

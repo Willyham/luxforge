@@ -17,6 +17,7 @@ use crate::{
     range_pick::RangePicker,
     state::{
         Inputs,
+        corrections::size_text,
         number::NumberSpec,
         tools::{ControlModel, ControlOwner, control_model},
     },
@@ -189,6 +190,9 @@ pub(crate) struct MaskPanel {
     pub(crate) pick_on_mask: bool,
     /// The component selected inside the open mask.
     pub(crate) selected_component: Option<ComponentId>,
+    /// The brush component whose strokes are unfolded into rows. Folded by default, so a stroke
+    /// painted adds no row and the brush's own controls stay where they are.
+    pub(crate) strokes_open: Option<ComponentId>,
     /// The component row the pointer is over, which the overlay shows on its own while it lasts.
     pub(crate) hovered_component: Option<ComponentId>,
     /// Masks whose overlay the eye has hidden. A hidden mask still applies to the picture, because
@@ -267,6 +271,7 @@ impl Default for MaskPanel {
             selected_mask: None,
             pick_on_mask: false,
             selected_component: None,
+            strokes_open: None,
             hovered_component: None,
             hidden: Default::default(),
             mode: ComponentMode::Add,
@@ -339,6 +344,8 @@ pub(crate) struct ComponentRow {
     /// so every stroke is a thing a person can see and remove. Empty for a component that holds
     /// none, which is every component whose geometry is declared as numbers.
     pub(crate) strokes: Vec<StrokeRow>,
+    /// The strokes are unfolded into rows.
+    pub(crate) strokes_open: bool,
     /// The colours this component has sampled, in the order it holds them, shown while the row is
     /// selected so every swatch is a thing a person can see and remove one at a time. Empty for a
     /// kind that samples nothing.
@@ -505,7 +512,7 @@ pub(crate) struct StrokeRow {
     /// it.
     pub(crate) label: String,
     /// What the row reads: the settings the stroke was drawn with, as `mask.list` reports them from
-    /// the stroke store — `size 0.060 · feather 50`, `erase · size 0.040 · feather 30 · one colour` — with the size
+    /// the stroke store — `480 px · feather 50`, `erase · 320 px · feather 30 · one colour` — with the size
     /// at the brush size's own display precision and the feather whole.
     pub(crate) summary: String,
     /// Why this stroke cannot be removed, when it cannot: a component with no stroke covers nothing,
@@ -790,6 +797,7 @@ impl MasksModel {
                 "up_reason": row.up_reason,
                 "down_reason": row.down_reason,
                 "painted": row.painted,
+                "strokes_open": row.strokes_open,
                 "strokes": row.strokes.iter().map(|stroke| serde_json::json!({
                     "stroke": stroke.stroke,
                     "index": stroke.index,
@@ -964,9 +972,17 @@ pub(crate) fn mode_index(mode: ComponentMode) -> usize {
         .unwrap_or(0)
 }
 
+/// One of the overlay's modes or colours in words: `mask-on-black` is Mask on black.
+pub(crate) fn overlay_title(names: &[String], index: usize) -> String {
+    names
+        .get(index)
+        .map(|name| luxforge_core::mask::kind_title(name))
+        .unwrap_or_default()
+}
+
 /// A host sentence as a line the panel shows on its own: its first letter capitalised, nothing else
 /// changed.
-fn sentence(text: &str) -> String {
+pub(crate) fn sentence(text: &str) -> String {
     let mut characters = text.chars();
     match characters.next() {
         Some(first) => first.to_uppercase().chain(characters).collect(),
@@ -974,22 +990,9 @@ fn sentence(text: &str) -> String {
     }
 }
 
-/// A refusal's own words, without the kind the API prefixes them with.
-fn reason(refused: Result<(), luxforge_core::Error>) -> Option<String> {
-    refused.err().map(|error| error.detail)
-}
-
-/// Why a new mask cannot start in `mode`: a mask's first component is always an add, so rather than
-/// creating an add while the Add row says subtract — which would be a silent coercion — New mask is
-/// refused and says why, in the host's words for the rule.
-pub(crate) fn create_mode_reason(mode: ComponentMode) -> Option<String> {
-    (!rules::may_lead(mode)).then(|| {
-        format!(
-            "{}; the next component is set to {}",
-            sentence(rules::FIRST_COMPONENT_IS_ADD),
-            mode.as_str()
-        )
-    })
+/// A refusal's own words as a sentence, without the kind the API prefixes them with.
+pub(crate) fn reason(refused: Result<(), luxforge_core::Error>) -> Option<String> {
+    refused.err().map(|error| sentence(&error.detail))
 }
 
 /// A mask creation or a held gradient owns editing until its deliberate completion. Idle painting
@@ -1125,11 +1128,15 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> MasksModel {
         .unwrap_or_default();
     let brush = brush_model(inputs, tool_enabled, open);
     // The Brush section is the brush's while it is in hand or while a painted component is the
-    // one being looked at, and nobody's otherwise.
+    // one being looked at, and nobody's otherwise. Another shape being drawn is what is looked at.
+    let drawing_another = inputs
+        .mask_draft
+        .is_some_and(|draft| draft.brush().is_none());
     let brush_visible = brush.armed
-        || components
-            .iter()
-            .any(|component| component.selected && component.painted);
+        || !drawing_another
+            && components
+                .iter()
+                .any(|component| component.selected && component.painted);
     let name = match inputs.mask_panel.typing.as_ref() {
         Some(MaskTyping {
             target: TypingTarget::RenameMask(mask),
@@ -1139,8 +1146,7 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> MasksModel {
     };
     MasksModel {
         caption: caption(inputs, listing.is_some(), reports.is_empty()),
-        create_reason: reason(rules::room_for_mask(reports.len()))
-            .or_else(|| create_mode_reason(inputs.mask_panel.mode)),
+        create_reason: reason(rules::room_for_mask(reports.len())),
         add_reason: open.and_then(|report| {
             reason(rules::room_for_component(
                 &report.name,
@@ -1514,8 +1520,14 @@ fn component_rows(report: &MaskReport, inputs: &Inputs<'_>, enabled: bool) -> Ve
                     && component.available
                     && crate::mask_draft::paintable(&component.kind),
                 painted: crate::mask_draft::paintable(&component.kind),
+                strokes_open: inputs.mask_panel.strokes_open.as_ref() == Some(&component.id),
                 strokes: if selected {
-                    stroke_rows(&component.strokes, &component.name, refusal)
+                    stroke_rows(
+                        &component.strokes,
+                        &component.name,
+                        refusal,
+                        content_size(inputs.document),
+                    )
                 } else {
                     Vec::new()
                 },
@@ -1665,43 +1677,34 @@ fn stroke_rows(
     held: &[luxforge_core::mask::commands::StrokeReport],
     component: &str,
     refusal: Option<&str>,
+    content: Option<(u32, u32)>,
 ) -> Vec<StrokeRow> {
-    let size = luxforge_core::mask::commands::find(ADD_STROKE)
-        .and_then(|command| command.action.parameter("size"))
-        .and_then(NumberSpec::of);
     held.iter()
         .enumerate()
         .map(|(index, stroke)| StrokeRow {
             stroke: stroke.id.as_str().to_owned(),
             index,
             label: format!("Stroke {}", index + 1),
-            summary: stroke_summary(stroke.settings.as_ref(), size.as_ref()),
-            delete_reason: refusal.map(str::to_owned).or_else(|| {
-                reason(rules::delete_stroke(
-                    stroke.id.as_str(),
-                    component,
-                    held.len(),
-                ))
-            }),
+            summary: stroke_summary(stroke.settings.as_ref(), content),
+            delete_reason: refusal
+                .map(str::to_owned)
+                .or_else(|| reason(rules::delete_stroke(component, held.len()))),
         })
         .collect()
 }
 
-/// One stroke's settings as its row reads them: `size 0.060 · feather 50`, with `erase` first
-/// for an erasing stroke, `flow 80` when it was drawn below full flow and `one colour` when it is limited to a colour. A reference
+/// One stroke's settings as its row reads them: `360 px · feather 50`, the size as the brush's
+/// ([`size_text`]), with `erase` first for an erasing stroke, `flow 80` when it was drawn below full flow and `one colour` when it is limited to a colour. A reference
 /// the store does not hold says so rather than inventing settings.
 fn stroke_summary(
     settings: Option<&luxforge_core::mask::commands::StrokeSettings>,
-    size: Option<&NumberSpec>,
+    content: Option<(u32, u32)>,
 ) -> String {
     let Some(settings) = settings else {
         return "stroke data missing".to_owned();
     };
     let mut parts = vec![
-        size.map_or_else(
-            || format!("size {:.3}", settings.size),
-            |spec| format!("size {}", spec.format(settings.size)),
-        ),
+        size_text(settings.size, content),
         format!("feather {:.0}", settings.feather),
     ];
     if settings.erase {
@@ -1714,6 +1717,41 @@ fn stroke_summary(
         parts.push("one colour".to_owned());
     }
     parts.join(" \u{b7} ")
+}
+
+/// The brush's size, as `mask.add-stroke` names it.
+pub(crate) const SIZE: &str = "size";
+
+/// The radii the Size slider spans, in mask-space units: a few pixels across to twice the
+/// photograph's height. The command takes a wider range, which a typed size reaches.
+pub(crate) const SIZE_RAIL: (f64, f64) = (0.001, 1.0);
+
+/// The open photograph's content size, which a brush's size is measured in.
+pub(crate) fn content_size(document: &super::document::Document) -> Option<(u32, u32)> {
+    document
+        .state
+        .as_ref()
+        .map(|state| (state.asset.width, state.asset.height))
+}
+
+/// A typed brush size as a radius: a diameter in the photograph's pixels, as [`size_text`] shows
+/// it, with or without `px`.
+pub(crate) fn typed_size(text: &str, content: Option<(u32, u32)>) -> Result<f64, String> {
+    let typed = parse_number(text.trim().trim_end_matches("px"))
+        .ok_or_else(|| "Type a number".to_owned())?;
+    let Some((_, height)) = content else {
+        return Err("Open a photograph first".to_owned());
+    };
+    let (min, max) = luxforge_core::mask::commands::find(ADD_STROKE)
+        .and_then(|command| NumberSpec::of(command.action.parameter(SIZE)?))
+        .map_or(SIZE_RAIL, |spec| (spec.min, spec.max));
+    let pixels = 2.0 * f64::from(height);
+    let (least, most) = ((min * pixels).ceil().max(1.0), (max * pixels).floor());
+    if (least..=most).contains(&typed) {
+        Ok((typed / pixels).clamp(min, max))
+    } else {
+        Err(format!("Range is {least:.0} to {most:.0} px"))
+    }
 }
 
 /// The brush the next stroke will be drawn with, as the panel offers it.
@@ -1754,6 +1792,7 @@ fn brush_model(inputs: &Inputs<'_>, enabled: bool, open: Option<&MaskReport>) ->
         .and_then(MaskDraft::brush)
         .is_some_and(|stroke| stroke.painting());
     let declared = luxforge_core::mask::commands::find(ADD_STROKE);
+    let content = content_size(inputs.document);
     let fields = brush
         .values()
         .into_iter()
@@ -1761,11 +1800,23 @@ fn brush_model(inputs: &Inputs<'_>, enabled: bool, open: Option<&MaskReport>) ->
             let spec = declared
                 .and_then(|command| command.action.parameter(name))
                 .and_then(NumberSpec::of);
-            let (typing, invalid) =
-                typed_field(inputs, TypingTarget::Brush(name.to_owned()), spec.as_ref());
+            let target = TypingTarget::Brush(name.to_owned());
+            let (typing, invalid) = if name == SIZE {
+                let typing = typed(inputs, &target);
+                let invalid = typing
+                    .as_deref()
+                    .and_then(|text| typed_size(text, content).err());
+                (typing, invalid)
+            } else {
+                typed_field(inputs, target, spec.as_ref())
+            };
             DraftField {
                 label: luxforge_core::mask::kind_title(name),
-                text: spec.map_or_else(|| format!("{value:.4}"), |spec| spec.format(value)),
+                text: match spec {
+                    _ if name == SIZE => size_text(value, content),
+                    Some(spec) => spec.format(value),
+                    None => format!("{value:.4}"),
+                },
                 step: spec.map_or(0.01, |spec| spec.step),
                 name: name.to_owned(),
                 value,
@@ -1821,8 +1872,7 @@ fn control_label(action: &str, parameter: &str) -> String {
     .to_owned()
 }
 
-/// Why one mask cannot move by `step` places in a list of `len`, or `None` when it can: the host's
-/// own refusal of a destination outside the list.
+/// Why one mask cannot move by `step` places in a list of `len`, or `None` when it can.
 fn mask_move_reason(
     report: &MaskReport,
     len: usize,
@@ -1835,7 +1885,7 @@ fn mask_move_reason(
     let Ok(target) = u64::try_from(report.index as i64 + step) else {
         return Some(format!("{} is already at the top of the list", report.name));
     };
-    reason(rules::position(target, len, "masks").map(|_| ()))
+    (target >= len as u64).then(|| format!("{} is already at the bottom of the list", report.name))
 }
 
 /// Why one component cannot move by `step` places, or `None` when it can: the host's own refusal of
@@ -1850,9 +1900,18 @@ fn move_reason(
     if let Some(reason) = refusal {
         return Some(reason.to_owned());
     }
-    let Ok(target) = u64::try_from(index as i64 + step) else {
-        return Some(format!("{} is already at the top of the list", report.name));
+    let name = || {
+        report
+            .components
+            .get(index)
+            .map_or_else(String::new, |component| component.name.clone())
     };
+    let Ok(target) = u64::try_from(index as i64 + step) else {
+        return Some(format!("{} is already at the top of the list", name()));
+    };
+    if target >= modes.len() as u64 {
+        return Some(format!("{} is already at the bottom of the list", name()));
+    }
     reason(rules::reorder_component(&report.name, modes, index, target))
 }
 
@@ -1977,9 +2036,7 @@ mod tests {
 
     #[test]
     fn a_stroke_row_reads_its_stored_settings() {
-        let size = luxforge_core::mask::commands::find(ADD_STROKE)
-            .and_then(|command| command.action.parameter("size"))
-            .and_then(NumberSpec::of);
+        let content = Some((6000, 4000));
         let add = StrokeSettings {
             erase: false,
             // A stored radius is a grid step, a hair off the number the brush showed.
@@ -1989,8 +2046,8 @@ mod tests {
             colour: None,
         };
         assert_eq!(
-            stroke_summary(Some(&add), size.as_ref()),
-            "size 0.060 \u{b7} feather 50"
+            stroke_summary(Some(&add), content),
+            "480 px \u{b7} feather 50"
         );
         let erase = StrokeSettings {
             erase: true,
@@ -2003,10 +2060,30 @@ mod tests {
             }),
         };
         assert_eq!(
-            stroke_summary(Some(&erase), size.as_ref()),
-            "erase \u{b7} size 0.040 \u{b7} feather 30 \u{b7} flow 80 \
+            stroke_summary(Some(&erase), content),
+            "erase \u{b7} 320 px \u{b7} feather 30 \u{b7} flow 80 \
              \u{b7} one colour"
         );
-        assert_eq!(stroke_summary(None, size.as_ref()), "stroke data missing");
+        assert_eq!(stroke_summary(None, content), "stroke data missing");
+    }
+
+    /// The brush's size is typed as it is shown, a diameter in the photograph's pixels, and the
+    /// rail reaches a fine brush and one that covers the frame evenly.
+    #[test]
+    fn a_brush_size_is_typed_in_pixels_and_its_rail_is_logarithmic() {
+        let content = Some((6000, 4000));
+        assert_eq!(typed_size("800", content), Ok(0.1));
+        assert_eq!(typed_size(" 800 px ", content), Ok(0.1));
+        assert_eq!(size_text(0.1, content), "800 px");
+        assert_eq!(typed_size("wide", content), Err("Type a number".to_owned()));
+        assert_eq!(
+            typed_size("0", content),
+            Err("Range is 1 to 16000 px".to_owned())
+        );
+        let (min, max) = SIZE_RAIL;
+        assert_eq!(crate::brush::size_fraction(SIZE_RAIL, min), 0.0);
+        assert_eq!(crate::brush::size_fraction(SIZE_RAIL, max), 1.0);
+        let middle = crate::brush::size_at(SIZE_RAIL, 0.5);
+        assert!((middle - (min * max).sqrt()).abs() < 1e-12, "{middle}");
     }
 }
