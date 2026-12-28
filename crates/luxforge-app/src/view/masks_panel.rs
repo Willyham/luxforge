@@ -47,7 +47,7 @@ use luxforge_ui::{
     SwatchSlotsModel, ToggleModel, ValueEdit, band_header, caption, compact_toggle, component_note,
     component_row, drop_feedback, dropdown_button, field_grid, group_rule, header_icon_button,
     help_sheet as sheet, mask_row, menu_list, menu_list_with_width, mode_control, mode_menu,
-    overlay_control, pick_line, popover, slider, stroke_row, swatch_slots, text_button, theme,
+    overlay_control, pick_line, popover, slider, stroke_list_row, stroke_row, swatch_slots, text_button, theme,
     with_tooltip,
 };
 use luxforge_ui::{Element, Token};
@@ -689,6 +689,7 @@ fn add_row<'a>(model: &'a MasksModel, menu: Option<&'a MenuTarget>) -> Element<'
     let mode = mode_control(
         &ModeControlModel {
             selected,
+            named: true,
             tooltip: format!("How the next component combines: {}", selected.label()),
             open,
             enabled: model.enabled && modes == CombineMode::ALL.len(),
@@ -769,6 +770,7 @@ fn component_view<'a>(
             name: component.name.clone(),
             icon: component.icon.and_then(Icon::from_name),
             mode: choosable.then(|| ModeControlModel {
+                named: false,
                 selected: selected_mode,
                 tooltip: format!(
                     "{} \u{b7} how it combines with the ones above",
@@ -1237,7 +1239,8 @@ fn typed_edit(field: &DraftField) -> ValueEdit {
     }
 }
 
-/// A brush component's strokes, in the order they compose. Each has its own delete, and that
+/// A brush component's strokes: how many there are, and unfolded, a row for each in the order they
+/// compose. Each has its own delete, and that
 /// delete is a **forward edit**: it appends an entry and removes only that stroke, leaving
 /// everything committed after it where it is. A right press on a stroke offers its request.
 fn strokes<'a>(
@@ -1246,7 +1249,17 @@ fn strokes<'a>(
     menu: Option<&'a MenuTarget>,
 ) -> Element<'a, Message> {
     let id = component.id.as_str().to_owned();
-    let rows = component.strokes.iter().map(|stroke| {
+    let toggle = stroke_list_row(
+        component.strokes.len(),
+        component.strokes_open,
+        mask(MaskMessage::ToggleStrokes(id.clone())),
+    );
+    let shown = if component.strokes_open {
+        component.strokes.as_slice()
+    } else {
+        &[]
+    };
+    let rows = shown.iter().map(|stroke| {
         let edit = RowEdit::DeleteStroke {
             component: id.clone(),
             stroke: stroke.stroke.clone(),
@@ -1292,7 +1305,9 @@ fn strokes<'a>(
             close_menu(),
         )
     });
-    Column::with_children(rows)
+    Column::new()
+        .push(toggle)
+        .extend(rows)
         .spacing(theme::STROKE_LIST_SPACING)
         .into()
 }

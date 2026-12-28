@@ -190,6 +190,9 @@ pub(crate) struct MaskPanel {
     pub(crate) pick_on_mask: bool,
     /// The component selected inside the open mask.
     pub(crate) selected_component: Option<ComponentId>,
+    /// The brush component whose strokes are unfolded into rows. Folded by default, so a stroke
+    /// painted adds no row and the brush's own controls stay where they are.
+    pub(crate) strokes_open: Option<ComponentId>,
     /// The component row the pointer is over, which the overlay shows on its own while it lasts.
     pub(crate) hovered_component: Option<ComponentId>,
     /// Masks whose overlay the eye has hidden. A hidden mask still applies to the picture, because
@@ -268,6 +271,7 @@ impl Default for MaskPanel {
             selected_mask: None,
             pick_on_mask: false,
             selected_component: None,
+            strokes_open: None,
             hovered_component: None,
             hidden: Default::default(),
             mode: ComponentMode::Add,
@@ -340,6 +344,8 @@ pub(crate) struct ComponentRow {
     /// so every stroke is a thing a person can see and remove. Empty for a component that holds
     /// none, which is every component whose geometry is declared as numbers.
     pub(crate) strokes: Vec<StrokeRow>,
+    /// The strokes are unfolded into rows.
+    pub(crate) strokes_open: bool,
     /// The colours this component has sampled, in the order it holds them, shown while the row is
     /// selected so every swatch is a thing a person can see and remove one at a time. Empty for a
     /// kind that samples nothing.
@@ -791,6 +797,7 @@ impl MasksModel {
                 "up_reason": row.up_reason,
                 "down_reason": row.down_reason,
                 "painted": row.painted,
+                "strokes_open": row.strokes_open,
                 "strokes": row.strokes.iter().map(|stroke| serde_json::json!({
                     "stroke": stroke.stroke,
                     "index": stroke.index,
@@ -1501,6 +1508,7 @@ fn component_rows(report: &MaskReport, inputs: &Inputs<'_>, enabled: bool) -> Ve
                     && component.available
                     && crate::mask_draft::paintable(&component.kind),
                 painted: crate::mask_draft::paintable(&component.kind),
+                strokes_open: inputs.mask_panel.strokes_open.as_ref() == Some(&component.id),
                 strokes: if selected {
                     stroke_rows(
                         &component.strokes,

@@ -76,6 +76,9 @@ impl Placement {
 /// the move after it can be published as one sweep.
 #[derive(Debug, Default)]
 pub(crate) struct Interaction {
+    /// The button is down on a stroke. The draft cannot say so for a stroke pressed while the one
+    /// before it commits.
+    painting: bool,
     sweep_from: Option<(f64, f64)>,
 }
 
@@ -238,12 +241,13 @@ impl canvas::Program<Message, Theme> for MaskCanvas<'_> {
             {
                 let point = cursor.position_in(bounds)?;
                 let (x, y) = self.placement.content_point(point)?;
+                state.painting = true;
                 Some(self.pointer(MaskPointer::PaintBegin { x, y }))
             }
             Event::Mouse(mouse::Event::CursorMoved { .. }) if self.draft.paints() => {
                 let point = local(cursor, bounds)?;
                 let (x, y) = self.placement.content_point(point)?;
-                if !self.draft.dragging() {
+                if !self.draft.dragging() && !state.painting {
                     // The cursor's circles follow the pointer whether or not it is down, so the
                     // brush's size is visible before the stroke starts. Redrawing is the canvas's
                     // own, and costs no message and no round trip.
@@ -254,9 +258,8 @@ impl canvas::Program<Message, Theme> for MaskCanvas<'_> {
             Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
                 if self.draft.paints() =>
             {
-                self.draft
-                    .dragging()
-                    .then(|| self.pointer(MaskPointer::PaintEnd))
+                let painting = std::mem::take(&mut state.painting);
+                (painting || self.draft.dragging()).then(|| self.pointer(MaskPointer::PaintEnd))
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 let point = cursor.position_in(bounds)?;

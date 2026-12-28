@@ -128,7 +128,7 @@ pub use list_row::{ListRowModel, Marker, list_heading, list_row, panel_heading};
 pub use mask_row::{
     ComponentRowMessages, ComponentRowModel, CorrectionRowMessages, CorrectionRowModel, DropEdge,
     MaskRowMessages, MaskRowModel, RenameMessages, StrokeRowModel, component_note, component_row,
-    correction_row, drop_feedback, mask_row, rename_input_id, stroke_row,
+    correction_row, drop_feedback, mask_row, rename_input_id, stroke_list_row, stroke_row,
 };
 pub use menu_choice::{MenuChoiceModel, menu_choice};
 pub use metric_row::{MetricRowModel, metric_row};

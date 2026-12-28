@@ -102,6 +102,7 @@ fn mask_messages() -> MaskRowMessages<'static, ()> {
 
 fn mode(selected: CombineMode) -> Option<ModeControlModel> {
     Some(ModeControlModel {
+        named: false,
         selected,
         tooltip: selected.label().into(),
         open: false,
@@ -362,6 +363,7 @@ pub(crate) fn gallery_masks() -> Vec<Element<'static, ()>> {
     }
     modes = modes.push(mode_control(
         &ModeControlModel {
+            named: false,
             open: true,
             ..chip(CombineMode::Intersect)
         },
@@ -369,6 +371,7 @@ pub(crate) fn gallery_masks() -> Vec<Element<'static, ()>> {
     ));
     modes = modes.push(mode_control(
         &ModeControlModel {
+            named: false,
             enabled: false,
             ..chip(CombineMode::Subtract)
         },

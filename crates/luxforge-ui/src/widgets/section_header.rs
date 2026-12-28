@@ -234,7 +234,9 @@ pub fn band_header<'a, M: Clone + 'a>(
     let band = button(header)
         .padding(Padding {
             top: 0.0,
-            right: theme::MODULE_HEADER_PADDING_RIGHT,
+            // The right padding of a band without a reset is the panel's own: the hint ends where
+            // the values under it do.
+            right: theme::SECTION_PADDING.right,
             bottom: 0.0,
             left: theme::MODULE_HEADER_PADDING_LEFT,
         })

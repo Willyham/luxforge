@@ -40,6 +40,17 @@ pub(crate) struct ArmedBrush {
     pub(crate) entry: Option<EntryId>,
 }
 
+/// One stroke painted while the stroke before it was committing.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct QueuedStroke {
+    points: Vec<(f64, f64)>,
+    /// The pointer came up, so the stroke is whole.
+    released: bool,
+}
+
+/// The most strokes that wait for one commit; a hand paints one or two in that time.
+const QUEUED_STROKES: usize = 16;
+
 /// The selected gradient's handles at rest: this desktop's view state and nothing else.
 ///
 /// In Mask mode, with nothing held and a linear or radial component selected, that component's
@@ -741,6 +752,12 @@ impl Editor {
                 // opens a row's numbers, and the overlay follows the pointer rather than the
                 // selection.
                 self.seed_mask_fields();
+                Task::none()
+            }
+            MaskMessage::ToggleStrokes(id) => {
+                let id = ComponentId::parse(id).ok();
+                self.mask_panel.strokes_open =
+                    id.filter(|id| self.mask_panel.strokes_open.as_ref() != Some(id));
                 Task::none()
             }
             MaskMessage::ToggleVisible(id) => {
@@ -1549,6 +1566,9 @@ impl Editor {
     /// the canvas.
     fn mask_handle(&mut self, handle: crate::app::message::mask::MaskPointer) -> Task<Message> {
         use crate::app::message::mask::MaskPointer;
+        if self.queue_stroke(&handle) {
+            return Task::none();
+        }
         if self.held_mask().is_some_and(|mask| mask.map.is_none()) {
             self.status.text = "Waiting for mask coordinates".into();
             return Task::none();
@@ -1641,6 +1661,9 @@ impl Editor {
             // One stroke is one draft and therefore one history entry, so the release commits. A
             // stroke whose capture failed can never commit, so it is dropped instead.
             MaskPointer::PaintEnd => {
+                if !shape.dragging() {
+                    return Task::none();
+                }
                 shape.paint_end();
                 if shape.capture_error().is_some() {
                     return self.drop_failed_stroke();
@@ -1648,6 +1671,66 @@ impl Editor {
                 self.release()
             }
         }
+    }
+
+    /// Hold a stroke's pointer step while the stroke before it commits, and say whether it was held.
+    /// Strokes wait in the order they were painted, so a step belongs to the last of them that is
+    /// still down.
+    fn queue_stroke(&mut self, step: &crate::app::message::mask::MaskPointer) -> bool {
+        use crate::app::message::mask::MaskPointer;
+        let committing = self.mask_gesture().is_some_and(|mask| {
+            mask.shape
+                .brush()
+                .is_some_and(|stroke| !stroke.painting())
+        });
+        if !committing {
+            // Nothing is on its way that could draw what is left here.
+            self.queued_strokes.clear();
+            return false;
+        }
+        let last = self.queued_strokes.back_mut().filter(|last| !last.released);
+        match (step, last) {
+            (MaskPointer::PaintBegin { x, y }, _) => {
+                if self.queued_strokes.len() < QUEUED_STROKES {
+                    self.queued_strokes.push_back(QueuedStroke {
+                        points: vec![(*x, *y)],
+                        released: false,
+                    });
+                }
+            }
+            (MaskPointer::PaintTo { x, y }, Some(last))
+                if last.points.len() < luxforge_core::path::CAPTURED_POINTS_PER_STROKE =>
+            {
+                last.points.push((*x, *y));
+            }
+            (MaskPointer::PaintEnd, Some(last)) => last.released = true,
+            _ => {}
+        }
+        true
+    }
+
+    /// Draw the oldest stroke that waited for the commit that just landed. One still down carries on
+    /// under the pointer; one already released commits, and the next waits for it in turn.
+    fn draw_queued_stroke(&mut self) -> Task<Message> {
+        use crate::app::message::mask::MaskPointer;
+        let waiting = std::mem::take(&mut self.queued_strokes);
+        let mut waiting = waiting.into_iter();
+        let Some(stroke) = waiting.next() else {
+            return Task::none();
+        };
+        let mut steps = stroke.points.into_iter();
+        let Some(first) = steps.next() else {
+            return Task::none();
+        };
+        let mut tasks = vec![self.paint_press(first)];
+        for (x, y) in steps {
+            tasks.push(self.mask_handle(MaskPointer::PaintTo { x, y }));
+        }
+        if stroke.released {
+            tasks.push(self.mask_handle(MaskPointer::PaintEnd));
+        }
+        self.queued_strokes = waiting.collect();
+        Task::batch(tasks)
     }
 
     /// A press on a resting handle: the drag's core draft opens here, with `draft.begin` and the
@@ -1783,10 +1866,11 @@ impl Editor {
     /// commit's entry does not undo but which still puts the brush down.
     pub(crate) fn mask_committed(
         &mut self,
-        shape: MaskDraft,
+        gesture: MaskGesture,
         refresh: Refresh,
         cancelled: bool,
     ) -> Task<Message> {
+        let MaskGesture { shape, map, .. } = gesture;
         let created = refresh.masks.masks.last().map(|report| report.id.clone());
         let was_create = shape.mask.is_none();
         // The Add row's mode was chosen for the component that just landed; the next one starts
@@ -1861,7 +1945,17 @@ impl Editor {
         }
         self.status.text = "Mask updated".into();
         match painted {
-            Some(target) if !cancelled => self.rearm_brush(target),
+            Some(target) if !cancelled => {
+                let armed = self.rearm_brush(target);
+                // A stroke moves no pixel's place, so the map it was painted by serves the next
+                // one while the one this asked for is on its way.
+                if let (Some(armed), Some(map)) = (&mut self.armed, map) {
+                    armed.mask.shape.set_aspect(map.aspect());
+                    armed.mask.map = Some(map);
+                }
+                let queued = self.draw_queued_stroke();
+                Task::batch([armed, queued])
+            }
             Some(_) => {
                 self.status.text = "Stroke added".into();
                 Task::none()
