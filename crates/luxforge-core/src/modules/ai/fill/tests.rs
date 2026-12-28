@@ -907,6 +907,35 @@ fn a_fill_widens_to_what_the_model_changed_past_the_region() {
     assert_ne!(value(390, 245), input(390, 245));
 }
 
+/// The second pass sees the same region in the square every model gets; one that would see it no
+/// closer is not made.
+#[test]
+fn a_close_up_is_made_only_where_the_first_pass_reduced_the_photo() {
+    let s = stage(640, 480);
+    let image = linear_image(s, 5);
+    let coverage = soft_rect(s, rect(250, 180, 100, 90), 6);
+    let first = |share: f64, n: usize| {
+        let mut reads = Vec::new();
+        let read = &mut reader(&image, s, &mut reads);
+        Context::prepare(coverage.clone(), s, share, n, 50_000, read, &ok).unwrap()
+    };
+    let close_up = |context: &Context| {
+        let mut reads = Vec::new();
+        let read = &mut reader(&image, s, &mut reads);
+        context.close_up(s, &|_| 128, 50_000, read, &ok).unwrap()
+    };
+    let wide = first(1.75, 128);
+    let close = close_up(&wide).expect("the first pass saw more, reduced");
+    assert_eq!(close.coverage, wide.coverage);
+    assert_eq!(close.plan, first(crop::CONTEXT_SHARE, 128).plan);
+    assert!(close.plan.scale < wide.plan.scale);
+    assert!(close_up(&close).is_none(), "it is as close already");
+    assert!(
+        close_up(&first(1.75, 512)).is_none(),
+        "the photo was not reduced"
+    );
+}
+
 #[test]
 fn the_seam_correction_takes_out_a_colour_offset() {
     // A flat image whose answer is 30 codes too bright in the hole: the correction meets the input.

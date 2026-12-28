@@ -151,30 +151,39 @@ pub(crate) fn run(
         );
         // Admitted before anything of it is made.
         let mut reservation = context.reserve_candidate(shape(prepared.coverage.bounds()))?;
-        let generation = GenerateRequest {
-            width: side,
-            height: side,
-            image: &prepared.model_image,
-            mask: &prepared.model_mask,
-            conditioning,
-            seed,
-            steps: model.steps,
-            share_gpu: true,
+        // One pass of the model over `input`, the first or the second of `passes`.
+        let run = |input: &Context, pass: u32, passes: u32| {
+            let n = input.plan.n as u32;
+            let generation = GenerateRequest {
+                width: n,
+                height: n,
+                image: &input.model_image,
+                mask: &input.model_mask,
+                conditioning,
+                seed,
+                steps: model.steps,
+                share_gpu: true,
+            };
+            let generated = generator.generate(
+                &generation,
+                &mut |step| {
+                    let done = (f64::from(pass) + step.fraction()) / f64::from(passes);
+                    context.progress(
+                        Some((index as f64 + done) / f64::from(count)),
+                        &format!(
+                            "candidate {number} of {count}, step {} of {}",
+                            pass * step.steps + step.step,
+                            passes * step.steps
+                        ),
+                    );
+                },
+                context.cancel(),
+            )?;
+            context.checkpoint()?;
+            Ok::<_, Error>(generated)
         };
-        let generated = generator.generate(
-            &generation,
-            &mut |step| {
-                context.progress(
-                    Some((index as f64 + step.fraction()) / f64::from(count)),
-                    &format!(
-                        "candidate {number} of {count}, step {} of {}",
-                        step.step, step.steps
-                    ),
-                );
-            },
-            context.cancel(),
-        )?;
-        context.checkpoint()?;
+        let passes = if model.detail_pass { 2 } else { 1 };
+        let mut generated = run(&prepared, 0, passes)?;
         // What the model took away past the region, as far as one candidate holds it: past that the
         // patch keeps to the region.
         let widened = match &generated.changed {
@@ -206,13 +215,31 @@ pub(crate) fn run(
             }
             None => &prepared,
         };
+        // The first pass saw enough of the scene to tell what belongs to the object, at a coarser
+        // scale for it; a second over all of that, close up, fills it at the photo's detail.
+        let close = if model.detail_pass {
+            let mut reader = context.stage_reader()?;
+            filled.close_up(
+                stage,
+                &|side| model.side_for(side),
+                MAX_MODULE_READ_PIXELS,
+                &mut |region| reader.read(region).map(|read| read.linear),
+                &|| context.checkpoint(),
+            )?
+        } else {
+            None
+        };
+        if let Some(close) = &close {
+            generated = run(close, 1, passes)?;
+        }
+        let filled = close.as_ref().unwrap_or(filled);
         // A Replace composites over the region's own edge, without the seam correction.
         let finished = filled.finish_with(&generated.image, seed, !prompt)?;
         let mut provenance = generated.provenance.fields();
         provenance.insert("tier".into(), json!(GENERATIVE_TIER));
         provenance.insert("encoding".into(), json!(fill::encode::ENCODING));
-        provenance.insert("encoding_scale".into(), json!(prepared.encoding.scale));
-        provenance.insert("model_side".into(), json!(side));
+        provenance.insert("encoding_scale".into(), json!(filled.encoding.scale));
+        provenance.insert("model_side".into(), json!(filled.plan.n));
         provenance.insert(
             "blend".into(),
             json!(if prompt { "none" } else { "seam-and-detail" }),

@@ -196,6 +196,8 @@ pub(crate) struct GenerativeModel {
     /// The context the model sees on every side of the region, as a share of its longer side
     /// (`fill::crop::plan_crop`).
     pub(crate) context_share: f64,
+    /// Whether a second pass, close up on everything the first changed, makes the fill.
+    pub(crate) detail_pass: bool,
     /// Denoising steps per candidate.
     pub(crate) steps: u32,
     /// The text encoder a prompt needs, a separate optional resource.
@@ -341,6 +343,7 @@ pub(crate) const FAKE_MODEL: GenerativeModel = GenerativeModel {
     side: 512,
     smaller_sides: &[],
     context_share: super::fill::crop::CONTEXT_SHARE,
+    detail_pass: false,
     steps: 8,
     text_encoder: Some(FAKE_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {
@@ -468,6 +471,7 @@ pub(crate) const KLEIN: GenerativeModel = GenerativeModel {
     side: 1024,
     smaller_sides: &[512, 768],
     context_share: super::fill::crop::CONTEXT_SHARE,
+    detail_pass: false,
     steps: 4,
     text_encoder: Some(KLEIN_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {
