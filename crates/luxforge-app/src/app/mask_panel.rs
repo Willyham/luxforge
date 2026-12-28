@@ -472,10 +472,9 @@ impl Editor {
     /// One change to a brush number from its slider or its label.
     pub(crate) fn brush_number(&self, edit: &BrushEdit) -> Option<(String, f64)> {
         match edit {
-            BrushEdit::Fraction { name, fraction } if name == SIZE => Some((
-                name.clone(),
-                crate::brush::size_at(SIZE_RAIL, f64::from(*fraction)),
-            )),
+            BrushEdit::Fraction { name, fraction } if name == SIZE => {
+                Some((name.clone(), crate::brush::size_at(SIZE_RAIL, *fraction)))
+            }
             BrushEdit::Fraction { name, fraction } => {
                 let spec = self
                     .workspace
