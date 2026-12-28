@@ -1506,6 +1506,11 @@ fn written(run: &[bool], places: &[spatial::Place]) -> u64 {
 /// before it and writes the other.
 const LEAN_INTERMEDIATES: usize = 2;
 
+/// The texels the links of one submission may run over before the rest go in another. A driver stops
+/// a job that keeps the GPU past a time of its own, two seconds on some, and the device is lost
+/// with it: a heavy stack over a 100% window drawn whole is longer than that in one job.
+const SUBMIT_TEXELS: u64 = 1 << 23;
+
 /// What a slot is allocated for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Shape {
@@ -3278,6 +3283,8 @@ impl Executor {
         let mut dirty = incremental;
         // The links that encode passes, for the evaluation's figures.
         let mut links_run = 0u32;
+        // The texels encoded and not submitted ([`SUBMIT_TEXELS`]).
+        let mut pending = 0u64;
         let mut spatial_passes = 0u64;
         let window = u64::from(size.0) * u64::from(size.1);
         let texels = |rect: Option<spatial::Rect>| {
@@ -3353,6 +3360,15 @@ impl Executor {
                 .spatial_passes
                 .fetch_add(dispatched, Ordering::Relaxed);
             input = link.key().unwrap_or(input);
+            // What the links so far encoded goes ahead once it is long enough for a job.
+            pending += if ran { window } else { 0 };
+            if pending >= SUBMIT_TEXELS {
+                pending = 0;
+                let next = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                    label: Some("luxforge.gpu_preview.encoder"),
+                });
+                queue.submit([std::mem::replace(&mut encoder, next).finish()]);
+            }
         }
         let last_input = chain::lit_key(input, chain.last, &slot.pool);
         changed |= slot.input_key != Some(last_input);
