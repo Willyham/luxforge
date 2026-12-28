@@ -213,8 +213,8 @@ pub(crate) struct FillPlan {
 }
 
 impl FillPlan {
-    pub(crate) fn new(bounds: Region, stage: Stage, n: usize) -> Self {
-        Self::within(crop::plan_crop(bounds, stage), bounds, n)
+    pub(crate) fn new(bounds: Region, stage: Stage, share: f64, n: usize) -> Self {
+        Self::within(crop::plan_crop(bounds, stage, share), bounds, n)
     }
 
     /// The plan for `bounds` inside a square already chosen.
@@ -309,16 +309,18 @@ pub(crate) fn preview_size(width: u32, height: u32) -> (u32, u32) {
 impl Context {
     /// Read and prepare one fill: the square's inside read through `read` in bands of at most
     /// `tile_pixels`, reduced to the model's side, encoded, and the area the later stages read
-    /// kept as codes. `coverage` is over its tight bounds. `checkpoint` is called between bands.
+    /// kept as codes. `coverage` is over its tight bounds, and `share` is the context the model asks
+    /// for ([`crop::plan_crop`]). `checkpoint` is called between bands.
     pub(crate) fn prepare(
         coverage: Coverage,
         stage: Stage,
+        share: f64,
         n: usize,
         tile_pixels: u64,
         read: &mut dyn FnMut(Region) -> Result<Vec<[f32; 3]>, Error>,
         checkpoint: &dyn Fn() -> Result<(), Error>,
     ) -> Result<Self, Error> {
-        let plan = FillPlan::new(coverage.bounds(), stage, n);
+        let plan = FillPlan::new(coverage.bounds(), stage, share, n);
         let area = plan.area;
         let mut input = Planes::new(area.width as usize, area.height as usize);
         let reduced = resample::reduce(

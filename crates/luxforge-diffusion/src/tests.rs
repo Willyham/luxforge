@@ -6,7 +6,10 @@
 use crate::{
     CPU_BACKEND, DiffusionRuntime, LORA_PROMPT, MAX_SIDE, METAL_BACKEND, RUNTIME_NAME,
     generator::{admit, inputs},
-    layout::{Files, REMOVAL_CONDITIONING, REMOVAL_LORA, TOKENIZER, VAE},
+    layout::{
+        Files, REMOVAL_CONDITIONING, REMOVAL_LORA, RemoverFiles, SINGLE_STEP_CONDITIONING,
+        TOKENIZER, VAE, is_remover,
+    },
     offered_backends, outlined, replace_prompt,
 };
 use luxforge_core::{
@@ -274,6 +277,52 @@ fn admission_refuses_by_name_what_klein_cannot_run() {
 /// The inputs are the harness's: the hole mid-grey in the image the known latents come from, the
 /// mask at 255 in the hole, and the reference the crop with the object still in it, outlined in
 /// red `side / 64` beyond the hole's bounds and `max(side / 256, 2)` thick.
+/// A resource holding the single-step conditioning is the remover, and klein's is not.
+#[test]
+fn a_single_step_model_is_told_by_its_conditioning() {
+    let dir = temp("remover-layout");
+    let model = ModelFile::new(identity("remover"), dir.join("remover"));
+    fs::write(model.path(), b"x").unwrap();
+    fs::write(dir.join(REMOVAL_CONDITIONING), b"x").unwrap();
+    assert!(!is_remover(&model));
+    fs::write(dir.join(SINGLE_STEP_CONDITIONING), b"x").unwrap();
+    assert!(is_remover(&model));
+    let missing = RemoverFiles::of(&model).unwrap_err();
+    assert_eq!(missing.kind, ErrorKind::SourceUnavailable);
+    assert!(missing.detail.contains(VAE), "{missing:?}");
+    fs::write(dir.join(VAE), b"x").unwrap();
+    assert_eq!(RemoverFiles::of(&model).unwrap().vae, dir.join(VAE));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn admission_refuses_by_name_what_the_remover_cannot_run() {
+    let pixels = |side: usize| (vec![0.5f32; side * side * 3], vec![1.0f32; side * side]);
+    let refused = |side: usize, steps: u32, conditioning: Conditioning<'_>| {
+        let (image, mask) = pixels(side);
+        let mut request = request(side as u32, &image, &mask, conditioning);
+        request.steps = steps;
+        crate::remover::admit(&request, "remover").map_err(|error| error.kind)
+    };
+    assert_eq!(refused(128, 1, Conditioning::None), Ok(()));
+    assert_eq!(
+        refused(1088, 1, Conditioning::None),
+        Err(ErrorKind::ResourceLimit)
+    );
+    assert_eq!(
+        refused(144, 1, Conditioning::None),
+        Err(ErrorKind::Validation)
+    );
+    assert_eq!(
+        refused(128, 4, Conditioning::None),
+        Err(ErrorKind::Validation)
+    );
+    assert_eq!(
+        refused(128, 1, Conditioning::Prompt("a boat")),
+        Err(ErrorKind::Incompatible)
+    );
+}
+
 #[test]
 fn the_inputs_grey_the_hole_and_outline_the_object() {
     let side = 64u32;

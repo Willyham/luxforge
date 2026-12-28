@@ -110,25 +110,45 @@ fn ok() -> Result<(), Error> {
 #[test]
 fn the_crop_is_a_centred_square_with_one_region_length_of_context() {
     // Context equal to the longer side.
-    let c = plan_crop(rect(1000, 1000, 100, 50), stage(4000, 3000));
+    let c = plan_crop(
+        rect(1000, 1000, 100, 50),
+        stage(4000, 3000),
+        crop::CONTEXT_SHARE,
+    );
     assert_eq!((c.context, c.side), (100, 300));
     assert_eq!(c.origin, (900, 875));
     assert_eq!(c.inside, rect(900, 875, 300, 300));
     // A small region takes the 48-pixel minimum.
-    let c = plan_crop(rect(1000, 1000, 20, 10), stage(4000, 3000));
+    let c = plan_crop(
+        rect(1000, 1000, 20, 10),
+        stage(4000, 3000),
+        crop::CONTEXT_SHARE,
+    );
     assert_eq!((c.context, c.side), (48, 116));
     assert_eq!(c.inside, rect(952, 947, 116, 116));
     // Near an edge the square slides inside the stage rather than shrinking.
-    let c = plan_crop(rect(10, 500, 100, 100), stage(4000, 3000));
+    let c = plan_crop(
+        rect(10, 500, 100, 100),
+        stage(4000, 3000),
+        crop::CONTEXT_SHARE,
+    );
     assert_eq!(c.origin, (0, 400));
     assert_eq!(c.inside, rect(0, 400, 300, 300));
     // Larger than the stage: padded by reflection, centred on the region.
-    let c = plan_crop(rect(100, 50, 400, 300), stage(600, 400));
+    let c = plan_crop(
+        rect(100, 50, 400, 300),
+        stage(600, 400),
+        crop::CONTEXT_SHARE,
+    );
     assert_eq!((c.context, c.side), (400, 1200));
     assert_eq!(c.origin, (-300, -400));
     assert_eq!(c.inside, rect(0, 0, 600, 400));
     // Larger on one axis only: square on the other, padded on this one.
-    let c = plan_crop(rect(1000, 20, 300, 60), stage(4000, 200));
+    let c = plan_crop(
+        rect(1000, 20, 300, 60),
+        stage(4000, 200),
+        crop::CONTEXT_SHARE,
+    );
     assert_eq!(c.side, 900);
     assert_eq!(c.inside, rect(700, 0, 900, 200));
     // Every case contains the region and the square's inside lies in the stage.
@@ -138,12 +158,22 @@ fn the_crop_is_a_centred_square_with_one_region_length_of_context() {
         (rect(0, 0, 10, 10), stage(10, 10)),
         (rect(3, 0, 5, 700), stage(20, 700)),
     ] {
-        let c = plan_crop(b, s);
+        let c = plan_crop(b, s, crop::CONTEXT_SHARE);
         assert!(c.origin.0 <= i64::from(b.x0) && c.origin.1 <= i64::from(b.y0));
         assert!(c.origin.0 + i64::from(c.side) >= i64::from(b.x1()));
         assert!(c.origin.1 + i64::from(c.side) >= i64::from(b.y1()));
         assert!(c.inside.x1() <= s.width && c.inside.y1() <= s.height);
     }
+}
+
+/// A model that asks for more of the scene gets it while the stage holds it, and never less than
+/// every model gets.
+#[test]
+fn a_larger_context_stops_at_the_stage() {
+    let side = |bounds, s| plan_crop(bounds, s, 2.0).side;
+    assert_eq!(side(rect(1000, 1000, 100, 50), stage(4000, 3000)), 500);
+    assert_eq!(side(rect(1000, 1000, 1000, 50), stage(4000, 3500)), 3500);
+    assert_eq!(side(rect(100, 50, 400, 300), stage(600, 400)), 1200);
 }
 
 #[test]
@@ -154,7 +184,7 @@ fn the_plan_keeps_every_window_inside_the_square() {
         (rect(0, 0, 30, 30), stage(64, 48)),
         (rect(1500, 600, 2800, 2800), stage(6000, 4000)),
     ] {
-        let plan = FillPlan::new(b, s, 512);
+        let plan = FillPlan::new(b, s, crop::CONTEXT_SHARE, 512);
         let inside = plan.crop.inside;
         for r in [plan.window, plan.area] {
             assert!(r.x0 >= inside.x0 && r.y0 >= inside.y0, "{r:?} {inside:?}");
@@ -326,7 +356,7 @@ fn the_reduction_equals_its_reference_whatever_bands_it_reads() {
     for (s, r, n) in cases {
         let image = linear_image(s, 3);
         let coverage = soft_rect(s, r, 3);
-        let plan = plan_crop(coverage.bounds(), s);
+        let plan = plan_crop(coverage.bounds(), s, crop::CONTEXT_SHARE);
         let want = reference_reduce(&image, s, &coverage, &plan, n);
         for tile in [1_u64, 997, 1 << 22] {
             let mut reads = Vec::new();
@@ -389,6 +419,7 @@ fn the_model_hole_holds_every_covered_pixel_and_no_more_than_its_reach() {
     let context = Context::prepare(
         coverage.clone(),
         s,
+        crop::CONTEXT_SHARE,
         n,
         1 << 22,
         &mut reader(&image, s, &mut reads),
@@ -466,7 +497,7 @@ fn the_enlargement_equals_its_reference() {
         (rect(300, 200, 120, 90), stage(1000, 800)),
         (rect(5, 5, 40, 30), stage(80, 60)),
     ] {
-        let plan = FillPlan::new(b, s, n);
+        let plan = FillPlan::new(b, s, crop::CONTEXT_SHARE, n);
         let got = resample::upscale_plane(&src, n, &plan.crop, plan.window);
         let want = reference_upscale(&src, n, &plan.crop, plan.window);
         assert_eq!(got.len(), want.len());
@@ -768,6 +799,7 @@ fn a_candidate_keeps_the_input_where_coverage_is_zero_and_is_deterministic() {
     let context = Context::prepare(
         coverage.clone(),
         s,
+        crop::CONTEXT_SHARE,
         128,
         50_000,
         &mut reader(&image, s, &mut reads),
@@ -823,6 +855,7 @@ fn a_fill_widens_to_what_the_model_changed_past_the_region() {
     let context = Context::prepare(
         coverage.clone(),
         s,
+        crop::CONTEXT_SHARE,
         n,
         50_000,
         &mut reader(&image, s, &mut Vec::new()),
@@ -836,14 +869,14 @@ fn a_fill_widens_to_what_the_model_changed_past_the_region() {
     for (i, value) in changed.iter_mut().enumerate() {
         let at = |i: usize, origin: i64| origin as f64 + (i as f64 + 0.5) * context.plan.scale;
         let (x, y) = (at(i % n, crop.origin.0), at(i / n, crop.origin.1));
-        if x >= 360.0 && x < 420.0 && y >= 230.0 && y < 260.0 {
+        if (360.0..420.0).contains(&x) && (230.0..260.0).contains(&y) {
             *value = 1.0;
         } else {
             // Under the ramp: the model's noise, which is nothing changed.
             *value = 0.05;
         }
     }
-    let mut widen = |changed: &[f32], reads: &mut Vec<Region>| {
+    let widen = |changed: &[f32], reads: &mut Vec<Region>| {
         context
             .widened(changed, 20_000, &mut reader(&image, s, reads), &ok)
             .unwrap()
@@ -885,6 +918,7 @@ fn the_seam_correction_takes_out_a_colour_offset() {
     let context = Context::prepare(
         coverage.clone(),
         s,
+        crop::CONTEXT_SHARE,
         256,
         1 << 22,
         &mut reader(&image, s, &mut reads),
@@ -956,6 +990,7 @@ fn a_cancelled_read_stops_between_bands() {
     let stopped = Context::prepare(
         coverage,
         s,
+        crop::CONTEXT_SHARE,
         64,
         1_000,
         &mut reader(&image, s, &mut reads),
@@ -1043,6 +1078,7 @@ fn an_object_the_brush_paints_over_never_shows_through_the_candidate() {
     let context = Context::prepare(
         coverage.clone(),
         s,
+        crop::CONTEXT_SHARE,
         n,
         1 << 22,
         &mut reader(&image, s, &mut reads),
@@ -1151,6 +1187,7 @@ fn a_fill_of_objects_keeps_the_input_wherever_their_joined_region_is_zero() {
         let context = Context::prepare(
             coverage.clone(),
             s,
+            crop::CONTEXT_SHARE,
             128,
             50_000,
             &mut reader(&image, s, &mut reads),

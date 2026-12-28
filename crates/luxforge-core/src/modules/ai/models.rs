@@ -193,6 +193,9 @@ pub(crate) struct GenerativeModel {
     /// Smaller sides it was qualified at, ascending: a region whose crop fits one is generated
     /// there, since a larger side would only enlarge the crop.
     pub(crate) smaller_sides: &'static [u32],
+    /// The context the model sees on every side of the region, as a share of its longer side
+    /// (`fill::crop::plan_crop`).
+    pub(crate) context_share: f64,
     /// Denoising steps per candidate.
     pub(crate) steps: u32,
     /// The text encoder a prompt needs, a separate optional resource.
@@ -337,6 +340,7 @@ pub(crate) const FAKE_MODEL: GenerativeModel = GenerativeModel {
     precision: Precision::Fp32,
     side: 512,
     smaller_sides: &[],
+    context_share: super::fill::crop::CONTEXT_SHARE,
     steps: 8,
     text_encoder: Some(FAKE_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {
@@ -463,6 +467,7 @@ pub(crate) const KLEIN: GenerativeModel = GenerativeModel {
     precision: Precision::Mixed,
     side: 1024,
     smaller_sides: &[512, 768],
+    context_share: super::fill::crop::CONTEXT_SHARE,
     steps: 4,
     text_encoder: Some(KLEIN_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {
