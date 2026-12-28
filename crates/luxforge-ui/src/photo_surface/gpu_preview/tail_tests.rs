@@ -40,8 +40,21 @@ fn texels(width: u32, height: u32) -> Vec<[f32; 3]> {
         .collect()
 }
 
-/// The reference tail: each output pixel's centre through `map`, four taps clamped to `reads`
-/// and offset by the window's `origin`, blended in `f32` in the order the shader blends them.
+/// The Catmull-Rom weights of the four taps around a point `t` of the way from the second to the
+/// third.
+fn cubic(t: f32) -> [f32; 4] {
+    [
+        t * (t * (2.0 - t) - 1.0),
+        t * t * (3.0 * t - 5.0) + 2.0,
+        t * (t * (4.0 - 3.0 * t) + 1.0),
+        t * t * (t - 1.0),
+    ]
+    .map(|weight| weight * 0.5)
+}
+
+/// The reference tail: each output pixel's centre through `map`, 4 × 4 Catmull-Rom taps clamped to
+/// `reads` and offset by the window's `origin`, blended in `f32` in the order the shader blends them
+/// and held within the taps' range.
 fn reference(
     values: &[[f32; 3]],
     (width, height): (u32, u32),
@@ -73,18 +86,22 @@ fn reference(
             let (cx, cy) = (px.floor(), py.floor());
             let (wx, wy) = (px - cx, py - cy);
             let (x0, y0) = (cx as i32, cy as i32);
-            let corners = [
-                (tap(x0, y0), (1.0 - wx) * (1.0 - wy)),
-                (tap(x0 + 1, y0), wx * (1.0 - wy)),
-                (tap(x0, y0 + 1), (1.0 - wx) * wy),
-                (tap(x0 + 1, y0 + 1), wx * wy),
-            ];
-            let rgb: [f32; 3] = std::array::from_fn(|channel| {
-                corners
-                    .iter()
-                    .map(|(texel, weight)| texel[channel] * weight)
-                    .sum()
-            });
+            let (across, down) = (cubic(wx), cubic(wy));
+            let mut sum = [0.0f32; 3];
+            let mut least = tap(x0, y0);
+            let mut most = least;
+            for (row, weight_y) in (-1..).zip(down) {
+                for (column, weight_x) in (-1..).zip(across) {
+                    let texel = tap(x0 + column, y0 + row);
+                    for channel in 0..3 {
+                        sum[channel] += texel[channel] * (weight_x * weight_y);
+                        least[channel] = least[channel].min(texel[channel]);
+                        most[channel] = most[channel].max(texel[channel]);
+                    }
+                }
+            }
+            let rgb: [f32; 3] =
+                std::array::from_fn(|channel| sum[channel].clamp(least[channel], most[channel]));
             let rgb = if quantize { rgb.map(requantized) } else { rgb };
             codes.push(rgb.map(code));
         }
