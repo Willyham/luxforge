@@ -147,8 +147,9 @@ impl HeadlessSurface {
                     Some(rest),
                 );
                 self.pipeline.trim_source();
+                // Nothing is held while the budget waits for a retirement.
                 let Some(figures) = self.surface.rest_figures() else {
-                    return Look::Ready(Err(GpuFallback::PipelineFailed));
+                    return Look::Waiting;
                 };
                 if let Some(fallback) = figures.fallback {
                     return Look::Ready(Err(fallback));

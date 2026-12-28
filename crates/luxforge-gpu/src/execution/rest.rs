@@ -1115,6 +1115,11 @@ impl Executor {
                 surface.rest_refused = Some((rest.version, GpuFallback::PipelineFailed));
                 return;
             }
+            // What the surface drew before may still be retiring, the last picture's slot or its
+            // own: the stage textures are created once the budget holds them, a frame later.
+            if self.stages_wait(rest) {
+                return;
+            }
             match self.allocate_rest(device, queue, rest) {
                 Ok(mut slot) => {
                     if let Err(error) = reduction(self, device, &mut surface.histogram) {
@@ -1206,6 +1211,31 @@ impl Executor {
                 },
             );
         }
+    }
+
+    /// Whether the budget cannot hold the stage textures `rest` is drawn in now, and may once what is
+    /// retiring has retired.
+    fn stages_wait(&self, rest: &GpuRest) -> bool {
+        let Some(stages) = rest.stages.as_ref().filter(|stages| stages.valid()) else {
+            return false;
+        };
+        // Read before what is in use: a retirement returns its charge before it counts as ended.
+        let retiring = self
+            .figures
+            .retirement_pending
+            .load(std::sync::atomic::Ordering::Acquire)
+            > 0;
+        let (width, height) = stages.stage;
+        let bytes = u64::from(width)
+            * u64::from(height)
+            * stages.format.texel_bytes() as u64
+            * u64::from(stages.textures);
+        let kept = self
+            .kept_stage
+            .as_ref()
+            .map_or(0, |kept| kept.holder.bytes());
+        let preview = &self.figures.preview;
+        retiring && preview.in_use().saturating_add(bytes) > preview.budget().saturating_add(kept)
     }
 
     /// The tiles `slot` draws this frame, each reduced to the view and counted, and after its last
