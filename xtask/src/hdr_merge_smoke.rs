@@ -116,7 +116,7 @@ pub fn first_plan(expected: &Value) -> Result<Plan> {
         key("expanded", "s"),
         click("original", 1),
         key("picked", "p").status_starts("Picked "),
-        select("all", SelectStep::Source("All photographs".into())),
+        select("all", SelectStep::Source("All photos".into())),
         click("photograph", 0),
         Step::new("develop", script::Step::Develop(DevelopStep::Active)),
         Step::new(

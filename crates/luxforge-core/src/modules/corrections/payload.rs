@@ -268,7 +268,7 @@ impl RepairPayload {
         };
         if self.operations.len() > MAX_CORRECTIONS {
             return refuse(format!(
-                "{} operations, more than the {MAX_CORRECTIONS} a photograph holds",
+                "{} operations, more than the {MAX_CORRECTIONS} a photo holds",
                 self.operations.len()
             ));
         }
@@ -353,7 +353,7 @@ impl RepairPayload {
             .enumerate()
             .find(|(_, operation)| operation.id() == id)
             .ok_or_else(|| {
-                Error::validation(format!("no correction {} in this photograph", identity(id)))
+                Error::validation(format!("no correction {} in this photo", identity(id)))
             })
     }
 }
@@ -520,9 +520,6 @@ mod tests {
             .unwrap()
             .find(9)
             .unwrap_err();
-        assert_eq!(
-            error.detail,
-            "no correction correction-9 in this photograph"
-        );
+        assert_eq!(error.detail, "no correction correction-9 in this photo");
     }
 }

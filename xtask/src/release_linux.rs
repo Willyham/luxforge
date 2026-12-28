@@ -184,7 +184,7 @@ claude-code, claude-desktop, codex, cursor or json; Luxforge never edits another
 configuration itself.
 
 When you can write the Luxforge folder and the folder it is in, Luxforge updates itself in place,
-keeping your photographs, catalogs, settings and logs.
+keeping your photos, catalogs, settings and logs.
 
 Adding Luxforge to your application launcher (optional)
 -------------------------------------------------------
@@ -225,9 +225,9 @@ are not tested.
 * Stored secrets are not supported on Linux yet: a module that needs one reports that it is not
   ready, and nothing is stored in plain text.
 
-Your photographs and data
+Your photos and data
 -------------------------
-Luxforge never writes to your original photographs. It keeps:
+Luxforge never writes to your original photos. It keeps:
 
     settings and the default catalog   ${{XDG_CONFIG_HOME:-~/.config}}/luxforge (catalog.sqlite)
     each catalog's own files           beside the catalog: CATALOG.artifacts/, its index and log
@@ -235,7 +235,7 @@ Luxforge never writes to your original photographs. It keeps:
     logs                               ${{XDG_STATE_HOME:-~/.local/state}}/luxforge/logs
 
 Updating Luxforge, either {SCRIPT} command and deleting the Luxforge folder leave all of
-them, and your photographs, as they are. Back up a catalog with its CATALOG.artifacts/ folder while Luxforge is
+them, and your photos, as they are. Back up a catalog with its CATALOG.artifacts/ folder while Luxforge is
 closed. A catalog in a format this version does not support is refused, never changed.
 "
     ))
@@ -471,7 +471,7 @@ mod tests {
             "glibc 2.39 at most (the baseline has 2.39)",
             "${XDG_CONFIG_HOME:-~/.config}/luxforge",
             "${XDG_STATE_HOME:-~/.local/state}/luxforge/logs",
-            "never writes to your original photographs",
+            "never writes to your original photos",
         ] {
             assert!(help.contains(text), "{text}");
         }

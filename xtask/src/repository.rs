@@ -1080,7 +1080,7 @@ const SOURCE_RULES: &[SourceRule] = &[
         mode: Match::Whole,
         tests: true,
         once: false,
-        reason: "a scenario locates the photograph through Frame::photo, Frame::visible_photo, \
+        reason: "a scenario locates the photo through Frame::photo, Frame::visible_photo, \
                  Frame::photo_edges or Frame::photo_rect in scenario/pixels.rs, never by reading \
                  the frame's photo_rect itself; extend those instead",
     },
@@ -1364,8 +1364,8 @@ const SOURCE_RULES: &[SourceRule] = &[
         tests: true,
         once: false,
         reason: "an image handle made from pixels uploads a new texture each time it is made; the \
-                 photo surface owns the photograph's GPU uploads, the components gallery's \
-                 stand-in photographs are made once in gallery_thumbnails.rs; shared \
+                 photo surface owns the photo's GPU uploads, the components gallery's \
+                 stand-in photos are made once in gallery_thumbnails.rs; shared \
                  decoded_handles.rs makes accepted grid/loupe previews and loupe regions once, \
                  and each controller holds the handle while it may be shown",
     },

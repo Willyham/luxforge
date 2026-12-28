@@ -38,6 +38,8 @@ pub(crate) struct Confirmation {
     pub(crate) leave: bool,
     /// The event whose Or add to an existing folder menu is open.
     pub(crate) menu: Option<usize>,
+    /// The view's picks when the plan was read. Once they differ the confirmation is out of date.
+    pub(crate) picked: Option<u32>,
 }
 
 /// The picks on one card or device across the plan's events, as the confirmation speaks of them.
@@ -97,6 +99,7 @@ impl Confirmation {
             use_copies: true,
             leave: false,
             menu: None,
+            picked: None,
         }
     }
 
@@ -190,8 +193,12 @@ impl Confirmation {
         count > covered
     }
 
-    /// Why Develop cannot be pressed: a place's name is empty or too long.
+    /// Why Develop cannot be pressed: every pick's drive is away, or a place's name is empty or
+    /// too long.
     pub(crate) fn refusal(&self) -> Option<String> {
+        if self.plan.count > 0 && self.plan.offline >= self.plan.count {
+            return Some("Connect the drive these photos are on".to_owned());
+        }
         self.events.iter().find_map(|choice| {
             if choice.existing.is_some() {
                 return None;
@@ -373,9 +380,9 @@ fn copy_sentence(volume: &OnRemovable, originals: &Path, copies_used: bool) -> S
     let copied = volume.count - covered.min(volume.count);
     let photographs = |count: u32| {
         if count == 1 {
-            "1 photograph".to_owned()
+            "1 photo".to_owned()
         } else {
-            format!("{} photographs", thousands(count))
+            format!("{} photos", thousands(count))
         }
     };
     if covered == 0 {
@@ -391,8 +398,7 @@ fn copy_sentence(volume: &OnRemovable, originals: &Path, copies_used: bool) -> S
             "Their copies"
         };
         return format!(
-            "{} {} on {label}. {their} in indexed folders will be used once the fingerprints \
-             match; any that does not match is copied to {to}.",
+            "{} {} on {label}. {their} in indexed folders will be used if they are identical; any that is not is copied to {to}.",
             thousands(volume.count),
             if volume.count == 1 {
                 "pick is"
@@ -408,7 +414,7 @@ fn copy_sentence(volume: &OnRemovable, originals: &Path, copies_used: bool) -> S
     };
     format!(
         "{} will be copied from {label} to {to} (up to {size}, the size of all {}). {other} in \
-         indexed folders, used once the fingerprints match.",
+         indexed folders, used if they are identical.",
         photographs(copied),
         thousands(volume.count),
     )
@@ -469,14 +475,14 @@ fn left_sentence(label: &str, count: u32, copies: u32, copies_used: bool) -> Str
     };
     if copies == 0 || !copies_used {
         let they = if count == 1 { "It is" } else { "They are" };
-        format!("{on} {they} developed from it, and the catalog points at it.")
+        format!("{on} {they} developed from it, and the catalog uses it.")
     } else if copies == count {
         let their = if count == 1 {
             "Its copy"
         } else {
             "Their copies"
         };
-        format!("{on} {their} in indexed folders will be used once the fingerprints match.")
+        format!("{on} {their} in indexed folders will be used if they are identical.")
     } else {
         let have = if copies == 1 {
             "1 has a copy".to_owned()
@@ -490,8 +496,8 @@ fn left_sentence(label: &str, count: u32, copies: u32, copies_used: bool) -> Str
             format!("the other {} are", thousands(rest))
         };
         format!(
-            "{on} {have} in indexed folders, used once the fingerprints match; {other} \
-             developed from it, and the catalog points at it."
+            "{on} {have} in indexed folders, used if they are identical; {other} \
+             developed from it, and the catalog uses it."
         )
     }
 }
@@ -900,10 +906,10 @@ pub(crate) fn developed_sentence(
         for (device, count) in gone {
             let name = device_name(device).unwrap_or_else(|| "The camera".to_owned());
             parts.push(if count == 1 {
-                format!("{name} was disconnected; 1 photograph was not copied and is still picked")
+                format!("{name} was disconnected; 1 photo was not copied and is still picked")
             } else {
                 format!(
-                    "{name} was disconnected; {} photographs were not copied and are still picked",
+                    "{name} was disconnected; {} photos were not copied and are still picked",
                     thousands(count)
                 )
             });

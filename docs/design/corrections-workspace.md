@@ -47,7 +47,7 @@ The brush is always in hand. The cursor is the brush's outer circle with a dashe
 
 With an automatic source, the painted footprint is tinted faintly while the button is down, because no source exists yet. On release, the command service picks the source (see [automatic sources](#automatic-sources)) and commits. With a set source, the stroke renders as a live repair through the draft, under the same tint.
 
-A new correction is selected when it commits, so its source is visible immediately, as a committed gradient is in Mask mode. The status bar says where the source came from: `Added Heal 7 · source picked 96 px left · / tries the next`.
+A new correction is selected when it commits, so its source is visible immediately, as a committed gradient is in Mask mode. The status bar says where the source came from: `Added Heal 7 · source picked 96 px left · press / to try the next`.
 
 ### Setting a source
 

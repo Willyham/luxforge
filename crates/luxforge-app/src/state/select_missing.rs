@@ -552,10 +552,10 @@ pub(crate) fn derive(state: &SelectState) -> MissingModel {
     let heading = (list.count > 0).then(|| {
         (
             if list.count == 1 {
-                "1 photograph whose original is not where it was".to_owned()
+                "1 photo whose original is not where it was".to_owned()
             } else {
                 format!(
-                    "{} photographs whose originals are not where they were",
+                    "{} photos whose originals are not where they were",
                     thousands(list.count)
                 )
             },
@@ -566,7 +566,7 @@ pub(crate) fn derive(state: &SelectState) -> MissingModel {
         Some("Every original is where it was".to_owned())
     } else if groups.is_empty() {
         Some(format!(
-            "No photograph is {}",
+            "No photo is {}",
             match missing.filter {
                 MissingFilter::Found => "found yet",
                 MissingFilter::NeedsYou => "waiting for you",
@@ -859,7 +859,7 @@ fn row_model(
     let (glyph, text, detail, action) = match &row.result {
         FindResult::Found { path } => (
             ResultGlyph::Found,
-            "Found, same bytes".to_owned(),
+            "Found".to_owned(),
             Some(under_root(root, path, home)),
             None,
         ),
@@ -882,13 +882,13 @@ fn row_model(
             match chosen {
                 Some(path) => (
                     ResultGlyph::Found,
-                    "Chosen, same bytes".to_owned(),
+                    "Chosen".to_owned(),
                     Some(under_root(root, path, home)),
                     action,
                 ),
                 None => (
                     ResultGlyph::Several,
-                    format!("{} files with the same bytes", paths.len()),
+                    format!("{} identical copies found", paths.len()),
                     Some("choose one".to_owned()),
                     action,
                 ),
@@ -896,13 +896,13 @@ fn row_model(
         }
         FindResult::DifferentBytes { .. } => (
             ResultGlyph::Refused,
-            "Different bytes at the same name".to_owned(),
+            "A different file with that name".to_owned(),
             Some("left as it is".to_owned()),
             locate,
         ),
         FindResult::Claimed { .. } => (
             ResultGlyph::Refused,
-            "Another photograph uses this file".to_owned(),
+            "Another photo uses this file".to_owned(),
             Some("never taken".to_owned()),
             locate,
         ),
@@ -1004,29 +1004,29 @@ fn info(state: &MissingState, list: &MissingOriginals, home: Option<&Path>) -> M
     let (found, check, verified) = match &row.result {
         FindResult::Found { path } => (
             short_path(path, home, INFO_PATH),
-            "Same size and fingerprint".to_owned(),
+            "Identical file".to_owned(),
             true,
         ),
         FindResult::SeveralIdentical { paths } => match chosen {
             Some(path) => (
                 short_path(path, home, INFO_PATH),
-                "Same size and fingerprint".to_owned(),
+                "Identical file".to_owned(),
                 true,
             ),
             None => (
                 format!("{} files", paths.len()),
-                "Same size and fingerprint, several times".to_owned(),
+                "Several identical copies".to_owned(),
                 false,
             ),
         },
         FindResult::DifferentBytes { path } => (
             short_path(path, home, INFO_PATH),
-            "Same name, different bytes".to_owned(),
+            "Same name, different photo".to_owned(),
             false,
         ),
         FindResult::Claimed { path, .. } => (
             short_path(path, home, INFO_PATH),
-            "Same bytes, another photograph's file".to_owned(),
+            "Already used by another photo".to_owned(),
             false,
         ),
         FindResult::NotFound => (

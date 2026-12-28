@@ -672,7 +672,7 @@ fn confirmation(
         notes.len() == 1
             && notes[0].as_str().is_some_and(|note| {
                 note.starts_with(&format!(
-                    "{copied} photograph will be copied from {CARD} to {breadcrumb} (up to "
+                    "{copied} photo will be copied from {CARD} to {breadcrumb} (up to "
                 )) && note.contains(&format!(
                     "the size of all {PICKS}). The other {COPIED} have copies in indexed folders"
                 ))
@@ -939,7 +939,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let next_asset = held
         .get(active + 1)
         .copied()
-        .ok_or_else(|| format!("developed: no photograph follows the first in {strip}"))?;
+        .ok_or_else(|| format!("developed: no photo follows the first in {strip}"))?;
     ensure(
         developed.state()["select"]["shown"] == "develop"
             && develop(developed)["filmstrip_shown"] == true
@@ -1010,7 +1010,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     };
     checks.compare(
         developed,
-        "developed: the first photograph's middle against its file's",
+        "developed: the first photo's middle against its file's",
         drawn_luminance(developed)?,
         file_luminance(&path_of(assets[0])?)?,
         Tolerance::Within(DRAWN_TOLERANCE),
@@ -1057,7 +1057,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     }
     checks.compare(
         next,
-        "next: the picture's middle against its photograph's file",
+        "next: the picture's middle against its photo's file",
         drawn_luminance(next)?,
         file_luminance(&path_of(next_asset)?)?,
         Tolerance::Within(DRAWN_TOLERANCE),
@@ -1070,7 +1070,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.compare(
         settled,
-        "settled: the render's middle against its photograph's file",
+        "settled: the render's middle against its photo's file",
         drawn_luminance(settled)?,
         file_luminance(&path_of(next_asset)?)?,
         Tolerance::Within(DRAWN_TOLERANCE),
@@ -1099,7 +1099,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             })
             && offered["model"]["leave"] == false
             && offered["model"]["notes"][0].as_str().is_some_and(|note| {
-                note.starts_with(&format!("1 photograph will be copied from {CARD} to "))
+                note.starts_with(&format!("1 photo will be copied from {CARD} to "))
             })
             && offered["params"]["copy_to_originals"] == true,
         format!("leave-open: the confirmation is {offered}"),
@@ -1110,7 +1110,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             && leave["model"]["leave"] == true
             && leave["model"]["notes"]
                 == json!([format!(
-                    "1 pick is on {CARD}. It is developed from it, and the catalog points at it."
+                    "1 pick is on {CARD}. It is developed from it, and the catalog uses it."
                 )])
             && leave["params"]["confirm_removable"] == true
             && leave["params"].get("copy_to_originals").is_none()

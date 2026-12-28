@@ -204,7 +204,7 @@ fn the_select_switch_is_refused_by_an_open_draft_and_keeps_each_workspace() {
     assert_eq!(editor.workspace.select.shown, Shown::Select);
     assert!(
         editor.drawn_photo().is_none(),
-        "Select does not draw the photograph"
+        "Select does not draw the photo"
     );
     let _ = editor.update(Message::Select(SelectMessage::TogglePanel(
         SelectPanel::Info,
@@ -218,7 +218,7 @@ fn the_select_switch_is_refused_by_an_open_draft_and_keeps_each_workspace() {
     assert_eq!(
         editor.document.state.as_ref().map(|state| &state.asset.id),
         Some(&asset),
-        "Develop keeps its photograph"
+        "Develop keeps its photo"
     );
     let _ = editor.update(Message::Select(SelectMessage::Switch(Shown::Select)));
     assert!(!editor.select.state.info_panel, "Select keeps its panels");
@@ -273,10 +273,7 @@ fn workspace_keys_respect_empty_develop_set_and_text_capture() {
         ));
         assert!(editor.select_shown(), "holding must not repeat the action");
         let _ = editor.update(press("d", Status::Ignored));
-        assert!(
-            editor.select_shown(),
-            "D needs a folder or an open photograph"
-        );
+        assert!(editor.select_shown(), "D needs a folder or an open photo");
         assert_eq!(editor.status.text, "Choose a catalog folder to develop");
         assert!(editor.develop.state.confirm.is_none());
         assert!(!editor.develop.state.planning);

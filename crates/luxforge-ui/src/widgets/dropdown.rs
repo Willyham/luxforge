@@ -176,7 +176,7 @@ fn menu_item<'a, M: Clone + 'a>(item: MenuItem<M>) -> Element<'a, M> {
     .height(Length::Fill);
     if let Some(trailing) = item.trailing {
         content = content.push(
-            text(trailing)
+            text(crate::platform_shortcuts(trailing))
                 .size(theme::SIZE_SMALL_CAPTION)
                 .wrapping(Wrapping::None)
                 .style(theme::ink(Token::TextTertiary)),

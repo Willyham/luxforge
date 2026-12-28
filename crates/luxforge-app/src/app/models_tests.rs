@@ -232,15 +232,13 @@ fn the_models_tab_is_listed_only_with_a_model_and_shows_it_against_this_machine(
     );
     assert_eq!(
         row.requirement.as_deref(),
-        Some("Needs 2 GB of memory · 64.0 MB while loaded · fake · fp32")
+        Some("Needs 2 GB of memory · 64.0 MB while loaded")
     );
     assert_eq!(row.fits, Some(true));
     assert!(!row.removable);
     assert_eq!(
         tab.machine.as_deref(),
-        Some(
-            "This machine has 16 GB of memory. Generative fill needs 2 GB; FLUX.2 klein 4B with the object removal LoRA needs 16 GB; Text encoder for Replace (Qwen3-4B) needs 24 GB, more than it has; Proof segmenter needs 2 GB."
-        )
+        Some("This computer has 16 GB of memory. Text encoder for Replace (Qwen3-4B) needs 24 GB.")
     );
     // The generative models are listed beside it, the developer setups' as their parts captioned
     // with the tools that use them, each offering Download… for its setup; the models no
@@ -303,7 +301,7 @@ fn a_machine_below_the_minimum_sees_the_requirement_and_cannot_install() {
     assert_eq!(
         models.tab().machine.as_deref(),
         Some(
-            "This machine has 1 GB of memory. Generative fill needs 2 GB, more than it has; FLUX.2 klein 4B with the object removal LoRA needs 16 GB, more than it has; Text encoder for Replace (Qwen3-4B) needs 24 GB, more than it has; Proof segmenter needs 2 GB, more than it has."
+            "This computer has 1 GB of memory. Generative fill needs 2 GB; FLUX.2 klein 4B with the object removal LoRA needs 16 GB; Text encoder for Replace (Qwen3-4B) needs 24 GB; Proof segmenter needs 2 GB."
         )
     );
     // Its Download asks for consent as on any machine, and the notice says it cannot run here and
@@ -601,8 +599,7 @@ fn an_interrupted_download_resumes_over_loopback_and_installs_both_files_togethe
     let row = models.proof_row();
     assert_eq!(
         row.state,
-        "Failed: the response from 127.0.0.1 ended early · 1000 B of 8.8 KB downloaded, resumes \
-         on the next download"
+        "Failed: the response from 127.0.0.1 ended early · 1000 B of 8.8 KB downloaded"
     );
     assert!(row.removable, "a kept partial download can be removed");
 

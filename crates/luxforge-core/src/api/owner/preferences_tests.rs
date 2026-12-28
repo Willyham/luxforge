@@ -101,7 +101,7 @@ fn answered(mut preferences: Value) -> Value {
 /// Every preference `preferences.set` sets, at its default.
 fn settable() -> Value {
     json!({
-        "performance_expanded": true,
+        "performance_expanded": false,
         "auto_collapse_history": true,
         "auto_lens_profile": true,
         "raw_look": "standard",
@@ -158,7 +158,7 @@ fn preferences_read_answers_every_default_and_set_round_trips_every_field() {
     let catalog = harness.dir.join("Photos").join("catalog.sqlite");
     let exports = harness.dir.join("Exports");
     let chosen = json!({
-        "performance_expanded": false,
+        "performance_expanded": true,
         "auto_collapse_history": false,
         "auto_lens_profile": false,
         "raw_look": "neutral",
@@ -371,7 +371,7 @@ fn only_a_change_to_a_general_row_is_announced() {
     let harness = Harness::start("events");
     let exports = harness.dir.join("Exports");
     for (id, params) in [
-        ("performance", json!({"performance_expanded": false})),
+        ("performance", json!({"performance_expanded": true})),
         (
             "workspace",
             json!({"workspace": {

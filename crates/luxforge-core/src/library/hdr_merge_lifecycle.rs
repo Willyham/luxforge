@@ -685,7 +685,7 @@ fn hdr_merge_lifecycle_creation_undo_after_an_edit_and_redo_with_the_inputs_offl
     .unwrap();
     assert_eq!(error.kind, ErrorKind::Conflict);
     assert!(
-        error.detail.contains("DSC_0002 HDR is a merged photograph"),
+        error.detail.contains("DSC_0002 HDR is a merged photo"),
         "{error}"
     );
     // Undo: Removed, labelled undone, the stack inactive and only the creation's membership gone.

@@ -502,10 +502,7 @@ fn browse_a_file_carries_its_pick_catalog_state_and_availability() {
         .expect("the card's burst");
     assert_eq!((burst.len, burst.picked), (3, 1));
     assert_eq!(card.layout.days[0].picked, 2);
-    assert_eq!(
-        card.in_catalog, 1,
-        "DSC_0003; DSC_0005's photograph is removed"
-    );
+    assert_eq!(card.in_catalog, 1, "DSC_0003; DSC_0005's photo is removed");
     assert_eq!(card.unavailable, 0);
     let archive = run(
         &service,

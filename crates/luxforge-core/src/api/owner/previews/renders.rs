@@ -398,7 +398,7 @@ fn source(row: &rusqlite::Row<'_>) -> rusqlite::Result<Result<(i64, CameraSource
             name,
             volume_id: VolumeId::parse(volume)?,
             kind: SourceTag::parse(&kind)
-                .ok_or_else(|| Error::incompatible(format!("photograph: unknown kind {kind}")))?,
+                .ok_or_else(|| Error::incompatible(format!("photo: unknown kind {kind}")))?,
             file_identity: identity,
             byte_len: u64::try_from(len)
                 .map_err(|_| Error::catalog("an asset records a negative length"))?,
@@ -422,7 +422,7 @@ pub(super) fn read_photo(
 ) -> Result<Value, Error> {
     if tier == PreviewTier::Loupe {
         return Err(Error::validation(
-            "a developed photograph has grid and large tiers; the loupe tier is a file's",
+            "a developed photo has grid and large tiers; the loupe tier is a file's",
         ));
     }
     let source = photo(&owner.service, asset_id)?;

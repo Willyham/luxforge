@@ -44,7 +44,7 @@ pub const NOTE: &str = "The run first generates real JPEGs with `cargo xtask gen
     `generated/catalog.sqlite` with `folder.create`, develops them into it with `pick.develop`, \
     asks the core for the view of that folder the frames are checked against \
     (`filmstrip-expected.json`) and launches the editor over that catalog with `--catalog`; after \
-    the run it reads each photograph's large preview from the cache (`filmstrip-after.json`). \
+    the run it reads each photo's large preview from the cache (`filmstrip-after.json`). \
     Without a RAW source the RAW steps are recorded pending.";
 pub const GENERATED: &str = "generated";
 pub const EXPECTED: &str = "filmstrip-expected.json";
@@ -356,16 +356,13 @@ pub fn run(mut run: Run, scenario: &'static Scenario, sources: Vec<PathBuf>) -> 
         }
         let expected = read_json(&expected_file)?;
         let count = expected["rows"].as_array().map_or(0, Vec::len);
-        ensure(
-            count >= 3,
-            format!("The catalog view holds {count} photographs"),
-        )?;
+        ensure(count >= 3, format!("The catalog view holds {count} photos"))?;
         run.record(
             "raw",
             match expected["raw"].as_str() {
                 Some(name) => json!({"status": "checked", "file": name}),
                 None => json!({"status": "pending",
-                    "reason": "no --source RAW file was given, so no RAW photograph was moved to"}),
+                    "reason": "no --source RAW file was given, so no RAW photo was moved to"}),
             },
         );
         let plan = plan(count);
@@ -418,7 +415,7 @@ fn own_picture(checks: &mut Checks, frame: &Frame, name: &str, at: usize, own: &
     let drawn = drawn_luminance(frame)?;
     checks.compare(
         frame,
-        &format!("{name}: the picture's middle against photograph {at}'s large preview"),
+        &format!("{name}: the picture's middle against photo {at}'s large preview"),
         drawn,
         own[at],
         Tolerance::Within(DRAWN_TOLERANCE),
@@ -427,7 +424,7 @@ fn own_picture(checks: &mut Checks, frame: &Frame, name: &str, at: usize, own: &
         if other != at && (luminance - own[at]).abs() > 2.0 * DRAWN_TOLERANCE {
             checks.compare(
                 frame,
-                &format!("{name}: nearer photograph {at}'s preview than photograph {other}'s"),
+                &format!("{name}: nearer photo {at}'s preview than photo {other}'s"),
                 (luminance - drawn).abs(),
                 (own[at] - drawn).abs(),
                 Tolerance::Above(0.0),
@@ -454,7 +451,7 @@ fn moved(
     ensure(
         state["filmstrip"]["active"] == at,
         format!(
-            "{name}: the strip's active photograph is {}",
+            "{name}: the strip's active photo is {}",
             state["filmstrip"]["active"]
         ),
     )?;
@@ -498,7 +495,7 @@ fn moved(
     own_picture(checks, frame, name, at, own)?;
     checks.note(
         frame,
-        &format!("{name}: photograph {at}, its own picture"),
+        &format!("{name}: photo {at}, its own picture"),
         json!({"preview": preview, "timing": state["timing"], "document": state["document"]}),
     );
     Ok(())
@@ -637,10 +634,10 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         let at = rows
             .iter()
             .position(|row| row["raw"] == true)
-            .ok_or_else(|| format!("The view holds no RAW photograph {name}"))?;
+            .ok_or_else(|| format!("The view holds no RAW photo {name}"))?;
         checks.note(
             opened,
-            &format!("the RAW photograph {name} is photograph {at} of the folder"),
+            &format!("the RAW photo {name} is photo {at} of the folder"),
             json!({"position": at}),
         );
     }

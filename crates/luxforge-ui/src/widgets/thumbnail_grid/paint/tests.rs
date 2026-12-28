@@ -780,7 +780,7 @@ fn a_day_heading_puts_its_title_and_detail_on_one_baseline() {
         vec![
             GridBlock::Day(GridHeading {
                 title: "Saturday 12 September 2026".into(),
-                detail: "618 photographs · 9 picked".into(),
+                detail: "618 photos · 9 picked".into(),
             }),
             GridBlock::Camera(GridHeading {
                 title: "Leica Q2".into(),
@@ -811,7 +811,7 @@ fn a_day_heading_puts_its_title_and_detail_on_one_baseline() {
     assert_eq!(*at, Point::new(18.0, 22.0));
     assert_eq!(*style, semibold(13.0));
     let (detail, detail_at, detail_style) = &texts[1];
-    assert_eq!(detail, "618 photographs · 9 picked");
+    assert_eq!(detail, "618 photos · 9 picked");
     assert_eq!(detail_at.x, 18.0 + 26.0 * 6.5 + 10.0);
     let baseline = |at: &Point, style: &TextStyle| at.y + BASELINE_BELOW_CENTRE * style.size;
     assert!((baseline(at, style) - baseline(detail_at, detail_style)).abs() < 1e-4);

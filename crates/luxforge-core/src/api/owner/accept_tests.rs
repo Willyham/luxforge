@@ -404,10 +404,7 @@ fn what_is_not_a_live_candidate_of_this_photograph_is_refused_before_anything_is
     elsewhere["asset_id"] = json!(harness.other);
     let elsewhere = refused(elsewhere);
     assert_eq!(elsewhere.code, "validation", "{elsewhere:?}");
-    assert!(
-        elsewhere.message.contains("another photograph"),
-        "{elsewhere:?}"
-    );
+    assert!(elsewhere.message.contains("another photo"), "{elsewhere:?}");
     // A caller that may not wait is told so before anything is pinned.
     let unparked = harness
         .owner

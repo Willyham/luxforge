@@ -570,7 +570,14 @@ impl ToolModule for CropModule {
             CROP_ACTION => input
                 .parameters
                 .get("angle")
-                .map(|angle| format!("Crop {}°", label_value(angle))),
+                .map(|angle| match angle.as_f64() {
+                    // A dragged angle is exact in the recipe and two decimals in its label.
+                    Some(degrees) => match (degrees * 100.0).round() / 100.0 {
+                        0.0 => "Crop".to_owned(),
+                        rounded => format!("Crop {rounded}°"),
+                    },
+                    None => format!("Crop {}°", label_value(angle)),
+                }),
             CROP_FIT_ACTION => input
                 .parameters
                 .get("aspect")

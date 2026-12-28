@@ -255,7 +255,7 @@ impl Editor {
     /// displayed entry an export writes — and no file dialog is open.
     pub(crate) fn export_refusal(&self) -> Option<String> {
         if self.document.state.is_none() {
-            return Some("Open a photograph to export it".into());
+            return Some("Open a photo to export it".into());
         }
         if self.export.active() {
             return Some("An export is already running".into());
@@ -863,7 +863,7 @@ impl Editor {
             .document
             .state
             .as_ref()
-            .ok_or("Open a photograph to export it")?
+            .ok_or("Open a photo to export it")?
             .asset
             .id
             .clone();
@@ -1349,11 +1349,11 @@ fn size_text(bytes: u64) -> String {
 /// What the status bar says while an export waits for its stale patches to be acknowledged.
 pub(crate) fn stale_text(file: &str, count: usize) -> String {
     let patches = if count == 1 {
-        "1 frozen patch is".to_owned()
+        "1 generated patch is".to_owned()
     } else {
-        format!("{count} frozen patches are")
+        format!("{count} generated patches are")
     };
-    format!("Not exported yet: {patches} stale in {file}; Export anyway or Cancel")
+    format!("Not exported yet: {patches} out of date in {file}. Choose Export anyway or Cancel")
 }
 
 /// What the status bar says when the destination already exists.

@@ -221,13 +221,13 @@ fn request(work: &RegionWork) -> Result<RegionRequest, Error> {
         RegionSource::Original(asset) => {
             let metadata = fs::metadata(&asset.locator).map_err(|error| match error.kind() {
                 io::ErrorKind::NotFound => {
-                    Error::source_unavailable("the photograph's original is gone")
+                    Error::source_unavailable("the photo's original is gone")
                 }
                 kind => file_error(asset.locator.display(), kind),
             })?;
             if !metadata.is_file() || !asset.is_original(&metadata) {
                 return Err(Error::source_unavailable(
-                    "the photograph's original is not the file it was developed from",
+                    "the photo's original is not the file it was developed from",
                 ));
             }
             (

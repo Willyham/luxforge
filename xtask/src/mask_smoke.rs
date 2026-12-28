@@ -243,7 +243,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             "layer": left.layer,
             "lifted_margin": LIFTED,
             "untouched_tolerance": UNTOUCHED,
-            "scope": "Mean Rec. 709 luminance of two patches of the photograph the editor records drawing, read back from the renderer; not a colorimetric claim",
+            "scope": "Mean Rec. 709 luminance of two patches of the photo the editor records drawing, read back from the renderer; not a colorimetric claim",
         }),
     )
 }

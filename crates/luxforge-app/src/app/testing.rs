@@ -708,7 +708,7 @@ pub(crate) fn stand_in(editor: &mut Editor) -> &mut StandIn {
 /// answered on the revision the desktop holds, as a test that is about something else needs one to
 /// be there.
 pub(crate) fn hold_slider(editor: &mut Editor, action: &str, parameter: &str) {
-    let state = editor.document.state.as_ref().expect("a photograph");
+    let state = editor.document.state.as_ref().expect("a photo");
     let (asset, revision) = (state.asset.id.clone(), state.revision);
     let gesture = editor.next_gesture();
     let (draft, _) = CoreDraft::open(gesture, Draft::new(action, asset.clone(), revision), None);
@@ -778,11 +778,7 @@ pub(crate) fn accepted_set(
     draft_id: &DraftId,
     fields: &Value,
 ) -> Result<(Draft, Option<PreviewJob>, RoundTrip), String> {
-    let state = editor
-        .document
-        .state
-        .as_ref()
-        .ok_or("no photograph is open")?;
+    let state = editor.document.state.as_ref().ok_or("no photo is open")?;
     let gesture = editor.core_gesture().ok_or("no gesture is open")?;
     let action = gesture.kind.action().unwrap_or_default();
     let mut draft = editor
@@ -878,7 +874,7 @@ pub(crate) fn hold_crop(
         .document
         .state
         .as_ref()
-        .expect("a photograph")
+        .expect("a photo")
         .asset
         .id
         .clone();

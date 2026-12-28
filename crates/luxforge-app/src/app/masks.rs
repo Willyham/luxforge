@@ -1858,11 +1858,11 @@ impl Editor {
                 self.seed_mask_fields();
             }
         }
-        self.status.text = "Mask committed".into();
+        self.status.text = "Mask updated".into();
         match painted {
             Some(target) if !cancelled => self.rearm_brush(target),
             Some(_) => {
-                self.status.text = "Stroke committed; brush put down".into();
+                self.status.text = "Stroke added".into();
                 Task::none()
             }
             None => Task::none(),

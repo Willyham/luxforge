@@ -154,7 +154,7 @@ pub(crate) fn tier_side(tier: PreviewTier) -> Result<u32, Error> {
         PreviewTier::Grid => Ok(PHOTO_GRID_SIDE),
         PreviewTier::Large => Ok(PHOTO_LARGE_SIDE),
         PreviewTier::Loupe => Err(Error::validation(
-            "a developed photograph's rendered tiers are grid and large; loupe is a file's",
+            "a developed photo's rendered tiers are grid and large; loupe is a file's",
         )),
     }
 }

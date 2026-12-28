@@ -1570,8 +1570,8 @@ impl Editor {
             ],
         );
         self.correction_reads.pending = Some(Pending::Said {
-            lead: format!("New source for {name} \u{b7} rank {taken}"),
-            tail: " \u{b7} / tries the next".into(),
+            lead: format!("New source for {name}"),
+            tail: " \u{b7} press / to try the next".into(),
         });
         task
     }
@@ -1710,11 +1710,6 @@ impl Editor {
                 .cloned(),
             _ => None,
         };
-        let sequence = self
-            .document
-            .state
-            .as_ref()
-            .map(|state| state.current_entry.sequence);
         if self
             .corrections
             .selected
@@ -1750,7 +1745,7 @@ impl Editor {
                     };
                     let line = match listed.origin.as_deref() {
                         Some("auto") => format!(
-                            "Added {} \u{b7} source picked {source} \u{b7} / tries the next",
+                            "Added {} \u{b7} source picked {source} \u{b7} press / to try the next",
                             listed.name
                         ),
                         _ => format!("Added {} \u{b7} from the set source {source}", listed.name),
@@ -1759,11 +1754,7 @@ impl Editor {
                 }
             }
             Some(Pending::Said { lead, tail }) => {
-                let line = match sequence {
-                    Some(sequence) => format!("{lead} \u{b7} entry {sequence}{tail}"),
-                    None => format!("{lead}{tail}"),
-                };
-                self.say(line);
+                self.say(format!("{lead}{tail}"));
             }
             None => {}
         }

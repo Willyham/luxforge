@@ -1134,7 +1134,7 @@ fn describe(
         || u64::from(y) + u64::from(height) > u64::from(basis.height)
     {
         return Err(Error::validation(format!(
-            "candidate rectangle [{x}, {y}, {width}, {height}] leaves the {}×{} photograph",
+            "candidate rectangle [{x}, {y}, {width}, {height}] leaves the {}×{} photo",
             basis.width, basis.height
         )));
     }

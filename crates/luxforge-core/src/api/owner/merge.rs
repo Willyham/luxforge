@@ -530,7 +530,7 @@ fn inputs(
             Item::Row(row) => {
                 let photograph =
                     photograph_by(catalog, "row_id", &row.0.to_string())?.ok_or_else(|| {
-                        Error::conflict("a selected photograph is no longer in the catalog")
+                        Error::conflict("a selected photo is no longer in the catalog")
                     })?;
                 (photograph.path.clone(), None, Some(photograph))
             }
@@ -1461,7 +1461,7 @@ pub(in crate::api) fn merge_inspect(
     let merge_id = match (params.merge_id, params.asset_id) {
         (Some(merge_id), None) => merge_id,
         (None, Some(asset_id)) => merge::merge_of(catalog, &asset_id)?.ok_or_else(|| {
-            Error::validation(format!("photograph {asset_id} is not a merge's result"))
+            Error::validation(format!("photo {asset_id} is not a merge's result"))
         })?,
         _ => {
             return Err(Error::validation(

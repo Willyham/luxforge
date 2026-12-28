@@ -239,7 +239,7 @@ fn same(item: &LibraryItem, matches: bool) -> Result<(), Error> {
 fn present(asset: &AssetId, changed: usize) -> Result<(), Error> {
     if changed == 0 {
         return Err(Error::conflict(format!(
-            "photograph {asset} is no longer in the catalog"
+            "photo {asset} is no longer in the catalog"
         )));
     }
     Ok(())

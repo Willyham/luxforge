@@ -41,7 +41,7 @@ use serde_json::Value;
 
 /// The sheet's size and its tab rail's width, from the design.
 const WIDTH: f32 = 720.0;
-const HEIGHT: f32 = 480.0;
+const HEIGHT: f32 = 640.0;
 const RAIL_WIDTH: f32 = 160.0;
 /// A number field's box.
 const NUMBER_WIDTH: f32 = 64.0;
@@ -52,11 +52,11 @@ const CHECK_WIDTH: f32 = 14.0;
 
 /// What Experiments says before its rows.
 pub(crate) const EXPERIMENTS_INTRO: &str =
-    "Experiments gate unfinished features. They never change how a photo renders or exports.";
+    "Unfinished features to try. Turning one on or off never changes how your photos look.";
 
 /// What Appearance says before its rows.
-pub(crate) const APPEARANCE_INTRO: &str = "A theme sets the colours of the interface. It never \
-     changes how a photo renders or exports.";
+pub(crate) const APPEARANCE_INTRO: &str =
+    "Changes the colours of the interface, never your photos.";
 
 /// The Appearance tab's switch for following Omarchy's current theme, and its accessible label.
 pub(crate) const FOLLOW_OMARCHY: &str = "Follow Omarchy\u{2019}s theme";
@@ -184,8 +184,8 @@ fn tab_icon(tab: SettingsTab) -> Icon {
 }
 
 /// What Models says before its rows.
-pub(crate) const MODELS_INTRO: &str = "Models run on this machine. Nothing loads until a tool \
-     needs it, and a loaded model is released after ten minutes unused.";
+pub(crate) const MODELS_INTRO: &str = "Models run on this computer. They load when a tool \
+     needs them and are released after ten minutes unused.";
 
 /// The Models tab: the machine line, every known model with its state, size, trade-off, any use
 /// restriction, what it needs and Remove, then the models loaded now with Unload now. Each row's
@@ -400,7 +400,7 @@ fn model_row_view(model_row: &ModelRow) -> Element<'_, Message> {
     }
     if model_row.fits == Some(false) {
         text = text.push(error_caption(
-            "This machine has less memory than the model needs, so it cannot be installed here",
+            "This computer has less memory than the model needs",
         ));
     }
     let mut trailing = row![].spacing(theme::SPACING).align_y(Alignment::Center);
@@ -573,7 +573,7 @@ fn privacy(model: Option<&PrivacyModel>) -> Element<'_, Message> {
             }
         }
         content = content.push(caption(
-            "Every event also carries its order in the session and its time.",
+            "Every event also includes its time and its order in the session.",
         ));
     }
     content.into()
@@ -627,7 +627,7 @@ fn appearance(model: &SettingsModel) -> Element<'_, Message> {
     if !tab.unrecognized.is_empty() {
         content = content
             .push(horizontal_rule())
-            .push(caption("Stored themes this build cannot read are kept:"));
+            .push(caption("Themes this version can't read are kept:"));
         for record in &tab.unrecognized {
             content = content.push(error_caption(record.clone()));
         }
@@ -955,7 +955,7 @@ fn experiments(model: &SettingsModel) -> Element<'_, Message> {
     }
     if !model.unrecognized.is_empty() {
         content = content.push(horizontal_rule()).push(caption(format!(
-            "Saved values for flags this build does not know are kept: {}",
+            "Settings this version doesn't recognise are kept: {}",
             model.unrecognized.join(", ")
         )));
     }

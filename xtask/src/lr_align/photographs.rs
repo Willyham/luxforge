@@ -111,7 +111,7 @@ impl Service {
             .service
             .preview_job(&self.asset, Some(entry), None, None, None)?;
         let PreviewSource::Raw { image, settings } = job.evaluation.source() else {
-            return Err("a RAW photograph was not developed as a RAW source".into());
+            return Err("a RAW photo was not developed as a RAW source".into());
         };
         ensure(
             settings.white_balance.is_none(),
@@ -131,10 +131,7 @@ impl Photo {
     pub fn open(path: &Path, sha256: &str, catalog: &Path) -> Result<Self> {
         ensure(
             hash(path)? == sha256,
-            format!(
-                "{} is not the photograph the manifest recorded",
-                path.display()
-            ),
+            format!("{} is not the photo the manifest recorded", path.display()),
         )?;
         fs::create_dir_all(catalog)?;
         let mut service = EditorService::open(&catalog.join("catalog.sqlite"))?;
@@ -206,7 +203,7 @@ impl Photo {
             return Ok(done.clone());
         }
         let Development::WhiteBalance { temperature, tint } = development else {
-            return Err(format!("no {key} development of this photograph"));
+            return Err(format!("no {key} development of this photo"));
         };
         let mut service = self.service.lock().map_err(|_| "a poisoned service")?;
         // Another worker may have made it while this one waited.

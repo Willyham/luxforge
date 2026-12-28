@@ -186,7 +186,7 @@ pub(crate) fn delete(connection: &Connection, id: &CollectionId) -> Result<Plann
             let members = members_of(connection, id)?;
             if members.len() >= MAX_LIBRARY_BATCH {
                 return Err(Error::resource_limit(format!(
-                    "collection {} has {} photographs, more than a library change covers with it ({MAX_LIBRARY_BATCH} items)",
+                    "collection {} has {} photos, more than a library change covers with it ({MAX_LIBRARY_BATCH} items)",
                     deleted.name,
                     members.len()
                 )));
@@ -235,7 +235,7 @@ pub(crate) fn members(
         }
         CollectionKind::Group => {
             return Err(Error::validation(format!(
-                "{} is a group, which holds collections, not photographs",
+                "{} is a group, which holds collections, not photos",
                 target.name
             )));
         }
@@ -277,7 +277,7 @@ pub(crate) fn members(
 pub(crate) fn check_query(connection: &Connection, query: &ViewQuery) -> Result<(), Error> {
     if query.source.over_files() {
         return Err(Error::validation(
-            "a smart collection's query is over photographs, and an event, a folder on disk or a card lists files",
+            "a smart collection's query is over photos, and an event, a folder on disk or a card lists files",
         ));
     }
     query.validate()?;
@@ -291,7 +291,7 @@ pub(crate) fn check_query(connection: &Connection, query: &ViewQuery) -> Result<
                     named.name
                 ))),
                 CollectionKind::Group => Err(Error::validation(format!(
-                    "{} is a group, which holds no photographs",
+                    "{} is a group, which holds no photos",
                     named.name
                 ))),
             }

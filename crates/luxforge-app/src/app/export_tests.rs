@@ -38,11 +38,7 @@ fn open_sheet(editor: &mut Editor) {
 
 /// An export of the displayed entry into `/tmp/<name>` with today's full-size settings.
 fn request(editor: &Editor, name: &str) -> ExportRequest {
-    let state = editor
-        .document
-        .state
-        .as_ref()
-        .expect("a photograph is open");
+    let state = editor.document.state.as_ref().expect("a photo is open");
     ExportRequest {
         asset_id: state.asset.id.clone(),
         entry_id: state.current_entry.id.clone(),
@@ -61,11 +57,7 @@ fn start(editor: &mut Editor) {
 /// The plan answered for `/tmp/<name>` and `export.write` answered `result`, as the chain's one
 /// message delivers them.
 fn sent(editor: &mut Editor, name: &str, plan: Value, result: Result<Value, CallError>) {
-    let state = editor
-        .document
-        .state
-        .as_ref()
-        .expect("a photograph is open");
+    let state = editor.document.state.as_ref().expect("a photo is open");
     let choice = ExportChoice {
         asset_id: state.asset.id.clone(),
         entry_id: state.current_entry.id.clone(),
@@ -96,7 +88,7 @@ fn with_no_photograph_export_is_disabled_and_refused() {
     assert!(!editor.workspace.title.can_export);
     open_sheet(&mut editor);
     assert!(editor.export.sheet.is_none());
-    assert_eq!(editor.status.text, "Open a photograph to export it");
+    assert_eq!(editor.status.text, "Open a photo to export it");
     let _ = editor.update(Message::Export(ExportMessage::Again));
     assert!(editor.export.run.is_none());
     assert!(editor.export_reader_subscription().is_none());
@@ -1003,14 +995,14 @@ fn a_stale_refusal_is_held_until_export_anyway_acknowledges_exactly_what_it_name
         assert!(editor.export.run.is_none());
         assert_eq!(
             editor.status.text,
-            "Not exported yet: 2 frozen patches are stale in stale.jpg; Export anyway or Cancel"
+            "Not exported yet: 2 generated patches are out of date in stale.jpg. Choose Export anyway or Cancel"
         );
         let notice = editor
             .workspace
             .canvas
             .notices
             .iter()
-            .find(|notice| notice.title == "2 stale patches in this export")
+            .find(|notice| notice.title == "2 out-of-date patches in this export")
             .expect("the held export's notice")
             .clone();
         assert_eq!(

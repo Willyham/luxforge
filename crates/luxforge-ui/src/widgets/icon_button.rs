@@ -320,7 +320,7 @@ pub fn with_tooltip<'a, M: 'a>(
     tooltip(
         content,
         container(
-            iced::widget::text(label)
+            iced::widget::text(crate::platform_shortcuts(label))
                 .size(theme::SIZE_CAPTION)
                 .style(theme::ink(Token::Text)),
         )

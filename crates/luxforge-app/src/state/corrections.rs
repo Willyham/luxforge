@@ -455,7 +455,7 @@ fn description(listed: &Listed) -> String {
     format!("{shape} \u{b7} {origin}")
 }
 
-/// A frozen patch's row: `frozen patch`, or why it is stale (`docs/design/corrections.md`, "Input
+/// A frozen patch's row: `generated patch`, or why it is stale (`docs/design/corrections.md`, "Input
 /// identity"): what changed since it was generated, the reasons `query.corrections` names, in
 /// order. A stale patch still renders.
 fn patch_description(stale: Option<&Value>) -> String {
@@ -465,10 +465,13 @@ fn patch_description(stale: Option<&Value>) -> String {
         .map(|reasons| reasons.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
     if reasons.is_empty() {
-        return "frozen patch".into();
+        return "generated patch".into();
     }
     let changed: Vec<&str> = reasons.iter().map(|reason| stale_phrase(reason)).collect();
-    format!("stale \u{b7} {} since it was generated", changed.join(", "))
+    format!(
+        "out of date \u{b7} {} since it was generated",
+        changed.join(", ")
+    )
 }
 
 /// What changed for a frozen patch to be stale, for a stale reason `query.corrections` and
@@ -476,7 +479,7 @@ fn patch_description(stale: Option<&Value>) -> String {
 pub(crate) fn stale_phrase(reason: &str) -> &str {
     match reason {
         "source" => "the original changed",
-        "dimensions" => "the photograph's dimensions changed",
+        "dimensions" => "the photo's dimensions changed",
         "development" => "the RAW development changed",
         "earlier-correction" => "a correction below it changed",
         other => other,
@@ -715,7 +718,7 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CorrectionsModel {
         title: module.title.clone(),
         count,
         hint: format!(
-            "{count} {} \u{b7} Esc leaves",
+            "{count} {} \u{b7} Esc to close",
             if count == 1 {
                 "correction"
             } else {
@@ -843,14 +846,14 @@ mod patch_row_tests {
 
     #[test]
     fn a_patch_row_says_why_it_is_stale() {
-        assert_eq!(patch_description(None), "frozen patch");
+        assert_eq!(patch_description(None), "generated patch");
         assert_eq!(
             patch_description(Some(&json!({"reasons": ["development"]}))),
-            "stale \u{b7} the RAW development changed since it was generated"
+            "out of date \u{b7} the RAW development changed since it was generated"
         );
         assert_eq!(
             patch_description(Some(&json!({"reasons": ["source", "earlier-correction"]}))),
-            "stale \u{b7} the original changed, a correction below it changed since it was \
+            "out of date \u{b7} the original changed, a correction below it changed since it was \
              generated"
         );
     }

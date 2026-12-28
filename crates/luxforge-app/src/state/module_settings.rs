@@ -27,9 +27,8 @@ use serde_json::{Value, json};
 use std::collections::VecDeque;
 
 /// What Modules says before its groups.
-pub(crate) const INTRO: &str = "Choose which tools you see and where they appear, in every \
-     catalog. Panel order never changes how a photo renders, and turning a module off never \
-     removes its edits from a photo.";
+pub(crate) const INTRO: &str = "Choose which tools you see and in what order. Hiding or moving \
+     one never changes your photos.";
 
 /// The detail pane's sentence under a module's stages.
 pub(crate) const ORDER_NOTE: &str = "Panel order doesn't change this.";

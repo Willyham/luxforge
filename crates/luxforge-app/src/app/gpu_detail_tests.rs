@@ -1893,10 +1893,7 @@ mod drags {
             editor.presentation.dimensions.is_some() && !editor.presentation.queue.is_busy()
         });
         editor.session.preview.view.zoom = luxforge_core::Zoom::Percent { value: 100.0 };
-        let stage = editor
-            .presentation
-            .dimensions
-            .expect("the photograph's stage");
+        let stage = editor.presentation.dimensions.expect("the photo's stage");
         let wanted = editor.desired_view_for(stage).expect("a visible region");
         editor.gpu.surface = Some(SurfaceReport::default());
         let log = attach_log(&mut editor);

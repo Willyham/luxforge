@@ -409,8 +409,8 @@ fn plan_geometry(
                 format!("Add {}", spoken_geometry(kind, parameters))
             } else {
                 format!(
-                    "Add {} {}",
-                    mode.as_str(),
+                    "{} {}",
+                    spoken_mode(mode),
                     spoken_geometry(kind, parameters)
                 )
             };
@@ -568,7 +568,7 @@ fn plan_add_stroke(
             let base = if mode == ComponentMode::Add {
                 format!("Add {}", spoken(stroke_kind()))
             } else {
-                format!("Add {} {}", mode.as_str(), spoken(stroke_kind()))
+                format!("{} {}", spoken_mode(mode), spoken(stroke_kind()))
             };
             let mask_id = mask.id.clone();
             Ok(Planned {
@@ -885,7 +885,7 @@ fn picked_component(component: &Component, pick: PickMethod) -> Result<(), Error
         let remedy = match super::declare::pick(&component.kind) {
             Some(command) => format!("; pick it with {}", command.method),
             None => format!(
-                "; a {} component is not picked from the photograph",
+                "; a {} component is not picked from the photo",
                 spoken(&component.kind)
             ),
         };
@@ -1071,9 +1071,18 @@ fn plan_sample(
     })
 }
 
+/// The verb a component's history label starts with.
+fn spoken_mode(mode: ComponentMode) -> &'static str {
+    match mode {
+        ComponentMode::Add => "Add",
+        ComponentMode::Subtract => "Subtract",
+        ComponentMode::Intersect => "Intersect",
+    }
+}
+
 /// A component a geometry method adds, as its history label says it: its kind (`linear`), or for a
-/// model selection the class it selected and that a model selected it (`object (model)`), so a
-/// picked object's entry reads `Add object (model)` and a sky's `Add sky (model)`.
+/// model selection the class it selected (`object`), so a
+/// picked object's entry reads `Add object` and a sky's `Add sky`.
 fn spoken_geometry(kind: &str, parameters: &Map<String, Value>) -> String {
     crate::mask::model::spoken_selection(kind, parameters).unwrap_or_else(|| spoken(kind))
 }

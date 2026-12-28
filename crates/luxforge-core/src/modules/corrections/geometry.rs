@@ -201,12 +201,12 @@ pub(crate) fn check_footprints(
     let destination = footprint(stroke, stage);
     if !meets_frame(destination) {
         return Err(Error::validation(
-            "a correction's destination must meet the photograph's frame",
+            "a correction's destination must meet the photo's frame",
         ));
     }
     if !meets_frame(shifted(destination, offset)) {
         return Err(Error::validation(
-            "a correction's source must meet the photograph's frame",
+            "a correction's source must meet the photo's frame",
         ));
     }
     Ok(())
@@ -233,7 +233,7 @@ mod tests {
         assert!(!meets_frame(footprint(&off, stage)));
         assert_eq!(
             check_footprints(&off, [100, 0], stage).unwrap_err().detail,
-            "a correction's destination must meet the photograph's frame"
+            "a correction's destination must meet the photo's frame"
         );
     }
 

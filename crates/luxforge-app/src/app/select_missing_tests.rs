@@ -613,7 +613,7 @@ fn locate(editor: &mut Editor, asset: &AssetId, file_name: &str, path: &Path) {
     assert_eq!(
         params["asset_id"],
         json!(asset),
-        "the request names the photograph"
+        "the request names the photo"
     );
     assert_eq!(params["path"], json!(path));
     let result = locate_now(&editor.owner, editor.client, params);
@@ -684,7 +684,7 @@ fn resolve_missing_locate_original_in_develop_reopens_the_photograph() {
     assert_eq!(
         scene.editor.activity.requested,
         opened + 1,
-        "the located photograph is opened again: {}",
+        "the located photo is opened again: {}",
         scene.editor.status.text
     );
     assert!(scene.editor.busy, "the Open path is under way");

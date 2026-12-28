@@ -268,18 +268,15 @@ fn apply(
         )));
     }
     if let Some(session) = owner.sessions.get(&client) {
-        if let Some(draft) = session
+        if session
             .draft
             .as_ref()
-            .filter(|draft| &draft.asset_id == asset)
+            .is_some_and(|draft| &draft.asset_id == asset)
         {
             return Ok(Applied::Skipped(batch::skip(
                 asset,
                 batch::DRAFT_OPEN,
-                format!(
-                    "an unapplied {} draft is open on it; apply or cancel it first",
-                    draft.action
-                ),
+                "an edit to it is still open; apply or cancel it first",
             )));
         }
         if !session.preview.can_edit(asset) {
@@ -356,7 +353,7 @@ pub(in crate::api) fn batch_export(
             .any(|earlier| earlier.asset_id == acknowledgement.asset_id)
         {
             return Err(Error::validation(format!(
-                "acknowledge_stale names {} twice; send at most one a photograph",
+                "acknowledge_stale names {} twice; send at most one a photo",
                 acknowledgement.asset_id
             )));
         }
@@ -642,7 +639,7 @@ fn only(assets: &[(AssetId, crate::catalog_types::AssetRowId)]) -> Option<AssetI
 
 fn photographs(count: usize) -> String {
     match count {
-        1 => "1 photograph".to_owned(),
-        count => format!("{count} photographs"),
+        1 => "1 photo".to_owned(),
+        count => format!("{count} photos"),
     }
 }

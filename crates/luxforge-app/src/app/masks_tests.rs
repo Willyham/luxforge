@@ -748,7 +748,7 @@ impl Masking {
         identified(
             self.editor
                 .mask_request(&target, &fields)
-                .expect("a photograph is open"),
+                .expect("a photo is open"),
         )
     }
 
@@ -846,7 +846,7 @@ fn mask_is_a_canvas_mode_and_leaving_it_with_an_open_gesture_is_refused() {
     // The tools panel shows the Masks panel in place of the module list.
     assert_eq!(
         masking.editor.workspace.masks.caption.as_deref(),
-        Some("No masks yet · New mask draws one on the photograph")
+        Some("No masks yet")
     );
     // New mask names the kinds it can create, from the host's own table.
     let kinds: Vec<&str> = masking
@@ -2173,7 +2173,7 @@ fn a_typed_kind_is_created_by_its_button_with_no_gesture() {
         ComponentMode::Intersect,
     )));
     let added = masking.run(MaskMessage::Add("colour-range".to_owned()));
-    assert_eq!(added["label"], json!("Add intersect colour range"));
+    assert_eq!(added["label"], json!("Intersect colour range"));
     assert!(masking.editor.mask_shape().is_none());
     let listing = masking.listing();
     let component = &listing.masks[0].components[1];
@@ -3135,7 +3135,7 @@ fn a_refused_coverage_grid_ends_the_step_waiting_for_it() {
     );
     assert!(
         masking.editor.presentation.coverage().is_none(),
-        "nothing is drawn over the photograph for a mask that has no grid"
+        "nothing is drawn over the photo for a mask that has no grid"
     );
 
     // The refusal is not only an event: the open mask's row carries it as a note, the status bar
@@ -3591,7 +3591,7 @@ fn deleting_a_stroke_is_a_forward_edit_the_panel_names_as_its_own() {
         rows.iter()
             .map(|row| row.summary.as_str())
             .collect::<Vec<_>>(),
-        ["add \u{b7} 0.100 \u{b7} f50"; 3]
+        ["size 0.100 \u{b7} feather 50"; 3]
     );
     let edit = RowEdit::DeleteStroke {
         component: component.as_str().to_owned(),
@@ -4028,7 +4028,7 @@ fn race_c_discard_during_a_commit_sends_no_racing_cancel() {
         testing::events(&records, "mask_draft_cancelled").is_empty(),
         "Discard sent a draft.cancel racing the commit"
     );
-    assert_eq!(masking.editor.status.text, "Mask committed");
+    assert_eq!(masking.editor.status.text, "Mask updated");
     assert_eq!(masking.listing().masks.len(), 1);
 }
 
@@ -4211,7 +4211,7 @@ fn cancelled_masked_adjustments_restore_committed_pixels_history_and_coverage() 
         );
         assert!(
             masking.editor.presentation.queue.is_busy(),
-            "the candidate photograph is queued"
+            "the candidate photo is queued"
         );
         let drafted = call(
             &masking.owner(),
@@ -4397,7 +4397,7 @@ fn every_start_answers_to_the_one_refusal() {
     );
     assert_eq!(
         masking.editor.gesture_refusal(Starting::Pick).as_deref(),
-        Some("Finish or cancel the mask gesture before picking from the photograph")
+        Some("Finish or cancel the mask gesture before picking from the photo")
     );
     assert_eq!(
         masking.editor.gesture_refusal(Starting::Preset).as_deref(),
@@ -5537,7 +5537,7 @@ fn an_evidence_overlay_choice_rejects_a_grid_that_beats_its_session_answer() {
         assert_eq!(
             masking.editor.presentation.presenter.photo_version(),
             photo_version,
-            "a presentation-only choice never rerenders the photograph"
+            "a presentation-only choice never rerenders the photo"
         );
     }
 }
@@ -5561,7 +5561,7 @@ fn a_mask_gestures_status_line_names_it_and_the_strip_keeps_mask_selected() {
     };
 
     masking.message(MaskMessage::Add(RADIAL.to_owned()));
-    let line = "Mask mode · Mask 1 · Radial · each drag is one entry";
+    let line = "Mask 1 · Radial · drag to adjust";
     assert_eq!(masking.editor.status.text, line);
     masking.open_gesture();
     masking.sweep_held((0.3, 0.3), (0.6, 0.6));
@@ -5578,10 +5578,7 @@ fn a_mask_gestures_status_line_names_it_and_the_strip_keeps_mask_selected() {
     // A brush: armed, its line says how to start; a drafted frame mid-stroke says it is painting;
     // between strokes the frames are committed strokes, which say what they committed.
     masking.message(MaskMessage::Paint(PaintTarget::NewBrush));
-    assert_eq!(
-        masking.editor.status.text,
-        "Mask mode · Mask 1 · Brush · press to paint · each stroke is one entry"
-    );
+    assert_eq!(masking.editor.status.text, "Mask 1 · Brush · drag to paint");
     masking.open_gesture();
     assert_eq!(masking.editor.mask_gesture_status(), None);
     masking.message(MaskMessage::Handle(MaskPointer::PaintBegin {
@@ -5590,7 +5587,7 @@ fn a_mask_gestures_status_line_names_it_and_the_strip_keeps_mask_selected() {
     }));
     assert_eq!(
         masking.editor.mask_gesture_status().as_deref(),
-        Some("Mask mode · Mask 1 · Brush painting · each stroke is one entry")
+        Some("Mask 1 · painting Brush")
     );
     assert!(mask_selected(&masking));
 }
@@ -6587,7 +6584,7 @@ fn the_coverage_overlay_of_a_curve_only_mask_reads_the_curve_layers_input() {
     let lifted = grid(&mut masking);
     assert!(
         lifted.iter().any(|&cell| cell > 0) && lifted.iter().any(|&cell| cell < 255),
-        "the band selects part of the photograph"
+        "the band selects part of the photo"
     );
 
     agent_edits(

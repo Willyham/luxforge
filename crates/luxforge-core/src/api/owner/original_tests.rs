@@ -353,18 +353,18 @@ fn a_contribution_that_is_refused_refuses_the_new_photograph_by_the_modules_name
         (
             Contribution::Raw(json!({"exposure": "bright"})),
             "validation",
-            "module luxforge.basic refused the new photograph's Original: ",
+            "module luxforge.basic refused the new photo's Original: ",
         ),
         (
             Contribution::Foreign,
             "internal",
-            "module luxforge.basic refused the new photograph's Original: it gave a layer of \
+            "module luxforge.basic refused the new photo's Original: it gave a layer of \
              luxforge.detail.adjust, which is not one of its effects",
         ),
         (
             Contribution::Refuse,
             "not-ready",
-            "module luxforge.basic refused the new photograph's Original: probe look unavailable",
+            "module luxforge.basic refused the new photo's Original: probe look unavailable",
         ),
     ] {
         let (_, registry) = registry(&[(BASIC, contribution.clone())]);
@@ -527,7 +527,7 @@ fn an_owner_develop_asks_each_new_photograph_with_the_look_preference() {
     let failed = &result["failed"][0];
     assert!(
         failed.to_string().contains(
-            "module luxforge.basic refused the new photograph's Original: probe look unavailable"
+            "module luxforge.basic refused the new photo's Original: probe look unavailable"
         ),
         "{record}"
     );

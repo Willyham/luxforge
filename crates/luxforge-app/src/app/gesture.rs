@@ -214,7 +214,7 @@ impl Starting {
             Self::Correction => "before adding or editing a correction",
             Self::Fill => "before generating",
             Self::Mode => "before entering this mode",
-            Self::Pick => "before picking from the photograph",
+            Self::Pick => "before picking from the photo",
             Self::Gallery => "before opening Components",
             Self::Compare => "before comparing with the original",
             Self::Preset => "before applying a preset",
@@ -223,7 +223,7 @@ impl Starting {
             Self::Refit => "before refitting the preview",
             Self::Export => "before exporting",
             Self::Workspace => "before switching to Select",
-            Self::Photograph => "before switching photographs",
+            Self::Photograph => "before switching photos",
         }
     }
 }
@@ -823,7 +823,7 @@ impl Editor {
                     self.presets.library.interaction.hovered = None;
                 }
                 self.controls.dragging = None;
-                self.status.text = format!("{} draft discarded", slider.label);
+                self.status.text = format!("{} unchanged", slider.label);
                 self.event(
                     "slider_draft_cancelled",
                     || json!({ "label": slider.label }),
@@ -831,7 +831,7 @@ impl Editor {
                 self.seed_values();
             }
             Kind::Mask(mask) => {
-                self.status.text = format!("{} discarded", mask.shape.op.label());
+                self.status.text = format!("{} cancelled", mask.shape.op.label());
                 self.event(
                     "mask_draft_cancelled",
                     || json!({"op": mask.shape.op.label()}),
@@ -839,7 +839,7 @@ impl Editor {
             }
             Kind::Crop(crop) => self.crop_discarded(crop, &gesture.draft),
             Kind::Correction(correction) => {
-                self.status.text = format!("{} discarded", correction.name);
+                self.status.text = format!("{} cancelled", correction.name);
                 self.event(
                     "correction_draft_cancelled",
                     || json!({"name": correction.name, "action": correction.action()}),
@@ -1142,7 +1142,7 @@ impl Editor {
                     "since_view_end_ms": since(timing.last_view_end),
                     "since_update_end_ms": since(timing.last_update_end),
                 });
-                self.status.text = format!("Drafting {label}…");
+                self.status.text = format!("Adjusting {label}…");
                 self.event(
                     "slider_draft_preview",
                     || json!({"generation":generation,"draft_revision":draft_revision,"value":value,"round_trip_ms":{"executor_wait":legs[0],"draft_set":legs[1],"preview_job":legs[2],"return":legs[3]},"loop":loop_timing}),
@@ -1337,7 +1337,7 @@ impl Editor {
                 Task::none()
             }
             (Kind::Slider(slider), None) => {
-                self.status.text = format!("{} unchanged; nothing was committed", slider.label);
+                self.status.text = format!("{} unchanged", slider.label);
                 self.event("slider_draft_noop", || json!({ "label": slider.label }));
                 // The drafted pixels are still on screen and they are not the committed ones, so
                 // what happened is the render that replaces them, or no new frame at all.
@@ -1353,7 +1353,7 @@ impl Editor {
                 self.mask_committed(mask.shape, refresh, cancelled)
             }
             (Kind::Mask(_), None) => {
-                self.status.text = "The mask gesture changed nothing; nothing was committed".into();
+                self.status.text = "Mask unchanged".into();
                 self.refresh_mask_coverage()
             }
             (Kind::Crop(crop), outcome) => self.crop_committed(&crop, &open.draft, outcome),
@@ -1363,7 +1363,7 @@ impl Editor {
             (Kind::Candidate(_), outcome) => self.candidate_committed(outcome),
             (Kind::Correction(correction), None) => {
                 self.correction_ended();
-                self.status.text = format!("{} unchanged; nothing was committed", correction.name);
+                self.status.text = format!("{} unchanged", correction.name);
                 match self.reseed_committed() {
                     Some(task) => task,
                     None => {
@@ -1432,7 +1432,7 @@ impl Editor {
                     );
                 }
                 if let Some(slider) = self.slider_gesture() {
-                    self.status.text = format!("Drafting {}…", slider.label);
+                    self.status.text = format!("Adjusting {}…", slider.label);
                 }
             }
             Err(error) => self.status.text = error.clone(),

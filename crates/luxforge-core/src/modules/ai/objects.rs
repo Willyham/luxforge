@@ -320,7 +320,7 @@ fn analysed(
     ) {
         return Ok((found, guide, true));
     }
-    context.progress(Some(0.0), "reading the photograph");
+    context.progress(Some(0.0), "reading the photo");
     let (raster, guide, _) = prepared(context)?;
     if let Some(found) = cache.get::<SegmenterAnalysis>(&embedding_key) {
         return Ok((found, guide, false));
@@ -367,7 +367,7 @@ fn analysed_value(identity: &StageIdentity) -> Value {
 /// requirement, the task that meets it and the input it must analyse.
 fn not_analysed(identity: &StageIdentity) -> Error {
     Error::not_ready(format!(
-        "photograph {} is not analysed as it is now: run task.analyse first",
+        "photo {} is not analysed as it is now: run task.analyse first",
         identity.asset
     ))
     .with_data(json!({
@@ -494,7 +494,7 @@ pub(crate) fn select_object(
         guided::Params::for_sizes(prior_size, (guide.width, guide.height)),
         context.cancel(),
     )?
-    .ok_or_else(|| Error::validation("the chosen candidate covers no pixel of the photograph"))?;
+    .ok_or_else(|| Error::validation("the chosen candidate covers no pixel of the photo"))?;
     let raster = upsampled.into_raster(guide.width, guide.height);
     let artifact = context.publish_artifact(
         &raster,

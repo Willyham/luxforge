@@ -468,7 +468,7 @@ mod tests {
         assert_eq!(
             region_box(Point::new(20.0, 15.0), tiny, size),
             tiny,
-            "no larger than the photograph"
+            "no larger than the photo"
         );
     }
 

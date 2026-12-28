@@ -190,7 +190,7 @@ fn a_refused_begin_opens_nothing_and_says_why() {
         &action,
         &Default::default(),
     )
-    .expect_err("the owner does not hold the photograph");
+    .expect_err("the owner does not hold the photo");
     let _ = testing::slide(&mut editor, &action, &parameter, 1.0);
     assert!(editor.gesture.is_none(), "nothing opened");
     assert_eq!(editor.status.text, refusal, "the refusal is the answer");

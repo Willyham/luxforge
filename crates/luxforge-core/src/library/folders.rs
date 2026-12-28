@@ -193,7 +193,7 @@ pub(crate) fn delete(connection: &Connection, id: &CatalogFolderId) -> Result<Pl
     let subfolders = children(connection, Some(id))?.len();
     let mut holds = Vec::new();
     if photographs > 0 {
-        let mut said = counted(photographs as usize, "photograph", "photographs");
+        let mut said = counted(photographs as usize, "photo", "photos");
         if removed > 0 {
             said.push_str(&format!(
                 " ({} in Removed)",
@@ -250,9 +250,7 @@ pub(crate) fn move_assets(
         })
         .collect();
     Ok(Planned::counted(changes, move |connection, rows| {
-        let what = tree::photographs(connection, rows, |count| {
-            counted(count, "photograph", "photographs")
-        });
+        let what = tree::photographs(connection, rows, |count| counted(count, "photo", "photos"));
         format!("Moved {what} to {}", target.name)
     }))
 }

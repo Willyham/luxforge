@@ -874,7 +874,7 @@ pub(crate) fn task_control(
     let reason = if declared.is_none() {
         Some(format!("{} declares no task {task}", module.title))
     } else if declared.is_some_and(|task| task.asset) && inputs.document.state.is_none() {
-        Some("No photograph is open".into())
+        Some("No photo is open".into())
     } else if takes_profile && task_profile(state, takes_profile).is_none() {
         let label = module
             .settings

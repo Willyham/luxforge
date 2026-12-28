@@ -283,7 +283,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         ensure(
             launch.at("select-confirmation")?.state()["copy_settings"]["confirmation"]["skip"]
                 .as_str()
-                .is_some_and(|text| text.contains("3 photographs")),
+                .is_some_and(|text| text.contains("3 photos")),
             "confirmation does not identify three JPEG white-balance skips",
         )?;
         ensure(

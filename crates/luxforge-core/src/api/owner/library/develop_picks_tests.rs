@@ -736,7 +736,7 @@ fn develop_picks_brings_in_the_picked_photographs_in_batches_one_event_each() {
     );
     assert_eq!(folders[2]["count"], 3);
     let konstanz = &folders[1];
-    assert_eq!(konstanz["count"], 0, "its photographs are in its day");
+    assert_eq!(konstanz["count"], 0, "its photos are in its day");
     assert_eq!(konstanz["event"]["event_id"], plan["events"][0]["event_id"]);
     assert_eq!(
         konstanz["event"]["start_ms"],
@@ -1299,7 +1299,7 @@ fn develop_picks_undo_of_a_develop_in_batches_is_one_step() {
     assert_eq!(
         (&undone["outcome"], &undone["items"]),
         (&json!("applied"), &json!(9)),
-        "three photographs sent back, three picks restored and the three folders gone: {undone}"
+        "three photos sent back, three picks restored and the three folders gone: {undone}"
     );
     assert_eq!(harness.photographs(), 0);
     assert_eq!(harness.ok("folder.list", json!({}))["folders"], json!([]));
@@ -1405,7 +1405,7 @@ fn develop_picks_send_back_returns_an_unedited_photograph_to_its_picks() {
     assert_eq!(
         previews_of(&assets[0]),
         0,
-        "the preview cache forgets a photograph sent back"
+        "the preview cache forgets a photo sent back"
     );
     assert_eq!(
         harness
@@ -2127,16 +2127,13 @@ fn develop_picks_keeps_one_files_read_for_the_preparation_that_follows() {
     let report = harness.develop_paths("kept-later", &[&paths[4]]);
     let later = asset_of(&report, "r4.jpg");
     assert_eq!(kept(&harness).unwrap().0, later, "the later Develop's");
-    assert!(
-        prepared(&harness, &first),
-        "no Develop unprepares a photograph"
-    );
+    assert!(prepared(&harness, &first), "no Develop unprepares a photo");
     let answer = harness.ok(
         "asset.send-back",
         json!({"targets": {"kind": "assets", "asset_ids": [later]}, "mutation": envelope("kept-send")}),
     );
     assert_eq!(answer["outcome"], "applied", "{answer}");
-    assert_eq!(kept(&harness), None, "its photograph's record is gone");
+    assert_eq!(kept(&harness), None, "its photo's record is gone");
 }
 
 /// On the owner's Mac: copies of the owner's RAW fixtures develop into photographs whose stored

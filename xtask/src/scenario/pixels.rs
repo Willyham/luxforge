@@ -158,7 +158,7 @@ impl Frame {
     pub fn photo_rect(&self) -> Result<[i64; 4]> {
         serde_json::from_value(self["photo_rect"].clone()).map_err(|_| {
             format!(
-                "The frame records no photograph rectangle: {}",
+                "The frame records no photo rectangle: {}",
                 self["photo_rect"]
             )
             .into()
@@ -186,9 +186,7 @@ impl Frame {
                 && 0 <= top
                 && top < bottom
                 && bottom <= i64::from(height),
-            format!(
-                "The photograph's rectangle {rect:?} is not inside the {width} × {height} capture"
-            ),
+            format!("The photo's rectangle {rect:?} is not inside the {width} × {height} capture"),
         )?;
         self.drawn(rect.map(|edge| edge as u32), surround)
     }
@@ -207,7 +205,7 @@ impl Frame {
         ];
         ensure(
             left < right && top < bottom,
-            format!("The photograph's rectangle {rect:?} is off the canvas {canvas:?}"),
+            format!("The photo's rectangle {rect:?} is off the canvas {canvas:?}"),
         )?;
         self.drawn([left, top, right, bottom].map(|edge| edge as u32), CANVAS)
     }
@@ -232,7 +230,7 @@ impl Frame {
             .count();
         ensure(
             drawn >= 16,
-            format!("No photograph drawn in {bounds:?}: blank or wrong render"),
+            format!("No photo drawn in {bounds:?}: blank or wrong render"),
         )?;
         Ok(bounds)
     }
@@ -271,7 +269,7 @@ impl Frame {
             ensure(
                 lit(pixel(inside)) && background.is_some_and(|p| p == surround),
                 format!(
-                    "The photograph's {name} edge is not where its pixels end: {:?} inside, {background:?} outside",
+                    "The photo's {name} edge is not where its pixels end: {:?} inside, {background:?} outside",
                     pixel(inside)
                 ),
             )?;
@@ -339,7 +337,7 @@ pub fn identity_photo_on(frame: &Frame, surround: [u8; 3]) -> Result<Value> {
         samples.push(pixel);
     }
     Ok(json!({"bounds":bounds,"aspect":aspect,"corner_rgb":samples,
-        "tolerance_per_channel":8,"scope":"The photograph the editor records drawing, its edges checked against the capture"}))
+        "tolerance_per_channel":8,"scope":"The photo the editor records drawing, its edges checked against the capture"}))
 }
 
 /// How two readings of a capture must relate, with the threshold the scenario states for it.
@@ -479,7 +477,7 @@ impl Frame {
         ensure(
             window[0] < window[2] && window[1] < window[3],
             format!(
-                "The photograph {:?} is too small to sample",
+                "The photo {:?} is too small to sample",
                 [left, top, right, bottom]
             ),
         )?;

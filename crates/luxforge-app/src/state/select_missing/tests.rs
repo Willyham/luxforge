@@ -151,7 +151,7 @@ fn searched(status: SearchStatus) -> (SelectState, Vec<AssetId>) {
         Search {
             root: ARCHIVE.into(),
             status,
-            progress: Some("5 of 7 photographs checked".into()),
+            progress: Some("5 of 7 photos checked".into()),
             rows,
             chosen: BTreeMap::new(),
         },
@@ -285,22 +285,22 @@ fn resolve_missing_rows_say_each_result_with_its_action() {
         vec![
             (
                 ResultGlyph::Found,
-                "Found, same bytes",
+                "Found",
                 Some("\u{2026}/Photographs/2026-08 Lake/")
             ),
             (
                 ResultGlyph::Found,
-                "Found, same bytes",
+                "Found",
                 Some("\u{2026}/Photographs/2026-08 Lake/")
             ),
             (
                 ResultGlyph::Refused,
-                "Different bytes at the same name",
+                "A different file with that name",
                 Some("left as it is")
             ),
             (
                 ResultGlyph::Several,
-                "2 files with the same bytes",
+                "2 identical copies found",
                 Some("choose one")
             ),
             (
@@ -310,7 +310,7 @@ fn resolve_missing_rows_say_each_result_with_its_action() {
             ),
             (
                 ResultGlyph::Refused,
-                "Another photograph uses this file",
+                "Another photo uses this file",
                 Some("never taken")
             ),
             (ResultGlyph::Checking, "Checking\u{2026}", None),
@@ -355,11 +355,7 @@ fn resolve_missing_rows_say_each_result_with_its_action() {
     let chosen = &lake(&model).rows[3];
     assert_eq!(
         (chosen.glyph, chosen.text.as_str(), chosen.detail.as_deref()),
-        (
-            ResultGlyph::Found,
-            "Chosen, same bytes",
-            Some("\u{2026}/b/")
-        )
+        (ResultGlyph::Found, "Chosen", Some("\u{2026}/b/"))
     );
 
     // While one photograph is being located, its row says so and no other offers Locate….
@@ -389,7 +385,7 @@ fn resolve_missing_groups_say_where_and_why() {
     assert_eq!(
         model.heading,
         Some((
-            "46 photographs whose originals are not where they were".into(),
+            "46 photos whose originals are not where they were".into(),
             "grouped by the folder on disk each was developed from".into()
         ))
     );
@@ -403,15 +399,15 @@ fn resolve_missing_groups_say_where_and_why() {
         vec![
             (
                 "~/Pictures/Card dumps/2026-09-10",
-                "2 photographs \u{b7} in Brighton \u{b7} Sep 2026 \u{b7} the folder is gone from Macintosh HD"
+                "2 photos \u{b7} in Brighton \u{b7} Sep 2026 \u{b7} the folder is gone from Macintosh HD"
             ),
             (
                 WINTER,
-                "38 photographs \u{b7} in Winter \u{b7} Jan 2025 \u{b7} Photos SSD is not connected: connect it, or find the files elsewhere"
+                "38 photos \u{b7} in Winter \u{b7} Jan 2025 \u{b7} Photos SSD is not connected: connect it, or find the files elsewhere"
             ),
             (
                 LAKE,
-                "6 photographs \u{b7} in Reichenau \u{b7} Aug 2026 and Lake walks \u{b7} Photos SSD is not connected: connect it, or find the files elsewhere"
+                "6 photos \u{b7} in Reichenau \u{b7} Aug 2026 and Lake walks \u{b7} Photos SSD is not connected: connect it, or find the files elsewhere"
             ),
         ]
     );
@@ -459,7 +455,7 @@ fn resolve_missing_one_search_runs_at_a_time() {
     let group = lake(&model);
     assert_eq!(
         group.status.as_deref(),
-        Some("Searching /Volumes/Archive \u{b7} 5 of 7 photographs checked")
+        Some("Searching /Volumes/Archive \u{b7} 5 of 7 photos checked")
     );
     assert_eq!(group.find, None);
     for group in model
@@ -566,7 +562,7 @@ fn resolve_missing_info_describes_the_selected_row() {
                 "Found".into(),
                 "/Volumes/\u{2026}/2026-08 Lake/DSC_6617.NEF".into()
             ),
-            ("Check".into(), "Same size and fingerprint".into()),
+            ("Check".into(), "Identical file".into()),
             (
                 "Folder".into(),
                 "One of Reichenau \u{b7} Aug 2026 and Lake walks".into()
@@ -595,7 +591,7 @@ fn resolve_missing_info_describes_the_selected_row() {
     let MissingInfo::One(info) = derive(&state).info else {
         panic!("the Info panel describes the row");
     };
-    assert_eq!(info.rows[2].1, "Same name, different bytes");
+    assert_eq!(info.rows[2].1, "Same name, different photo");
     assert!(!info.verified);
 }
 

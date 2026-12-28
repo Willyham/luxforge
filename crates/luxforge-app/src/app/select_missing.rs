@@ -451,7 +451,7 @@ impl Editor {
                         })
                         .count();
                     self.status.text = format!(
-                        "Searched {root}: {found} of {} from {} found with the same bytes",
+                        "Searched {root}: {found} of {} from {} found",
                         search.rows.len(),
                         file_name(&group)
                     );

@@ -61,7 +61,7 @@ pub fn run(out: &Path, options: &Options) -> Result {
     )?;
     ensure(
         options.assets != Some(0),
-        "--assets needs at least one photograph",
+        "--assets needs at least one photo",
     )?;
     ensure(!out.exists(), "Generate-catalog output must be new")?;
     // Every plan is made, and a count it cannot hold refused, before anything is written.
@@ -121,7 +121,7 @@ pub fn run(out: &Path, options: &Options) -> Result {
     }
     let counts = library.finish(options.files.is_some())?;
     println!(
-        "Wrote a catalog of {} photographs in {} folders ({} offline, {} missing, {} changed, {} \
+        "Wrote a catalog of {} photos in {} folders ({} offline, {} missing, {} changed, {} \
          removed) with {} pending picks to {}",
         counts.photographs,
         counts.folders,

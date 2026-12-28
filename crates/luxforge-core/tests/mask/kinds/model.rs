@@ -73,7 +73,7 @@ fn leak(text: String) -> &'static str {
 
 impl Kind for Model {
     const KIND: &'static str = "model";
-    const TITLE: &'static str = "Model";
+    const TITLE: &'static str = "Object";
     const ICON: &'static str = "model";
     const MENU_TITLE: &'static str = "Model selection";
     const VALUE_BASED: bool = false;
@@ -191,32 +191,32 @@ impl Kind for Model {
             (
                 with("threshold", json!(0.5)),
                 ErrorKind::Validation,
-                "validation: component Model 1 model parameter threshold must be a number within \
+                "validation: component Object 1 model parameter threshold must be a number within \
                  1..=100",
             ),
             (
                 with("feather", json!(100.5)),
                 ErrorKind::Validation,
-                "validation: component Model 1 model parameter feather must be a number within \
+                "validation: component Object 1 model parameter feather must be a number within \
                  0..=100",
             ),
             (
                 with("input_fingerprint", json!("abc")),
                 ErrorKind::Validation,
-                "validation: component Model 1 model parameter input_fingerprint must be a \
+                "validation: component Object 1 model parameter input_fingerprint must be a \
                  lowercase hex SHA-256",
             ),
             (
                 missing,
                 ErrorKind::Validation,
-                "validation: component Model 1 has an invalid model payload: missing field \
+                "validation: component Object 1 has an invalid model payload: missing field \
                  `threshold`",
             ),
             (
                 payload(&unbound, 50.0, 100.0),
                 ErrorKind::SourceUnavailable,
                 leak(format!(
-                    "source-unavailable: artifact {unbound} of component Model 1 of mask Mask 1 \
+                    "source-unavailable: artifact {unbound} of component Object 1 of mask Mask 1 \
                      is not bound to this recipe"
                 )),
             ),
@@ -224,7 +224,7 @@ impl Kind for Model {
                 payload(&tint, 50.0, 100.0),
                 ErrorKind::Validation,
                 leak(format!(
-                    "validation: artifact {tint} of component Model 1 is a tint artifact, not a \
+                    "validation: artifact {tint} of component Object 1 is a tint artifact, not a \
                      mask-alpha raster"
                 )),
             ),
@@ -232,7 +232,7 @@ impl Kind for Model {
                 payload(&short, 50.0, 100.0),
                 ErrorKind::Validation,
                 leak(format!(
-                    "validation: artifact {short} of component Model 1 holds 12 bytes for a 4x4 \
+                    "validation: artifact {short} of component Object 1 holds 12 bytes for a 4x4 \
                      raster"
                 )),
             ),

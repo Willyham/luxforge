@@ -627,14 +627,14 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let derived_at_open = named(&launch.events[..first_step], "gpu_boundary");
     checks.note(
         opened,
-        "the source held and the resident boundary derived from it as the photograph opened",
+        "the source held and the resident boundary derived from it as the photo opened",
         json!({"source": at_open["source"], "resident": at_open["resident"],
             "gpu_boundary": derived_at_open}),
     );
     let resident = &at_open["resident"]["version"];
     ensure(
         at_open["source"]["version"].is_u64() && resident.is_u64(),
-        format!("The photograph opened with no source or resident boundary on the GPU: {at_open}"),
+        format!("The photo opened with no source or resident boundary on the GPU: {at_open}"),
     )?;
     // The launch's first warm-up, the photograph's: its open stack's programs, then the rest of the
     // program set, compiled in the background and recorded once with how long each part took.

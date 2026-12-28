@@ -368,7 +368,7 @@ pub(crate) fn folder_of(
 ) -> Result<CatalogFolderId, Error> {
     library_rows::asset_folder(connection, asset)?.ok_or_else(|| {
         Error::internal(format!(
-            "the developed photograph {} is not in the catalog",
+            "the developed photo {} is not in the catalog",
             asset.as_str()
         ))
     })

@@ -15,7 +15,7 @@ pub(crate) const TITLE: &str = "Select, then develop";
 /// apart from the rest.
 pub(crate) const LEAD: [(&str, bool); 5] = [
     (
-        "Luxforge doesn\u{2019}t import. You browse your photographs ",
+        "Luxforge doesn\u{2019}t import. You browse your photos ",
         false,
     ),
     ("where they already are", true),

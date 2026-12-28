@@ -67,12 +67,11 @@ pub(crate) struct StatePanelModel {
     pub(crate) can_select: bool,
 }
 
-/// How a history row names who made its entry: this desktop's own entries read `you`, another
-/// client's `agent · <its actor name>`, and the core's own entries, such as the Original, nothing.
+/// How a history row names who made its entry: another client's `agent · <its actor name>`. This
+/// desktop's own entries and the core's, such as the Original, say nothing.
 pub(crate) fn actor_caption(actor: &str) -> Option<String> {
     match actor {
-        ACTOR => Some("you".to_owned()),
-        SYSTEM_ACTOR => None,
+        ACTOR | SYSTEM_ACTOR => None,
         other => Some(format!("agent \u{b7} {other}")),
     }
 }
@@ -154,11 +153,11 @@ pub(crate) fn on_current_lineage(inputs: &Inputs<'_>, entry: &luxforge_core::His
 mod tests {
     use super::*;
 
-    /// This desktop's entries read `you`, another client's name the agent, and the core's own
-    /// entries, such as the Original, carry no actor at all.
+    /// Another client's entries name the agent; this desktop's and the core's own, such as the
+    /// Original, carry no actor.
     #[test]
     fn a_history_row_names_its_actor_from_this_clients_point_of_view() {
-        assert_eq!(actor_caption(ACTOR).as_deref(), Some("you"));
+        assert_eq!(actor_caption(ACTOR), None);
         assert_eq!(
             actor_caption("lw-assist").as_deref(),
             Some("agent \u{b7} lw-assist")

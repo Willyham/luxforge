@@ -367,7 +367,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
         let frame = launch.at(name)?;
         checks.note(
             frame,
-            "the photograph the GPU presents",
+            "the photo the GPU presents",
             json!({"picture": frame.state()["surface"]["gpu"]["picture"],
                 "drawing_path": frame.state()["surface"]["gpu"]["drawing_path"],
                 "drawn_backdrop": frame.state()["surface"]["gpu"]["drawn_backdrop"]}),

@@ -283,7 +283,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     let current = launch.at("current")?;
     let label = current.label()?;
     ensure(
-        current.status()?.starts_with("Returned to entry ")
+        current.status()?.starts_with("Back to the latest edit")
             && current.status()?.ends_with(&format!(" \u{b7} {label}")),
         format!(
             "Return to current did not say it returned to the current entry: {}",
@@ -433,7 +433,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     let quarter = launch.at("compare-quarter")?;
     ensure(
         middle.state()["surface"]["texture_writes"] == quarter.state()["surface"]["texture_writes"],
-        "divider motion uploaded an unchanged photograph",
+        "divider motion uploaded an unchanged photo",
     )?;
     let full_held = launch.at("compare-full-held")?;
     ensure(
@@ -497,7 +497,7 @@ pub fn unavailable_second(_: &[PathBuf]) -> Plan {
     Plan::new(vec![
         Step::opened("reopened")
             .refused("incompatible")
-            .notice("Preview is stale"),
+            .notice("Preview is out of date"),
     ])
 }
 
@@ -558,7 +558,7 @@ pub fn verify_unavailable(run: &mut Run, launches: &[Checked]) -> Result {
     let mut checks = Checks::new();
     checks.note(
         frame2,
-        "the crop reported unavailable: a render error naming it, and no photograph drawn",
+        "the crop reported unavailable: a render error naming it, and no photo drawn",
         json!({
             "render_error": frame2.state()["render_error"],
             "histogram_notice": histogram["notice"],

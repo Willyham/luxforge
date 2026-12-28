@@ -490,7 +490,7 @@ pub(crate) fn open_asset(evidence: &Path) -> Result<String> {
     state["state"]["develop"]["document"]["asset_id"]
         .as_str()
         .map(str::to_owned)
-        .ok_or_else(|| "The newest frame state names no open photograph".into())
+        .ok_or_else(|| "The newest frame state names no open photo".into())
 }
 
 // -- The checks. --
@@ -660,7 +660,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             .iter()
             .filter_map(|event| event.get("image"))
             .all(|other| other == image),
-        "Develop events carry more than one image ID for one photograph",
+        "Develop events carry more than one image ID for one photo",
     )?;
     let performed: Vec<Value> = events
         .iter()

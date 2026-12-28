@@ -36,7 +36,7 @@ fn message(message: CorrectionMessage) -> Message {
 
 /// A tertiary note at the small caption size, as the band's notes and footer read.
 fn note<'a>(content: impl Into<String>, ink: Token) -> Element<'a, Message> {
-    text(content.into())
+    text(luxforge_ui::platform_shortcuts(content.into()))
         .size(theme::SIZE_SMALL_CAPTION)
         .style(theme::ink(ink))
         .into()
@@ -113,17 +113,19 @@ pub(crate) fn corrections_band<'a>(
         list.into()
     };
     body = body.push(list);
-    body = body.push(
-        row![
-            note(model.footer.clone(), Token::TextTertiary),
-            Space::new().width(Length::Fill),
-            note(
-                "Drag to reorder \u{b7} \u{232b} deletes",
-                Token::TextTertiary
-            ),
-        ]
-        .align_y(Alignment::Center),
-    );
+    if !model.rows.is_empty() {
+        body = body.push(
+            row![
+                note(model.footer.clone(), Token::TextTertiary),
+                Space::new().width(Length::Fill),
+                note(
+                    "Drag to reorder \u{b7} \u{232b} removes",
+                    Token::TextTertiary
+                ),
+            ]
+            .align_y(Alignment::Center),
+        );
+    }
     column![
         band,
         container(body)
@@ -141,7 +143,7 @@ fn new_group(model: &CorrectionsModel) -> Element<'_, Message> {
     group = group.push(group_rule(
         &GroupRuleModel {
             label: "New correction".into(),
-            caption: Some("next press on the photo".into()),
+            caption: None,
             caption_accent: false,
             menu_tooltip: None,
             menu_open: false,
@@ -323,22 +325,14 @@ const CELL: f32 = 52.0;
 fn remove_group<'a>(model: &'a RemoveModel, images: RemoveImages<'a>) -> Element<'a, Message> {
     let mut group = Column::new().spacing(theme::ROW_SPACING + 2.0);
     let object = model.object.as_ref();
-    let (label, rule_caption, requests) = match object {
-        Some(_) => (
-            "Object",
-            "next click on the photo",
-            &RemoveRequest::OBJECT[..],
-        ),
-        None => (
-            "Remove",
-            "paint over what to remove",
-            &RemoveRequest::ALL[..],
-        ),
+    let (label, requests) = match object {
+        Some(_) => ("Object", &RemoveRequest::OBJECT[..]),
+        None => ("Remove", &RemoveRequest::ALL[..]),
     };
     let rule = group_rule(
         &GroupRuleModel {
             label: label.into(),
-            caption: Some(rule_caption.into()),
+            caption: None,
             caption_accent: false,
             menu_tooltip: Some("Copy as JSON request".into()),
             menu_open: model.menu_open,
@@ -444,10 +438,7 @@ fn remove_group<'a>(model: &'a RemoveModel, images: RemoveImages<'a>) -> Element
         }
     }
     if let Some(notice) = &model.notice {
-        group = group.push(inline_notice(
-            Tone::Error,
-            format!("{} \u{b7} {}", notice.text, notice.code),
-        ));
+        group = group.push(inline_notice(Tone::Error, notice.text.clone()));
     }
     // Generate, or Cancel with the progress while one runs.
     match &model.running {
@@ -599,7 +590,7 @@ fn object_lines(object: &ObjectModel, enabled: bool) -> Element<'_, Message> {
     for row_model in &object.rows {
         lines = lines.push(
             row![
-                text(format!("{} Object", row_model.number))
+                text(format!("Object {}", row_model.number))
                     .size(theme::SIZE_CONTROL)
                     .style(theme::ink(Token::TextLabel)),
                 Space::new().width(Length::Fill),
@@ -682,13 +673,11 @@ fn notice_view(notice: &CorrectionNotice) -> Element<'_, Message> {
         CorrectionNotice::NoSource { reason } => inline_notice(
             Tone::Warning,
             format!(
-                "No automatic source fits \u{b7} {} \u{b7} Cancel esc",
+                "No automatic source fits: {}",
                 crate::state::corrections::notice_detail(reason)
             ),
         ),
-        CorrectionNotice::Limit { text, code } => {
-            inline_notice(Tone::Error, format!("{text} \u{b7} {code}"))
-        }
+        CorrectionNotice::Limit { text, .. } => inline_notice(Tone::Error, text.clone()),
     }
 }
 

@@ -326,7 +326,7 @@ pub fn plan2(_: &[PathBuf]) -> Plan {
             "new-brush",
             script::Step::Mask(MaskStep::Paint(PaintStep::NewBrush)),
         ),
-        stroke("subtract-stroke", SUBTRACT, "Add subtract brush").components(&COMPOSED),
+        stroke("subtract-stroke", SUBTRACT, "Subtract brush").components(&COMPOSED),
         // 9: the overlay off, leaving the photograph.
         overlay("overlay-off", "off"),
         // 10: Presence through the finished mask, as the panel's own drag. The brush is still armed
@@ -344,7 +344,7 @@ pub fn plan2(_: &[PathBuf]) -> Plan {
         // subtract stroke's, with every component where it was.
         Step::new("undo", script::Step::api("history.undo"))
             .commits(1)
-            .label("Add subtract brush")
+            .label("Subtract brush")
             .no_layer(PRESENCE_EFFECT)
             .components(&COMPOSED),
     ])
@@ -552,7 +552,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             "covered_within": COVERED_WITHIN,
             "uncovered_within": UNCOVERED,
             "partial_within": PARTIAL_WITHIN,
-            "scope": "Mean Rec. 709 luminance of patches of the photograph the editor records drawing, read back from the renderer; the coverage readings are of the mask-on-black overlay, which paints coverage straight into all three channels, and are not a colorimetric claim",
+            "scope": "Mean Rec. 709 luminance of patches of the photo the editor records drawing, read back from the renderer; the coverage readings are of the mask-on-black overlay, which paints coverage straight into all three channels, and are not a colorimetric claim",
         }),
     )
 }

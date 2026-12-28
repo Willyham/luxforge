@@ -235,7 +235,7 @@ fn the_plans_stem_names_the_file_and_a_plan_naming_none_says_why() {
     assert!(!shown.can_export);
     assert_eq!(
         shown.refusals,
-        ["This photograph has no file name to export under"]
+        ["This photo has no file name to export under"]
     );
     let full = model(
         Some(&answered(sheet(), plan(json!([]), Value::Null))),
@@ -332,7 +332,7 @@ fn a_batch_sheet_counts_its_photographs_and_the_ones_it_will_leave_out() {
     assert_eq!(shown.subtitle, "4 RAW \u{b7} 1 JPEG \u{b7} current edits");
     assert_eq!(
         shown.export_label, "Export 4",
-        "the photograph left out is not counted"
+        "the photo left out is not counted"
     );
     assert_eq!(shown.name.as_deref(), Some("DSC_0001-web.jpg, \u{2026}"));
     assert_eq!(

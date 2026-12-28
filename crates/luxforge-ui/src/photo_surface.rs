@@ -3782,9 +3782,7 @@ mod tests {
             .expect("a frame")
         };
         let drawn = |surface: PhotoSurface| {
-            let visible = surface
-                .visible(bounds, window)
-                .expect("a visible photograph");
+            let visible = surface.visible(bounds, window).expect("a visible photo");
             let (_, destination) = physical_rects(visible.clip, visible.offset, visible.size, 2.0);
             snapped(destination).map(|edge| edge as i64)
         };
@@ -4141,7 +4139,7 @@ mod tests {
                 region + scroll,
             )
             .expect("a visible widget");
-            assert_eq!(visible.clip, region + scroll, "{scroll:?}: all photograph");
+            assert_eq!(visible.clip, region + scroll, "{scroll:?}: all photo");
             assert_eq!(visible.offset, -scroll, "{scroll:?}");
             let drawn = translated(visible.clip, -scroll);
             assert_eq!(drawn, region, "{scroll:?}");
@@ -4206,7 +4204,7 @@ mod tests {
                 "{case}"
             );
             assert!(viewport[2] <= limit && viewport[3] <= limit, "{case}");
-            assert_eq!(drawn, region, "{case}: the region is all photograph");
+            assert_eq!(drawn, region, "{case}: the region is all photo");
             // The picture is the whole zoomed extent, placed by the scroll offset.
             assert_eq!(
                 [destination[2], destination[3]],

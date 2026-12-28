@@ -35,7 +35,7 @@ pub(crate) const EXPORT_TOOLTIP: &str = if cfg!(target_os = "macos") {
 pub(crate) const EXPORT_SHORTCUTS: (&str, &str) = if cfg!(target_os = "macos") {
     ("\u{2318}E", "\u{21e7}\u{2318}E")
 } else {
-    ("Ctrl+E", "Shift+Ctrl+E")
+    ("Ctrl+E", "Ctrl+Shift+E")
 };
 
 /// The Export menu while it is open: Export…, Export again as the last export's preset (disabled

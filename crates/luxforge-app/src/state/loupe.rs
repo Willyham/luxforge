@@ -925,22 +925,12 @@ pub(crate) fn derive(state: &SelectState, browse: &BrowseSession) -> LoupeModel 
             error: loupe.held.region_error.clone(),
         });
     }
-    model.status = format!(
-        "Loupe \u{b7} {} \u{b7} {}",
-        match frame.picture.as_ref().map(|picture| picture.origin) {
-            Some(PreviewOrigin::Rendered) => "rendered previews",
-            Some(PreviewOrigin::Developed) => "Luxforge development",
-            _ => "camera previews",
-        },
-        if loupe.held.ahead == 0 || loupe.held.ahead_ready >= loupe.held.ahead {
-            "next frames ready".to_owned()
-        } else {
-            format!(
-                "reading next frames ({} of {})",
-                loupe.held.ahead_ready, loupe.held.ahead
-            )
-        }
-    );
+    model.status = match frame.picture.as_ref().map(|picture| picture.origin) {
+        Some(PreviewOrigin::Rendered) => "Rendered preview",
+        Some(PreviewOrigin::Developed) => "Developed by Luxforge",
+        _ => "Camera preview",
+    }
+    .to_owned();
     model.frame = Some(frame);
     model
 }

@@ -198,7 +198,7 @@ impl Editor {
     ) -> Result<(String, Value), String> {
         let params = self
             .mask_request(&self.draft_target(action), fields)
-            .ok_or_else(|| String::from("No photograph is open"))?;
+            .ok_or_else(|| String::from("No photo is open"))?;
         Ok((tools::published_method(action), params))
     }
 

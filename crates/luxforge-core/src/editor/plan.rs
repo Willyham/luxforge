@@ -1576,11 +1576,8 @@ pub fn operations_limit(operations: crate::EffectOperations) -> Error {
         crate::IdentityKind::Correction => "corrections",
         _ => "operations",
     };
-    Error::resource_limit(format!(
-        "{} {noun} is this photograph's limit",
-        operations.max
-    ))
-    .with_data(json!({"limit": operations.max}))
+    Error::resource_limit(format!("{} {noun} is this photo's limit", operations.max))
+        .with_data(json!({"limit": operations.max}))
 }
 
 #[cfg(test)]
@@ -3767,7 +3764,7 @@ mod tests {
             (
                 "crop",
                 json!({"height":0.5,"width":0.5,"x":0.1,"y":0.1}),
-                "Crop 0°",
+                "Crop",
             ),
             (
                 "crop",

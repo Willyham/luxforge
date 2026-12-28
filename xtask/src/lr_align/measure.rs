@@ -955,7 +955,7 @@ fn open_subjects(
             &catalogs.join(&id),
         )?;
         println!(
-            "photograph {id}: developed {} x {}, lens profile {}",
+            "photo {id}: developed {} x {}, lens profile {}",
             photo.width,
             photo.height,
             photo.lens.as_deref().unwrap_or("none eligible")
@@ -2826,7 +2826,7 @@ fn plan<'f>(ctx: &'f Context, family: &Value) -> Result<Method<'f>> {
         .collect();
     if subjects.is_empty() {
         return Ok(Method::Unmeasured(
-            "the round holds no RAW photographs (generated without --corpus or --manifest), so this family has no variant".into(),
+            "the round holds no RAW photos (generated without --corpus or --manifest), so this family has no variant".into(),
         ));
     }
     let on_photographs = subjects.iter().all(|s| photographs.contains(s));
@@ -3123,13 +3123,13 @@ fn white_balance(ctx: &Context, subjects: Vec<String>) -> Result<Vec<Outcome>> {
 fn lens(ctx: &Context, subjects: Vec<String>) -> Result<Outcome> {
     let sampling = Sampling::Normalized(PHOTO_COLUMNS);
     let mut page = String::from(
-        "# lens-profile\n\nLightroom's lens profile, distortion only, against Luxforge's detected profile for the same photograph (distortion only), each against its own neutral; no value to fit, so a conversion judged by its residual. CPU reference renderer (study 16-bit output).\n\n| photograph | Luxforge profile | residual (median ΔE2000) |\n|---|---|---|\n",
+        "# lens-profile\n\nLightroom's lens profile, distortion only, against Luxforge's detected profile for the same photo (distortion only), each against its own neutral; no value to fit, so a conversion judged by its residual. CPU reference renderer (study 16-bit output).\n\n| photo | Luxforge profile | residual (median ΔE2000) |\n|---|---|---|\n",
     );
     let mut points = Vec::new();
     let mut sheet = Vec::new();
     let mut worst: f64 = 0.0;
     for subject in &subjects {
-        let photo = ctx.subject(subject).photo().ok_or("a photograph")?;
+        let photo = ctx.subject(subject).photo().ok_or("a photo")?;
         let Some(key) = &photo.lens else {
             page += &format!("| {subject} | none eligible | – |\n");
             points.push(json!({"label": subject, "profile": null}));
@@ -4881,7 +4881,7 @@ mod tests {
         let write = |id: &str, recipe: Recipe, development: Development| {
             let subject = ctx.subject("synthetic");
             let Kind::Photograph(photo) = &subject.kind else {
-                panic!("a photograph")
+                panic!("a photo")
             };
             let developed = photo.develop(&development).unwrap();
             let recipe = over(&ctx.registry, &developed.base, &recipe);

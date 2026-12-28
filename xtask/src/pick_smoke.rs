@@ -21,7 +21,7 @@ use luxforge_evidence::{
 };
 
 pub const SCENARIO: &str = "pick";
-pub const ABOUT: &str = "Hover picking in Corrections › Object on the developer fake segmenter: Object offered once ai.analysis is on and its setup installed, choosing it running task.analyse exactly once, the hovered quadrant washed white and outlined over its bounds whatever its hue with its neighbour unchanged, a second quadrant picked from the same analysis, and the highlight cleared off the photograph";
+pub const ABOUT: &str = "Hover picking in Corrections › Object on the developer fake segmenter: Object offered once ai.analysis is on and its setup installed, choosing it running task.analyse exactly once, the hovered quadrant washed white and outlined over its bounds whatever its hue with its neighbour unchanged, a second quadrant picked from the same analysis, and the highlight cleared off the photo";
 
 const AI: &str = "luxforge.ai";
 const ORIGIN: &str = "https://developer.luxforge.invalid";
@@ -154,14 +154,14 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
     bounds_hold(left, LEFT, RIGHT)?;
     checks.compare(
         left,
-        "the hovered quadrant's tint, against the photograph before it",
+        "the hovered quadrant's tint, against the photo before it",
         apart(rgb(left, LEFT)?, rgb(chosen, LEFT)?),
         0.0,
         Tolerance::Above(TINTED),
     )?;
     checks.compare(
         left,
-        "the quadrant beside it, against the photograph before it",
+        "the quadrant beside it, against the photo before it",
         apart(rgb(left, RIGHT)?, rgb(chosen, RIGHT)?),
         0.0,
         Tolerance::AtMost(NEAR),
@@ -175,7 +175,7 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
     bounds_hold(right, RIGHT, LEFT)?;
     checks.compare(
         right,
-        "the second quadrant's tint, against the photograph before it",
+        "the second quadrant's tint, against the photo before it",
         apart(rgb(right, RIGHT)?, rgb(chosen, RIGHT)?),
         0.0,
         Tolerance::Above(TINTED),
@@ -184,11 +184,11 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
     let off = launch.at("off")?;
     ensure(
         hover(off)["overlay"].is_null(),
-        format!("No overlay off the photograph: {}", hover(off)),
+        format!("No overlay off the photo: {}", hover(off)),
     )?;
     checks.compare(
         off,
-        "the photograph off hover, against the photograph before it",
+        "the photo off hover, against the photo before it",
         apart(rgb(off, LEFT)?, rgb(chosen, LEFT)?),
         0.0,
         Tolerance::AtMost(NEAR),
@@ -199,7 +199,7 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
         json!({
             "tinted_codes": TINTED,
             "near_codes": NEAR,
-            "scope": "Mean 8-bit RGB of small patches of the captured photograph over the flat four-quadrant fixture, read as tinted or unchanged against the frame before the first hover; the developer fake segmenter's masks follow colour similarity, so an object is a quadrant: a wiring and overlay claim, not a model-quality or latency claim",
+            "scope": "Mean 8-bit RGB of small patches of the captured photo over the flat four-quadrant fixture, read as tinted or unchanged against the frame before the first hover; the developer fake segmenter's masks follow colour similarity, so an object is a quadrant: a wiring and overlay claim, not a model-quality or latency claim",
         }),
     )
 }

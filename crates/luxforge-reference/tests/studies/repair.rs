@@ -639,10 +639,10 @@ fn difference_image(a: &Image, b: &Image, gain: f64) -> Image {
 /// membrane at 10x. Run on request: `cargo test -p luxforge-reference --release --test studies
 /// repair::photographic_review -- --ignored --nocapture`.
 #[test]
-#[ignore = "writes review images from a local photograph"]
+#[ignore = "writes review images from a local photo"]
 fn photographic_review() {
     let Some(photo) = photo() else {
-        println!("photographic_review: no photograph; skipped");
+        println!("photographic_review: no photo; skipped");
         return;
     };
     struct Review {

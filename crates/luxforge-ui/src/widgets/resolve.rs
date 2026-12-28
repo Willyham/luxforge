@@ -354,7 +354,7 @@ mod tests {
         ResolveResultModel {
             icon: Icon::Check,
             tone,
-            text: "Found, same bytes".into(),
+            text: "Found".into(),
             detail: Some("…/Photographs/2026-08 Lake/".into()),
         }
     }
@@ -388,7 +388,7 @@ mod tests {
         );
         let group = ResolveGroupModel {
             path: "/Volumes/Photos SSD/2026/2026-08 Lake".into(),
-            detail: "212 photographs developed from here".into(),
+            detail: "212 photos developed from here".into(),
             status: Some("Searching /Volumes/Archive · 164 of 212".into()),
         };
         let rows: Vec<Element<'_, u8>> =

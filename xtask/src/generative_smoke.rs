@@ -28,7 +28,7 @@ use luxforge_evidence::{
 };
 
 pub const SCENARIO: &str = "generative";
-pub const ABOUT: &str = "No AI editing section in the tools panel, and Remove in the Corrections band on the developer fake models: offered, AI editing's setup sheet and its consented download, a Basic edit and a painted selection, Generate's progress and Cancel, one candidate, Regenerate's second, a chosen candidate shown in the photograph as a candidate draft, a second client's accept refusing it, a prompt's Replace with the Replace add-on's setup sheet and download, its candidate shown and accepted as shown";
+pub const ABOUT: &str = "No AI editing section in the tools panel, and Remove in the Corrections band on the developer fake models: offered, AI editing's setup sheet and its consented download, a Basic edit and a painted selection, Generate's progress and Cancel, one candidate, Regenerate's second, a chosen candidate shown in the photo as a candidate draft, a second client's accept refusing it, a prompt's Replace with the Replace add-on's setup sheet and download, its candidate shown and accepted as shown";
 
 /// The developer AI module, which serves the fill tiers and their fake models.
 const AI: &str = "luxforge.ai";
@@ -264,7 +264,7 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
     )?;
     checks.compare(
         painted,
-        "the selection's tint, against the photograph",
+        "the selection's tint, against the photo",
         apart(rgb(painted, INSIDE)?, rgb(developed, INSIDE)?),
         0.0,
         Tolerance::Above(TINTED),
@@ -327,14 +327,14 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
     shows(chosen, &band(chosen)["strip"][0])?;
     checks.compare(
         chosen,
-        "the chosen candidate over the selection, against the developed photograph",
+        "the chosen candidate over the selection, against the developed photo",
         apart(rgb(chosen, INSIDE)?, rgb(developed, INSIDE)?),
         0.0,
         Tolerance::Above(NEAR),
     )?;
     checks.compare(
         chosen,
-        "outside the selection, against the developed photograph",
+        "outside the selection, against the developed photo",
         apart(rgb(chosen, OUTSIDE)?, rgb(developed, OUTSIDE)?),
         0.0,
         Tolerance::AtMost(NEAR),
@@ -416,7 +416,7 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
     )?;
     checks.compare(
         accepted,
-        "the accepted fill, against the developed photograph",
+        "the accepted fill, against the developed photo",
         apart(rgb(accepted, INSIDE)?, rgb(developed, INSIDE)?),
         0.0,
         Tolerance::Above(NEAR),
@@ -443,7 +443,7 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
             "near_codes": NEAR,
             "tinted_codes": TINTED,
             "matched_codes": MATCHED,
-            "scope": "Mean 8-bit RGB of small patches of the captured photograph over a flat four-quadrant fixture, read as changed or unchanged against the frame after the Basic edit, and the shown candidate's frame against the accepted frame within the matched codes; the developer fake generator fills with its context's mean, so a change is legible, not a colorimetric or model-quality claim",
+            "scope": "Mean 8-bit RGB of small patches of the captured photo over a flat four-quadrant fixture, read as changed or unchanged against the frame after the Basic edit, and the shown candidate's frame against the accepted frame within the matched codes; the developer fake generator fills with its context's mean, so a change is legible, not a colorimetric or model-quality claim",
         }),
     )
 }

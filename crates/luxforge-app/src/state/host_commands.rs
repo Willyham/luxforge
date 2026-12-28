@@ -58,7 +58,7 @@ pub(crate) static HOST_COMMANDS: [HostCommandSpec; 4] = [
     },
     HostCommandSpec {
         command: HostCommand::PastePrevious,
-        label: "Paste settings from previous photograph",
+        label: "Paste settings from previous photo",
         detail: "preset.capture \u{2192} edit.apply-settings",
         chord: Chord::command('V').option(),
         in_select: false,
@@ -104,7 +104,7 @@ impl HostCommand {
     pub(crate) fn label(self, model: &CopyModel) -> String {
         match self {
             Self::PasteSettings if model.targets > 1 => {
-                format!("Paste settings to {} photographs", model.targets)
+                format!("Paste settings to {} photos", model.targets)
             }
             _ => self.spec().label.to_owned(),
         }

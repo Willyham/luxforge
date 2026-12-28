@@ -206,7 +206,7 @@ fn opening_reads_the_flags_and_each_change_is_written_in_order() {
     assert_eq!(summary["writes_outstanding"], 0);
     assert!(
         editor.document.state.is_none(),
-        "a flag needs no photograph or history"
+        "a flag needs no photo or history"
     );
     finish(editor, root);
 }

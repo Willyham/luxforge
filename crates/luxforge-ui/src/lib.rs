@@ -16,6 +16,7 @@
 pub mod empty_canvas;
 pub mod geometry;
 pub mod photo_surface;
+mod shortcut;
 pub mod theme;
 mod widgets;
 
@@ -32,6 +33,7 @@ pub use photo_surface::{
     ViewDrawn, mips_admissible, overview_image, photo_surface, set_surface_waker, stage_surface,
     surface_diagnostics, surface_retirement_pending, viewport_surface,
 };
+pub use shortcut::platform_shortcuts;
 pub use widgets::*;
 
 mod gallery;
@@ -99,7 +101,7 @@ pub const GALLERY_PAGES: &[(&str, &[&str])] = &[
         &[
             "Original not found · error notice",
             "Changed elsewhere · warning notice",
-            "Preview is stale · neutral notice",
+            "Preview is out of date · neutral notice",
             "Not in the lens database · warning inline notice",
             "JPEG assumption · neutral inline notice",
             "Crop · floating bar",
@@ -297,7 +299,7 @@ pub const GALLERY_PAGES: &[(&str, &[&str])] = &[
             "100% inset · a camera preview and a Luxforge development",
             "Moment frames · the middle of a 1,000-frame burst",
             "Region box · the 100% region under the pointer",
-            "Filmstrip · a catalog folder's first photograph",
+            "Filmstrip · a catalog folder's first photo",
             "Key hints · the loupe's keys",
             "Filmstrip · deep in a large folder, two previews still loading",
         ],

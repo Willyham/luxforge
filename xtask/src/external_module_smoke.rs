@@ -89,7 +89,7 @@ const MCP_SHADOW_HUE: f64 = 160.0;
 /// The installed launch's process deadline: the editor's own five-minute script deadline.
 const DEADLINE: Duration = Duration::from_secs(300);
 
-pub const NOTE: &str = "Four launches, `install`, `installed`, `uninstalled` and `reinstalled`, each started with `--evidence-data shared/host/data` and `--evidence-config shared/host/config` (both empty before `install`, whose first step turns the `modules.manager` flag on through a second client), and the last three with `--evidence-catalog install/catalog.sqlite`, so they are one person's data, configuration and catalog across relaunches. Before the first launch this process builds the example `examples/modules/split-toning` with `cargo xtask module-package` into `package/split-toning.lfmodule`, which `install` and `uninstalled` install through Install module…. Each launch's Relaunch is recorded, not performed; the next launch is this process's. During `installed`, once its `mcp-edit` step has begun, this process runs `luxforge-mcp --catalog install/catalog.sqlite --tools asset,edit,history` against the live session as a client of the 2025-11-25 revision, lists its tools and calls `edit_set-split-toning` on the open photograph; `mcp-legacy.jsonl` holds every line, `mcp.json` its exit and answers.";
+pub const NOTE: &str = "Four launches, `install`, `installed`, `uninstalled` and `reinstalled`, each started with `--evidence-data shared/host/data` and `--evidence-config shared/host/config` (both empty before `install`, whose first step turns the `modules.manager` flag on through a second client), and the last three with `--evidence-catalog install/catalog.sqlite`, so they are one person's data, configuration and catalog across relaunches. Before the first launch this process builds the example `examples/modules/split-toning` with `cargo xtask module-package` into `package/split-toning.lfmodule`, which `install` and `uninstalled` install through Install module…. Each launch's Relaunch is recorded, not performed; the next launch is this process's. During `installed`, once its `mcp-edit` step has begun, this process runs `luxforge-mcp --catalog install/catalog.sqlite --tools asset,edit,history` against the live session as a client of the 2025-11-25 revision, lists its tools and calls `edit_set-split-toning` on the open photo; `mcp-legacy.jsonl` holds every line, `mcp.json` its exit and answers.";
 
 fn modules(name: &str, step: ModulesStep) -> Step {
     Step::new(name, script::Step::Modules(step)).commits(0)
@@ -783,12 +783,12 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         preset == &edited,
         format!("preset-applied: the layer holds {preset}, not {edited}"),
     )?;
-    let other = asset(installed.at("other")?).ok_or("other: no photograph")?;
-    let photo = asset(installed.at("opened")?).ok_or("opened: no photograph")?;
-    ensure(other != photo, "The second photograph is the first")?;
+    let other = asset(installed.at("other")?).ok_or("other: no photo")?;
+    let photo = asset(installed.at("opened")?).ok_or("opened: no photo")?;
+    ensure(other != photo, "The second photo is the first")?;
     checks.note(
         installed.at("preset-applied")?,
-        "the copied settings and the preset on the second photograph",
+        "the copied settings and the preset on the second photo",
         json!({"pasted": pasted, "preset": preset}),
     );
 
@@ -881,10 +881,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let opened = uninstalled.at("opened")?;
     ensure(
         asset(opened) == Some(photo),
-        format!(
-            "uninstalled: the photograph is {:?}, not {photo}",
-            asset(opened)
-        ),
+        format!("uninstalled: the photo is {:?}, not {photo}", asset(opened)),
     )?;
     ensure(
         opened.payload(EFFECT) == Some(&edited),

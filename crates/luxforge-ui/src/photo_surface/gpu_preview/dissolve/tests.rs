@@ -158,7 +158,7 @@ fn redraw(surface: &mut PhotoSurface, now: Instant) -> (bool, PhotoPrimitive) {
             &viewport,
         );
     });
-    let drawn = renderer.drawn.pop().expect("the photograph's primitive");
+    let drawn = renderer.drawn.pop().expect("the photo's primitive");
     (asked, drawn)
 }
 

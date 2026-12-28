@@ -560,7 +560,7 @@ fn consent_install_task_and_apply_go_through_the_notice() {
         task: TASK.into(),
     });
     assert!(proof.editor.busy, "{}", proof.editor.status.text);
-    assert_eq!(proof.editor.status.text, "Running edit.apply-proof-tint…");
+    assert_eq!(proof.editor.status.text, super::WORKING);
     // Once the commit is read back, the control says the result is applied and offers no Apply.
     let (applied, _) = call(
         &proof.editor.owner,

@@ -124,7 +124,7 @@ fn pan(editor: &Editor) -> (f32, f32) {
 #[test]
 fn the_card_shows_at_200_percent_and_only_navigates_once_its_overview_is_the_stage() {
     let (empty, catalog) = boot();
-    assert!(empty.minimap(&empty.surfaces()).is_none(), "no photograph");
+    assert!(empty.minimap(&empty.surfaces()).is_none(), "no photo");
     finish(empty, catalog.clone());
     let mut editor = at_400(&catalog);
     view_set(
@@ -267,10 +267,7 @@ fn a_pinch_over_the_card_is_the_cards_and_a_changed_stage_ends_a_drag() {
         x: f64::from(card.center_x()),
         y: f64::from(card.center_y()),
     });
-    assert_eq!(
-        editor.session.preview.view, view,
-        "the photograph is not zoomed"
-    );
+    assert_eq!(editor.session.preview.view, view, "the photo is not zoomed");
     // Beside the card the pinch zooms as ever.
     let _ = editor.pinch(luxforge_input::Pinch {
         delta: 0.2,

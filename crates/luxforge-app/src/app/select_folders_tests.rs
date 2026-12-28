@@ -518,7 +518,7 @@ fn select_sends_a_developed_photograph_back_on_a_real_owner() {
     let second = name(&editor, 1);
     let asset = match &editor.select.state.rows.row(1).unwrap().item {
         luxforge_core::catalog_types::RowItem::Photo { asset_id } => asset_id.clone(),
-        other => panic!("a photograph: {other:?}"),
+        other => panic!("a photo: {other:?}"),
     };
     let created = ask(
         &editor,

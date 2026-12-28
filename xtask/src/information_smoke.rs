@@ -88,9 +88,6 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
             ("Camera", "NIKON Z 6"),
             ("Lens", "NIKKOR Z 24-70mm f/4 S"),
             ("Focal length", "35 mm"),
-            ("Aperture", "Unavailable"),
-            ("Shutter", "Unavailable"),
-            ("ISO", "Unavailable"),
         ] {
             ensure(
                 rows.contains(&json!([label, value])),
@@ -136,7 +133,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         after,
-        "overlay draws without rendering or uploading the photograph",
+        "overlay draws without rendering or uploading the photo",
         json!({"changed_card_pixels":changed}),
     );
     checks.write(&launch.evidence, "information", json!({"scope":"native captures, correlated state and logs; source hash checked by the smoke runner"}))

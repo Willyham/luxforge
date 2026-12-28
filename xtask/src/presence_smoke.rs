@@ -313,7 +313,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
             "range_wider_margin": RANGE_WIDER,
             "unchanged_tolerance": UNCHANGED,
             "sample_geometry": {"edge_low_x": EDGE_LOW_X, "edge_high_x": EDGE_HIGH_X, "edge_y": EDGE_Y, "texture_x": TEXTURE_X, "texture_y": TEXTURE_Y, "flat_x": FLAT_X, "flat_y": FLAT_Y},
-            "scope": "Mean and min/max grey level of small patches of the photograph the editor records drawing, read back from the renderer; a directional demonstration (contrast widens, flat and grey stay flat and grey), not a colorimetric claim",
+            "scope": "Mean and min/max grey level of small patches of the photo the editor records drawing, read back from the renderer; a directional demonstration (contrast widens, flat and grey stay flat and grey), not a colorimetric claim",
         }),
     )
 }

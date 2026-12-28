@@ -99,7 +99,7 @@ pub(crate) const STRIP_WINDOW: usize = MAX_VIEW_ROWS;
 /// What `D` says with no Develop folder chosen and no photograph open.
 pub(crate) const DEVELOP_GUIDANCE: &str = "Choose a catalog folder to develop";
 /// What `D` says when the Develop folder holds no photographs.
-pub(crate) const EMPTY_FOLDER: &str = "This catalog folder has no photographs";
+pub(crate) const EMPTY_FOLDER: &str = "This catalog folder has no photos";
 
 /// The last Develop this desktop sent, for evidence: its request, what `pick.develop` answered
 /// and the job's record when it ended.
@@ -601,7 +601,7 @@ impl Editor {
         }
         if self.select.state.over_catalog() {
             self.status.text =
-                "Only picks are developed: a photograph in the catalog is developed already".into();
+                "Only picks are developed: a photo in the catalog is developed already".into();
             return Task::none();
         }
         let picks = self
@@ -611,12 +611,31 @@ impl Editor {
             .as_ref()
             .map_or(0, |summary| summary.picked);
         if picks == 0 {
-            self.status.text = "Pick the photographs to develop first".into();
+            self.status.text = "Pick the photos to develop first".into();
             return Task::none();
         }
         self.select.state.menu = None;
         self.develop.state.confirm = None;
         self.plan_task()
+    }
+
+    /// How many files of the view are picked; none while its count is on its way.
+    fn picks_in_view(&self) -> Option<u32> {
+        let summary = self.select.state.summary.as_ref()?;
+        Some(summary.picked)
+    }
+
+    /// Close the confirmation once the view's picks are no longer the ones it was planned for, so
+    /// it never develops a set other than the one it describes.
+    fn close_outdated_confirmation(&mut self) {
+        let picked = self.picks_in_view();
+        let outdated = self.develop.state.confirm.as_ref().is_some_and(|confirm| {
+            confirm.picked.is_some() && picked.is_some() && confirm.picked != picked
+        });
+        if outdated {
+            self.develop.state.confirm = None;
+            self.status.text = "The picks changed. Choose Develop again.".into();
+        }
     }
 
     /// Ask for the plan of the picks in view.
@@ -655,7 +674,8 @@ impl Editor {
             return Task::none();
         }
         let from = state::select::title(&self.select.state).name;
-        let confirmation = Confirmation::new(plan, folders, from);
+        let mut confirmation = Confirmation::new(plan, folders, from);
+        confirmation.picked = self.picks_in_view();
         // The first event's field, its name selected for typing.
         let first = (!confirmation.events.is_empty()).then_some(0);
         self.develop.state.confirm = Some(confirmation);
@@ -1057,8 +1077,7 @@ impl Editor {
                 if let Some(strip) = &mut self.develop.state.strip {
                     strip.reading = false;
                 }
-                self.status.text =
-                    format!("Could not find the photograph's catalog folder: {error}");
+                self.status.text = format!("Could not find the photo's catalog folder: {error}");
             }
         }
     }
@@ -1110,7 +1129,7 @@ impl Editor {
     /// once, and its own catalog folder becomes the Develop folder, read into the strip.
     fn open_from_view(&mut self, position: u32) -> Task<Message> {
         let Some(row) = self.select.state.rows.read(position) else {
-            self.status.text = "Reading the photograph\u{2026}".into();
+            self.status.text = "Reading the photo\u{2026}".into();
             return Task::none();
         };
         let RowItem::Photo { asset_id } = &row.item else {
@@ -1721,6 +1740,7 @@ fn strip_message(message: SelectPreviewMessage) -> Message {
 /// previews and its strip's grid previews read and decoded; a move followed through; and both
 /// caches emptied while Select is shown. An evidence run also hears when a develop step settles.
 pub(super) fn after_message(editor: &mut Editor, _: &Before) -> Task<Message> {
+    editor.close_outdated_confirmation();
     let (width, _) = layout::photo_surface(
         editor.view_state.window,
         editor.session.workspace.state_panel,

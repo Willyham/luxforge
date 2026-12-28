@@ -429,7 +429,7 @@ fn candidates() -> Vec<Candidate> {
                 id: format!("white-pre-q{}-c{factor}{name}", quantile * 100.0),
                 describes: format!(
                     "the global curve before the Look over {factor} times the {} quantile of the \
-                     photograph's scene luminance{}",
+                     photo's scene luminance{}",
                     quantile,
                     if name.is_empty() {
                         ""
@@ -516,7 +516,7 @@ fn candidates() -> Vec<Candidate> {
             id: format!("white-pre-q99.9-c{factor}-{name}"),
             describes: format!(
                 "the curve before the Look over {factor} times the 0.999 quantile of the \
-                 photograph's scene luminance, on an edge-aware base ({name})"
+                 photo's scene luminance, on an edge-aware base ({name})"
             ),
             placement: BeforeLookWhite {
                 quantile: 0.999,
@@ -539,7 +539,7 @@ fn candidates() -> Vec<Candidate> {
         out.push(Candidate {
             id: format!("unified-c{factor}-w99.9"),
             describes: format!(
-                "the curve over {factor} times the photograph's 0.999 scene-luminance quantile \
+                "the curve over {factor} times the photo's 0.999 scene-luminance quantile \
                  before the Look; a chart's curve within its own 0.999 encoded white"
             ),
             placement: BeforeLookWhite {
@@ -1062,7 +1062,7 @@ impl Study {
                 (la::median(&differences), la::quantile(&differences, 0.95)),
             );
             println!(
-                "photograph {id}: {} x {} at 1/{reduction}, neutral against the editor's {:.3} median",
+                "photo {id}: {} x {} at 1/{reduction}, neutral against the editor's {:.3} median",
                 input.width,
                 input.height,
                 la::median(&differences)
@@ -2139,22 +2139,22 @@ fn page(study: &Study, report: &Value) -> String {
     let mut md = String::from("# Basic local tone: the study\n\n");
     md += &format!(
         "Candidates against Lightroom Classic's exports of round 1's charts (wedge, patches, \
-         surround) and the corpus photographs, through `luxforge_reference::local_tone` on the \
-         CPU; photographs at 1/{} per axis. No GPU output. A residual is the median CIEDE2000 \
+         surround) and the corpus photos, through `luxforge_reference::local_tone` on the \
+         CPU; photos at 1/{} per axis. No GPU output. A residual is the median CIEDE2000 \
          between a candidate's response and Lightroom's carried onto Luxforge's neutral, over the \
          samples Lightroom's response moves.\n\n",
         study.reduction
     );
     md += "## The study's neutral against the editor's\n\nMedian and 95th percentile CIEDE2000 \
-           over each photograph's cells between the study's reduced Look and the reference \
+           over each photo's cells between the study's reduced Look and the reference \
            renderer's own neutral, reduced: what reducing before the Look costs.\n\n\
-           | photograph | median | p95 |\n|---|---|---|\n";
+           | photo | median | p95 |\n|---|---|---|\n";
     for (id, (m, p)) in &study.sanity {
         md += &format!("| {id} | {} | {} |\n", number(Some(*m)), number(Some(*p)));
     }
     md += "\n## Fits\n\nPer field and candidate, the worst residual at Lightroom values of ±25 \
            and beyond with one strength per value for both classes (the joint fit); per value, \
-           the joint strength and the charts' / photographs' residuals there, and in brackets \
+           the joint strength and the charts' / photos' residuals there, and in brackets \
            each class's own best.\n\n";
     let results = report["results"].as_array().cloned().unwrap_or_default();
     for field in Field::ALL {
@@ -2203,7 +2203,7 @@ fn page(study: &Study, report: &Value) -> String {
             md += "\n";
         }
         md += "\n";
-        md += "Each photograph's own best strength at −100 / −50 / +50 / +100 (residual there), \
+        md += "Each photo's own best strength at −100 / −50 / +50 / +100 (residual there), \
                per candidate:\n\n";
         for r in &sorted_rows(&rows) {
             md += &format!("- {}:", r["candidate"].as_str().unwrap_or(""));
@@ -2228,7 +2228,7 @@ fn page(study: &Study, report: &Value) -> String {
         }
         md += "\n";
         // Measures of each candidate at ±100.
-        md += "Surround locality at ±100 (Lightroom / candidate) and the photographs' median tone \
+        md += "Surround locality at ±100 (Lightroom / candidate) and the photos' median tone \
                locality and mean fine and coarse band energy at ±100 (Lightroom / candidate):\n\n\
                | candidate | surround −100 | surround +100 | tone locality −100 | tone locality +100 | fine −100 | coarse −100 | fine +100 | coarse +100 |\n\
                |---|---|---|---|---|---|---|---|---|\n";
@@ -2291,8 +2291,8 @@ fn page(study: &Study, report: &Value) -> String {
         md += "\n";
     }
     if let Some(pairs) = report["pairs"].as_array() {
-        md += "## Round 2's photograph pairs\n\nPooled median CIEDE2000 over the five \
-               photographs' cells at today's responses (Exposure a plain gain), per candidate; the \
+        md += "## Round 2's photo pairs\n\nPooled median CIEDE2000 over the five \
+               photos' cells at today's responses (Exposure a plain gain), per candidate; the \
                response's own size in brackets.\n\n";
         for (family, _, labels) in PAIRS {
             let rows: Vec<&Value> = pairs.iter().filter(|r| r["family"] == family).collect();
@@ -2357,8 +2357,8 @@ fn page(study: &Study, report: &Value) -> String {
         }
         md += "\n";
     }
-    md += "### The photographs' statistics\n\nEncoded luminance of each photograph's neutral \
-           render.\n\n| photograph | mean | p10 | p50 | p90 | p99 | above 0.75 | below 0.15 |\n\
+    md += "### The photos' statistics\n\nEncoded luminance of each photo's neutral \
+           render.\n\n| photo | mean | p10 | p50 | p90 | p99 | above 0.75 | below 0.15 |\n\
            |---|---|---|---|---|---|---|---|\n";
     for (id, v) in obs["statistics"].as_object().into_iter().flatten() {
         let f = |k: &str| number(v[k].as_f64());
@@ -2373,8 +2373,8 @@ fn page(study: &Study, report: &Value) -> String {
             f("below_0.15")
         );
     }
-    md += "\n### Photographs\n\nLightroom's mean `ΔL*` by neutral `L*` decile, over the five \
-           photographs' cells pooled.\n\n";
+    md += "\n### Photos\n\nLightroom's mean `ΔL*` by neutral `L*` decile, over the five \
+           photos' cells pooled.\n\n";
     for field in Field::ALL {
         let photos = obs[field.id()]["photographs"]
             .as_array()

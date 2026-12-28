@@ -158,7 +158,7 @@ pub fn overlay_control<'a, M: Clone + 'a>(
     .align_y(Alignment::Center);
     if let Some(hint) = &model.hint {
         content = content.push(
-            text(hint.clone())
+            text(crate::platform_shortcuts(hint.clone()))
                 .size(theme::SIZE_SMALL_CAPTION)
                 .style(theme::ink(Token::TextTertiary))
                 .wrapping(Wrapping::None),

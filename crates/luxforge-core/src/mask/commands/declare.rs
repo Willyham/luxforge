@@ -641,7 +641,7 @@ static COMMANDS: LazyLock<Vec<MaskCommand>> = LazyLock::new(|| {
     // `mask.add-stroke` is one command over three edits because painting is one gesture: where the
     // brush lands decides whether the stroke drew a mask, put a second brush on one, or added to the
     // brush already there, and the identities it names say which. The history label follows that — `Add brush`,
-    // `Add subtract brush`, `Update Brush 1` — so undo walks back one stroke at a time while
+    // `Subtract brush`, `Update Brush 1` — so undo walks back one stroke at a time while
     // rendering still sees one component whose strokes are already combined.
     commands.push(MaskCommand {
         method: ADD_STROKE,
@@ -865,9 +865,16 @@ pub(super) fn geometry_controls(
         })
 }
 
-/// A stored field's name as a control shows it: `x0` is `X0`, `radius_x` is `Radius X`. Short
-/// segments stay upper case because they are axis names, not words.
+/// A stored field's name as a control shows it: `radius_x` is `Radius X`, and a gradient's two ends
+/// are its start and its end. Short segments stay upper case because they are axis names, not words.
 fn control_label(field: &str) -> String {
+    match field {
+        "x0" => return "Start X".to_owned(),
+        "y0" => return "Start Y".to_owned(),
+        "x1" => return "End X".to_owned(),
+        "y1" => return "End Y".to_owned(),
+        _ => {}
+    }
     field
         .split('_')
         .map(|word| {

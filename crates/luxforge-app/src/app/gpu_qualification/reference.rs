@@ -666,7 +666,7 @@ fn measure(
             .iter()
             .any(|kind| matches!(kind, Kind::Histogram | Kind::Sample | Kind::Overview)))
     .then(|| gpu_source_of(1, evaluation.source()))
-    .map(|gpu| gpu.ok_or("the photograph's source cannot be held on the GPU"))
+    .map(|gpu| gpu.ok_or("the photo's source cannot be held on the GPU"))
     .transpose()?;
     if let Some(gpu) = gpu
         .as_ref()
@@ -899,7 +899,7 @@ fn picture(
             Some(bounds) => GpuView::Fit(bounds),
             None => {
                 return Ok(gap(format!(
-                    "at {zoom}% the photograph is not drawn below its size"
+                    "at {zoom}% the photo is not drawn below its size"
                 )));
             }
         },

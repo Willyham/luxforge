@@ -202,7 +202,7 @@ pub struct ReferenceCrop {
 /// reading.
 pub(crate) fn no_original_file(what: &str) -> Error {
     Error::unsupported_input(format!(
-        "{what} is not available for a derived photograph, which has no original file"
+        "{what} is not available for a derived photo, which has no original file"
     ))
 }
 

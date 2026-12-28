@@ -86,7 +86,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     let mut checks = Checks::new();
     checks.note(
         initial,
-        "the unedited photograph before the gallery",
+        "the unedited photo before the gallery",
         pixels::identity_photo(initial)?,
     );
     let mut states = 0usize;
@@ -126,7 +126,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     let returned = launch.at("returned")?;
     checks.note(
         returned,
-        "the unedited photograph after the gallery",
+        "the unedited photo after the gallery",
         pixels::identity_photo(returned)?,
     );
     ensure(

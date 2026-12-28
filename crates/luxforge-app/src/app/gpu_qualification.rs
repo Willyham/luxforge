@@ -122,7 +122,7 @@ pub(crate) fn fit_bounds() -> luxforge_core::ProxyBounds {
     let surface = crate::layout::photo_surface((1440.0, 900.0), true, true, false);
     let inset = crate::layout::FIT_INSET;
     crate::app::preview::bounds_of(((surface.0 - inset.0) * 2.0, (surface.1 - inset.1) * 2.0))
-        .expect("room for a photograph")
+        .expect("room for a photo")
 }
 
 /// The size of `evaluation`'s frame at Fit in an evidence run's window ([`fit_bounds`]), as the

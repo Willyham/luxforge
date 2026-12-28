@@ -1079,7 +1079,7 @@ fn written(name: &str, width: u32, height: u32) -> std::path::PathBuf {
     let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
     image::codecs::jpeg::JpegEncoder::new_with_quality(file, 95)
         .encode_image(&image)
-        .expect("the photograph is written");
+        .expect("the photo is written");
     path
 }
 
@@ -1100,14 +1100,11 @@ fn gpu_window_a_region_past_the_budget_draws_the_reduced_stage_scaled_to_the_vie
     // Every region plan carries its reduced stage, as one past the core's figure does.
     editor.gpu.reduce_after = Some(0);
     at_100(&mut editor);
-    let stage = editor
-        .presentation
-        .dimensions
-        .expect("the photograph's stage");
+    let stage = editor.presentation.dimensions.expect("the photo's stage");
     let wanted = editor.desired_view_for(stage).expect("a visible region");
     assert!(
         wanted.width < stage.0 && wanted.height < stage.1,
-        "the view shows part of the photograph: {wanted:?} of {stage:?}"
+        "the view shows part of the photo: {wanted:?} of {stage:?}"
     );
     editor.gpu.surface = Some(SurfaceReport::default());
     // Within the budget: the region at full scale.
@@ -1148,7 +1145,7 @@ fn gpu_window_a_region_past_the_budget_draws_the_reduced_stage_scaled_to_the_vie
         .surface_plan()
         .expect("the plan the surface draws");
     let placed = plan.region.expect("placed as a region");
-    assert_eq!(placed.full_stage, stage, "over the photograph's full stage");
+    assert_eq!(placed.full_stage, stage, "over the photo's full stage");
     assert_eq!(
         placed.stage,
         (reduced.width, reduced.height),

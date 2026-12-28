@@ -525,7 +525,7 @@ fn remove_and_put_back_are_library_changes_undone_and_redone() {
     assert_eq!(removed["items"], 2);
     assert_eq!(harness.events_after(sequence), ["asset.remove"]);
     let detail = harness.inspect(&removed["change"]);
-    assert_eq!(detail["change"]["label"], "Removed 2 photographs");
+    assert_eq!(detail["change"]["label"], "Removed 2 photos");
     assert_eq!(detail["change"]["method"], "asset.remove");
     let removed_ms = detail["rows"][0]["after"]["removed_ms"].clone();
     assert!(removed_ms.as_i64().unwrap() > 0);
@@ -580,7 +580,7 @@ fn remove_and_put_back_are_library_changes_undone_and_redone() {
     assert_eq!(undone["items"], 2, "{undone}");
     assert_eq!(
         harness.inspect(&undone["change"])["change"]["label"],
-        "Undo Removed 2 photographs"
+        "Undo Removed 2 photos"
     );
     assert_eq!(harness.counts()["removed"], 0);
     assert_eq!(portfolio_count(), 2);
@@ -969,7 +969,7 @@ fn remove_empty_deletes_exactly_the_removed_photographs_with_their_strokes_and_a
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(cached, 0, "the preview cache forgets an emptied photograph");
+    assert_eq!(cached, 0, "the preview cache forgets an emptied photo");
     assert_eq!(
         emptied,
         json!({"outcome": "applied", "deleted": 2, "merges": 0, "remaining": 0, "deduplicated": false})
@@ -984,11 +984,7 @@ fn remove_empty_deletes_exactly_the_removed_photographs_with_their_strokes_and_a
             "validation"
         );
     }
-    assert_eq!(
-        harness.records(k2),
-        k2_records,
-        "the other photograph is whole"
-    );
+    assert_eq!(harness.records(k2), k2_records, "the other photo is whole");
     assert_eq!(harness.entries(k2), k2_entries);
     assert_eq!(
         harness.strings("SELECT id FROM strokes"),
@@ -1159,7 +1155,7 @@ fn remove_and_empty_keep_correction_strokes_every_surviving_entry_names() {
     assert_eq!(
         all.len(),
         3,
-        "a shared stroke is stored once, whichever photograph names it"
+        "a shared stroke is stored once, whichever photo names it"
     );
     let listed = harness.corrections(removed);
     let survivor_listed = harness.corrections(survivor);
@@ -1186,7 +1182,7 @@ fn remove_and_empty_keep_correction_strokes_every_surviving_entry_names() {
     assert_eq!(
         left,
         all.difference(&own).cloned().collect(),
-        "only the removed photograph's own correction stroke is deleted"
+        "only the removed photo's own correction stroke is deleted"
     );
     assert_eq!(harness.corrections(survivor), survivor_listed);
     let after: Vec<_> = paths.iter().map(|path| untouched(path)).collect();

@@ -255,7 +255,7 @@ fn connected_camera_is_listed_with_its_count_and_offered_by_the_notice() {
     assert_eq!(row.press, Some(SourcePress::Read(source.clone())));
     let notice = editor.workspace.select.card_notice.clone().expect("notice");
     assert_eq!(notice.title, "X100VI connected");
-    assert_eq!(notice.body, "4 photographs. Nothing is copied or changed.");
+    assert_eq!(notice.body, "4 photos. Nothing is copied or changed.");
     assert_eq!(notice.browse, Some(source));
     // One read answers the whole section.
     let Disks { devices: read, .. } = *disks_now(&editor.owner, editor.client, true).unwrap();
@@ -271,7 +271,7 @@ fn connected_camera_browses_while_its_card_is_still_being_read() {
     let mut devices = devices_scene("growing", true);
     let id = devices.port.connect(camera().reporting(2));
     let key = DeviceKey(id);
-    wait_until("the first two photographs", || {
+    wait_until("the first two photos", || {
         listed(&devices.scene.client)
             .devices
             .iter()
@@ -280,10 +280,7 @@ fn connected_camera_browses_while_its_card_is_still_being_read() {
     let editor = &mut devices.scene.editor;
     assert!(woken(editor));
     let row = device_row(editor).expect("the camera's row");
-    assert_eq!(
-        row.secondary.as_deref(),
-        Some("2 photographs so far\u{2026}")
-    );
+    assert_eq!(row.secondary.as_deref(), Some("2 photos so far\u{2026}"));
     let Some(SourcePress::Read(source)) = row.press else {
         panic!("pressable");
     };
@@ -560,7 +557,7 @@ fn connected_camera_develop_copies_picks_without_a_leave_choice() {
     assert_eq!(
         model.notes,
         [format!(
-            "2 photographs will be copied from {CAMERA} to {} ({}).",
+            "2 photos will be copied from {CAMERA} to {} ({}).",
             breadcrumb(&originals),
             decimal_bytes(on_camera.bytes)
         )]

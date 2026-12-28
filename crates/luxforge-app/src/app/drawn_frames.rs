@@ -146,7 +146,7 @@ mod tests {
             std::process::id()
         ));
         let (mut editor, _, _) = real_photo(&catalog);
-        luxforge_testbase::wait_until("the photograph on screen", || {
+        luxforge_testbase::wait_until("the photo on screen", || {
             let _ = editor.update(Message::Preview(
                 super::super::message::preview::PreviewMessage::Poll,
             ));
@@ -158,7 +158,7 @@ mod tests {
             .surfaces()
             .photo
             .map(luxforge_ui::Frame::version)
-            .expect("a photograph on screen");
+            .expect("a photo on screen");
         let at = editor.log.started + Duration::from_millis(250);
         let cpu = FirstDrawn {
             path: DrawingPath::Cpu,

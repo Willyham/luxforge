@@ -235,7 +235,7 @@ pub(super) fn check_input(
     let names: Vec<&str> = reasons.iter().map(|reason| reason.as_str()).collect();
     let said: Vec<&str> = reasons.iter().map(|reason| reason.sentence()).collect();
     Err(Error::conflict(format!(
-        "the candidate was generated against another input: {}",
+        "the photo has changed since this was generated ({}); generate it again",
         said.join(", ")
     ))
     .with_data(json!({ "reasons": names })))

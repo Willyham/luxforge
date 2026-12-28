@@ -167,7 +167,7 @@ fn written(name: &str, photograph: &image::RgbImage) -> PathBuf {
     let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
     image::codecs::jpeg::JpegEncoder::new_with_quality(file, 95)
         .encode_image(photograph)
-        .expect("the photograph is written");
+        .expect("the photo is written");
     path
 }
 

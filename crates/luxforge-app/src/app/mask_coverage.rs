@@ -838,7 +838,7 @@ mod tests {
         old.stamp.content += 1;
         assert!(
             !worker.accepts(&old),
-            "a different photograph content cannot adopt"
+            "a different photo content cannot adopt"
         );
         old = done.clone();
         old.stamp.spec.mode = MaskOverlayMode::Off;
@@ -1159,7 +1159,7 @@ mod tests {
     }
 
     fn drain_photo(editor: &mut Editor) {
-        luxforge_testbase::wait_until("the photograph queue settles", || {
+        luxforge_testbase::wait_until("the photo queue settles", || {
             let _ = editor.update(Message::Preview(
                 super::super::message::preview::PreviewMessage::Poll,
             ));
@@ -1368,7 +1368,7 @@ mod tests {
             editor.mask_coverage_ready(done.clone());
             assert!(
                 editor.coverage_worker.waiting.is_some(),
-                "bound coverage must wait for its matching photograph content"
+                "bound coverage must wait for its matching photo content"
             );
             editor.presentation.content_serial = content;
             editor
@@ -1738,7 +1738,7 @@ mod tests {
             editor.presentation.preview_generation + 1,
             &EntryId::new(),
             None,
-            &luxforge_core::Error::resource_limit("the photograph cannot be allocated"),
+            &luxforge_core::Error::resource_limit("the photo cannot be allocated"),
         );
         assert!(!editor.presentation.has_picture());
         assert!(!editor.mask_coverage_pending());

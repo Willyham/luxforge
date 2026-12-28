@@ -110,7 +110,7 @@ impl Editor {
         show(self);
         self.controls.editing = None;
         self.controls.dragging = Some((action.clone(), parameter.clone()));
-        self.status.text = format!("Drafting {label}…");
+        self.status.text = format!("Adjusting {label}…");
         // The host-owned target this gesture drafts through. For a module action it is the mask the
         // panel's sections are bound to, which is what makes a masked slider follow the drag the way
         // a global one does; for a `mask.*` control it is the mask and component the panel has open,
@@ -270,7 +270,7 @@ impl Editor {
             .as_ref()
             .is_none_or(|state| state.asset.id != reset.asset)
         {
-            Some("another photograph is open")
+            Some("another photo is open")
         } else if !self.at_current() {
             Some("a historical entry is shown")
         } else {

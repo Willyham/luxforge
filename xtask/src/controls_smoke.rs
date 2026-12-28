@@ -384,7 +384,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
         )?;
         checks.note(
             frame,
-            "the proof's edit, and the photograph it leaves exactly as it was",
+            "the proof's edit, and the photo it leaves exactly as it was",
             json!({"step": name, "payload": payload(frame), "photo": photo}),
         );
     }

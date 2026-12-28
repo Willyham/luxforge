@@ -409,8 +409,8 @@ fn write_round(plan: &Plan, out: &Path) -> Result {
         .collect();
     if on_photographs && photos.is_empty() {
         not_included.push(json!({
-            "what": "RAW photographs",
-            "why": "no --corpus cache or --manifest of supplied RAW files was given, so the round's photograph families have no subject",
+            "what": "RAW photos",
+            "why": "no --corpus cache or --manifest of supplied RAW files was given, so the round's photo families have no subject",
         }));
     }
     for (id, why) in &plan.excluded {
@@ -590,9 +590,9 @@ fn instructions(summary: &Summary) -> String {
 
 This folder holds {variants} variants ({raw_variants} of them RAW copies with XMP sidecars), each a
 copy of a test picture with one setting (or pair of settings) written into it as Lightroom XMP.
-Import the `{LIGHTROOM}` folder into a scratch Lightroom Classic catalog, export every photograph
+Import the `{LIGHTROOM}` folder into a scratch Lightroom Classic catalog, export every photo
 as an uncompressed 16-bit sRGB TIFF into `{EXPORTS}`, and keep this folder whole: manifest.json
-says what every file is. Nothing here touches your own photographs or catalogs.
+says what every file is. Nothing here touches your own photos or catalogs.
 
 1. Catalog. File > New Catalog, somewhere outside your usual catalogs, for example beside this
    folder. In Catalog Settings > Metadata, leave \"Automatically write changes into XMP\" off.
@@ -601,12 +601,12 @@ says what every file is. Nothing here touches your own photographs or catalogs.
    with Include Subfolders on. Choose Add (not Copy or Move). File Handling: Build Previews
    Minimal, Build Smart Previews off, \"Don't Import Suspected Duplicates\" off. Apply During
    Import: Develop Settings None, Metadata None, no keywords. Import. Lightroom should report
-   {variants} photographs. Each carries its settings; do not edit, sync, auto-tone or reset any.
+   {variants} photos. Each carries its settings; do not edit, sync, auto-tone or reset any.
 
 3. Check one. Open any variant in Develop: in the Calibration panel, Process should read
    Version 5. If it reads anything else, note it in step 5.
 
-4. Export. In Library, select All Photographs, then select all. File > Export, with:
+4. Export. In Library, select All Photos, then select all. File > Export, with:
    - Export To: Hard Drive. Export Location: Specific folder, this folder; Put in Subfolder
      `{EXPORTS}`. Existing Files: Ask what to do.
    - File Naming: Rename To off, so each file keeps its variant's name.

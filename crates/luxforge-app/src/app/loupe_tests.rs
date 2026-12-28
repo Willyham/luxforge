@@ -780,7 +780,7 @@ fn loupe_strip_borrows_the_grids_files_and_holds_its_own_photographs() {
             pixels: (232, 152),
             shown: true,
         }])
-        .expect("the loupe reads photograph a's grid tier");
+        .expect("the loupe reads photo a's grid tier");
     loupe.frames.answered(loupe_frames::ReadAnswers {
         serial: batch.serial,
         answers: vec![(
@@ -827,7 +827,7 @@ fn loupe_strip_borrows_the_grids_files_and_holds_its_own_photographs() {
         images
             .thumbnail(&strip(Some(a.clone()), Some(&own)))
             .is_some(),
-        "a photograph's own"
+        "a photo's own"
     );
     assert!(
         images.thumbnail(&strip(Some(a.clone()), None)).is_none(),
@@ -837,7 +837,7 @@ fn loupe_strip_borrows_the_grids_files_and_holds_its_own_photographs() {
         images
             .thumbnail(&strip(Some(b.clone()), Some(&own)))
             .is_none(),
-        "never under another photograph"
+        "never under another photo"
     );
     assert!(
         images
@@ -849,7 +849,7 @@ fn loupe_strip_borrows_the_grids_files_and_holds_its_own_photographs() {
                 })
             ))
             .is_none(),
-        "nor for another photograph named with its preview"
+        "nor for another photo named with its preview"
     );
     assert!(images.thumbnail(&strip(None, Some(&own))).is_none());
     // The strip builds with both.
@@ -972,7 +972,7 @@ fn loupe_strip_over_photographs_reads_and_draws_their_grid_tiers_on_a_real_owner
                 .iter()
                 .map(|frame| frame.item.clone())
                 .collect::<Vec<_>>(),
-            "step {step}: each strip frame's photograph"
+            "step {step}: each strip frame's photo"
         );
         assert!(thumbnails.iter().all(|want| {
             want.shown

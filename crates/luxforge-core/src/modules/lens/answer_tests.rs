@@ -144,7 +144,7 @@ fn air2s_dng_detects_its_built_in_lens_by_product_name_with_nothing_to_acknowled
     assert!(status.get("current").is_none());
     assert_eq!(
         status["summary"],
-        "In camera: distortion not corrected · lateral CA corrected · shading corrected"
+        "Corrected in camera: lateral CA, shading"
     );
     assert_eq!(answer["rows"], json!([]));
     assert_eq!(answer["total"], 0);

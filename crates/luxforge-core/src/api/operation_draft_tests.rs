@@ -409,7 +409,7 @@ fn an_operation_target_is_refused_where_the_action_or_the_layer_has_none() {
                "operation": "correction-9", "radius": 0.1}),
     ));
     assert_eq!((code, message), committed);
-    assert_eq!(committed.1, "no repair correction-9 in this photograph");
+    assert_eq!(committed.1, "no repair correction-9 in this photo");
     assert!(operations(&mut service, &asset).is_empty());
     // The schema publishes the field.
     let schema = ok(&mut service, &mut session, "schema.list", json!({}));

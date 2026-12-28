@@ -588,7 +588,7 @@ pub(crate) mod library_rows {
                 Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
             })?;
         Ok(if derived {
-            Some("is a merged photograph")
+            Some("is a merged photo")
         } else if entries > 1 {
             Some("has been edited since it was developed")
         } else if versions > 0 {
@@ -640,7 +640,7 @@ pub(crate) mod library_rows {
         assets: &[AssetId],
     ) -> Result<usize, Error> {
         let ids = serde_json::to_string(assets)
-            .map_err(|error| Error::internal(format!("cannot encode photographs: {error}")))?;
+            .map_err(|error| Error::internal(format!("cannot encode photos: {error}")))?;
         const THESE: &str = "(SELECT value FROM json_each(?1))";
         for table in ["stack_claims", "merge_stacks", "merge_inputs"] {
             tx.prepare_cached(&format!(

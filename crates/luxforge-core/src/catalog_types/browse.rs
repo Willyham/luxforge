@@ -186,18 +186,16 @@ impl ViewQuery {
         let files = self.source.over_files();
         let filter = &self.filter;
         if files && filter.edited.is_some() {
-            return Err(Error::validation(
-                "edited applies to photographs, not files",
-            ));
+            return Err(Error::validation("edited applies to photos, not files"));
         }
         if !files && (filter.picked.is_some() || filter.without_pick) {
             return Err(Error::validation(
-                "picked and without_pick apply to files, not photographs",
+                "picked and without_pick apply to files, not photos",
             ));
         }
         if files && matches!(self.sort.key, SortKey::DateDeveloped | SortKey::LastEdited) {
             return Err(Error::validation(
-                "date-developed and last-edited sort photographs, not files",
+                "date-developed and last-edited sort photos, not files",
             ));
         }
         if filter

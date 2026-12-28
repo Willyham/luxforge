@@ -659,7 +659,7 @@ fn remove_shows_the_setup_until_the_model_is_installed() {
     );
     assert!(
         filling.editor.workspace.covers_canvas(),
-        "a press on the photograph does not paint behind the sheet"
+        "a press on the photo does not paint behind the sheet"
     );
 
     filling.install(GENERATOR);
@@ -1016,7 +1016,7 @@ fn regenerate_adds_one_and_accept_commits_the_chosen_candidate_as_one_entry() {
     );
     assert_eq!(
         filling.editor.presentation.preview_generation, generation,
-        "no frame of the unfilled photograph is asked for"
+        "no frame of the unfilled photo is asked for"
     );
     filling.run_accept();
     let history = filling.history();
@@ -1185,7 +1185,7 @@ fn a_running_generation_locks_its_photograph_and_escape_cancels_it_then_clears()
         "edit.set-basic",
         exposure(&other, revision(&other)),
     )
-    .expect("another photograph stays editable");
+    .expect("another photo stays editable");
 
     let copied = filling.copy(RemoveRequest::Cancel);
     filling.key(Key::Named(Named::Escape), Keys::empty());
@@ -1286,7 +1286,7 @@ fn a_new_stroke_escape_leaving_remove_and_another_photograph_cancel_the_candidat
     let _ = filling
         .editor
         .open_queued(fixture("jpeg-scan-444-interleaved.jpg"), None);
-    gone(&filling, "another photograph");
+    gone(&filling, "another photo");
 }
 
 /// A candidate the owner will not draft — here released by an API client after the strip read it

@@ -645,6 +645,9 @@ impl Before {
     }
 }
 
+/// What the status bar says while a request of this desktop's is in flight.
+pub(crate) const WORKING: &str = "Working\u{2026}";
+
 /// The window, the display scale, the two side panels, the filmstrip and the local pan: what, with
 /// the zoom, decides the view's geometry.
 pub(crate) type ViewGeometry = ((f32, f32), f32, bool, bool, bool, (f32, f32));
@@ -782,9 +785,11 @@ impl Editor {
         // does anything else that applies a preference.
         let preferences = tasks::call(&owner, client, "preferences.read", json!({}))
             .and_then(|(value, _)| state::preferences::parse(value));
-        let expanded = preferences
-            .as_ref()
-            .map_or(true, |preferences| preferences.performance_expanded);
+        // An evidence run starts with the section open, so its frames record the figures.
+        let expanded = evidence.is_some()
+            || preferences
+                .as_ref()
+                .is_ok_and(|preferences| preferences.performance_expanded);
         let failed = preferences.as_ref().err().cloned();
         let mut editor = Self {
             owner: owner.clone(),
@@ -902,9 +907,9 @@ impl Editor {
         editor.seed_remembered();
         // A live session that could not start, or could not be registered, says why.
         if let Some(problem) = &config.live_problem {
-            editor.status.text = format!("Editor ready; {problem}");
+            editor.status.text = problem.clone();
         } else if editor.live_server.is_none() {
-            editor.status.text = "Editor ready; live API unavailable on this host".into();
+            editor.status.text = "Agents can't connect in this session".into();
         }
         // The Catalog row shows the catalog this launch opened, and a stored location whose folder
         // was missing says so here too.

@@ -288,7 +288,7 @@ fn photo_rows(
             path: row.get::<_, String>(2)?.into(),
             file_name: row.get(3)?,
             kind: SourceTag::parse(&kind)
-                .ok_or_else(|| Error::incompatible(format!("photograph: unknown kind {kind}")))?,
+                .ok_or_else(|| Error::incompatible(format!("photo: unknown kind {kind}")))?,
             dimensions: dimensions(row, 20)?.or(interpreted),
             orientation: row.get::<_, Option<u8>>(22)?.and_then(ExifOrientation::new),
             capture: row.get(9)?,
@@ -303,7 +303,7 @@ fn photo_rows(
             folder_id: Some(CatalogFolderId::parse(row.get::<_, String>(24)?)?),
             collections: Vec::new(),
             availability: FileAvailability::parse(&availability).ok_or_else(|| {
-                Error::incompatible(format!("photograph: unknown availability {availability}"))
+                Error::incompatible(format!("photo: unknown availability {availability}"))
             })?,
             preview: PreviewState::Pending,
             stack: None,

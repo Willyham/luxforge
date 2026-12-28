@@ -505,7 +505,7 @@ pub(crate) struct StrokeRow {
     /// it.
     pub(crate) label: String,
     /// What the row reads: the settings the stroke was drawn with, as `mask.list` reports them from
-    /// the stroke store — `add · 0.060 · f50`, `erase · 0.040 · f30 · colour-held` — with the size
+    /// the stroke store — `size 0.060 · feather 50`, `erase · size 0.040 · feather 30 · one colour` — with the size
     /// at the brush size's own display precision and the feather whole.
     pub(crate) summary: String,
     /// Why this stroke cannot be removed, when it cannot: a component with no stroke covers nothing,
@@ -1270,7 +1270,7 @@ fn model_row(
     let recompute_reason = if !offered {
         Some("Turn on AI object picking to recompute".to_owned())
     } else if model.prompt.is_none() {
-        Some("This selection does not record how it was picked".to_owned())
+        Some("This object was picked without a record of how, so it can't be recomputed".to_owned())
     } else {
         refusal.map(str::to_owned)
     };
@@ -1355,12 +1355,12 @@ fn typed(inputs: &Inputs<'_>, target: &TypingTarget) -> Option<String> {
 
 fn caption(inputs: &Inputs<'_>, listed: bool, empty: bool) -> Option<String> {
     if inputs.document.state.is_none() {
-        return Some("No photograph is open".into());
+        return Some("No photo is open".into());
     }
     if !listed {
         return Some("Reading masks…".into());
     }
-    empty.then(|| "No masks yet · New mask draws one on the photograph".to_owned())
+    empty.then(|| "No masks yet".to_owned())
 }
 
 /// The first component kind this mask holds that this build cannot evaluate, named. A retained kind
@@ -1687,29 +1687,31 @@ fn stroke_rows(
         .collect()
 }
 
-/// One stroke's settings as its row reads them: `add · 0.060 · f50`, with `· flow 80` when the
-/// stroke was drawn below full flow and `· colour-held` when it is limited to a colour. A reference
+/// One stroke's settings as its row reads them: `size 0.060 · feather 50`, with `erase` first
+/// for an erasing stroke, `flow 80` when it was drawn below full flow and `one colour` when it is limited to a colour. A reference
 /// the store does not hold says so rather than inventing settings.
 fn stroke_summary(
     settings: Option<&luxforge_core::mask::commands::StrokeSettings>,
     size: Option<&NumberSpec>,
 ) -> String {
     let Some(settings) = settings else {
-        return "not in the stroke store".to_owned();
+        return "stroke data missing".to_owned();
     };
     let mut parts = vec![
-        if settings.erase { "erase" } else { "add" }.to_owned(),
         size.map_or_else(
-            || format!("{:.3}", settings.size),
-            |spec| spec.format(settings.size),
+            || format!("size {:.3}", settings.size),
+            |spec| format!("size {}", spec.format(settings.size)),
         ),
-        format!("f{:.0}", settings.feather),
+        format!("feather {:.0}", settings.feather),
     ];
+    if settings.erase {
+        parts.insert(0, "erase".to_owned());
+    }
     if settings.flow < 100.0 {
         parts.push(format!("flow {:.0}", settings.flow));
     }
     if settings.colour.is_some() {
-        parts.push("colour-held".to_owned());
+        parts.push("one colour".to_owned());
     }
     parts.join(" \u{b7} ")
 }
@@ -1782,7 +1784,7 @@ fn brush_model(inputs: &Inputs<'_>, enabled: bool, open: Option<&MaskReport>) ->
         erase_label: luxforge_core::mask::kind_title("erase"),
         limit: brush.limit_to_colour,
         limit_label: luxforge_core::mask::kind_title("limit_to_colour"),
-        refine: format!("refine {:.0}", brush.colour_refine),
+        refine: format!("Refine {:.0}", brush.colour_refine),
         erase_held: inputs.mask_panel.erase_held,
         locked: painting,
         armed: inputs
@@ -1988,7 +1990,7 @@ mod tests {
         };
         assert_eq!(
             stroke_summary(Some(&add), size.as_ref()),
-            "add \u{b7} 0.060 \u{b7} f50"
+            "size 0.060 \u{b7} feather 50"
         );
         let erase = StrokeSettings {
             erase: true,
@@ -2002,11 +2004,9 @@ mod tests {
         };
         assert_eq!(
             stroke_summary(Some(&erase), size.as_ref()),
-            "erase \u{b7} 0.040 \u{b7} f30 \u{b7} flow 80 \u{b7} colour-held"
+            "erase \u{b7} size 0.040 \u{b7} feather 30 \u{b7} flow 80 \
+             \u{b7} one colour"
         );
-        assert_eq!(
-            stroke_summary(None, size.as_ref()),
-            "not in the stroke store"
-        );
+        assert_eq!(stroke_summary(None, size.as_ref()), "stroke data missing");
     }
 }

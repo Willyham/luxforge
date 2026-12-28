@@ -412,7 +412,7 @@ fn read_source(
                     read_photos(reader, PhotoScope::Collection(collection_id), needs)
                 }
                 CollectionKind::Group => Err(Error::validation(format!(
-                    "{collection_id} is a collection group, which holds collections, not photographs"
+                    "{collection_id} is a collection group, which holds collections, not photos"
                 ))),
                 CollectionKind::Smart if in_smart => Err(Error::validation(format!(
                     "a smart collection's query names smart collection {collection_id}; a smart collection may not name another"
@@ -425,7 +425,7 @@ fn read_source(
                     })?;
                     if stored.source.over_files() {
                         return Err(Error::validation(format!(
-                            "smart collection {collection_id}'s query is over files, not photographs"
+                            "smart collection {collection_id}'s query is over files, not photos"
                         )));
                     }
                     stored.validate()?;
@@ -458,7 +458,7 @@ pub(super) fn source_files(
         ViewSource::Device { device_id } => (vec![device_root(service, *device_id)?], true),
         _ => {
             return Err(Error::validation(
-                "the source is over developed photographs, not files",
+                "the source is over developed photos, not files",
             ));
         }
     };
@@ -952,12 +952,12 @@ fn append_photos(
         let name: Box<str> = text(row, 2)?.into();
         let kind = text(row, 3)?;
         let kind = SourceTag::parse(kind).ok_or_else(|| {
-            Error::incompatible(format!("photograph row {row_id}: unknown kind {kind}"))
+            Error::incompatible(format!("photo row {row_id}: unknown kind {kind}"))
         })?;
         let availability = text(row, 4)?;
         let availability = FileAvailability::parse(availability).ok_or_else(|| {
             Error::incompatible(format!(
-                "photograph row {row_id}: unknown availability {availability}"
+                "photo row {row_id}: unknown availability {availability}"
             ))
         })?;
         let developed_ms: i64 = row.get(5)?;

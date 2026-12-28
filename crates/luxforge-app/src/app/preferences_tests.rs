@@ -135,14 +135,12 @@ fn every_preference_write_goes_through_one_writer_one_call_at_a_time() {
     );
     assert_eq!(
         editor.preferences.waiting().unwrap().params(),
-        json!({"performance_expanded": false, "auto_collapse_history": true,
+        json!({"performance_expanded": true, "auto_collapse_history": true,
                "auto_lens_profile": false})
     );
     let applied = editor.preferences.applied().unwrap();
     assert!(
-        applied.auto_collapse_history
-            && !applied.auto_lens_profile
-            && !applied.performance_expanded,
+        applied.auto_collapse_history && !applied.auto_lens_profile && applied.performance_expanded,
         "shown at once"
     );
     assert_eq!(editor.settings_summary()["writes_outstanding"], 2);
@@ -150,7 +148,7 @@ fn every_preference_write_goes_through_one_writer_one_call_at_a_time() {
     answer_preference(&mut editor);
     assert_eq!(
         editor.preferences.writing().unwrap().params(),
-        json!({"performance_expanded": false, "auto_collapse_history": true,
+        json!({"performance_expanded": true, "auto_collapse_history": true,
                "auto_lens_profile": false}),
         "the merged change goes next"
     );
@@ -164,7 +162,7 @@ fn every_preference_write_goes_through_one_writer_one_call_at_a_time() {
             &stored["auto_collapse_history"],
             &stored["auto_lens_profile"]
         ),
-        (&json!(false), &json!(true), &json!(false))
+        (&json!(true), &json!(true), &json!(false))
     );
     assert_eq!(
         editor.sync.own_requests.len(),
@@ -300,7 +298,7 @@ fn closing_the_window_waits_for_the_last_preference_write() {
     );
     let stored = std::fs::read_to_string(root.join("config").join("preferences.json")).unwrap();
     assert!(
-        stored.contains("\"performance_expanded\": false")
+        stored.contains("\"performance_expanded\": true")
             && stored.contains("\"auto_lens_profile\": false"),
         "{stored}"
     );
@@ -704,7 +702,7 @@ fn develop_copy_the_settings_row_reads_sets_and_resets_the_originals_folder() {
     let shown = row(&editor);
     assert_eq!(
         shown.preference.title(),
-        "Copy photographs from cameras and cards to"
+        "Copy photos from cameras and cards to"
     );
     assert_eq!(read(&editor)["originals_folder"], json!(default));
     assert_eq!(shown.control.value(), json!(default));

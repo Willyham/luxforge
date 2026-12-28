@@ -233,7 +233,7 @@ fn named(
                 .map(|item| match item {
                     ViewItem::File(id) => Ok(id),
                     ViewItem::Photo(_) | ViewItem::Input(_) => Err(Error::validation(
-                        "the view holds photographs, and only a device's or a card's files are copied",
+                        "the view holds photos, and only a device's or a card's files are copied",
                     )),
                 })
                 .collect::<Result<Vec<FileId>, Error>>()?,

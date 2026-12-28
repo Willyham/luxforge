@@ -435,7 +435,7 @@ fn a_moved_original_is_located_and_exports_the_same_edits() {
     assert_eq!(
         events[0]["asset_id"],
         json!(asset),
-        "a change to one photograph's original names it, so a client showing it reads it again"
+        "a change to one photo's original names it, so a client showing it reads it again"
     );
     assert_eq!(events[0].get("revision"), None, "its history did not move");
 
@@ -997,7 +997,7 @@ fn a_detached_disk_image_makes_its_photographs_offline() {
 
     // Re-attached: available again, and the edits export.
     disk.attach();
-    luxforge_testbase::wait_until("every photograph available again", || {
+    luxforge_testbase::wait_until("every photo available again", || {
         harness.check(&all) == available
     });
     assert!(!harness.export(&images[0], "edited.jpg").is_empty());

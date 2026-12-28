@@ -26,7 +26,7 @@ pub fn label<'a, M: Clone + 'a>(content: impl Into<String>) -> Element<'a, M> {
 
 /// 11 pt tertiary text: hints, readouts and secondary detail.
 pub fn caption<'a, M: Clone + 'a>(content: impl Into<String>) -> Element<'a, M> {
-    text(content.into())
+    text(crate::platform_shortcuts(content.into()))
         .size(theme::SIZE_CAPTION)
         .line_height(LineHeight::Absolute(theme::CAPTION_LINE_HEIGHT.into()))
         .style(theme::ink(Token::TextTertiary))

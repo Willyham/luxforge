@@ -237,7 +237,7 @@ pub(crate) fn observe(
     let report = |done: usize| {
         control.set_progress(
             Some(done as f64 / total.max(1) as f64),
-            &format!("{done} of {total} photographs"),
+            &format!("{done} of {total} photos"),
         );
     };
     for group in plan.groups {

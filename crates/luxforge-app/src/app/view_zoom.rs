@@ -305,7 +305,6 @@ impl Editor {
                 json!({"zoom": {"mode": "percent", "value": value}}),
             );
         };
-        self.status.text = "View updated".into();
         self.set_view(
             target,
             "view_zoomed",
@@ -854,7 +853,7 @@ mod tests {
     fn the_minimap_views_the_canvas_the_layout_leaves_at_the_stored_zoom() {
         use crate::app::testing::{boot, finish, real_photo};
         let (empty, catalog) = boot();
-        assert!(empty.minimap_viewport().is_none(), "no photograph");
+        assert!(empty.minimap_viewport().is_none(), "no photo");
         finish(empty, catalog.clone());
         let (mut editor, _, _) = real_photo(&catalog);
         drawn_picture(&mut editor, (6000, 4000));

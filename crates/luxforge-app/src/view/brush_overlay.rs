@@ -1015,7 +1015,7 @@ mod tests {
         );
         let aspect = placement.map.aspect();
         let figure = figure(placement, &held(path.to_vec(), radius, None), &traces);
-        let loops = figure.footprint(placement).expect("off the photograph");
+        let loops = figure.footprint(placement).expect("off the photo");
         let polygons: Vec<Vec<Point>> = loops
             .iter()
             .filter_map(|outline| {
@@ -1052,10 +1052,10 @@ mod tests {
                 let point = placement.view.canvas_point(x, y);
                 let shown = (0.0..=width).contains(&x) && (0.0..=height).contains(&y);
                 if !shown {
-                    assert!(!filled(point), "{path:?} off the photograph at {x}, {y}");
+                    assert!(!filled(point), "{path:?} off the photo at {x}, {y}");
                     continue;
                 }
-                let at = placement.content_point(point).expect("on the photograph");
+                let at = placement.content_point(point).expect("on the photo");
                 let d = to_path([at.0 * aspect, at.1], &mask);
                 if (d - radius).abs() < radius / 10.0 {
                     continue;

@@ -33,7 +33,7 @@ use luxforge_ui::{
 
 /// The sheet's size, from the boards.
 const WIDTH: f32 = 580.0;
-const HEIGHT: f32 = 640.0;
+const HEIGHT: f32 = 760.0;
 /// The leading column the rows' labels sit in: the widest label, Metadata, and a gap after it.
 const LABEL_WIDTH: f32 = 80.0;
 /// A preset card's width and height, and the `+` card's width.
@@ -131,10 +131,7 @@ pub(crate) fn export_sheet(model: Option<&ExportSheetModel>) -> Option<Element<'
     if let Some(on) = model.compress {
         rows = rows.push(rule()).push(setting(
             "Compress",
-            optimise(
-                on,
-                "lossless Deflate; slower to write, identical pixels".to_owned(),
-            ),
+            optimise(on, "smaller file, slower to write, same quality".to_owned()),
         ));
         if let Some(notice) = &model.large_image {
             rows = rows.push(inline_notice(Tone::Warning, notice.clone()));
@@ -351,17 +348,13 @@ fn card_view(card: &CardModel) -> Element<'_, Message> {
     let face = button(
         column![
             name,
-            // A changed card's words wrap onto a second line; a preset's detail longer than the
-            // card is cut at its edge, never drawn over the next card.
+            // A detail longer than the card wraps onto a second line, and is never drawn over the
+            // next card.
             container(
                 text(card.detail.clone())
                     .size(theme::SIZE_CAPTION)
                     .style(theme::ink(Token::TextSecondary))
-                    .wrapping(if card.changed {
-                        text::Wrapping::Word
-                    } else {
-                        text::Wrapping::None
-                    }),
+                    .wrapping(text::Wrapping::Word),
             )
             .width(Length::Fill)
             .clip(true),

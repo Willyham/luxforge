@@ -75,7 +75,7 @@ fn develop_again(editor: &mut Editor) {
 fn select_idle_lets_the_pixels_go_and_develop_prepares_them_again() {
     let catalog = catalog("select-idle");
     let (mut editor, asset, _) = real_photo(&catalog);
-    let before = editor.document.state.clone().expect("a photograph");
+    let before = editor.document.state.clone().expect("a photo");
     assert!(editor.gpu.source().is_some());
     assert!(editor.gpu.summary()["resident"]["version"].is_u64());
     // On macOS the memory-pressure signal is always subscribed; the grace timer comes on top.

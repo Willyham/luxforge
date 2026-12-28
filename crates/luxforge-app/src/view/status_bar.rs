@@ -99,11 +99,14 @@ pub(crate) fn status_bar<'a>(
         facts = facts.push(job);
     }
     let facts = facts
-        .push(
-            row![dot, fact(&model.clients)]
-                .spacing(theme::STATUS_DOT_SIZE)
-                .align_y(Alignment::Center),
-        )
+        // With nobody connected there is nothing to say, so no dot stands alone.
+        .extend((!model.clients.is_empty()).then(|| {
+            Element::from(
+                row![dot, fact(&model.clients)]
+                    .spacing(theme::STATUS_DOT_SIZE)
+                    .align_y(Alignment::Center),
+            )
+        }))
         .push(fact(&model.render))
         .extend(notice)
         .extend(stale)

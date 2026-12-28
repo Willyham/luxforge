@@ -103,7 +103,7 @@ impl Library {
             .document
             .state
             .as_ref()
-            .expect("a photograph")
+            .expect("a photo")
             .revision;
         (self.asset.clone(), revision)
     }
@@ -482,7 +482,7 @@ fn a_rows_click_sends_exactly_the_apply_request_and_commits_one_entry() {
         preset: fields,
     }));
     assert!(library.editor.busy, "the command was sent");
-    assert_eq!(library.editor.status.text, "Running edit.apply-settings…");
+    assert_eq!(crate::app::sync::last_command(), "edit.apply-settings");
     // The same request, sent as the task sends it, commits one entry labelled by the preset.
     let (outcome, _) = call(
         &library.owner(),
@@ -822,10 +822,8 @@ fn an_import_reports_its_counts_and_copy_takes_the_whole_report() {
     assert_eq!(
         library.editor.status.text,
         format!(
-            "Imported \u{201c}Soft Film\u{201d}: {} mapped, {} unsupported, {} refused",
-            count("mapped"),
-            count("unsupported"),
-            count("refused")
+            "Imported \u{201c}Soft Film\u{201d} without {} settings Luxforge doesn't support",
+            count("unsupported") + count("refused")
         )
     );
     let (line, copied) = library

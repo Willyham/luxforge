@@ -352,44 +352,42 @@ pub(crate) enum GeneralPreference {
 }
 
 /// What a General row's description says under Auto collapse history's title.
-pub(crate) const AUTO_COLLAPSE_DESCRIPTION: &str = "Successive edits of one control keep one history \
-     entry: Contrast +15, \u{2212}30 and +10 leave Contrast +10, and setting a control back to where \
-     it started leaves none. Collapsed entries are kept and stay readable through the API.";
+pub(crate) const AUTO_COLLAPSE_DESCRIPTION: &str = "Moving the same slider several times in a \
+     row leaves one history entry with its final value, or none if it ends where it started.";
 
 /// What the lens row says under its title.
-pub(crate) const AUTO_LENS_DESCRIPTION: &str = "New RAW photos get their detected lens profile as \
-     a history entry when first opened. Applies from now on; photos you have already edited keep \
-     their history.";
+pub(crate) const AUTO_LENS_DESCRIPTION: &str = "Correct distortion and vignetting on RAW photos \
+     the first time they open, when the lens is recognised. Photos you have already edited don\u{2019}t \
+     change.";
 
 /// What the RAW look row says under its title.
-pub(crate) const RAW_LOOK_DESCRIPTION: &str = "Standard is Luxforge's look; Neutral is the bare \
-     development. Applies to photos added from now on.";
+pub(crate) const RAW_LOOK_DESCRIPTION: &str = "The starting point for RAW photos you add from now \
+     on: Standard adds contrast and colour, Neutral is flat.";
 
 /// What the mask overlay colour row says under its title.
 pub(crate) const MASK_OVERLAY_COLOUR_DESCRIPTION: &str =
-    "The colour the mask overlay's tint is drawn in. The Masks panel's colour control sets it too.";
+    "The colour that shows where a mask applies.";
 
 /// What the canvas background row says under its title.
-pub(crate) const CANVAS_BACKGROUND_DESCRIPTION: &str = "The colour around the photograph. Grey is \
-     an 18% grey, for judging tone the way a print is judged.";
+pub(crate) const CANVAS_BACKGROUND_DESCRIPTION: &str = "The colour around the photo. Middle grey \
+     (18%) helps when judging tones for print.";
 
 /// What the interface size row says under its title.
-pub(crate) const INTERFACE_SIZE_DESCRIPTION: &str = "Scales the whole interface. The photograph \
+pub(crate) const INTERFACE_SIZE_DESCRIPTION: &str = "Scales the whole interface. The photo \
      at 100% stays one pixel per display pixel.";
 
 /// The interface size row's labels, one per size in the core's `INTERFACE_SIZES`, in its order.
 const INTERFACE_SIZE_LABELS: [&str; INTERFACE_SIZES.len()] = ["100%", "110%", "125%", "150%"];
 
 /// What the catalog row says under its title.
-pub(crate) const CATALOG_DESCRIPTION: &str = "Luxforge opens the catalog in this folder, creating \
-     one if there is none; the current catalog stays where it is.";
+pub(crate) const CATALOG_DESCRIPTION: &str = "Where your edits and collections are kept. Choosing \
+     another folder opens the catalog there, or creates one; this one stays where it is.";
 
 pub(crate) use luxforge_core::preferences::CATALOG_FILE;
 
 /// What the originals folder row says under its title.
-pub(crate) const ORIGINALS_DESCRIPTION: &str = "Develop copies picks from a camera or card into a \
-     dated folder here, and the catalog uses the copies; the card is left as it is. Changing it \
-     moves nothing.";
+pub(crate) const ORIGINALS_DESCRIPTION: &str = "Photos you develop from a camera or card are copied \
+     into dated folders here. The card isn\u{2019}t changed, and changing this folder moves nothing.";
 
 /// What the originals folder row shows when there is no folder to copy into.
 pub(crate) const ORIGINALS_NONE: &str = "No folder chosen";
@@ -532,7 +530,7 @@ impl GeneralPreference {
             Self::CanvasBackground => "Canvas background",
             Self::InterfaceSize => "Interface size",
             Self::Catalog => "Catalog",
-            Self::OriginalsFolder => "Copy photographs from cameras and cards to",
+            Self::OriginalsFolder => "Copy photos from cameras and cards to",
         }
     }
 
@@ -837,7 +835,7 @@ mod tests {
     /// The answer `preferences.read` gives with nothing stored.
     fn defaults() -> Preferences {
         parse(json!({
-            "performance_expanded": true,
+            "performance_expanded": false,
             "auto_collapse_history": true,
             "auto_lens_profile": true,
             "raw_look": "standard",

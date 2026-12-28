@@ -464,7 +464,7 @@ impl Mask {
     pub fn next_component_name(&mut self, kind: &str) -> String {
         let ordinal = self.next_ordinal.entry(kind.to_string()).or_insert(0);
         *ordinal = ordinal.saturating_add(1);
-        format!("{} {}", crate::modules::title_case(kind), ordinal)
+        format!("{} {}", crate::mask::kind_title(kind), ordinal)
     }
 
     /// Structural only: identities, display names, the composition's first mode, the amount range

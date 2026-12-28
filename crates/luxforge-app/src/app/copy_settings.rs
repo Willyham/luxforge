@@ -135,27 +135,23 @@ impl Editor {
         }
         if self.select.state.shown == Shown::Select {
             if !self.select.state.over_catalog() {
-                return Err("Only developed photographs have settings".into());
+                return Err("Only developed photos have settings".into());
             }
             let selection = SelectionModel::of(&self.session.browse, self.select.state.revision());
             let row = selection
                 .active
                 .and_then(|position| self.select.state.rows.row(position))
-                .ok_or("Select a photograph first")?;
+                .ok_or("Select a photo first")?;
             return match &row.item {
                 RowItem::Photo { asset_id } => Ok(Source {
                     asset: asset_id.clone(),
                     entry: None,
                     name: row.file_name.clone(),
                 }),
-                _ => Err("Only developed photographs have settings".into()),
+                _ => Err("Only developed photos have settings".into()),
             };
         }
-        let state = self
-            .document
-            .state
-            .as_ref()
-            .ok_or("No photograph is open")?;
+        let state = self.document.state.as_ref().ok_or("No photo is open")?;
         if self.busy {
             return Err(crate::state::IN_FLIGHT.into());
         }
@@ -215,7 +211,7 @@ impl Editor {
             && (self.select.state.shown == Shown::Select
                 || self.view_state.copy_settings.previous.is_none())
         {
-            return Some("No previous photograph in this window".into());
+            return Some("No previous photo in this window".into());
         }
         if !previous && self.view_state.copy_settings.clipboard.is_none() {
             return Some(format!(
@@ -439,7 +435,7 @@ impl Editor {
                                 != target.as_ref()
                             {
                                 self.status.text =
-                                    "Photograph changed before Paste from previous finished".into();
+                                    "Photo changed before Paste from previous finished".into();
                                 return Task::none();
                             }
                             return self.paste_single(&clipboard);

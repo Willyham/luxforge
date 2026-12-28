@@ -572,7 +572,7 @@ fn mask_object_entering_loads_the_models_and_analyses_the_photograph() {
 }
 
 /// A click on the outlined object sends the selection an API client sends and commits one
-/// `mask.create-model` entry, `Add object (model)`; the sub-state stays armed, and the next pick
+/// `mask.create-model` entry, `Add object`; the sub-state stays armed, and the next pick
 /// is one `mask.add-model` into the same mask in the Add row's mode.
 #[test]
 #[slow]
@@ -601,7 +601,7 @@ fn mask_object_each_pick_commits_one_entry_into_the_same_mask() {
     for field in super::mask_object::SELECTION_FIELDS {
         assert_eq!(params[field], selection[field], "{field}");
     }
-    assert_eq!(picking.labels(), vec!["Add object (model)"]);
+    assert_eq!(picking.labels(), vec!["Add object"]);
     let listing = picking.listing();
     let mask = listing.masks[0].id.clone();
     assert_eq!(picking.editor.mask_panel.selected_mask, Some(mask.clone()));
@@ -616,10 +616,7 @@ fn mask_object_each_pick_commits_one_entry_into_the_same_mask() {
     assert_eq!(method, "mask.add-model");
     assert_eq!(params["mask"], json!(mask));
     assert_eq!(params["mode"], json!("subtract"));
-    assert_eq!(
-        picking.labels(),
-        vec!["Add object (model)", "Add subtract object (model)"]
-    );
+    assert_eq!(picking.labels(), vec!["Add object", "Subtract object"]);
     assert_eq!(picking.listing().masks.len(), 1);
 }
 
@@ -785,10 +782,7 @@ fn mask_object_a_model_row_goes_stale_and_recompute_and_keep_answer_it() {
         .clone()
         .unwrap();
     assert_eq!(model.stale, None);
-    assert!(
-        model.reasons.is_empty(),
-        "recomputed against the photograph now"
-    );
+    assert!(model.reasons.is_empty(), "recomputed against the photo now");
 }
 
 /// A model component's menu copies its pick, select and commit exactly as Recompute sends them.

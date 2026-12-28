@@ -37,7 +37,7 @@ impl Editor {
                     return self.fail_step("A catalog view in Select is not shown");
                 }
                 let Some(active) = self.session.browse.selection.active else {
-                    return self.fail_step("No catalog photograph is active");
+                    return self.fail_step("No catalog photo is active");
                 };
                 let task = self.update(develop(DevelopMessage::OpenAt(active)));
                 self.await_develop();

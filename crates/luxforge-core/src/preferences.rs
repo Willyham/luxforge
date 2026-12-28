@@ -199,7 +199,7 @@ pub struct DevelopLastPreference {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Preferences {
-    /// Whether the Performance section is expanded; it is unless the person collapsed it.
+    /// Whether the Performance section is expanded; closed unless the person opened it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) performance_expanded: Option<bool>,
     /// Whether an edit that sets the same control as the entry before it collapses that entry in
@@ -311,7 +311,7 @@ type GeneralRows<'a> = (
 
 impl Preferences {
     pub(crate) fn performance_expanded(&self) -> bool {
-        self.performance_expanded.unwrap_or(true)
+        self.performance_expanded.unwrap_or(false)
     }
 
     pub(crate) fn auto_collapse_history(&self) -> bool {
@@ -927,7 +927,7 @@ mod tests {
         let root = temp_path("preferences");
         let store = PreferenceStore::new(Some(root.clone()));
         let defaults = store.read().unwrap();
-        assert!(defaults.performance_expanded());
+        assert!(!defaults.performance_expanded());
         assert!(
             defaults.auto_collapse_history(),
             "history collapses by default"
@@ -935,12 +935,12 @@ mod tests {
         assert!(!root.exists(), "reading defaults creates nothing");
         store
             .set(PreferenceChange {
-                performance_expanded: Some(Some(false)),
+                performance_expanded: Some(Some(true)),
                 ..PreferenceChange::default()
             })
             .unwrap();
         let reopened = PreferenceStore::new(Some(root.clone())).read().unwrap();
-        assert!(!reopened.performance_expanded());
+        assert!(reopened.performance_expanded());
         assert!(
             reopened.auto_collapse_history(),
             "one preference's write leaves the others as they were"
@@ -956,7 +956,7 @@ mod tests {
             })
             .unwrap();
         let reopened = PreferenceStore::new(Some(root.clone())).read().unwrap();
-        assert!(!reopened.performance_expanded() && !reopened.auto_collapse_history());
+        assert!(reopened.performance_expanded() && !reopened.auto_collapse_history());
         let path = root.join("preferences.json");
         for bytes in [
             b"{\"format\":2,\"performance_expanded\":true}".as_slice(),
@@ -1021,7 +1021,7 @@ mod tests {
         assert_eq!(before, Preferences::default());
         let reopened = PreferenceStore::new(Some(root.clone())).read().unwrap();
         assert_eq!(reopened, after);
-        assert!(!reopened.performance_expanded());
+        assert!(reopened.performance_expanded());
         assert!(!reopened.auto_collapse_history());
         assert!(!reopened.auto_lens_profile());
         assert_eq!(reopened.raw_look(), RawLook::Neutral);
@@ -1325,7 +1325,7 @@ mod tests {
         let defaults = Preferences::default();
         let mut changed = defaults.clone();
         PreferenceChange {
-            performance_expanded: Some(Some(false)),
+            performance_expanded: Some(Some(true)),
             workspace: Some(Some(WorkspacePreference {
                 thirds: true,
                 ..WorkspacePreference::default()

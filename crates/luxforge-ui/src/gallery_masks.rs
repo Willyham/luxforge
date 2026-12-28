@@ -476,7 +476,7 @@ pub(crate) fn gallery_masks() -> Vec<Element<'static, ()>> {
         group_rule(
             &GroupRuleModel {
                 label: "Brush".into(),
-                caption: Some("armed \u{b7} Esc puts it down".into()),
+                caption: Some("Esc to stop".into()),
                 caption_accent: true,
                 menu_tooltip: None,
                 menu_open: false,
@@ -495,12 +495,12 @@ pub(crate) fn gallery_masks() -> Vec<Element<'static, ()>> {
             component_messages(),
         ),
         field_grid(vec![
-            field("x", "0.52", None, ValueEdit::Display),
-            field("y", "0.31", None, ValueEdit::Display),
-            field("radius x", "0.180", None, ValueEdit::Display),
-            field("radius y", "0.240", None, ValueEdit::Display),
-            field("angle", "\u{2212}12", Some("\u{b0}"), ValueEdit::Display),
-            field("feather", "60", None, ValueEdit::Display),
+            field("X", "0.52", None, ValueEdit::Display),
+            field("Y", "0.31", None, ValueEdit::Display),
+            field("Radius X", "0.180", None, ValueEdit::Display),
+            field("Radius Y", "0.240", None, ValueEdit::Display),
+            field("Angle", "\u{2212}12", Some("\u{b0}"), ValueEdit::Display),
+            field("Feather", "60", None, ValueEdit::Display),
         ]),
     ]));
     // -- A linear's four fields, one being typed and one refused.
@@ -514,7 +514,7 @@ pub(crate) fn gallery_masks() -> Vec<Element<'static, ()>> {
                 invalid: None,
             },
         ),
-        field("y0", "0.92", None, ValueEdit::Display),
+        field("Start Y", "0.92", None, ValueEdit::Display),
         field(
             "x1",
             "0.14",
@@ -524,7 +524,7 @@ pub(crate) fn gallery_masks() -> Vec<Element<'static, ()>> {
                 invalid: Some("x1 is 0 to 1".into()),
             },
         ),
-        field("y1", "0.38", None, ValueEdit::Display),
+        field("End Y", "0.38", None, ValueEdit::Display),
     ])]));
     // -- Toggle rows with hints, and the plain compact row the open mask's Invert uses.
     let toggle = |label: &str, on: bool| ToggleModel {

@@ -253,9 +253,7 @@ fn beside_photo(frame: &Frame, photo: [u32; 4], expected: [u8; 3]) -> Result<(f6
     let [left, top, _, bottom] = photo;
     ensure(
         left >= canvas_left + 12,
-        format!(
-            "No canvas beside the photograph: it starts at {left}, the canvas at {canvas_left}"
-        ),
+        format!("No canvas beside the photo: it starts at {left}, the canvas at {canvas_left}"),
     )?;
     let centre = [(canvas_left + left) / 2, (top + bottom) / 2];
     let image = frame.image()?;
@@ -363,7 +361,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let mut checks = Checks::new();
     checks.note(
         opened,
-        "the unedited photograph under Luxforge Dark",
+        "the unedited photo under Luxforge Dark",
         pixels::identity_photo(opened)?,
     );
     let imports = folder_imports(launch, &mut checks)?;
@@ -428,12 +426,12 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         let located = frame.photo_on(canvas)?;
         ensure(
             located == photo,
-            format!("Step {step:?} moved the photograph: {located:?}, not {photo:?}"),
+            format!("Step {step:?} moved the photo: {located:?}, not {photo:?}"),
         )?;
         let changed = photo_changed(opened, frame, photo)?;
         checks.compare(
             frame,
-            &format!("{step}: pixels of the photograph that differ from the open's"),
+            &format!("{step}: pixels of the photo that differ from the open's"),
             changed as f64,
             0.0,
             Tolerance::Within(0.0),
@@ -502,8 +500,8 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             "scope": "Rendered fills sampled against the frame's recorded tokens: the status bar and \
                       the state panel's dominant colour (background), the title bar's (surface), \
                       the count of exact control pixels in the tools panel or the sheet's header \
-                      band, and a 5 × 5 patch of the canvas beside the photograph (surround, or \
-                      #777777 at Grey). The photograph is compared pixel for pixel, less its \
+                      band, and a 5 × 5 patch of the canvas beside the photo (surround, or \
+                      #777777 at Grey). The photo is compared pixel for pixel, less its \
                       outermost row and column; text is not sampled.",
         }),
     )
@@ -644,7 +642,9 @@ fn workspace_pixels(
     let (worst, at) = beside_photo(frame, photo, canvas)?;
     checks.compare(
         frame,
-        &format!("{step}: the canvas beside the photograph {at:?}, largest channel difference from {canvas:?}"),
+        &format!(
+            "{step}: the canvas beside the photo {at:?}, largest channel difference from {canvas:?}"
+        ),
         worst,
         0.0,
         Tolerance::Within(FILL_TOLERANCE),

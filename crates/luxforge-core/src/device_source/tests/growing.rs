@@ -51,9 +51,8 @@ fn device_source_a_growing_listing_browses_from_its_first_files() {
     let (code, message) = rig.refused("index.refresh", Rig::source(id));
     assert_eq!(code, "source-unavailable");
     assert!(
-        message.contains(
-            "X100VI is still being read by the Mac; its photographs appear as they are found"
-        ),
+        message
+            .contains("X100VI is still being read by the Mac; its photos appear as they are found"),
         "{message}"
     );
 
@@ -81,7 +80,7 @@ fn device_source_a_growing_listing_browses_from_its_first_files() {
         .collect();
     assert_eq!(read, once, "each header is read once");
     let (view, rows) = rig.view(json!({"kind": "device", "device_id": DeviceKey(id)}));
-    assert_eq!(view["count"], 4, "a pair and three photographs: {view}");
+    assert_eq!(view["count"], 4, "a pair and three photos: {view}");
     assert!(
         (rows.iter()).all(|row| row["availability"] == expected.1[0]["availability"]),
         "{rows:?}"

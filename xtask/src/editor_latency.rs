@@ -2643,7 +2643,7 @@ fn run_hover(root: &Path, out: &Path, bin: &Path, options: &Options) -> Result {
         let hover_events = &events[sent..];
         let photo_jobs = hover_events.iter().filter(|event| event["event"] == "preview_job_requested").count();
         let draft_sets = hover_events.iter().filter(|event| event["event"] == "mask_draft_set").count();
-        ensure(photo_jobs == 0 && draft_sets == 0, "Hover queued photograph work or altered a mask")?;
+        ensure(photo_jobs == 0 && draft_sets == 0, "Hover queued photo work or altered a mask")?;
         // Nothing is read under the pointer: a move publishes its position and asks the owner for
         // nothing, so a regression to per-move point queries cannot pass.
         let point_queries = hover_events.iter().filter(|event| event["event"] == "pointer_sample_requested").count();
@@ -2659,7 +2659,7 @@ fn run_hover(root: &Path, out: &Path, bin: &Path, options: &Options) -> Result {
         let baseline = frame_at(frames, hovers[0]-1, "hover baseline")?;
         let last = frames.last().ok_or("No captured frame")?;
         ensure(baseline["state"]["surface"]["version"] == last["state"]["surface"]["version"],
-            "Hover replaced the photograph surface")?;
+            "Hover replaced the photo surface")?;
         rows.extend(resource_rows(&usage,last));
         let mut result = json!({
             "status":"passed","mode":"hover","source":source,"source_sha256":source_hash,
@@ -2675,7 +2675,7 @@ fn run_hover(root: &Path, out: &Path, bin: &Path, options: &Options) -> Result {
             "hover_work":{"point_queries":point_queries,"photograph_jobs":photo_jobs,"draft_sets":draft_sets,"emitted":traces.len(),"coalesced":coalesced,"interval_ms":16},
             "resources":{"rss_samples":usage["rss_samples"]},
             "checks":["Each move emitted its real surrounding pointer message and built brush cursor geometry",
-                "No hover queued a photograph job, posted a mask draft or committed a second mask","Source SHA-256 is unchanged"]
+                "No hover queued a photo job, posted a mask draft or committed a second mask","Source SHA-256 is unchanged"]
         });
         report_geometry(&mut result, options);
         stamp(&mut result,&header);
@@ -2805,7 +2805,7 @@ fn paint(run: &mut Run, options: &Options) -> Result {
         .collect();
     ensure(
         !latencies.is_empty() || !feedback.coverage_ms.is_empty(),
-        "The run painted no stroke with photograph or authoritative coverage feedback",
+        "The run painted no stroke with photo or authoritative coverage feedback",
     )?;
     let input_p95 = stats::Distribution::of(latencies.clone()).map(|d| d.p95);
     let load_end = launch::load_average(root);
@@ -3869,7 +3869,7 @@ fn gesture(run: &mut Run, options: &Options, field: &FieldTarget) -> Result {
                 _ => "Developer proof curve: identity colour operation. Draft/preview scheduling and GPU upload are timed while the curve canvas is visible; the curve does not alter photo pixels.".to_owned(),
             },
             (Control::Wheel, action, parameter) => format!("{action} {parameter}: both hue and saturation are drafted together through the wheel's geometry, with the wheel visible."),
-            (Control::Slider, SET_BASIC, EXPOSURE) => "Basic exposure: the photograph's colour pass is measured with the generated slider.".to_owned(),
+            (Control::Slider, SET_BASIC, EXPOSURE) => "Basic exposure: the photo's colour pass is measured with the generated slider.".to_owned(),
             (Control::Slider, "set-raw", parameter) => format!("{} {parameter}: the slider is measured through draft.begin/set/commit exactly as Basic exposure is. Each drafted value is drawn on the GPU from the planes developed at the committed white balance, the drafted one approximated over them by one matrix (approximate_white_balance frames, whose counts are never adopted); each release commits and redevelops the mosaic before its picture at rest and histogram.", field.action),
             (Control::Slider, action, parameter) => format!("{action} {parameter}: the slider is measured through draft.begin/set/commit exactly as Basic exposure is."),
         },

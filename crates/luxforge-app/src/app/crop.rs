@@ -258,11 +258,7 @@ impl Editor {
         let effect = frame
             .effect()
             .ok_or("The crop module declares no geometry effect")?;
-        let state = self
-            .document
-            .state
-            .as_ref()
-            .ok_or("No photograph is open")?;
+        let state = self.document.state.as_ref().ok_or("No photo is open")?;
         let recipe = self
             .document
             .current_recipe
@@ -285,9 +281,7 @@ impl Editor {
             None => (recipe.output_stage, recipe.output_orientation),
         };
         let (Some(stage), Some(ahead)) = (stage, ahead) else {
-            return Err(
-                "The crop's input stage cannot be known: a layer ahead of it cannot be read".into(),
-            );
+            return Err("The crop can't open: an edit before it can't be read".into());
         };
         Ok(CropRow {
             layer: found.map(|(_, row)| (row.id.clone(), frame.payload(&row.values))),
@@ -314,9 +308,7 @@ impl Editor {
                 CropDraft::from_layer(row.input, payload, layer, row.layer_index, &presets)
             }
             Some((_, None)) => {
-                return Err(
-                    "The existing crop layer's payload cannot be read; no draft was opened".into(),
-                );
+                return Err("The existing crop can't be read, so it was left as it is".into());
             }
             None => CropDraft::neutral(row.input, row.layer_index),
         };
@@ -404,11 +396,11 @@ impl Editor {
                         job.gpu_rest.take(),
                         job.evaluation.source(),
                     ) {
-                        self.status.text = "Drawing the crop's input stage…".into();
+                        self.status.text = "Preparing the crop…".into();
                     } else {
                         let generation = self.request_preview(*job);
                         self.set_draft_generation(Some(generation));
-                        self.status.text = "Rendering the crop's input stage…".into();
+                        self.status.text = "Preparing the crop…".into();
                     }
                 }
                 Err(error) => {
@@ -444,6 +436,17 @@ impl Editor {
                 else {
                     return Task::none();
                 };
+                // Custom starts from the ratio on screen, so choosing it is never a dead press.
+                if preset.kind == luxforge_core::CropAspect::Custom
+                    && self.custom_ratio().is_none()
+                    && let Some(draft) = self.crop()
+                {
+                    let ratio = draft.rect.width / draft.rect.height;
+                    if ratio.is_finite() && ratio > 0.0 {
+                        let ratio = (ratio * 1000.0).round() / 1000.0;
+                        self.crop_section.custom = (ratio.to_string(), "1".to_owned());
+                    }
+                }
                 let custom = self.custom_ratio();
                 if let Some(draft) = self.crop_mut() {
                     draft.set_preset(&preset, custom);
@@ -453,8 +456,13 @@ impl Editor {
             CropMessage::CustomWidth(text) => self.crop_section.custom.0 = text,
             CropMessage::CustomHeight(text) => self.crop_section.custom.1 = text,
             CropMessage::Swap => {
-                if let Some(draft) = self.crop_mut() {
+                let custom = self.crop_mut().is_some_and(|draft| {
                     draft.swap();
+                    draft.preset == "custom"
+                });
+                if custom {
+                    let (width, height) = &mut self.crop_section.custom;
+                    std::mem::swap(width, height);
                 }
                 return self.crop_changed("crop_draft_changed");
             }
@@ -546,7 +554,7 @@ impl Editor {
             StagePlan::Open,
             self.crop_stage_ask(),
         );
-        self.status.text = "Preparing the crop's input stage…".into();
+        self.status.text = "Preparing the crop…".into();
         let focus = operation::snap_to(
             crate::view::tools_panel::scroll_id(),
             iced::widget::scrollable::RelativeOffset { x: 0.0, y: 0.0 },
@@ -597,7 +605,7 @@ impl Editor {
         if rendering.is_some() {
             self.presentation.preview_generation = self.cancel_preview_queue();
         }
-        self.status.text = "Preparing the crop's input stage…".into();
+        self.status.text = "Preparing the crop…".into();
         // The rebased frame's fields are offered first, and held while the draft is conflicted, so
         // the synchronous rebase sends them rather than the fields the frame was rebased away from.
         // A refused rebase says why in place of the line above.
@@ -636,11 +644,7 @@ impl Editor {
             return;
         }
         crop.stage = StageView::Shown;
-        let input = crop.frame.stage;
-        self.status.text = format!(
-            "Crop draft on the layer's {} × {} input stage",
-            input.width, input.height
-        );
+        self.status.text = "Drag the frame to crop".into();
         self.report_crop_stage();
     }
 
@@ -845,7 +849,7 @@ impl Editor {
         crop.frames.shown = Some(shown);
         if !self.presentation.presenter.show_stage(raster) {
             self.crop_stage_lost();
-            self.status.text = "Could not show the crop's input stage".into();
+            self.status.text = "The photo couldn't be shown for cropping".into();
             self.outcome(Outcome::CropStage);
             return (true, Task::none());
         }
@@ -942,7 +946,7 @@ impl Editor {
         };
         crop.frames.shown = Some(shown);
         if !self.presentation.presenter.show_stage(&raster) {
-            self.status.text = "Could not show the crop's input stage".into();
+            self.status.text = "The photo couldn't be shown for cropping".into();
         }
         false
     }
@@ -972,7 +976,7 @@ impl Editor {
             if identity == &**planned && layers == Some(crop.frame.layer_index) {
                 Ok(())
             } else {
-                Err("The crop's input stage planned again is not the one on screen".to_owned())
+                Err("The photo changed while cropping".to_owned())
             }
         });
         crop.frames.replanning = false;
@@ -1269,7 +1273,7 @@ impl Editor {
         self.end_crop_view(crop.generation);
         if crop.stage != StageView::Abandoned {
             self.event("crop_draft_discarded", || crop.summary(draft));
-            self.status.text = "Crop draft discarded".into();
+            self.status.text = "Crop cancelled".into();
         }
     }
 
@@ -1289,7 +1293,7 @@ impl Editor {
     ) -> Task<Message> {
         self.end_crop_view(crop.generation);
         let Some(refresh) = outcome else {
-            self.status.text = "Crop unchanged; nothing was committed".into();
+            self.status.text = "Crop unchanged".into();
             self.event("crop_draft_noop", || crop.summary(draft));
             return match self.reseed_committed() {
                 Some(task) => task,
@@ -1299,9 +1303,8 @@ impl Editor {
                 }
             };
         };
-        let (entry, sequence, revision) = (
+        let (entry, revision) = (
             refresh.state.current_entry.id.clone(),
-            refresh.state.current_entry.sequence,
             refresh.state.revision,
         );
         let request_id = refresh.request.clone();
@@ -1310,7 +1313,7 @@ impl Editor {
             "crop_draft_applied",
             || json!({"request_id":request_id,"entry_id":entry.as_str(),"revision":revision,"draft":crop.summary(draft)}),
         );
-        self.status.text = format!("Crop applied \u{b7} entry {sequence}");
+        self.status.text = "Crop applied".into();
         Task::none()
     }
 

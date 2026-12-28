@@ -66,7 +66,7 @@ pub const SCENARIO: &str = "select";
 pub const NOTE: &str = "The run first generates its catalog and index into `generated/` with \
     `cargo xtask generate-catalog --files 2000 --assets 3000 --images 120 --seed 1`, develops 28 of \
     its JPEGs (`iPhone export` and `Card dumps/2026-09-16`) into a new catalog folder `Real \
-    photographs` through the runner's own client (`folder.create`, `index.refresh`, `pick.set`, \
+    photos` through the runner's own client (`folder.create`, `index.refresh`, `pick.set`, \
     `pick.plan`, `pick.develop`, as the actor `setup`) and makes the library preset `Warm` \
     (`preset.create`), asks the core for the \
     answers the frames are checked against over a pristine copy (`select-expected.json`), writes \
@@ -958,7 +958,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         "Develop N does not count the view's picks",
     )?;
     let line = format!(
-        "Camera previews \u{b7} auto-organized \u{b7} {} in view \u{b7} {picked} picked",
+        "Camera previews \u{b7} {} in view \u{b7} {picked} picked",
         expected["first"]["count"]
     );
     ensure(
@@ -1367,7 +1367,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         block["count"] == manifest["images"] && block["groups"]["moments"] == manifest["moments"],
         format!(
-            "The folder shows {} photographs and {} moments, its manifest {} and {}",
+            "The folder shows {} photos and {} moments, its manifest {} and {}",
             block["count"], block["groups"]["moments"], manifest["images"], manifest["moments"]
         ),
     )?;

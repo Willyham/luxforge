@@ -85,7 +85,7 @@ const DISCONNECTED: &str = "the client disconnected";
 /// The reason a task stops when nobody wants it any more.
 const UNWANTED: &str = "no request or view wants this preview any more";
 /// The reason a photograph's preview work ends when the photograph leaves the catalog.
-const LEFT_THE_CATALOG: &str = "the photograph left the catalog";
+const LEFT_THE_CATALOG: &str = "the photo left the catalog";
 /// Why `job.cancel` of a preview's job is refused to a client that never asked for it while
 /// another client waits for it.
 const WAITING: &str = "another client is waiting for this preview";
@@ -658,7 +658,7 @@ pub(in crate::api) fn preview_read(
     let tier = match params.tier {
         PreviewTier::Large => {
             return Err(Error::validation(
-                "a file has grid and loupe tiers; the large tier is a developed photograph's",
+                "a file has grid and loupe tiers; the large tier is a developed photo's",
             ));
         }
         tier => tier,

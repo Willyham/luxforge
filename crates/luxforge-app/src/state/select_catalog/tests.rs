@@ -854,7 +854,7 @@ fn catalog_browse_the_metadata_browser_counts_what_the_facets_answered() {
         ViewSource::AllPhotographs,
     ));
     state.summary = Some(summary_of(state.query.clone().unwrap(), 842));
-    assert_eq!(filter_bar(&state).count, "842 photographs");
+    assert_eq!(filter_bar(&state).count, "842 photos");
     // A smart collection is not saved from another.
     state.query = Some(view_query(
         &state.catalog,
@@ -1015,7 +1015,7 @@ fn catalog_browse_the_batch_form_reads_what_it_does_not_hold() {
     assert!(info.folders.is_empty());
     assert_eq!(
         info.organize_note.as_deref(),
-        Some("Reading the selected photographs\u{2026}")
+        Some("Reading the selected photos\u{2026}")
     );
     // Once read, they are the selection's.
     state.catalog.selection_rows = Some(SelectionRows {
@@ -1219,7 +1219,7 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
     let band = info(&state, &selection).unwrap().batch;
     assert_eq!(
         band.line.as_deref(),
-        Some("Applying Warm to 5 photographs\u{2026}")
+        Some("Applying Warm to 5 photos\u{2026}")
     );
     assert!(band.refused.unwrap().starts_with("Waiting for the batch"));
     state.catalog.batch.as_mut().unwrap().progress = Some("3 of 5".into());
@@ -1231,15 +1231,11 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
     // Ended: what it did, what it left out, and the report.
     let ended = report(
         &[0, 1, 2, 4],
-        &[(
-            3,
-            "draft-open",
-            "an unapplied set-basic draft is open on it",
-        )],
+        &[(3, "draft-open", "an edit to it is still open")],
         &[4],
     );
     state.catalog.batch = Some(batch(warm, 5, Some(BatchEnd::Done(ended))));
-    let sentence = "Applied Warm to 4 photographs \u{b7} 1 left out \u{b7} 1 without some settings";
+    let sentence = "Applied Warm to 4 photos \u{b7} 1 left out \u{b7} 1 without some settings";
     let band = info(&state, &selection).unwrap().batch;
     assert_eq!(band.refused, None);
     assert_eq!(band.line.as_deref(), Some(sentence));
@@ -1251,7 +1247,7 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
     state.catalog.report = true;
     let sheet = derive(&state, &selection, sentence).sheet.unwrap();
     assert_eq!(sheet.kind, SheetKind::Preset);
-    assert_eq!(sheet.title, "Applied Warm to 4 of 5 photographs");
+    assert_eq!(sheet.title, "Applied Warm to 4 of 5 photos");
     assert_eq!(sheet.confirm, None);
     assert_eq!(
         sheet.sections,
@@ -1261,7 +1257,7 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
                 // The desktop held no row for the fourth photograph: it is named by its identity.
                 rows: vec![(
                     asset(3).as_str().to_owned(),
-                    "an unapplied set-basic draft is open on it (draft-open)".into()
+                    "an edit to it is still open".into()
                 )],
                 more: None,
             },
@@ -1297,7 +1293,7 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
         .into();
     state.catalog.batch = Some(batch(export_kind(), 3, Some(BatchEnd::Done(exported))));
     let sheet = derive(&state, &selection, "").sheet.unwrap();
-    assert_eq!(sheet.title, "Exported 2 of 3 photographs");
+    assert_eq!(sheet.title, "Exported 2 of 3 photos");
     assert_eq!(sheet.sections[0].heading, "Written \u{b7} 2");
     assert_eq!(sheet.sections[0].rows[1].0, "L1000001-edited.jpg");
     assert_eq!(sheet.sections[1].rows[0].0, "L1000002.DNG");
@@ -1309,7 +1305,7 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
             .unwrap()
             .sentence(None)
             .as_deref(),
-        Some("Exported 2 photographs to /x \u{b7} 1 left out")
+        Some("Exported 2 photos to /x \u{b7} 1 left out")
     );
     let none = batch(
         export_kind(),
@@ -1322,7 +1318,7 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
     );
     assert_eq!(
         none.sentence(None).as_deref(),
-        Some("Exported no photographs \u{b7} 1 left out")
+        Some("Exported no photos \u{b7} 1 left out")
     );
     // Cancelled and failed batches keep no report.
     let cancelled = batch(
@@ -1334,7 +1330,7 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
     );
     assert_eq!(
         cancelled.sentence(None).as_deref(),
-        Some("Cancelled applying Warm: the photographs it reached keep their entries")
+        Some("Cancelled applying Warm: the photos it reached keep their entries")
     );
     state.catalog.batch = Some(cancelled);
     assert!(!info(&state, &selection).unwrap().batch.report);
@@ -1399,7 +1395,7 @@ fn catalog_browse_removal_and_emptying_are_confirmed() {
     state.catalog.confirm = Some(Confirm::Remove { count: 5 });
     let sheet = derive(&state, &selection, "").sheet.unwrap();
     assert_eq!(sheet.kind, SheetKind::Remove);
-    assert_eq!(sheet.title, "Remove 5 photographs from the catalog?");
+    assert_eq!(sheet.title, "Remove 5 photos from the catalog?");
     assert!(sheet.note.contains("The files stay on disk"));
     assert!(sheet.note.contains("kept until Removed is emptied"));
     assert_eq!(sheet.confirm.as_deref(), Some("Remove 5"));
@@ -1432,10 +1428,10 @@ fn catalog_browse_removal_and_emptying_are_confirmed() {
     assert!(
         sheet
             .note
-            .starts_with("The 4 photographs in Removed are deleted")
+            .starts_with("The 4 photos in Removed are deleted")
     );
     assert!(sheet.note.contains("cannot be undone"));
-    assert_eq!(sheet.confirm.as_deref(), Some("Delete 4 photographs"));
+    assert_eq!(sheet.confirm.as_deref(), Some("Delete 4 photos"));
     state.catalog.emptying = Some(Emptying::default());
     assert!(filter_bar(&state).empty.unwrap().refused.is_some());
     // Elsewhere there is no Empty Removed….
@@ -1545,14 +1541,14 @@ fn catalog_batch_export_report_offers_export_anyway_for_exactly_its_stale_photog
     let sheet = derive(&state, &selection, "").sheet.unwrap();
     assert_eq!(
         sheet.anyway.as_deref(),
-        Some("Export anyway \u{b7} 1 photograph")
+        Some("Export anyway \u{b7} 1 photo")
     );
     let left_out = &sheet.sections.last().unwrap().rows;
     assert_eq!(
         left_out[1],
         (
             "L1000001.DNG".to_owned(),
-            "stale \u{b7} Patch 3: a correction below it changed; Patch 5: the RAW development \
+            "out of date \u{b7} Patch 3: a correction below it changed; Patch 5: the RAW development \
              changed"
                 .to_owned()
         )

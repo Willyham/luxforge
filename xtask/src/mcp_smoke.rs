@@ -524,7 +524,7 @@ fn assets(evidence: &Path) -> Result<(String, String)> {
         state["state"]["develop"]["document"]["asset_id"]
             .as_str()
             .map(str::to_owned)
-            .ok_or_else(|| format!("Frame {frame} names no open photograph").into())
+            .ok_or_else(|| format!("Frame {frame} names no open photo").into())
     };
     Ok((asset(1)?, asset(2)?))
 }

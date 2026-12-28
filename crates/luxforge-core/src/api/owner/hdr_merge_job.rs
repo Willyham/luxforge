@@ -731,7 +731,7 @@ fn hdr_merge_job_plans_creates_and_reuses_one_result_through_the_registry() {
         generated["message"]
             .as_str()
             .unwrap()
-            .contains("merged photograph")
+            .contains("merged photo")
     );
 
     assert_eq!(bench.untouched(), before);
@@ -754,11 +754,7 @@ fn hdr_merge_job_result_has_no_original_to_check_locate_find_or_relink() {
     let check = bench.settled(&check["job_id"]);
     assert_eq!(check["status"], "ready", "{check}");
     let rows = check["result"]["rows"].as_array().unwrap();
-    assert_eq!(
-        rows.len(),
-        1,
-        "only the photograph with an original: {check}"
-    );
+    assert_eq!(rows.len(), 1, "only the photo with an original: {check}");
     assert_eq!(rows[0]["asset_id"], json!(bench.photograph));
     assert_eq!(
         bench.count(&format!(
@@ -1492,7 +1488,7 @@ fn hdr_merge_job_and_an_editor_never_wait_on_each_other() {
     sources.shut();
     let pending = bench
         .call(bench.client, "render.sample", sample.clone())
-        .expect_err("the photograph is not prepared yet");
+        .expect_err("the photo is not prepared yet");
     assert_eq!(pending["code"], "preparation-required", "{pending}");
     sources.wait_reached(1, "the editor's preparation");
     let first = bench.merged(0, "beside-the-editor");

@@ -3420,7 +3420,7 @@ pub(super) fn job_adopt(
         (JobStatus::Ready, Some(Output::Asset(state, _)), _) => (**state).clone(),
         (JobStatus::Queued | JobStatus::Running, ..) => {
             return Err(
-                Error::preparation_required("the photograph is still being prepared")
+                Error::preparation_required("the photo is still being prepared")
                     .with_preparation(Preparation::Queued(params.job_id.clone())),
             );
         }
@@ -3537,7 +3537,7 @@ pub(super) fn flags_set(
 
 host_params! {
     pub(super) struct PreferencesSet {
-        performance_expanded: Option<Option<bool>> = boolean().notes("null resets it to expanded"),
+        performance_expanded: Option<Option<bool>> = boolean().notes("null resets it to closed"),
         auto_collapse_history: Option<Option<bool>> = boolean().notes("null resets it to on"),
         auto_lens_profile: Option<Option<bool>> = boolean().notes("null resets it to on"),
         raw_look: Option<Option<RawLook>> = enumeration(RawLook::ALL.map(RawLook::as_str)).notes("the look a new RAW photograph's Original starts from, for photographs created from now on; null resets it to standard"),
@@ -5118,7 +5118,7 @@ mod tests {
             .is_none()
         );
         let refused = super::library::opening::develop(&owner, client, &invalid)
-            .expect_err("a file that is not a photograph is not developed");
+            .expect_err("a file that is not a photo is not developed");
         assert!(
             matches!(refused.code.as_str(), "invalid-input" | "unsupported-input"),
             "{refused:?}"
@@ -6810,7 +6810,7 @@ mod tests {
         assert_eq!(
             photographs(&owner, other),
             1,
-            "the Develop brought the photograph in; its failed preparation changed nothing"
+            "the Develop brought the photo in; its failed preparation changed nothing"
         );
 
         // The next source job commits.
@@ -10110,7 +10110,7 @@ mod tests {
             );
             assert!(
                 active.is_cancelled(),
-                "opening another photograph trips the parked read's own token"
+                "opening another photo trips the parked read's own token"
             );
             release.send(()).unwrap();
             let answer = pending
@@ -10420,7 +10420,7 @@ mod tests {
             );
             assert!(
                 active.is_cancelled(),
-                "opening another photograph trips the query's own token"
+                "opening another photo trips the query's own token"
             );
             release.send(()).unwrap();
             let opened = opened

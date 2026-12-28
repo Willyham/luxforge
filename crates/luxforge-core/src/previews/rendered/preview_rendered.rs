@@ -755,7 +755,7 @@ fn a_rendered_backlog_never_delays_an_open_develop_preview() {
     );
     assert!(
         service.cached_state(&asset).unwrap().is_some(),
-        "the editor's cache still holds the open photograph"
+        "the editor's cache still holds the open photo"
     );
 
     hold.open();

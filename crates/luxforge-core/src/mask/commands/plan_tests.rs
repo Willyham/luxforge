@@ -41,7 +41,7 @@ fn an_ordinal_is_never_reused_so_one_label_means_one_component() {
     add.insert("mode".into(), json!("subtract"));
     let second = apply(&recipe, "mask.add-linear", target.clone(), add).unwrap();
     assert_eq!(second.recipe.masks[0].components[1].name, "Linear 2");
-    assert_eq!(second.label, "Add subtract linear");
+    assert_eq!(second.label, "Subtract linear");
     // Delete the second and add another of the same kind: the freed ordinal is not reused.
     let component = second.recipe.masks[0].components[1].id.clone();
     let deleted = apply(
@@ -139,11 +139,11 @@ fn every_row_of_the_designs_granularity_table_reads_as_it_states() {
     })
     .unwrap();
     assert_eq!(dragged.label, "Update Linear 1");
-    // "Add a subtract brush to the same mask" → `Add subtract brush`.
+    // "Add a subtract brush to the same mask" → `Subtract brush`.
     let mut add = linear(0.1, 0.1, 0.9, 0.9);
     add.insert("mode".into(), json!("subtract"));
     let added = apply(&dragged.recipe, "mask.add-linear", of_mask.clone(), add).unwrap();
-    assert_eq!(added.label, "Add subtract linear");
+    assert_eq!(added.label, "Subtract linear");
     // "Change Brush 2 to intersect" → `Brush 2 intersect`.
     let second = added.recipe.masks[0].components[1].id.clone();
     let mut mode = Map::new();
@@ -213,7 +213,7 @@ fn a_radial_is_created_added_and_patched_through_its_own_generated_methods() {
     let mut add = linear(0.1, 0.1, 0.9, 0.9);
     add.insert("mode".into(), json!("subtract"));
     let two = apply(&created.recipe, "mask.add-linear", of_mask.clone(), add).unwrap();
-    assert_eq!(two.label, "Add subtract linear");
+    assert_eq!(two.label, "Subtract linear");
     assert_eq!(
         two.recipe.masks[0].components[1].name, "Linear 1",
         "the ordinal counter is per kind, so a mask's first linear is Linear 1 whatever else it holds"
@@ -1349,7 +1349,7 @@ fn a_pick_refuses_a_missing_component_and_a_component_of_another_kind() {
     assert!(
         unpicked
             .detail
-            .ends_with("not a colour range; a linear component is not picked from the photograph"),
+            .ends_with("not a colour range; a linear component is not picked from the photo"),
         "{unpicked}"
     );
     let mut unknown = recipe.clone();
@@ -1366,7 +1366,7 @@ fn a_pick_refuses_a_missing_component_and_a_component_of_another_kind() {
 }
 
 /// A model selection is labelled by the class it selected, and that a model selected it: picking an
-/// object reads `Add object (model)`, a subtracted one `Add subtract object (model)`.
+/// object reads `Add object`, a subtracted one `Subtract object`.
 #[test]
 fn a_model_selection_is_labelled_by_its_class() {
     let selection = |mode: Option<&str>| {
@@ -1396,7 +1396,7 @@ fn a_model_selection_is_labelled_by_its_class() {
         selection(None),
     )
     .unwrap();
-    assert_eq!(created.label, "Add object (model)");
+    assert_eq!(created.label, "Add object");
     let target = MaskTarget {
         mask: Some(created.recipe.masks[0].id.clone()),
         ..MaskTarget::default()
@@ -1408,5 +1408,5 @@ fn a_model_selection_is_labelled_by_its_class() {
         selection(Some("subtract")),
     )
     .unwrap();
-    assert_eq!(added.label, "Add subtract object (model)");
+    assert_eq!(added.label, "Subtract object");
 }

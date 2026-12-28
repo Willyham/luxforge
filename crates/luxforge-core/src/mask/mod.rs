@@ -466,6 +466,10 @@ pub fn knows_component_kind(kind: &str) -> bool {
 /// A client offering the kinds names them with this rather than a table of its own, so what a button
 /// says and what the committed component is called cannot disagree.
 pub fn kind_title(kind: &str) -> String {
+    // What a model selects is an object to the person who clicked it.
+    if kind == model::KIND {
+        return "Object".to_owned();
+    }
     crate::modules::title_case(kind)
 }
 
@@ -651,7 +655,7 @@ pub fn pick_payload(
     }
     let rule = component_pick(&component.kind).ok_or_else(|| {
         Error::validation(format!(
-            "component {} is not picked from the photograph",
+            "component {} is not picked from the photo",
             component.name
         ))
     })?;

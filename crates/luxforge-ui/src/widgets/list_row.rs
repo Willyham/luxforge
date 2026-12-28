@@ -83,7 +83,7 @@ pub fn list_row<'a, M: Clone + 'a>(
     // The actor, a step under the sequence number's caption.
     if let Some(trailing) = &model.trailing {
         content = content.push(
-            text(trailing.clone())
+            text(crate::platform_shortcuts(trailing.clone()))
                 .size(theme::SIZE_SMALL_CAPTION)
                 .style(theme::ink(Token::TextTertiary))
                 .wrapping(Wrapping::None),

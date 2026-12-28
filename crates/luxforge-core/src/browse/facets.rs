@@ -49,9 +49,7 @@ pub(crate) fn facets(
     };
     query.validate()?;
     if !source.over_files() && asked.contains(&Facet::Pick) {
-        return Err(Error::validation(
-            "the pick facet counts files, not photographs",
-        ));
+        return Err(Error::validation("the pick facet counts files, not photos"));
     }
     let stamp = current_stamp(cx.service)?;
     let thresholds = Thresholds::default();

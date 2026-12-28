@@ -207,7 +207,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         "subtract",
         "subtract",
         &S,
-        "Add subtract radial",
+        "Subtract radial",
         &FINISHED[..2],
     ));
     // 10-13: an intersect.
@@ -215,7 +215,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         "intersect",
         "intersect",
         &I,
-        "Add intersect radial",
+        "Intersect radial",
         &FINISHED[..3],
     ));
     // 14-17: a second add, over the region the subtraction took out.
@@ -507,7 +507,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             "refused_step": {"step": refused["step"]["step"], "reason": reason},
             "covered_within": COVERED_WITHIN,
             "uncovered_within": UNCOVERED,
-            "scope": "Mean Rec. 709 luminance of four patches of the photograph the editor records drawing, read back from the renderer; the coverage readings are of the mask-on-black overlay, which paints coverage straight into all three channels, and are not a colorimetric claim",
+            "scope": "Mean Rec. 709 luminance of four patches of the photo the editor records drawing, read back from the renderer; the coverage readings are of the mask-on-black overlay, which paints coverage straight into all three channels, and are not a colorimetric claim",
         }),
     )
 }

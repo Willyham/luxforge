@@ -724,7 +724,7 @@ impl ExportSettings {
             }),
             None => notices.push(Notice {
                 code: FOLDER_MISSING,
-                message: "this photograph has no original's folder; choose a folder".into(),
+                message: "this photo has no original's folder; choose a folder".into(),
                 refuses: true,
                 bytes: None,
             }),
@@ -901,7 +901,7 @@ pub(crate) fn schema() -> Value {
             "sharpen": {"values": {"medium": SharpenMedium::ALL.map(SharpenMedium::as_str), "amount": SharpenAmount::ALL.map(SharpenAmount::as_str)}, "nullable": true, "applies": "all", "notes": "output sharpening, null for none: {medium, amount}, applied after resizing at the output's size to luminance only, on the encoded codes, adding no colour fringes; screen sharpens with a small fixed radius, matte and glossy with one from pixels_per_inch (300 ppi when it is null), matte the stronger; low, standard and high scale the amount"},
             "metadata": {"values": MetadataLevel::ALL.map(MetadataLevel::as_str), "applies": "all", "notes": "none: no EXIF; copyright: Artist and Copyright; no_location: every supported field but the GPS group; all: every supported field; every level but none also writes Orientation 1, ColorSpace sRGB, the output's pixel dimensions, ExifVersion and Software"},
             "pixels_per_inch": {"range": [DENSITY_RANGE.start(), DENSITY_RANGE.end()], "nullable": true, "applies": "all"},
-            "folder": {"values": "\"original\" (each photograph's own original's folder) or {path}, an absolute path to an existing folder", "applies": "all"},
+            "folder": {"values": "\"original\" (each photo's own original's folder) or {path}, an absolute path to an existing folder", "applies": "all"},
             "suffix": {"max_characters": MAX_SUFFIX, "applies": "all", "notes": "no path separator, no control character and no leading dot"},
         },
         "notes": "ExportSettings, one flat JSON object. Every field that applies to the chosen format is required, a nullable one as null when it is unset; every field that does not apply is left out, and sending one, even as null, is validation naming it; so jpeg has quality, chroma and limit_bytes and no bit_depth, webp has quality and limit_bytes, and tiff has bit_depth and none of quality, chroma or limit_bytes. Every refusal is validation naming the field as settings.<field> in the message and in data.field. The output size scales the output stage, after orientation, transforms and crop, by one factor never above 1 and rounds each side to whole pixels, half up, at least 1, so an output is never enlarged. A file is named <original stem><suffix>.<extension> (jpg, webp or tif), counting up <stem><suffix>-2.<extension> and so on while a name is taken, reading at most 64 names; nothing is ever replaced.",

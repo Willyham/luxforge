@@ -891,10 +891,7 @@ fn group_module_and_field_resets_each_run_one_declared_action() {
             }));
             assert!(editor.busy, "{label}: {}", editor.status.text);
             assert!(
-                editor
-                    .status
-                    .text
-                    .starts_with(&format!("Running edit.{}", reset.action)),
+                crate::app::sync::last_command().starts_with(&format!("edit.{}", reset.action)),
                 "{label}: {}",
                 editor.status.text
             );
@@ -908,10 +905,7 @@ fn group_module_and_field_resets_each_run_one_declared_action() {
         )));
         assert!(editor.busy, "{}: {}", module.id, editor.status.text);
         assert!(
-            editor
-                .status
-                .text
-                .starts_with(&format!("Running edit.{}", reset.action)),
+            crate::app::sync::last_command().starts_with(&format!("edit.{}", reset.action)),
             "{}: {}",
             module.id,
             editor.status.text
@@ -939,10 +933,7 @@ fn group_module_and_field_resets_each_run_one_declared_action() {
         Some(default.as_str())
     );
     assert!(
-        editor
-            .status
-            .text
-            .starts_with(&format!("Running edit.{action}")),
+        crate::app::sync::last_command().starts_with(&format!("edit.{action}")),
         "{}",
         editor.status.text
     );
@@ -1205,10 +1196,7 @@ fn every_generated_action_control_matches_its_declared_schema() {
         }));
         assert!(editor.busy, "{action} did not run through RunAction");
         assert!(
-            editor
-                .status
-                .text
-                .starts_with(&format!("Running edit.{action}")),
+            crate::app::sync::last_command().starts_with(&format!("edit.{action}")),
             "{action}: {}",
             editor.status.text
         );
@@ -1232,10 +1220,7 @@ fn every_generated_action_control_matches_its_declared_schema() {
         )));
         assert!(editor.busy, "{} reset did not run", module.id);
         assert!(
-            editor
-                .status
-                .text
-                .starts_with(&format!("Running edit.{}", reset.action)),
+            crate::app::sync::last_command().starts_with(&format!("edit.{}", reset.action)),
             "{}: {}",
             module.id,
             editor.status.text
@@ -1272,7 +1257,7 @@ fn reset_group_dispatches_the_action_at_its_declared_position() {
     }));
     assert!(editor.busy, "{}", editor.status.text);
     assert!(
-        editor.status.text.starts_with("Running edit.crop-reset"),
+        crate::app::sync::last_command().starts_with("edit.crop-reset"),
         "{}",
         editor.status.text
     );
@@ -1711,10 +1696,7 @@ fn reset_group_runs_the_reset_the_panel_resolved() {
         path: vec![path],
     }));
     assert!(
-        editor
-            .status
-            .text
-            .starts_with(&format!("Running edit.{}", shown.action)),
+        crate::app::sync::last_command().starts_with(&format!("edit.{}", shown.action)),
         "{}",
         editor.status.text
     );
@@ -1745,10 +1727,7 @@ fn reset_group_in_a_collapsed_section_runs_the_reset_its_open_header_showed() {
         path: vec![path],
     }));
     assert!(
-        editor
-            .status
-            .text
-            .starts_with(&format!("Running edit.{}", shown.action)),
+        crate::app::sync::last_command().starts_with(&format!("edit.{}", shown.action)),
         "{}",
         editor.status.text
     );
@@ -1812,7 +1791,7 @@ fn a_collapsed_sections_snapshot_equals_its_open_sections() {
 }
 
 #[test]
-fn detail_controls_generate_two_groups_with_hint_and_editable_zero_strength_fields() {
+fn detail_controls_generate_two_groups_with_editable_zero_strength_fields() {
     let (mut editor, catalog) = opened_with_modules(descriptors(), 4);
     editor.rederive();
     let section = editor
@@ -1821,7 +1800,7 @@ fn detail_controls_generate_two_groups_with_hint_and_editable_zero_strength_fiel
         .all()
         .find(|section| section.module_id == "luxforge.detail")
         .unwrap();
-    assert_eq!(section.hint.as_deref(), Some("Judge fine detail at 100%"));
+    assert_eq!(section.hint, None);
     assert!(!section.expanded);
     assert!(section.enabled);
     assert!(

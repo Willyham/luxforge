@@ -635,7 +635,7 @@ fn draft_bar(inputs: &Inputs<'_>) -> Option<DraftBar> {
                     "{} × {} px · {}°",
                     rect.width,
                     rect.height,
-                    number_text(draft.stage.angle)
+                    number_text((draft.stage.angle * 100.0).round() / 100.0)
                 ),
                 Err(error) => error.detail.clone(),
             },
@@ -798,7 +798,7 @@ fn object_notice(inputs: &Inputs<'_>) -> Option<Notice> {
             tone: NoticeTone::Neutral,
             icon: NoticeIcon::Information,
             title: crate::object_pick::FINDING_OBJECTS.into(),
-            body: "The object under the pointer is outlined once the photograph is read.".into(),
+            body: "The object under the pointer is outlined once the photo is read.".into(),
             actions: Vec::new(),
         });
     }
@@ -862,9 +862,9 @@ pub(crate) fn stale_export_notice(stale: &[luxforge_core::StaleCorrection]) -> N
         tone: NoticeTone::Warning,
         icon: NoticeIcon::Triangle,
         title: if stale.len() == 1 {
-            "1 stale patch in this export".into()
+            "1 out-of-date patch in this export".into()
         } else {
-            format!("{} stale patches in this export", stale.len())
+            format!("{} out-of-date patches in this export", stale.len())
         },
         body: lines.join("\n"),
         actions: vec![
@@ -892,7 +892,7 @@ fn render_notice(
         return Some(Notice {
             tone: NoticeTone::Neutral,
             icon: NoticeIcon::Triangle,
-            title: "Preview is stale".into(),
+            title: "Preview is out of date".into(),
             body,
             actions: if external {
                 vec![("Install module\u{2026}".into(), NoticeAction::InstallModule)]

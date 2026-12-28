@@ -187,7 +187,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         &source,
         settled,
         &mut checks,
-        "the photograph at Fit before the comparison, judged as the comparison's After is",
+        "the photo at Fit before the comparison, judged as the comparison's After is",
     )?;
     aliasing("Fit without a comparison", control, &mut failures);
 
@@ -244,7 +244,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let control_mips = mips(settled, "settled", &mut failures);
     if control_mips.is_some_and(|bytes| bytes != chain) {
         failures.push(format!(
-            "The photograph at Fit holds {} bytes of mip levels, not the {chain} its exact raster drawn below its size has",
+            "The photo at Fit holds {} bytes of mip levels, not the {chain} its exact raster drawn below its size has",
             control_mips.unwrap_or_default()
         ));
     }
@@ -271,7 +271,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         json!({
             "fixture": FIXTURE,
             "limits": {"std_ratio": STD_LIMIT, "mean_codes": MEAN_LIMIT},
-            "judged_over": "the pixels of the drawn photograph whose source frequency is beyond the display's Nyquist limit",
+            "judged_over": "the pixels of the drawn photo whose source frequency is beyond the display's Nyquist limit",
             "reference": "the decoded source reduced to the drawn size by an area-weighted box average of its linear light, re-encoded",
             "failures": failures,
         }),
@@ -312,14 +312,14 @@ pub fn verify_tiled(_: &mut Run, launches: &[Checked]) -> Result {
     ] {
         if mips(frame, name, &mut failures).is_some_and(|bytes| bytes != 0) {
             failures.push(format!(
-                "The {name} frame holds mip levels, though the photograph is tiled"
+                "The {name} frame holds mip levels, though the photo is tiled"
             ));
         }
     }
     let (rect, drawn) = (settled.photo()?, after.photo()?);
     if rect != drawn {
         failures.push(format!(
-            "After alone is drawn in {drawn:?}, not where the photograph was, {rect:?}"
+            "After alone is drawn in {drawn:?}, not where the photo was, {rect:?}"
         ));
     }
     let (before_image, after_image) = (settled.image()?, after.image()?);
@@ -345,7 +345,7 @@ pub fn verify_tiled(_: &mut Run, launches: &[Checked]) -> Result {
     }
     checks.note(
         after,
-        "After alone at Fit over a tiled photograph, against the display-size photograph before the comparison",
+        "After alone at Fit over a tiled photo, against the display-size photo before the comparison",
         json!({
             "photo_rect": rect,
             "compare_after": retained,
@@ -357,7 +357,7 @@ pub fn verify_tiled(_: &mut Run, launches: &[Checked]) -> Result {
     );
     if worst > 1 {
         failures.push(format!(
-            "After alone differs from the display-size photograph by up to {worst} codes"
+            "After alone differs from the display-size photo by up to {worst} codes"
         ));
     }
     let exited = launch.at("compare-exited")?;

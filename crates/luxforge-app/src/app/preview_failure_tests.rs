@@ -394,7 +394,7 @@ fn a_commit_whose_render_fails_withdraws_the_earlier_picture_instead_of_presenti
             line.starts_with("Preview unavailable: ") && line.contains("512 MiB"),
             "{line}"
         ),
-        other => panic!("the canvas still draws a photograph: {other:?}"),
+        other => panic!("the canvas still draws a photo: {other:?}"),
     }
     assert!(
         canvas
@@ -587,13 +587,13 @@ fn a_draft_whose_input_stage_fails_ends_explicitly_and_keeps_the_photograph() {
         editor
             .status
             .text
-            .starts_with("The crop's input stage could not be rendered: resource-limit"),
+            .starts_with("The photo couldn't be prepared for cropping: "),
         "{}",
         editor.status.text
     );
     assert!(
         editor.presentation.render_error.is_none(),
-        "the photograph's own state did not fail"
+        "the photo's own state did not fail"
     );
     assert!(editor.presentation.presenter.photo().is_some());
     // The update's end discards the start's core draft, at the owner too.
@@ -603,7 +603,7 @@ fn a_draft_whose_input_stage_fails_ends_explicitly_and_keeps_the_photograph() {
         editor
             .status
             .text
-            .starts_with("The crop's input stage could not be rendered: resource-limit"),
+            .starts_with("The photo couldn't be prepared for cropping: "),
         "the discard keeps the reason: {}",
         editor.status.text
     );
@@ -744,7 +744,7 @@ fn a_starting_draft_whose_input_stage_a_newer_request_cancels_ends_explicitly() 
     let draft = editor
         .draft_generation()
         .expect("the draft's job was requested");
-    assert_eq!(editor.status.text, "Rendering the crop's input stage…");
+    assert_eq!(editor.status.text, "Preparing the crop…");
     assert_eq!(
         editor.presentation.queue.pending_generation(),
         None,
@@ -773,7 +773,7 @@ fn a_starting_draft_whose_input_stage_a_newer_request_cancels_ends_explicitly() 
     );
     assert_eq!(
         editor.status.text,
-        "The crop's input stage was superseded by a newer preview: start the crop again"
+        "The photo changed before the crop opened: start the crop again"
     );
 
     frame.open();
@@ -1016,7 +1016,7 @@ fn a_draft_shows_its_input_stage_in_the_update_that_takes_it_up() {
     assert_eq!(
         editor.presentation.presenter.photo_version(),
         photo,
-        "the stage is not a photograph"
+        "the stage is not a photo"
     );
     assert!(editor.presentation.presenter.photo().is_some());
     assert_ne!(editor.presentation.presented_generation, draft);

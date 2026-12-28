@@ -416,14 +416,14 @@ pub(crate) struct AlphaRaster {
 }
 
 /// How a history label speaks of a `kind` component with these parameters when it is a model
-/// selection: the class it selected and that a model selected it (`object (model)`); `None` for
+/// selection: the class it selected (`object`); `None` for
 /// every other kind.
 pub(crate) fn spoken_selection(
     kind: &str,
     parameters: &serde_json::Map<String, serde_json::Value>,
 ) -> Option<String> {
     let class = parameters.get("class")?.as_str()?;
-    (kind == KIND).then(|| format!("{class} (model)"))
+    (kind == KIND).then(|| class.to_owned())
 }
 
 /// The non-zero rectangle of `width`-wide row-major `codes` in texels, `[x0, y0, x1, y1]`

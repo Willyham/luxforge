@@ -100,7 +100,7 @@ fn photographs(connection: &Connection, rows: &[LibraryChangeRow]) -> String {
         .cloned()
         .collect();
     tree::photographs(connection, &removals, |count| {
-        counted(count, "photograph", "photographs")
+        counted(count, "photo", "photos")
     })
 }
 
@@ -162,7 +162,7 @@ pub(crate) fn empty(
         return Ok(Emptied::default());
     }
     let ids = serde_json::to_string(&assets)
-        .map_err(|error| Error::internal(format!("cannot encode photographs: {error}")))?;
+        .map_err(|error| Error::internal(format!("cannot encode photos: {error}")))?;
     let mut strokes = stored_strokes(tx, &ids)?;
     let referenced = referenced_artifacts(tx, &ids)?;
     let held = derived_source::held_by(tx, &ids)?;

@@ -130,7 +130,7 @@ const FLAGS: &[FlagSpec] = &[
     FlagSpec {
         id: DEVELOPER,
         title: "Developer mode",
-        description: "Serves the test modules and shows the Developer button and its components gallery.",
+        description: "Adds test tools and a gallery of interface components, for working on Luxforge itself.",
         kind: FlagKind::Toggle {
             default: cfg!(debug_assertions),
         },
@@ -139,28 +139,28 @@ const FLAGS: &[FlagSpec] = &[
     FlagSpec {
         id: AI_ANALYSIS,
         title: "AI object picking",
-        description: "Offers the Object tool in Corrections and Object in New mask, which pick objects with the installed object finder; nothing renders differently either way.",
+        description: "Click an object to remove it or to mask it. Needs a model, which Luxforge offers to download.",
         kind: FlagKind::Toggle { default: false },
         applies: Applies::Live,
     },
     FlagSpec {
         id: GRAIN,
         title: "Grain",
-        description: "Offers the Grain section and the commands that add grain; grain already in a recipe renders either way.",
+        description: "Adds film grain to the Develop tools. Photos that already have grain keep it when this is off.",
         kind: FlagKind::Toggle { default: false },
         applies: Applies::Live,
     },
     FlagSpec {
         id: MODULES_MANAGER,
         title: "Module manager",
-        description: "Shows Settings › Modules and the commands that turn tool modules on or off, reorder them and install external modules; nothing renders differently either way.",
+        description: "Adds a Modules tab to Settings, where you can hide, reorder and install tools.",
         kind: FlagKind::Toggle { default: false },
         applies: Applies::Live,
     },
     FlagSpec {
         id: SOURCES_DEVICES,
         title: "Connected cameras and phones",
-        description: "Lists a camera or phone connected by cable as a source to browse and pick from; nothing renders differently either way.",
+        description: "Browse and pick from a camera or phone connected by cable.",
         kind: FlagKind::Toggle { default: false },
         applies: Applies::Launch,
     },

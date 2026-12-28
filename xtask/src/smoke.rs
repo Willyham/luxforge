@@ -311,7 +311,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "replacement",
-        about: "A JPEG replaced by an invalid file, which fails with the photograph kept",
+        about: "A JPEG replaced by an invalid file, which fails with the photo kept",
         launches: &[LaunchSpec {
             plan: |_| {
                 Plan::new(vec![
@@ -405,7 +405,7 @@ pub static SCENARIOS: &[Scenario] = &[
         window: None,
         note: Some(
             "The launch passes `--evidence-gpu-identity`, the evidence run's test hook: the editor \
-             holds each Fit frame it presents as an rgba16float boundary and draws the photograph \
+             holds each Fit frame it presents as an rgba16float boundary and draws the photo \
              through the photo surface's GPU stage with the identity program, the frame itself \
              staying the fallback.",
         ),
@@ -424,7 +424,7 @@ pub static SCENARIOS: &[Scenario] = &[
         source: Source::Fixtures(&[gpu_preview::FIXTURE]),
         window: Some(PANELLED),
         note: Some(
-            "Each gesture draws from a boundary derived on the GPU from the source the photograph's \
+            "Each gesture draws from a boundary derived on the GPU from the source the photo's \
              own job handed the surface; a scripted wait lets the surface evaluate the plan and \
              the sequence compile, and the gesture's later ticks are drawn on the GPU with no \
              preview job. The checks read the tick and job events of each step and compare each \
@@ -504,7 +504,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: minimap::SCENARIO,
-        about: "The high-zoom minimap across API and pinch thresholds, every corner, resize, interface scale and panels, edits, history, a straightened crop, a mask, a photograph switch, a hidden window and the reference renderer, over the 24 MP JPEG or `--source` photographs, one run each",
+        about: "The high-zoom minimap across API and pinch thresholds, every corner, resize, interface scale and panels, edits, history, a straightened crop, a mask, a photo switch, a hidden window and the reference renderer, over the 24 MP JPEG or `--source` photos, one run each",
         launches: &[
             LaunchSpec {
                 name: "gpu",
@@ -528,13 +528,13 @@ pub static SCENARIOS: &[Scenario] = &[
         source: Source::Default(&["fixtures/generated/24mp.jpg"]),
         window: Some(PANELLED),
         note: Some(
-            "The `gpu` launch is the ordinary editor; the `reference` launch passes `--no-gpu-render`, so every overview is the reference's reduction of the frame it retains. The `gpu` launch also opens `fixtures/s0/orientation-1.jpg`, whose stage fits the canvas at 200%, and the photograph again.",
+            "The `gpu` launch is the ordinary editor; the `reference` launch passes `--no-gpu-render`, so every overview is the reference's reduction of the frame it retains. The `gpu` launch also opens `fixtures/s0/orientation-1.jpg`, whose stage fits the canvas at 200%, and the photo again.",
         ),
         own: Some(minimap::run),
     },
     Scenario {
         name: minify::SCENARIO,
-        about: "Before/After at Fit over the generated zone plate on the reference renderer: the photograph's and After's exact raster drawn below its size shows no replica rings, and its mip levels are in the photo slots until the comparison ends",
+        about: "Before/After at Fit over the generated zone plate on the reference renderer: the photo's and After's exact raster drawn below its size shows no replica rings, and its mip levels are in the photo slots until the comparison ends",
         launches: &[LaunchSpec {
             plan: minify::plan,
             no_gpu_render: true,
@@ -544,7 +544,7 @@ pub static SCENARIOS: &[Scenario] = &[
         source: Source::Fixtures(&[minify::FIXTURE]),
         window: Some(PANELLED),
         note: Some(
-            "The launch passes `--no-gpu-render`: only the reference renderer draws a photograph \
+            "The launch passes `--no-gpu-render`: only the reference renderer draws a photo \
              at Fit from its exact raster in every run. Where the GPU draws the picture at rest, \
              Compare's After at Fit is the GPU's picture at the view's size.",
         ),
@@ -552,7 +552,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: minify::TILED,
-        about: "Before/After at Fit over the generated 60 MP JPEG, held in tiles that cannot have mip levels: After draws the display reduction, as the photograph was drawn before the comparison",
+        about: "Before/After at Fit over the generated 60 MP JPEG, held in tiles that cannot have mip levels: After draws the display reduction, as the photo was drawn before the comparison",
         launches: &[LaunchSpec {
             plan: minify::tiled_plan,
             ..APP
@@ -772,7 +772,7 @@ pub static SCENARIOS: &[Scenario] = &[
         source: Source::Fixtures(&[lens::FIXTURE]),
         window: Some(PANELLED),
         note: Some(
-            "Exercises the generated metadata grid through the descriptor-backed profile list and real desktop messages. This is rendering evidence; photographic qualification uses supplied photographs.",
+            "Exercises the generated metadata grid through the descriptor-backed profile list and real desktop messages. This is rendering evidence; photographic qualification uses supplied photos.",
         ),
         own: None,
     },
@@ -866,7 +866,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: "export",
-        about: "The Export menu, two GPU exports and a reference one written and read back, the GPU's within the display limit of the reference's, one repeated byte for byte, and a refused one; then the Export sheet over the 24 MP and 60 MP JPEGs and a supplied RAW: Web, Print and Master, a preset saved, updated and deleted, Export again, a taken name, a refused WebP, a warned export's bar cancelled from Performance, and a batch with one photograph left out",
+        about: "The Export menu, two GPU exports and a reference one written and read back, the GPU's within the display limit of the reference's, one repeated byte for byte, and a refused one; then the Export sheet over the 24 MP and 60 MP JPEGs and a supplied RAW: Web, Print and Master, a preset saved, updated and deleted, Export again, a taken name, a refused WebP, a warned export's bar cancelled from Performance, and a batch with one photo left out",
         launches: &[LaunchSpec {
             plan: export::plan,
             ..APP
@@ -1200,7 +1200,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: module_layout::SCENARIO,
-        about: "The module layout through the desktop's gestures: a band menu moves Vignette to the top and turns it off, the photograph with a Vignette layer reopened draws its Off · edit kept band, Customize panel… opens Settings › Modules at Vignette, the Tools group moves Crop ahead of Corrections, the strip's ⋯ menu lists them, and Reset all restores everything; each frame's layout correlated with module.layout.read and module.list, and each photograph's on-screen bytes unchanged by every layout",
+        about: "The module layout through the desktop's gestures: a band menu moves Vignette to the top and turns it off, the photo with a Vignette layer reopened draws its Off · edit kept band, Customize panel… opens Settings › Modules at Vignette, the Tools group moves Crop ahead of Corrections, the strip's ⋯ menu lists them, and Reset all restores everything; each frame's layout correlated with module.layout.read and module.list, and each photo's on-screen bytes unchanged by every layout",
         launches: &[LaunchSpec {
             plan: module_layout::plan,
             ..APP
@@ -1225,7 +1225,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: mcp::SCENARIO,
-        about: "The hidden desktop driven through luxforge-mcp by two scripted MCP clients over a synthetic RAW and the generated 24 MP JPEG: 2026-07-28 with the compact profile and 2025-11-25 with typed tools, each listing tools, reading both photographs, editing the JPEG (history actor mcp:<client>, the changed frame on screen) and attaching the large preview; Settings › Agents listing both, Disconnect while a call is held (connection-lost, then session-replaced), both edits undone in the desktop and the originals unchanged; every message held to its era's vendored schema",
+        about: "The hidden desktop driven through luxforge-mcp by two scripted MCP clients over a synthetic RAW and the generated 24 MP JPEG: 2026-07-28 with the compact profile and 2025-11-25 with typed tools, each listing tools, reading both photos, editing the JPEG (history actor mcp:<client>, the changed frame on screen) and attaching the large preview; Settings › Agents listing both, Disconnect while a call is held (connection-lost, then session-replaced), both edits undone in the desktop and the originals unchanged; every message held to its era's vendored schema",
         launches: &[LaunchSpec {
             name: mcp::DESKTOP,
             plan: mcp::plan,
@@ -1300,7 +1300,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: theme::SCENARIO,
-        about: "UI themes end to end: the synthetic Omarchy set imported through the Appearance tab, each theme's outcome listed; Luxforge Dark, Nord and both imports drawn and sampled against their tokens, the surround neutral, the photograph's pixels and an export's bytes the same under every theme, Grey kept under a light theme, and a second client switching back",
+        about: "UI themes end to end: the synthetic Omarchy set imported through the Appearance tab, each theme's outcome listed; Luxforge Dark, Nord and both imports drawn and sampled against their tokens, the surround neutral, the photo's pixels and an export's bytes the same under every theme, Grey kept under a light theme, and a second client switching back",
         launches: &[LaunchSpec {
             plan: theme::plan,
             ..APP
@@ -1411,7 +1411,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: develop_picks::SCENARIO,
-        about: "Picks on a camera card developed through Develop N's confirmation: an existing folder chosen, a place typed with the year, place and day folders it makes shown, Escape changing nothing, two picks' copies in an indexed folder used, Develop opened on what it developed with the place's folders in the filmstrip and the next photograph's cached preview drawn in the frame after the key",
+        about: "Picks on a camera card developed through Develop N's confirmation: an existing folder chosen, a place typed with the year, place and day folders it makes shown, Escape changing nothing, two picks' copies in an indexed folder used, Develop opened on what it developed with the place's folders in the filmstrip and the next photo's cached preview drawn in the frame after the key",
         launches: &[],
         verify: develop_picks::verify,
         source: Source::Fixtures(&[]),
@@ -1431,7 +1431,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: hdr_merge::SCENARIO,
-        about: "An HDR merge end to end over two generated RAW brackets: Merge HDR from the header with its pending row's progress, one collapsed HDR tile in the catalog with Select still shown, P on it picking nothing and saying it is already in the catalog, S expanding its originals with their EV offsets, an original picked, the result double-clicked in All photographs into Develop with its catalog folder in the filmstrip and one Exposure edit, Remove merge, Cmd+Z, Shift+Cmd+Z and Cmd+Z with no merge run again, a second bracket's Merge HDR, and the result reopened with its brackets offline",
+        about: "An HDR merge end to end over two generated RAW brackets: Merge HDR from the header with its pending row's progress, one collapsed HDR tile in the catalog with Select still shown, P on it picking nothing and saying it is already in the catalog, S expanding its originals with their EV offsets, an original picked, the result double-clicked in All photos into Develop with its catalog folder in the filmstrip and one Exposure edit, Remove merge, Cmd+Z, Shift+Cmd+Z and Cmd+Z with no merge run again, a second bracket's Merge HDR, and the result reopened with its brackets offline",
         launches: &[],
         verify: hdr_merge::verify,
         source: Source::Fixtures(&[]),
@@ -1441,7 +1441,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: hdr_merge_view::SCENARIO,
-        about: "A 24 MP HDR merge with Clarity committed, panned at 100%, dragged there while panning and at Fit: no draw leaves the canvas showing through the photograph the view shows, draws no photograph, or drops the GPU's picture for the CPU frame",
+        about: "A 24 MP HDR merge with Clarity committed, panned at 100%, dragged there while panning and at Fit: no draw leaves the canvas showing through the photo the view shows, draws no photo, or drops the GPU's picture for the CPU frame",
         launches: &[],
         verify: hdr_merge_view::verify,
         source: Source::Fixtures(&[]),
@@ -1461,7 +1461,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: filmstrip::SCENARIO,
-        about: "Develop's filmstrip over a catalog folder of JPEG photographs and, with --source, a RAW one, pressed in Select and opened with D: each move draws the photograph's own cached preview in the frame after the key, then its render",
+        about: "Develop's filmstrip over a catalog folder of JPEG photos and, with --source, a RAW one, pressed in Select and opened with D: each move draws the photo's own cached preview in the frame after the key, then its render",
         launches: &[],
         verify: filmstrip::verify,
         source: Source::Default(&[]),
@@ -1471,7 +1471,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: loupe::SCENARIO,
-        about: "The Select loupe over a folder of generated images: a burst stepped, jumped and left for the moments either side, a bracket, the 100% focus check, compare, P on the bracket and P on the burst moving on to the next moment, each picture its own frame's; D asking for a catalog folder, and a photograph opened in Develop with its own folder",
+        about: "The Select loupe over a folder of generated images: a burst stepped, jumped and left for the moments either side, a bracket, the 100% focus check, compare, P on the bracket and P on the burst moving on to the next moment, each picture its own frame's; D asking for a catalog folder, and a photo opened in Develop with its own folder",
         launches: &[],
         verify: loupe::verify,
         source: Source::Fixtures(&[]),
@@ -1549,7 +1549,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: range_corpus::SCENARIO,
-        about: "Luminance and colour range picks through the API on a supplied photograph, aimed at the skies, skin, foliage and neutrals of the corpus photographs, each with its area read and its coverage drawn on black",
+        about: "Luminance and colour range picks through the API on a supplied photo, aimed at the skies, skin, foliage and neutrals of the corpus photos, each with its area read and its coverage drawn on black",
         launches: &[LaunchSpec {
             plan: range_corpus::plan,
             ..APP
@@ -1562,7 +1562,7 @@ pub static SCENARIOS: &[Scenario] = &[
     },
     Scenario {
         name: look::SCENARIO,
-        about: "The RAW look over a supplied RAW file: Standard in the new photograph's Original, Neutral and Standard through the Look section above Basic, an Amount drag, the reset and a double-click, Neutral through the API",
+        about: "The RAW look over a supplied RAW file: Standard in the new photo's Original, Neutral and Standard through the Look section above Basic, an Amount drag, the reset and a double-click, Neutral through the API",
         launches: &[LaunchSpec {
             plan: look::plan,
             ..APP
@@ -1986,12 +1986,12 @@ fn plain_checks(scenario: &str, launch: &Checked) -> Result {
                         && e["detail"]["identity"]["entry_id"]
                             == state["histogram"]["identity"]["entry"]
                 });
-            ensure(uploaded || reused, "Missing current photograph readiness")?;
+            ensure(uploaded || reused, "Missing current photo readiness")?;
             if reused {
                 let first = launch.frames[0].state();
                 ensure(
                     reused_picture_current(state, first),
-                    "Reopening reused pixels without the unchanged current photograph drawn",
+                    "Reopening reused pixels without the unchanged current photo drawn",
                 )?;
             }
         }
@@ -2088,7 +2088,7 @@ fn gpu_identity(run: &mut Run, launches: &[Checked]) -> Result {
         let figure = |name: &str| gpu[name].as_u64().unwrap_or(0);
         checks.note(
             frame,
-            "the photograph drawn by the GPU stage",
+            "the photo drawn by the GPU stage",
             json!({
                 "gpu_identity": gpu["gpu_identity"],
                 "drawing_path": gpu["drawing_path"],

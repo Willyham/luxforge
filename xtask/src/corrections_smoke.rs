@@ -40,7 +40,7 @@ pub const SCENARIO: &str = "corrections";
 /// The golden four-quadrant fixture, unrotated: content and output coordinates coincide, so the
 /// normalized positions the script presses at are the ones the capture is measured at.
 pub const FIXTURE: &str = "fixtures/s0/orientation-1.jpg";
-pub const NOTE: &str = "Eight launches. The first walks every Corrections gesture and key on one photograph and exports it; the second reopens its catalog, shows the rendered preview in Select, removes and puts back the photograph and returns to Develop; the third and fourth fill a fresh photograph to the declared limit from an agent and press once more; the fifth reopens the first's catalog and checks the overlay through a crop, a straighten and a Perspective warp against the core's own render.transform and the capture with the pins hidden. The sixth develops a copy of the fixture the run makes in locate/original and adds a Clone; the run then moves that copy to locate/moved and records it missing with source.check; the seventh locates it there from Select's Missing originals; the eighth opens it at the new place.";
+pub const NOTE: &str = "Eight launches. The first walks every Corrections gesture and key on one photo and exports it; the second reopens its catalog, shows the rendered preview in Select, removes and puts back the photo and returns to Develop; the third and fourth fill a fresh photo to the declared limit from an agent and press once more; the fifth reopens the first's catalog and checks the overlay through a crop, a straighten and a Perspective warp against the core's own render.transform and the capture with the pins hidden. The sixth develops a copy of the fixture the run makes in locate/original and adds a Clone; the run then moves that copy to locate/moved and records it missing with source.check; the seventh locates it there from Select's Missing originals; the eighth opens it at the new place.";
 
 pub(crate) const MODULE: &str = "luxforge.corrections";
 pub const CORRECTIONS_EFFECT: &str = "luxforge.corrections.repair";
@@ -280,7 +280,7 @@ pub fn launch2(_: &[PathBuf]) -> Plan {
     Plan::new(vec![
         Step::opened("reopened").label("Add Clone 7"),
         Step::new("select", SelectStep::Switch(SelectWorkspace::Select)).commits(0),
-        Step::new("all", SelectStep::Source("All photographs".into())).commits(0),
+        Step::new("all", SelectStep::Source("All photos".into())).commits(0),
         Step::new(
             "selected",
             SelectStep::Click {
@@ -357,7 +357,7 @@ pub fn launch4(_: &[PathBuf]) -> Plan {
         Step::new("refused", add([0.5, 0.85]))
             .commits(0)
             .no_draft()
-            .notice(format!("{LIMIT} corrections is this photograph's limit")),
+            .notice(format!("{LIMIT} corrections is this photo's limit")),
     );
     Plan::new(steps)
 }
@@ -1064,7 +1064,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let back = launch2.at("mode")?;
     ensure(
         band(back)["count"].as_u64().is_some_and(|count| count > 0),
-        format!("The reopened photograph's corrections: {}", band(back)),
+        format!("The reopened photo's corrections: {}", band(back)),
     )?;
     near(
         &mut checks,
@@ -1091,7 +1091,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             "near_codes": NEAR,
             "ring_centre_pixels": RING_CENTRE,
             "outline_points": OUTLINE_POINTS,
-            "scope": "Mean 8-bit RGB of small patches of the captured photograph and of the exported JPEG over a flat four-quadrant fixture; repair colours read against the quadrants they were copied from, not a colorimetric claim. Overlay placement: the pixels the capture with the pins shown changes against the capture with them hidden, read against the places the core's own render.transform puts the pins and a selected spot's outline, on the native renderer's capture; no scanout claim",
+            "scope": "Mean 8-bit RGB of small patches of the captured photo and of the exported JPEG over a flat four-quadrant fixture; repair colours read against the quadrants they were copied from, not a colorimetric claim. Overlay placement: the pixels the capture with the pins shown changes against the capture with them hidden, read against the places the core's own render.transform puts the pins and a selected spot's outline, on the native renderer's capture; no scanout claim",
         }),
     )
 }

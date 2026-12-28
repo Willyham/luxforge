@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 
 /// The activity board's kind for a warm-up, and the label the Performance section shows.
 pub(crate) const WARM_UP_KIND: &str = "gpu.warm";
-pub(crate) const WARM_UP_LABEL: &str = "Preparing GPU renderer";
+pub(crate) const WARM_UP_LABEL: &str = "Preparing the GPU";
 
 /// The desktop's record of the compile thread's warm-ups.
 #[derive(Debug, Default)]

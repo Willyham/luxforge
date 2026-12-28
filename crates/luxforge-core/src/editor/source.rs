@@ -202,7 +202,7 @@ impl FilePreparation {
             // ([`SourceWork::Derived`]).
             SourceKind::Derived { .. } => {
                 return Err(Error::internal(
-                    "a derived photograph has no original file to prepare",
+                    "a derived photo has no original file to prepare",
                 ));
             }
         };
@@ -1171,9 +1171,7 @@ impl EditorService {
     ) -> Result<Completion, Error> {
         let state = self.state(asset_id)?;
         let Some(interpretation) = state.asset.source.derived() else {
-            return Err(Error::incompatible(
-                "the photograph is no longer a derived one",
-            ));
+            return Err(Error::incompatible("the photo is no longer a derived one"));
         };
         if fingerprint != interpretation.source_id.as_str()
             || state.asset.fingerprint != interpretation.source_id.as_str()
@@ -1181,7 +1179,7 @@ impl EditorService {
             || size != (state.asset.width, state.asset.height)
         {
             return Err(Error::incompatible(format!(
-                "derived source {} is not the source its photograph records",
+                "derived source {} is not the source its photo records",
                 interpretation.source_id
             )));
         }
@@ -1388,7 +1386,7 @@ pub(crate) fn original_recipe(
         }
         let refused = |error: Error| Error {
             detail: format!(
-                "module {} refused the new photograph's Original: {}",
+                "module {} refused the new photo's Original: {}",
                 descriptor.id, error.detail
             ),
             ..error
@@ -2026,7 +2024,7 @@ mod tests {
                     .unwrap_err()
                     .kind,
                 ErrorKind::Incompatible,
-                "a JPEG is not the RAW the photograph was developed from"
+                "a JPEG is not the RAW the photo was developed from"
             );
         }
     }

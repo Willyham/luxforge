@@ -144,7 +144,7 @@ pub(crate) fn attach_source(
         }
         None => {
             return Err(Error::validation(format!(
-                "asset {asset_id} is not a derived photograph"
+                "asset {asset_id} is not a derived photo"
             )));
         }
     }
@@ -342,7 +342,7 @@ impl EditorService {
             .optional()?;
         let recorded = recorded.ok_or_else(|| {
             Error::source_unavailable(format!(
-                "derived source {id} is not recorded for photograph {}",
+                "derived source {id} is not recorded for photo {}",
                 asset.id
             ))
         })?;
@@ -402,9 +402,7 @@ impl EditorService {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
-            .ok_or_else(|| {
-                Error::validation("a derived photograph joins an existing photograph's folder")
-            })?;
+            .ok_or_else(|| Error::validation("a derived photo joins an existing photo's folder"))?;
         let (folder, volume) = (CatalogFolderId::parse(folder)?, VolumeId::parse(volume)?);
         let asset_id = AssetId::new();
         // A derived photograph's locator, identity and fingerprint name its source, never a file.

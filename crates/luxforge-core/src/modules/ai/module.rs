@@ -466,7 +466,7 @@ impl CapabilityModule for AiModule {
             None if request.selection.objects().is_empty() => Vec::new(),
             None => {
                 return Err(Error::internal(
-                    "a fill of objects is admitted with the photograph it reads",
+                    "a fill of objects is admitted with the photo it reads",
                 ));
             }
         };
@@ -474,7 +474,7 @@ impl CapabilityModule for AiModule {
         let support = request.selection.support(stage, &rasters);
         if support.is_empty() {
             return Err(Error::validation(
-                "the selection covers no pixel of the photograph",
+                "the selection covers no pixel of the photo",
             ));
         }
         let (preview_width, preview_height) =
@@ -746,7 +746,7 @@ fn analysis_task_descriptors(analysis: &AnalysisModels) -> Vec<TaskDescriptor> {
         tasks.push(task(
             ANALYSE,
             "Analyse objects",
-            "Runs the segmenter's image encoder over this photograph, so query.pick-object can answer. Result: {cached, input, guide, models}.".into(),
+            "Runs the segmenter's image encoder over this photo, so query.pick-object can answer. Result: {cached, input, guide, models}.".into(),
             &models,
             Vec::new(),
         ));
@@ -780,7 +780,7 @@ fn analysis_task_descriptors(analysis: &AnalysisModels) -> Vec<TaskDescriptor> {
         tasks.push(task(
             ANALYSE_DEPTH,
             "Analyse depth",
-            "Runs the depth model over this photograph. Result: {cached, grid, range {near, far}, models}.".into(),
+            "Runs the depth model over this photo. Result: {cached, grid, range {near, far}, models}.".into(),
             &models,
             Vec::new(),
         ));

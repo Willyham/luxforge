@@ -781,7 +781,7 @@ fn warm_rows(name: &str, result: &Value) -> Result<Vec<Value>> {
                         .unwrap_or_default(),
                     &format!("{name}: {} through the same owner as the merge, the reference renderer (no GPU in the worker); {}", match operation {
                         "browse_rows" => "browse.rows of 200 over a view of 1,000 JPEGs",
-                        "render_sample" => "render.sample of one pixel of a prepared 24 MP JPEG photograph",
+                        "render_sample" => "render.sample of one pixel of a prepared 24 MP JPEG photo",
                         "commit" => "edit.set-basic of its exposure, the request to its answer",
                         _ => "export.write of it, the request to the job's end",
                     }, if when == "idle" { "no merge running" } else { "only the samples that ended while a merge still ran" }),

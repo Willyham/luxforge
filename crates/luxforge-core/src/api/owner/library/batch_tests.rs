@@ -429,7 +429,7 @@ fn a_batch_preset_reports_every_photograph_it_leaves_out() {
         settled["result"]["skipped"],
         json!([
             {"asset_id": removed, "code": "removed", "reason": "it is in Removed; put it back to include it"},
-            {"asset_id": drafted, "code": "draft-open", "reason": "an unapplied set-basic draft is open on it; apply or cancel it first"},
+            {"asset_id": drafted, "code": "draft-open", "reason": "an edit to it is still open; apply or cancel it first"},
             {"asset_id": previewed, "code": "history-selected", "reason": "its history is being previewed: return to current or restore the selected history entry before editing"},
             {"asset_id": unchanged, "code": "unchanged", "reason": "it already has Warm's settings"},
         ])
@@ -516,7 +516,7 @@ fn a_cancelled_batch_preset_keeps_the_photographs_it_finished_and_showed_its_pro
         json!({"targets": assets(&photographs), "preset_id": warm["id"], "mutation": envelope("cancel")}),
     );
     let job = started["job_id"].clone();
-    gate.wait_reached(1, "the batch's second photograph");
+    gate.wait_reached(1, "the batch's second photo");
 
     let running = harness.ok("job.read", json!({"job_id": job}));
     assert_eq!(running["status"], "running");
@@ -531,7 +531,7 @@ fn a_cancelled_batch_preset_keeps_the_photographs_it_finished_and_showed_its_pro
     let activity = harness.activity(&job);
     assert_eq!(activity["kind"], "batch.apply-settings");
     assert_eq!(activity["label"], "Applying settings");
-    assert_eq!(activity["detail"], "Preset: Warm · 3 photographs");
+    assert_eq!(activity["detail"], "Preset: Warm · 3 photos");
     assert_eq!(activity["progress"]["message"], "1 of 3");
 
     harness.ok("job.cancel", json!({"job_id": job}));
@@ -545,7 +545,7 @@ fn a_cancelled_batch_preset_keeps_the_photographs_it_finished_and_showed_its_pro
             .map(|asset| harness.revision(asset))
             .collect::<Vec<_>>(),
         [1, 0, 0],
-        "the finished photograph keeps its entry, and nothing more is written"
+        "the finished photo keeps its entry, and nothing more is written"
     );
     assert_eq!(harness.current(&photographs[0])["label"], "Preset: Warm");
 }
@@ -839,7 +839,7 @@ fn a_cancelled_batch_export_keeps_the_files_it_wrote_and_removes_its_temporary_f
         json!({"targets": assets(&photographs), "settings": into(&out), "mutation": envelope("cancel")}),
     );
     let job = started["job_id"].clone();
-    gate.wait_reached(1, "the second photograph's encoding");
+    gate.wait_reached(1, "the second photo's encoding");
 
     let running = harness.ok("job.read", json!({"job_id": job}));
     assert_eq!(running["status"], "running");
@@ -859,7 +859,7 @@ fn a_cancelled_batch_export_keeps_the_files_it_wrote_and_removes_its_temporary_f
         "the board names the format"
     );
     assert_eq!(activity["phase"], "encoding");
-    assert_eq!(activity["detail"], "3 photographs to out");
+    assert_eq!(activity["detail"], "3 photos to out");
     let staged = names(&out);
     assert_eq!(staged.len(), 2, "{staged:?}");
     assert!(
@@ -951,7 +951,7 @@ fn a_mixed_webp_batch_reports_the_photograph_webp_cannot_hold_and_cancels_betwee
         "batch.export",
         json!({"targets": assets(&targets), "settings": settings, "mutation": envelope("webp-cancel")}),
     );
-    gate.wait_reached(1, "the batch's second photograph");
+    gate.wait_reached(1, "the batch's second photo");
     assert_eq!(
         harness.activity(&started["job_id"])["label"],
         "Exporting WebP",
@@ -1259,7 +1259,7 @@ fn cancelled_batch_paste_keeps_finished_photographs() {
     let gate = harness.hold_before_photograph(2);
     let started = harness.ok("batch.apply-settings", json!({"targets": assets(&photos), "settings": {"set-basic": {"exposure": 0.5}}, "origin": {"kind": "paste", "source": "source.jpg"}, "mutation": envelope("cancel-paste")}));
     let job = started["job_id"].clone();
-    gate.wait_reached(1, "the paste's second photograph");
+    gate.wait_reached(1, "the paste's second photo");
     assert_eq!(
         harness.ok("job.read", json!({"job_id": job}))["progress"]["message"],
         "1 of 3"

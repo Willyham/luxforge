@@ -255,8 +255,7 @@ fn filmstrip_confirmation_says_what_happens_to_card_picks() {
     assert_eq!(
         model.notes,
         [
-            "12 picks are on NIKON Z 8. Their copies in indexed folders will be used once the \
-          fingerprints match."
+            "12 picks are on NIKON Z 8. Their copies in indexed folders will be used if they are identical."
         ]
     );
     assert_eq!(model.copies, Some(true));
@@ -268,7 +267,7 @@ fn filmstrip_confirmation_says_what_happens_to_card_picks() {
     card_only.use_copies = false;
     assert_eq!(
         confirm_model(&card_only).notes,
-        ["12 picks are on NIKON Z 8. They are developed from it, and the catalog points at it."]
+        ["12 picks are on NIKON Z 8. They are developed from it, and the catalog uses it."]
     );
     let params = develop_params(&card_only, &mutation());
     assert!(params.get("use_copies").is_none());
@@ -280,7 +279,7 @@ fn filmstrip_confirmation_says_what_happens_to_card_picks() {
     assert_eq!(
         model.notes,
         [
-            "3 picks are on NIKON Z 8. They are developed from it, and the catalog points at it.",
+            "3 picks are on NIKON Z 8. They are developed from it, and the catalog uses it.",
             "2 picks are offline: they stay picked until their volume is connected.",
         ]
     );
@@ -291,23 +290,20 @@ fn filmstrip_confirmation_says_what_happens_to_card_picks() {
     assert_eq!(
         confirm_model(&with(card(3, 2), 0)).notes,
         [
-            "3 picks are on NIKON Z 8. 2 have copies in indexed folders, used once the fingerprints \
-          match; the other is developed from it, and the catalog points at it."
+            "3 picks are on NIKON Z 8. 2 have copies in indexed folders, used if they are identical; the other is developed from it, and the catalog uses it."
         ]
     );
     assert_eq!(
         confirm_model(&with(card(3, 1), 0)).notes,
         [
-            "3 picks are on NIKON Z 8. 1 has a copy in indexed folders, used once the fingerprints \
-          match; the other 2 are developed from it, and the catalog points at it."
+            "3 picks are on NIKON Z 8. 1 has a copy in indexed folders, used if they are identical; the other 2 are developed from it, and the catalog uses it."
         ]
     );
     let mixed = with(card(12, 8), 0);
     assert_eq!(
         confirm_model(&mixed).notes,
         [
-            "12 picks are on NIKON Z 8. 8 have copies in indexed folders, used once the \
-          fingerprints match; the other 4 are developed from it, and the catalog points at it."
+            "12 picks are on NIKON Z 8. 8 have copies in indexed folders, used if they are identical; the other 4 are developed from it, and the catalog uses it."
         ]
     );
     let params = develop_params(&mixed, &mutation());
@@ -412,7 +408,7 @@ fn connected_camera_disconnect_mid_copy_says_the_picks_stay_picked() {
     let named = |device: DeviceKey| (device == camera).then(|| "X100VI".to_owned());
     assert_eq!(
         developed_sentence(&report, named),
-        "Developed 1 \u{b7} X100VI was disconnected; 3 photographs were not copied and are still \
+        "Developed 1 \u{b7} X100VI was disconnected; 3 photos were not copied and are still \
          picked"
     );
     let none = DevelopReport {
@@ -422,7 +418,7 @@ fn connected_camera_disconnect_mid_copy_says_the_picks_stay_picked() {
     };
     assert_eq!(
         developed_sentence(&none, named),
-        "X100VI was disconnected; 1 photograph was not copied and is still picked"
+        "X100VI was disconnected; 1 photo was not copied and is still picked"
     );
 }
 
@@ -744,7 +740,7 @@ fn develop_copy_confirmation_copies_a_cards_picks_unless_left() {
     let model = confirm_model(&confirm);
     assert_eq!(
         model.notes,
-        ["18 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (1.4 GB)."]
+        ["18 photos will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (1.4 GB)."]
     );
     assert_eq!(model.leave, Some(false));
     assert_eq!(model.leave_label, "Leave them on the card");
@@ -758,7 +754,7 @@ fn develop_copy_confirmation_copies_a_cards_picks_unless_left() {
     let model = confirm_model(&confirm);
     assert_eq!(
         model.notes,
-        ["18 picks are on NIKON Z 8. They are developed from it, and the catalog points at it."]
+        ["18 picks are on NIKON Z 8. They are developed from it, and the catalog uses it."]
     );
     assert_eq!(model.leave, Some(true));
     assert_eq!(model.footnote, "The files stay where they are.");
@@ -769,7 +765,7 @@ fn develop_copy_confirmation_copies_a_cards_picks_unless_left() {
     // One photograph, in the smallest unit.
     assert_eq!(
         confirm_model(&picks_on(vec![copying(1, 0, 24_300_000)])).notes,
-        ["1 photograph will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (24 MB)."]
+        ["1 photo will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (24 MB)."]
     );
 }
 
@@ -785,9 +781,8 @@ fn develop_copy_confirmation_counts_only_the_picks_copied_beside_used_copies() {
     assert_eq!(
         model.notes,
         [
-            "12 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (up to 1.4 \
-             GB, the size of all 18). The other 6 have copies in indexed folders, used once the \
-             fingerprints match."
+            "12 photos will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (up to 1.4 \
+             GB, the size of all 18). The other 6 have copies in indexed folders, used if they are identical."
         ]
     );
     let params = develop_params(&confirm, &mutation());
@@ -800,7 +795,7 @@ fn develop_copy_confirmation_counts_only_the_picks_copied_beside_used_copies() {
     confirm.use_copies = false;
     assert_eq!(
         confirm_model(&confirm).notes,
-        ["18 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (1.4 GB)."]
+        ["18 photos will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (1.4 GB)."]
     );
     assert!(
         develop_params(&confirm, &mutation())
@@ -811,16 +806,14 @@ fn develop_copy_confirmation_counts_only_the_picks_copied_beside_used_copies() {
     assert_eq!(
         confirm_model(&picks_on(vec![copying(3, 2, 30_000_000)])).notes,
         [
-            "1 photograph will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (up to 30 MB, \
-             the size of all 3). The other 2 have copies in indexed folders, used once the \
-             fingerprints match."
+            "1 photo will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (up to 30 MB, \
+             the size of all 3). The other 2 have copies in indexed folders, used if they are identical."
         ]
     );
     assert_eq!(
         confirm_model(&picks_on(vec![copying(4, 4, 30_000_000)])).notes,
         [
-            "4 picks are on NIKON Z 8. Their copies in indexed folders will be used once the \
-             fingerprints match; any that does not match is copied to Pictures \u{203a} Luxforge."
+            "4 picks are on NIKON Z 8. Their copies in indexed folders will be used if they are identical; any that is not is copied to Pictures \u{203a} Luxforge."
         ]
     );
 }
@@ -834,7 +827,7 @@ fn develop_copy_confirmation_without_an_originals_folder_is_unchanged() {
     assert_eq!(model.leave, None);
     assert_eq!(
         model.notes,
-        ["3 picks are on NIKON Z 8. They are developed from it, and the catalog points at it."]
+        ["3 picks are on NIKON Z 8. They are developed from it, and the catalog uses it."]
     );
     let params = develop_params(&confirm, &mutation());
     assert_eq!(params["confirm_removable"], true);
@@ -850,7 +843,7 @@ fn develop_copy_a_device_offers_no_leave_them_choice() {
     let model = confirm_model(&confirm);
     assert_eq!(
         model.notes,
-        ["18 photographs will be copied from X100VI to Pictures \u{203a} Luxforge (1.4 GB)."]
+        ["18 photos will be copied from X100VI to Pictures \u{203a} Luxforge (1.4 GB)."]
     );
     assert_eq!(model.leave, None);
     assert_eq!(model.footnote, "Nothing on the camera changes.");
@@ -889,8 +882,8 @@ fn develop_copy_several_cards_each_have_a_sentence() {
     assert_eq!(
         model.notes,
         [
-            "3 photographs will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (30 MB).",
-            "2 photographs will be copied from X-T5 to Pictures \u{203a} Luxforge (50 MB).",
+            "3 photos will be copied from NIKON Z 8 to Pictures \u{203a} Luxforge (30 MB).",
+            "2 photos will be copied from X-T5 to Pictures \u{203a} Luxforge (50 MB).",
         ]
     );
     assert_eq!(model.leave_label, "Leave them on the cards");

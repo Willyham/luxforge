@@ -1865,7 +1865,7 @@ mod tests {
                 json!([ADD_STROKE, "Add brush"]),
                 json!([ADD_STROKE, "Update Brush 1"]),
                 json!([ADD_STROKE, "Update Brush 1"]),
-                json!([ADD_STROKE, "Add subtract brush"]),
+                json!([ADD_STROKE, "Subtract brush"]),
                 json!([ADD_STROKE, "Update Brush 1"]),
                 json!([DELETE_STROKE, "Delete a stroke from Brush 1"]),
                 json!(["mask.create-linear", "Mask 2 · Add linear"]),

@@ -38,7 +38,7 @@ pub(crate) const HOST_LETTERS: [(char, &str); 2] = [('V', "Pointer"), ('M', "Mas
 pub(crate) const KEPT_HINT: &str = "Off \u{b7} edit kept";
 
 /// What the status bar adds to every layout change: no photo changed.
-const UNCHANGED: &str = "rendering unchanged";
+const UNCHANGED: &str = "photos unchanged";
 
 /// The person's module layout as the desktop last read it, and what every region derives from it.
 ///

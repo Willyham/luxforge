@@ -244,7 +244,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
             "render_times": render_times,
             "brighter_margin": BRIGHTER,
             "same_tolerance": SAME,
-            "scope": "Mean Rec. 709 luminance of the central window of the photograph the editor records drawing, read back from the renderer; not a colorimetric claim",
+            "scope": "Mean Rec. 709 luminance of the central window of the photo the editor records drawing, read back from the renderer; not a colorimetric claim",
         }),
     )
 }
@@ -359,7 +359,7 @@ pub fn verify_restart(run: &mut Run, launches: &[Checked]) -> Result {
             "basic_layer": layer,
             "brighter_margin": BRIGHTER,
             "same_tolerance": SAME,
-            "scope": "Mean Rec. 709 luminance of the central window of the photograph the editor records drawing, read back from the renderer; not a colorimetric claim",
+            "scope": "Mean Rec. 709 luminance of the central window of the photo the editor records drawing, read back from the renderer; not a colorimetric claim",
         }),
     )
 }
@@ -617,14 +617,14 @@ pub fn verify_panel(_: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.compare(
         opened,
-        "the photograph's centre against the photo surface's",
+        "the photo's centre against the photo surface's",
         f64::from(left + right) / 2.0,
         f64::from(surface_left + surface_right) / 2.0,
         Tolerance::Within(5.0),
     )?;
     checks.compare(
         opened,
-        "the photograph's width against half the photo surface's",
+        "the photo's width against half the photo surface's",
         drawn_width,
         f64::from(surface_right - surface_left) * 0.5,
         Tolerance::Above(0.0),
@@ -711,7 +711,7 @@ pub fn verify_panel(_: &mut Run, launches: &[Checked]) -> Result {
     ] {
         checks.compare(
             launch.at(step)?,
-            &format!("{what} against the opened photograph, red minus blue"),
+            &format!("{what} against the opened photo, red minus blue"),
             balance_of(step)?,
             balance_of("opened")?,
             Tolerance::Within(NEUTRAL),
@@ -735,7 +735,7 @@ pub fn verify_panel(_: &mut Run, launches: &[Checked]) -> Result {
             "warmer_margin": WARMER,
             "neutral_tolerance": NEUTRAL,
             "placed_threshold": PLACED,
-            "scope": "Mean per-channel readback of the central window of the photograph the editor records drawing; a warm/cool direction, not a colorimetric claim. Placement is the recorded rectangle, whose edges are checked against where the fixture's pixels end",
+            "scope": "Mean per-channel readback of the central window of the photo the editor records drawing; a warm/cool direction, not a colorimetric claim. Placement is the recorded rectangle, whose edges are checked against where the fixture's pixels end",
         }),
     )
 }

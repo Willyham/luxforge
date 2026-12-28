@@ -785,7 +785,9 @@ impl canvas::Program<Message, Theme> for CorrectionsCanvas<'_> {
                     &mut frame,
                     Point::new(at.0, at.1),
                     &format!("{} \u{b7} drag to move", listed.name),
-                    "Drag the dashed source to resample \u{b7} / new source \u{b7} \u{232b} delete",
+                    &luxforge_ui::platform_shortcuts(
+                        "Drag the dashed source to resample \u{b7} / new source \u{b7} \u{232b} delete".into(),
+                    ),
                     bounds.size(),
                 );
             }

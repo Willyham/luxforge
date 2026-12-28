@@ -261,7 +261,7 @@ fn run_open(editor: &mut Editor) {
 
 /// Deliver the preview worker's frames until the open photograph's own frame is on screen.
 fn present(editor: &mut Editor) {
-    wait_until("the photograph's frame on screen", || {
+    wait_until("the photo's frame on screen", || {
         let _ = editor.update(Message::Preview(PreviewMessage::Poll));
         editor.presentation.presented_entry.is_some() && !editor.presentation.queue.is_busy()
     });
@@ -333,7 +333,7 @@ fn find_folder(editor: &mut Editor, filed: &[CatalogFolderId]) {
     assert_eq!(
         editor.develop.reading,
         Some(serial),
-        "the photographs' folder being found"
+        "the photos' folder being found"
     );
     let result = developed_folder_now(&editor.owner, filed);
     send(editor, DevelopMessage::FolderFound { serial, result });
@@ -506,7 +506,7 @@ fn filmstrip_develop_n_develops_the_picks_into_the_confirmed_folder() {
         .develop
         .switch
         .clone()
-        .expect("the first photograph opening");
+        .expect("the first photo opening");
     assert_eq!(switch.asset, first);
     assert_eq!(
         editor.workspace.title.file_name.as_deref(),
@@ -623,7 +623,7 @@ fn filmstrip_moves_through_the_set_drawing_the_cached_preview_first() {
     );
     assert!(
         editor.document.state.is_none(),
-        "the photograph before it is closed"
+        "the photo before it is closed"
     );
     assert!(editor.presentation.presented_entry.is_none());
     assert_eq!(editor.workspace.status.render, "Cached preview");
@@ -735,7 +735,7 @@ fn filmstrip_a_stale_answer_is_never_drawn_for_another_photograph() {
     );
     assert!(
         !editor.presentation.has_picture(),
-        "the photograph before is off"
+        "the photo before is off"
     );
     let passed = editor.develop.switch.clone().unwrap();
     assert_eq!(passed.asset, set[1]);
@@ -852,7 +852,7 @@ fn filmstrip_an_edited_photograph_never_shows_its_picture_from_before_the_edit()
     send(editor, DevelopMessage::Step(1));
     assert!(
         !editor.develop.frames.photo(&slot).unwrap().current,
-        "the photograph left is no longer taken as its picture"
+        "the photo left is no longer taken as its picture"
     );
     run_open(editor);
     present(editor);
@@ -932,7 +932,7 @@ fn filmstrip_a_camera_preview_is_drawn_only_while_it_shows_the_entry() {
                 .iter()
                 .map(|slot| {
                     let PreviewItem::Photo { asset_id, .. } = &slot.item else {
-                        unreachable!("a photograph's frame")
+                        unreachable!("a photo's frame")
                     };
                     let answer = if *asset_id == set[1] {
                         camera(asset_id, true)
@@ -977,7 +977,7 @@ fn filmstrip_a_camera_preview_is_drawn_only_while_it_shows_the_entry() {
         .state
         .preview
         .clone()
-        .expect("the unedited photograph's camera preview, at once");
+        .expect("the unedited photo's camera preview, at once");
     assert_eq!(preview.asset, set[1]);
     assert_eq!(preview.origin, PreviewOrigin::Embedded);
     assert!(editor.presentation.has_picture());
@@ -986,7 +986,7 @@ fn filmstrip_a_camera_preview_is_drawn_only_while_it_shows_the_entry() {
     assert_eq!(editor.develop.switch.as_ref().unwrap().asset, set[2]);
     assert!(
         editor.develop.state.preview.is_none(),
-        "the edited photograph's camera preview is not drawn"
+        "the edited photo's camera preview is not drawn"
     );
     assert!(!editor.presentation.has_picture(), "the canvas is empty");
     run_open(editor);
@@ -1012,7 +1012,7 @@ fn filmstrip_a_move_is_refused_while_a_draft_is_open() {
     send(editor, DevelopMessage::Step(1));
     assert_eq!(
         editor.status.text,
-        "Finish or discard the slider draft before switching photographs"
+        "Finish or discard the slider draft before switching photos"
     );
     assert!(editor.develop.switch.is_none());
     assert_eq!(
@@ -1107,7 +1107,7 @@ fn filmstrip_a_double_click_opens_the_photographs_own_folder() {
     assert_eq!(summary(editor).count, 3);
     let row = editor.select.state.rows.read(1).cloned().expect("a row");
     let RowItem::Photo { asset_id: asset } = row.item else {
-        panic!("a photograph: {:?}", row.item);
+        panic!("a photo: {:?}", row.item);
     };
     let folder = row.folder_id.clone().expect("in a catalog folder");
     send(editor, DevelopMessage::OpenAt(1));
@@ -1188,7 +1188,7 @@ fn filmstrip_a_file_opened_has_its_folder() {
         .expect("the file's Develop");
     let (asset, filed) =
         crate::app::tasks::developed_photograph(&editor.owner, editor.client, queued.job_id())
-            .expect("the photograph developed from it");
+            .expect("the photo developed from it");
     assert!(set.contains(&asset));
     // Its open answered, as `ImportRefreshed` hands on the report's folder.
     drop(editor.develop_file_opened(generation, Some(filed.clone())));
@@ -1459,10 +1459,7 @@ fn filmstrip_the_catalog_folder_viewed_is_the_develop_folder_and_survives_browsi
     developed.sort_by_key(ToString::to_string);
     assert_eq!(held, developed);
     assert_eq!(strip.active, strip.position(&open));
-    assert!(
-        editor.develop.switch.is_none(),
-        "the open photograph stays open"
-    );
+    assert!(editor.develop.switch.is_none(), "the open photo stays open");
     let folders: CatalogFolders =
         serde_json::from_value(scene.client.ok("folder.list", json!({}))).unwrap();
     let name = &folders
@@ -1560,7 +1557,7 @@ fn copy_settings_the_open_photographs_refusal_stops_only_a_single_photo_paste() 
     }));
     assert_eq!(editor.paste_refusal(false), None);
     editor.busy = true;
-    assert!(editor.paste_refusal(false).is_some(), "one photograph");
+    assert!(editor.paste_refusal(false).is_some(), "one photo");
     editor
         .develop
         .state

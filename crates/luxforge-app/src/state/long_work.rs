@@ -384,7 +384,7 @@ fn past_tense(entry: &ActivityEntry, home: Option<&Path>) -> String {
         "index.refresh" => "Indexed",
         "preview.extract" => "Read previews",
         "preview.region" => "Checked focus",
-        "preview.photo" => "Rendered previews",
+        "preview.photo" => "Updated thumbnails",
         "pick.develop" => "Developed picks",
         "source.check" => "Checked originals",
         "source.find" => "Searched for originals",

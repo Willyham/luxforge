@@ -202,7 +202,7 @@ impl RepairTable {
     pub(crate) fn validate(&self) -> Result<(), Error> {
         if self.operations.len() > MAX_REPAIR_OPERATIONS {
             return Err(Error::resource_limit(format!(
-                "a repair layer holds {} operations; {MAX_REPAIR_OPERATIONS} is a photograph's limit",
+                "a repair layer holds {} operations; {MAX_REPAIR_OPERATIONS} is a photo's limit",
                 self.operations.len()
             )));
         }

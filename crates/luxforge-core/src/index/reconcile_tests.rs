@@ -166,7 +166,7 @@ fn list(connection: &mut Connection, root: &Path, stamp: i64) -> (Tally, Looks) 
                 seen_ms: stamp,
             };
             let record = FileRecord {
-                header: HeaderState::Unreadable("not a photograph".into()),
+                header: HeaderState::Unreadable("not a photo".into()),
                 ..task.pending(file.signature, file.born_ns)
             };
             batch.push((decision, record));

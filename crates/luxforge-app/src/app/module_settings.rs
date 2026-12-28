@@ -161,7 +161,7 @@ impl Editor {
         match change {
             Ok(Some((write, toast))) => {
                 tab.refusal = None;
-                self.status.text = format!("{} \u{b7} rendering unchanged", toast.text);
+                self.status.text = format!("{} \u{b7} photos unchanged", toast.text);
                 tab.toast = Some(toast);
                 tab.waiting.push_back(write);
                 self.write_layout()

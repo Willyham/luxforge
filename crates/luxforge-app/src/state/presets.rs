@@ -223,18 +223,24 @@ pub(crate) fn apply_fields(
     Some(fields)
 }
 
-/// The report's four counts as the Partial badge's tooltip reads them.
+/// The Partial badge's tooltip: how much of the file came across.
 pub(crate) fn counts_text(counts: &ReportCounts) -> String {
-    counts.to_string()
+    format!(
+        "{} settings imported, {} not supported",
+        counts.mapped + counts.neutral,
+        counts.unsupported + counts.refused
+    )
 }
 
 /// The status line for one import: the preset's name and what happened to its settings. Neutral
 /// settings are left out: they lose nothing, and the line is about what did or did not carry.
 pub(crate) fn import_status(name: &str, counts: &ReportCounts) -> String {
-    format!(
-        "Imported \u{201c}{name}\u{201d}: {} mapped, {} unsupported, {} refused",
-        counts.mapped, counts.unsupported, counts.refused
-    )
+    let imported = format!("Imported \u{201c}{name}\u{201d}");
+    match counts.unsupported + counts.refused {
+        0 => imported,
+        1 => format!("{imported} without 1 setting Luxforge doesn't support"),
+        left => format!("{imported} without {left} settings Luxforge doesn't support"),
+    }
 }
 
 /// Why a preset cannot apply in this build, or nothing when it can.
@@ -432,7 +438,7 @@ pub(crate) fn presets_model(
                 inputs.modules,
                 &preset.settings,
             ))
-            .then(|| "Hover preview unavailable: this preset contains analysis steps".into()),
+            .then(|| "Auto adapts to each photo, so there is no preview on hover".into()),
             id: preset.id.as_str().to_owned(),
             name: preset.name.clone(),
             group: preset.group.clone(),
@@ -684,11 +690,20 @@ mod tests {
         };
         assert_eq!(
             import_status("Soft film", &counts),
-            "Imported \u{201c}Soft film\u{201d}: 18 mapped, 2 unsupported, 1 refused"
+            "Imported \u{201c}Soft film\u{201d} without 3 settings Luxforge doesn't support"
+        );
+        let whole = ReportCounts {
+            unsupported: 0,
+            refused: 0,
+            ..counts
+        };
+        assert_eq!(
+            import_status("Soft film", &whole),
+            "Imported \u{201c}Soft film\u{201d}"
         );
         assert_eq!(
             counts_text(&counts),
-            "18 mapped, 4 neutral, 2 unsupported, 1 refused"
+            "22 settings imported, 3 not supported"
         );
     }
 }

@@ -1028,9 +1028,9 @@ mod tests {
         });
         receiver
             .recv_timeout(DEADLINE)
-            .expect("another photograph: its preparation did not finish")
-            .expect("another photograph prepares");
-        eprintln!("another photograph: {:?}", started.elapsed());
+            .expect("another photo: its preparation did not finish")
+            .expect("another photo prepares");
+        eprintln!("another photo: {:?}", started.elapsed());
         crate::app::testing::finish(editor, catalog);
     }
 }

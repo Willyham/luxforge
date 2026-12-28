@@ -541,7 +541,7 @@ fn a_collapsing_edit_removes_its_row_and_a_return_to_the_start_says_so() {
             .happened
             .as_ref()
             .map(|happened| happened.sentence()),
-        Some("Back to entry 0 \u{b7} collapsed Contrast -30".to_owned())
+        Some("Back to the value it started from".to_owned())
     );
     finish(editor, catalog);
 }

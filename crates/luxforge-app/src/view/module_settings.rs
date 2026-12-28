@@ -142,7 +142,7 @@ pub(crate) fn modules_tab(model: Option<&ModulesModel>) -> Element<'_, Message> 
     }
     if !tab.unrecognized.is_empty() {
         list = list.push(caption(format!(
-            "Saved choices for modules this build does not have are kept: {}",
+            "Choices for tools this version doesn't have are kept: {}",
             tab.unrecognized.join(", ")
         )));
     }

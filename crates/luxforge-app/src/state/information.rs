@@ -75,7 +75,8 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> Option<Information> {
     let empty = luxforge_core::CaptureInfo::default();
     let capture = inputs.document.capture.as_ref().unwrap_or(&empty);
     let mut add = |label, value: Option<String>| {
-        rows.push((label, value.unwrap_or_else(|| "Unavailable".into())));
+        // A value the file does not carry has no row.
+        rows.extend(value.map(|value| (label, value)));
     };
     add(
         "Camera",
@@ -107,7 +108,13 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> Option<Information> {
             .or_else(|| capture.focal_35mm.map(|value| format!("{value} mm equiv."))),
     );
     if capture.captured_at.is_some() {
-        add("Captured", capture.captured_at.clone());
+        add(
+            "Captured",
+            capture
+                .captured_at
+                .as_deref()
+                .map(super::select::capture_time),
+        );
     }
     // A paged derived photograph's histogram counts its overview, the stack over its resident level.
     if let Some(size) = inputs.analysis.and_then(|analysis| analysis.overview()) {

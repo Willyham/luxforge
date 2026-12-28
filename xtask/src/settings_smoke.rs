@@ -355,9 +355,7 @@ fn beside_photo(frame: &Frame, expected: [u8; 3]) -> Result<(f64, [u32; 2])> {
     let [left, top, _, bottom] = frame.photo()?;
     ensure(
         left >= canvas_left + 12,
-        format!(
-            "No canvas beside the photograph: it starts at {left}, the canvas at {canvas_left}"
-        ),
+        format!("No canvas beside the photo: it starts at {left}, the canvas at {canvas_left}"),
     )?;
     let centre = [(canvas_left + left) / 2, (top + bottom) / 2];
     let image = frame.image()?;
@@ -415,10 +413,10 @@ fn title_bar_height(frame: &Frame) -> Result<u32> {
     let x = (left + right) / 2;
     let mut y = top
         .checked_sub(2)
-        .ok_or("The photograph touches the window's top")?;
+        .ok_or("The photo touches the window's top")?;
     ensure(
         image.get_pixel(x, y).0 == DARK,
-        format!("The canvas above the photograph is not the dark surface at {x},{y}"),
+        format!("The canvas above the photo is not the dark surface at {x},{y}"),
     )?;
     while y > 0 && image.get_pixel(x, y - 1).0 == DARK {
         y -= 1;
@@ -433,7 +431,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let mut checks = Checks::new();
     checks.note(
         opened,
-        "the unedited photograph before the sheet",
+        "the unedited photo before the sheet",
         pixels::identity_photo(opened)?,
     );
     ensure(
@@ -589,7 +587,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         closed,
-        "the unedited photograph after the sheet",
+        "the unedited photo after the sheet",
         pixels::identity_photo(closed)?,
     );
 
@@ -608,7 +606,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         &launch.evidence,
         "settings",
         json!({"canvas": {"dark": DARK, "grey": GREY, "tolerance_per_channel": CANVAS_TOLERANCE,
-               "scope": "a 5 × 5 patch of the canvas beside the photograph"}}),
+               "scope": "a 5 × 5 patch of the canvas beside the photo"}}),
     )
 }
 
@@ -676,13 +674,13 @@ fn correlated(step: &str, frame: &Frame) -> Result<Value> {
     ensure(
         expected_state
             // A row names a kept partial download while nothing is installing it.
-            && state.contains("downloaded, resumes")
+            && state.contains(" downloaded")
                 == (staged.is_some() && status["state"] != "installing")
             && row["removable"] == json!(status["state"] == "installed" || staged.is_some())
             && row["fits"] == status["fits"]
             && row["tradeoff"] == PROOF_MODEL_TRADEOFF
             && row["use_restriction"] == PROOF_MODEL_RESTRICTION
-            && row["requirement"] == "Needs 2 GB of memory · 64.0 MB while loaded · fake · fp32"
+            && row["requirement"] == "Needs 2 GB of memory · 64.0 MB while loaded"
             && status["requirements"]["min_memory_bytes"] == 2u64 << 30
             && resident.len() == loaded.len()
             && resident
@@ -691,8 +689,8 @@ fn correlated(step: &str, frame: &Frame) -> Result<Value> {
                 .all(|(drawn, held)| drawn["resource_id"] == held["resource_id"])
             // The machine's own memory, which the desktop read from the operating system.
             && memory.is_some_and(|memory| memory >= 1 << 30)
-            && machine.starts_with("This machine has ")
-            && machine.ends_with(" Proof segmenter needs 2 GB.")
+            && machine.starts_with("This computer has ")
+            && machine.contains(" of memory.")
             && tab["tiers"] == json!([])
             && tab["errors"] == json!([]),
         format!("Step {step:?}'s Models tab does not match the module.status it holds: {tab}"),
@@ -749,9 +747,9 @@ fn models(run: &Run, launch: &Checked, checks: &mut Checks) -> Result {
     let (row, status) = model_rows(partial)?;
     ensure(
         status["staged_bytes"] == CUT
-            && row["state"].as_str().is_some_and(|state| {
-                state.ends_with("1000 B of 8.8 KB downloaded, resumes on the next download")
-            })
+            && row["state"]
+                .as_str()
+                .is_some_and(|state| state.ends_with("1000 B of 8.8 KB downloaded"))
             && row["removable"] == true,
         format!("The interrupted download was not kept and named: {row}"),
     )?;
@@ -1014,7 +1012,7 @@ fn general_preferences(run: &Run, launch: &Checked, checks: &mut Checks) -> Resu
     let (before, _) = beside_photo(closed, DARK)?;
     checks.compare(
         closed,
-        "the dark canvas beside the photograph before the change",
+        "the dark canvas beside the photo before the change",
         before,
         0.0,
         Tolerance::Within(CANVAS_TOLERANCE),
@@ -1032,7 +1030,7 @@ fn general_preferences(run: &Run, launch: &Checked, checks: &mut Checks) -> Resu
     let (difference, at) = beside_photo(grey, GREY)?;
     checks.compare(
         grey,
-        "the grey canvas beside the photograph, largest channel difference from #777777",
+        "the grey canvas beside the photo, largest channel difference from #777777",
         difference,
         0.0,
         Tolerance::Within(CANVAS_TOLERANCE),
@@ -1046,28 +1044,25 @@ fn general_preferences(run: &Run, launch: &Checked, checks: &mut Checks) -> Resu
         Tolerance::Within(0.0),
     )?;
     let photo = grey.photo()?;
-    ensure(
-        photo == closed.photo()?,
-        "The grey canvas moved the photograph",
-    )?;
+    ensure(photo == closed.photo()?, "The grey canvas moved the photo")?;
     let changed = photo_changed(closed, grey, photo)?;
     checks.compare(
         grey,
-        "pixels of the photograph changed by the grey canvas",
+        "pixels of the photo changed by the grey canvas",
         changed as f64,
         0.0,
         Tolerance::Within(0.0),
     )?;
     checks.note(
         grey,
-        "the grey canvas around the unedited photograph",
+        "the grey canvas around the unedited photo",
         json!({"beside_photo": at, "photo": photo}),
     );
     let dark = launch.at("dark")?;
     let (difference, _) = beside_photo(dark, DARK)?;
     checks.compare(
         dark,
-        "the dark canvas beside the photograph, largest channel difference from #19191b",
+        "the dark canvas beside the photo, largest channel difference from #19191b",
         difference,
         0.0,
         Tolerance::Within(CANVAS_TOLERANCE),

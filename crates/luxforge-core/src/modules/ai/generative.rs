@@ -101,11 +101,11 @@ pub(crate) fn run(
     }
     let prompt = request.prompt.is_some();
 
-    context.progress(Some(0.0), "reading the photograph");
+    context.progress(Some(0.0), "reading the photo");
     let mut reader = context.stage_reader()?;
     let stage = reader.stage();
     let coverage = region(request, objects, stage, context)?
-        .ok_or_else(|| Error::validation("the selection covers no pixel of the photograph"))?;
+        .ok_or_else(|| Error::validation("the selection covers no pixel of the photo"))?;
     let removed: Vec<Value> = objects
         .iter()
         .map(|object| json!({"artifact": object.artifact, "prompt": object.prompt}))

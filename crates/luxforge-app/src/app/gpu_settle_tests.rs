@@ -151,7 +151,7 @@ fn gpu_settle_at_rest_the_gpu_draws_the_committed_stack_with_no_dissolve() {
     let (mut editor, _, _) = real_photo(&catalog);
     assert!(
         editor.gpu_rest_plan().is_some(),
-        "the photograph's own view plan drawn at rest once it is open"
+        "the photo's own view plan drawn at rest once it is open"
     );
     gpu_drag(&mut editor, &[0.2, 0.35]);
     assert!(
@@ -373,7 +373,7 @@ fn gpu_settle_a_cancel_swaps_with_no_dissolve() {
     let surfaces = editor.surfaces();
     assert!(
         (surfaces.gpu.is_none() || surfaces.gpu_hold) && surfaces.photo.is_some(),
-        "the CPU frame of the entry is the photograph"
+        "the CPU frame of the entry is the photo"
     );
     finish(editor, catalog);
 }

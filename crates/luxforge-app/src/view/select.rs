@@ -678,6 +678,7 @@ fn forget_sheet(model: &ForgetSheet) -> Element<'_, Message> {
     let close = Message::Select(SelectMessage::AskForget(None));
     let sheet = catalog_sheet(
         &drawn,
+        Vec::new(),
         close.clone(),
         Some(Message::Select(SelectMessage::Forget)),
     );
@@ -1253,11 +1254,14 @@ fn status_bar<'a>(
         facts = facts.push(job);
     }
     let facts = facts
-        .push(
-            row![dot, fact(&model.clients)]
-                .spacing(theme::STATUS_DOT_SIZE)
-                .align_y(Alignment::Center),
-        )
+        // With nobody connected there is nothing to say, so no dot stands alone.
+        .extend((!model.clients.is_empty()).then(|| {
+            Element::from(
+                row![dot, fact(&model.clients)]
+                    .spacing(theme::STATUS_DOT_SIZE)
+                    .align_y(Alignment::Center),
+            )
+        }))
         .push(fact(&model.line));
     row![
         container(container(message).width(Length::Shrink)).width(Length::Fill),

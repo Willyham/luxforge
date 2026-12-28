@@ -149,7 +149,7 @@ fn usage_an_adopted_photograph_keeps_its_image_id_for_its_generation_only() {
     assert_eq!(
         producer.image_of(generation, &AssetId::new(), &fingerprint),
         Some(image),
-        "a copy of the same bytes, another photograph row, has the same ID"
+        "a copy of the same bytes, another photo row, has the same ID"
     );
     // Another generation: the kept ID is not used, and the new key gives another.
     collector.stop();

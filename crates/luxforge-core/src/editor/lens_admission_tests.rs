@@ -686,7 +686,7 @@ fn derived_source_admission_refuses_baked_corrections_and_raw_only_modules() {
         assert_eq!(
             descriptor.applies_to(crate::SourceTag::Derived),
             descriptor.applies_to(crate::SourceTag::Jpeg),
-            "{}: a derived photograph offers what a JPEG does",
+            "{}: a derived photo offers what a JPEG does",
             descriptor.id
         );
         if ["luxforge.raw", "luxforge.look"].contains(&descriptor.id.as_str()) {

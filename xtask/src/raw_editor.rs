@@ -236,7 +236,7 @@ fn catalog(path: &Path, entry: &EditorSource, source: &Path) -> Result<Catalogue
     let assets = service.asset_ids(2)?;
     ensure(
         assets.len() == 1,
-        "RAW run developed an unexpected photograph count",
+        "RAW run developed an unexpected photo count",
     )?;
     let listed = service.state(&assets[0])?;
     let asset = &listed.asset;
@@ -530,7 +530,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 let rgb = frame.window_rgb()?;
                 ensure(
                     (rgb[0] - rgb[1]).abs() <= SAME && (rgb[1] - rgb[2]).abs() <= SAME,
-                    "Monochrome rendered photograph is not grayscale",
+                    "Monochrome rendered photo is not grayscale",
                 )?;
                 let groups = frame.state()["section_controls"]["luxforge.basic"]
                     .as_array()
@@ -637,7 +637,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         let after = edit.at(after)?;
         checks.compare(
             after,
-            &format!("The {what} edit's move of the photograph"),
+            &format!("The {what} edit's move of the photo"),
             moved(edit.at(before)?, after)?,
             0.0,
             if monochrome && what != "exposure" {
@@ -659,7 +659,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     ] {
         checks.compare(
             after,
-            &format!("The {what}'s move of the photograph"),
+            &format!("The {what}'s move of the photo"),
             moved(before, after)?,
             0.0,
             Tolerance::Within(SAME),
@@ -681,7 +681,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 "reopen_open_ms":open_times(reopen),
                 "steps":step_times(edit,monochrome)?,
             },
-            "scope": "The largest move of a mean channel of the central window of the photograph the editor records drawing, read back from the renderer",
+            "scope": "The largest move of a mean channel of the central window of the photo the editor records drawing, read back from the renderer",
         }),
     )
 }
