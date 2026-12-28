@@ -1355,6 +1355,12 @@ impl Editor {
     /// these panels leave, less the Fit inset. A drag's proxy is rendered at them at 100% and
     /// above too, in a session the GPU does not draw at all, and magnified to the view.
     pub(crate) fn fit_bounds(&self) -> Option<ProxyBounds> {
+        self.fit_bounds_inside(layout::FIT_INSET)
+    }
+
+    /// [`Self::fit_bounds`] less `inset` rather than the photograph's: a crop draft's stage leaves
+    /// more room at the top.
+    pub(crate) fn fit_bounds_inside(&self, inset: (f32, f32)) -> Option<ProxyBounds> {
         let workspace = &self.session.workspace;
         let surface = layout::photo_surface(
             self.view_state.window,
@@ -1362,7 +1368,6 @@ impl Editor {
             workspace.tools_panel,
             self.filmstrip_shown(),
         );
-        let inset = layout::FIT_INSET;
         bounds_of((
             (surface.0 - inset.0).max(0.0) * self.view_state.scale_factor,
             (surface.1 - inset.1).max(0.0) * self.view_state.scale_factor,

@@ -207,7 +207,11 @@ pub(crate) fn effective_percent(inputs: &Inputs<'_>) -> Option<f32> {
                 source,
                 surface,
                 inputs.view_state.scale_factor,
-                layout::FIT_INSET,
+                if inputs.drafting {
+                    layout::CROP_INSET
+                } else {
+                    layout::FIT_INSET
+                },
             )?;
             Some(width / source.0 as f32 * 100.0)
         }

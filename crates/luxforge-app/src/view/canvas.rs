@@ -15,7 +15,7 @@ use crate::{
             modules::ModulesMessage,
         },
     },
-    layout::{FIT_INSET_BOTTOM, FIT_INSET_EDGE},
+    layout::{CROP_INSET_TOP, FIT_INSET_BOTTOM, FIT_INSET_EDGE},
     state::{
         MenuTarget,
         canvas::{
@@ -65,6 +65,13 @@ pub(crate) const FIT_PADDING: Padding = Padding {
     right: FIT_INSET_EDGE,
     bottom: FIT_INSET_BOTTOM,
     left: FIT_INSET_EDGE,
+};
+
+/// [`FIT_PADDING`] for the crop draft's input stage, whose top leaves room for the draft bar and
+/// its ratio row.
+pub(crate) const CROP_FIT_PADDING: Padding = Padding {
+    top: CROP_INSET_TOP,
+    ..FIT_PADDING
 };
 
 /// The area a photograph is fitted into at Fit inside a canvas region, as `[left, top, right,
@@ -136,6 +143,8 @@ pub(crate) fn surface<'a>(model: &'a CanvasModel, surfaces: Surfaces<'a>) -> Ele
 /// scrollable owns the space instead, so the padding would fight the pan. The view's own gestures —
 /// a pan drag, a zooming wheel, a double-click — wrap both.
 fn photo_area<'a>(model: &'a CanvasModel, surfaces: Surfaces<'a>) -> Element<'a, Message> {
+    let cropping =
+        model.photo == PhotoView::Draft && surfaces.draft.is_some() && surfaces.stage.is_some();
     let content = match (&model.photo, surfaces.draft, surfaces.stage) {
         (PhotoView::Draft, Some(draft), Some(stage)) => {
             crop_surface(model, draft, stage, &surfaces)
@@ -161,7 +170,11 @@ fn photo_area<'a>(model: &'a CanvasModel, surfaces: Surfaces<'a>) -> Element<'a,
     };
     let area: Element<'a, Message> = match model.zoom {
         ZoomView::Fit => container(content)
-            .padding(FIT_PADDING)
+            .padding(if cropping {
+                CROP_FIT_PADDING
+            } else {
+                FIT_PADDING
+            })
             .width(Length::Fill)
             .height(Length::Fill)
             .into(),
@@ -1890,6 +1903,25 @@ mod tests {
         assert_eq!(percent_pick(image, scale, Point::new(400.0, 0.0)), None);
         assert_eq!(percent_pick(image, scale, Point::new(-0.5, 0.0)), None);
         assert_eq!(percent_pick(image, 0.0, Point::new(1.0, 1.0)), None);
+    }
+
+    /// The crop stage at Fit starts under the draft bar and the ratio row, far enough that the
+    /// frame's top handles are clear of them.
+    #[test]
+    fn the_crop_stage_at_fit_is_clear_of_the_draft_bar_and_its_ratios() {
+        const {
+            assert!(
+                CROP_INSET_TOP
+                    >= theme::CHROME_INSET
+                        + 2.0 * theme::DRAFT_BAR_HEIGHT
+                        + theme::CHROME_STACK_SPACING
+                        + 12.0
+            )
+        };
+        assert_eq!(
+            (CROP_FIT_PADDING.left, CROP_FIT_PADDING.bottom),
+            (FIT_PADDING.left, FIT_PADDING.bottom)
+        );
     }
 
     /// At Fit the photograph is laid out inside the Fit padding, and the bottom inset holds the

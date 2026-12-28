@@ -156,16 +156,12 @@ pub fn plan(_: &[PathBuf]) -> Plan {
 /// ratio; Cancel returns to the idle section with nothing committed.
 ///
 /// The opened photograph's folder is Develop's, so its filmstrip shows under the canvas once that
-/// folder is read. On the canvas it leaves at this window the stage's top edge at Fit sits under
-/// the draft bar's ratio row, which covers the neutral draft's top handle (the deviation
-/// `docs/design/develop-workspace.md` records), so the strip is collapsed once it is read, before
-/// any draft.
+/// folder is read, before any draft. The stage keeps clear of the draft bar on the canvas it leaves.
 pub fn draft_plan(_: &[PathBuf]) -> Plan {
     let develop = |name: &str, step: DevelopStep| uncommitted(name, script::Step::Develop(step));
     Plan::new(vec![
         Step::opened("opened"),
         develop("folder-read", DevelopStep::Settle),
-        develop("strip-collapsed", DevelopStep::Strip),
         uncommitted(
             "basic-collapsed",
             script::Step::section(BASIC_MODULE, false),

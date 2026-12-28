@@ -794,7 +794,12 @@ impl Editor {
     /// stage, as a percentage zoom that draws the stage at or above its size does.
     pub(crate) fn crop_stage_bounds(&self) -> Option<luxforge_core::ProxyBounds> {
         let stage = self.crop()?.stage;
-        self.proxy_bounds_for(Some((stage.width, stage.height)))
+        match self.session.preview.view.zoom {
+            luxforge_core::Zoom::Fit => self.fit_bounds_inside(crate::layout::CROP_INSET),
+            luxforge_core::Zoom::Percent { .. } => {
+                self.proxy_bounds_for(Some((stage.width, stage.height)))
+            }
+        }
     }
 
     /// Whether the crop draft's input stage, rather than the photograph, is what the view shows or
