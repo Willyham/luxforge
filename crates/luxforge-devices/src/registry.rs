@@ -119,7 +119,9 @@ impl Events {
     }
 }
 
-/// The connected devices of one port.
+/// The connected devices of one port. Every change of a device's state is said to the receiver while
+/// `devices` is still held, so the events arrive in the order the states changed; `events` may be
+/// locked under `devices`, never the other way round.
 pub(crate) struct Registry {
     devices: Mutex<HashMap<DeviceId, Entry>>,
     threads: Mutex<Vec<JoinHandle<()>>>,
@@ -247,15 +249,18 @@ impl Registry {
             complete: false,
             link: None,
         };
-        lock(&self.devices).insert(
-            info.id,
-            Entry {
-                status: status.clone(),
-                queue: queue.clone(),
-                progress: Arc::default(),
-            },
-        );
-        self.emit(DeviceEvent::Connected(status));
+        {
+            let mut devices = lock(&self.devices);
+            devices.insert(
+                info.id,
+                Entry {
+                    status: status.clone(),
+                    queue: queue.clone(),
+                    progress: Arc::default(),
+                },
+            );
+            self.emit(DeviceEvent::Connected(status));
+        }
         let registry = Arc::downgrade(self);
         let id = info.id;
         let name = format!("device-{}", &id.to_hex()[..8]);
@@ -282,8 +287,8 @@ impl Registry {
     /// Remove a device: refuse its queued and later requests with
     /// [`DeviceError::Unavailable`], and tell the receiver.
     pub(crate) fn disconnect(&self, id: DeviceId) {
-        let removed = lock(&self.devices).remove(&id);
-        if let Some(entry) = removed {
+        let mut devices = lock(&self.devices);
+        if let Some(entry) = devices.remove(&id) {
             entry.queue.close(DeviceError::Unavailable);
             lock(&self.events).growing.remove(&id);
             self.emit(DeviceEvent::Disconnected(id));
@@ -292,47 +297,36 @@ impl Registry {
 
     /// Record that a device locked (`true`) or unlocked, and tell the receiver if it changed.
     pub(crate) fn set_locked(&self, id: DeviceId, locked: bool) {
-        let (changed, queue) = {
+        let queue = {
             let mut devices = lock(&self.devices);
             let Some(entry) = devices.get_mut(&id) else {
                 return;
             };
-            let was = entry.status.state == DeviceState::Locked;
-            let changed = was != locked;
-            if changed {
-                entry.status.state = if locked {
-                    DeviceState::Locked
-                } else {
-                    DeviceState::Opening
-                };
-                entry.set_progress(0, false);
+            if (entry.status.state == DeviceState::Locked) == locked {
+                return;
             }
-            (changed, entry.queue.clone())
-        };
-        if changed {
+            entry.set_progress(0, false);
             lock(&self.events).growing.remove(&id);
-        }
-        if changed && !locked {
-            // List again, so the device reports ready without waiting for a request.
-            queue.refresh();
-        }
-        if changed {
-            self.emit(if locked {
-                DeviceEvent::Locked(id)
-            } else {
-                DeviceEvent::Unlocked(id)
-            });
-        }
+            if locked {
+                entry.status.state = DeviceState::Locked;
+                self.emit(DeviceEvent::Locked(id));
+                return;
+            }
+            entry.status.state = DeviceState::Opening;
+            self.emit(DeviceEvent::Unlocked(id));
+            entry.queue.clone()
+        };
+        // List again, so the device reports ready without waiting for a request.
+        queue.refresh();
     }
 
     /// Record the link a device negotiated, and tell the receiver.
     fn linked(&self, id: DeviceId, link: DeviceLink) {
-        if let Some(entry) = lock(&self.devices).get_mut(&id) {
+        let mut devices = lock(&self.devices);
+        if let Some(entry) = devices.get_mut(&id) {
             entry.status.link = Some(link);
-        } else {
-            return;
+            self.emit(DeviceEvent::Link { id, link });
         }
-        self.emit(DeviceEvent::Link { id, link });
     }
 
     /// Record that a device has reported `files` files, all of them when `complete`, from any
@@ -340,22 +334,20 @@ impl Registry {
     /// of its completion at once; before it is ready only the count is kept. A complete listing
     /// does not grow.
     pub(crate) fn grown(&self, id: DeviceId, files: usize, complete: bool) {
+        let mut devices = lock(&self.devices);
+        let Some(entry) = devices.get_mut(&id) else {
+            return;
+        };
+        let status = &entry.status;
+        if status.state == DeviceState::Locked
+            || status.complete
+            || (status.files, status.complete) == (files, complete)
         {
-            let mut devices = lock(&self.devices);
-            let Some(entry) = devices.get_mut(&id) else {
-                return;
-            };
-            let status = &entry.status;
-            if status.state == DeviceState::Locked
-                || status.complete
-                || (status.files, status.complete) == (files, complete)
-            {
-                return;
-            }
-            entry.set_progress(files, complete);
-            if entry.status.state != DeviceState::Ready {
-                return;
-            }
+            return;
+        }
+        entry.set_progress(files, complete);
+        if entry.status.state != DeviceState::Ready {
+            return;
         }
         if complete {
             return self.completed(id, files);
@@ -382,27 +374,28 @@ impl Registry {
     }
 
     /// Record what a device's thread listed, and tell the receiver when the device became ready,
-    /// its part-read capability changed or its listing completed.
+    /// its part-read capability changed or its listing completed. A listing taken before the device
+    /// locked says nothing: the device lists again once it is unlocked.
     fn listed(&self, id: DeviceId, part_reads: bool, files: usize, complete: bool) {
-        let (changed, completed) = {
-            let mut devices = lock(&self.devices);
-            let Some(entry) = devices.get_mut(&id) else {
-                return;
-            };
-            let changed = entry.status.state != DeviceState::Ready
-                || entry.status.part_reads != Some(part_reads);
-            entry.status.state = DeviceState::Ready;
-            entry.status.part_reads = Some(part_reads);
-            let completed = complete && !entry.status.complete;
-            if complete {
-                entry.set_progress(files, true);
-            } else if files > entry.status.files {
-                // The listing may have grown since the thread took what it answers.
-                let done = entry.status.complete;
-                entry.set_progress(files, done);
-            }
-            (changed, completed)
+        let mut devices = lock(&self.devices);
+        let Some(entry) = devices.get_mut(&id) else {
+            return;
         };
+        if entry.status.state == DeviceState::Locked {
+            return;
+        }
+        let changed =
+            entry.status.state != DeviceState::Ready || entry.status.part_reads != Some(part_reads);
+        entry.status.state = DeviceState::Ready;
+        entry.status.part_reads = Some(part_reads);
+        let completed = complete && !entry.status.complete;
+        if complete {
+            entry.set_progress(files, true);
+        } else if files > entry.status.files {
+            // The listing may have grown since the thread took what it answers.
+            let done = entry.status.complete;
+            entry.set_progress(files, done);
+        }
         if changed {
             self.emit(DeviceEvent::Ready { id, part_reads });
         } else if completed {
@@ -829,5 +822,79 @@ fn place(temporary: &Path, destination: &Path) -> Result<(), DeviceError> {
             fs::rename(temporary, destination)?;
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::DeviceKind;
+    use std::sync::mpsc::sync_channel;
+
+    /// Its thread waits in its first listing until the test ends.
+    struct Unlisted(std::sync::mpsc::Receiver<()>);
+
+    impl Session for Unlisted {
+        fn link(&self) -> Option<DeviceLink> {
+            None
+        }
+        fn list(&mut self) -> Result<Listing, DeviceError> {
+            let _ = self.0.recv();
+            Err(DeviceError::Locked)
+        }
+        fn part_reads(&self) -> bool {
+            true
+        }
+        fn read(&mut self, _: &str, _: u64, _: u64) -> Result<Vec<u8>, DeviceError> {
+            unreachable!("nothing is read")
+        }
+        fn read_ranges(
+            &mut self,
+            _: &str,
+            _: u64,
+            _: u64,
+            _: usize,
+            _: &mut dyn FnMut(Vec<u8>),
+        ) -> Result<(), DeviceError> {
+            unreachable!("nothing is read")
+        }
+        fn thumbnail(&mut self, _: &str) -> Result<Vec<u8>, DeviceError> {
+            unreachable!("nothing is read")
+        }
+        fn download(&mut self, _: &str, _: &Path, _: &Ticket) -> Result<(), DeviceError> {
+            unreachable!("nothing is read")
+        }
+    }
+
+    /// A listing the device's thread took before the lock was recorded does not make a locked
+    /// device ready, so its unlocking is still said, and before it is ready.
+    #[test]
+    fn a_listing_that_ends_after_the_lock_leaves_the_device_locked() {
+        let (events, receiver) = sync_channel(16);
+        let registry = Registry::new(events);
+        let (release, held) = sync_channel(0);
+        let id = DeviceId::derive("test", "locked");
+        let info = DeviceInfo {
+            id,
+            name: "X100VI".into(),
+            kind: DeviceKind::Camera,
+        };
+        registry.connect(info, true, move || Box::new(Unlisted(held)));
+        registry.listed(id, true, 2, true);
+        assert_eq!(registry.status(id).unwrap().state, DeviceState::Locked);
+        registry.set_locked(id, false);
+        registry.listed(id, true, 2, true);
+        let next = || receiver.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert!(matches!(next(), DeviceEvent::Connected(_)));
+        assert_eq!(next(), DeviceEvent::Unlocked(id));
+        assert_eq!(
+            next(),
+            DeviceEvent::Ready {
+                id,
+                part_reads: true
+            }
+        );
+        drop(release);
+        registry.shut_down(true);
     }
 }
