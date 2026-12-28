@@ -738,6 +738,19 @@ pub(super) fn handle(owner: &mut Owner, message: FilesMessage) {
             revision,
         }) => {
             let running = owner.catalog.files.running.take();
+            // A listing that let other work in as its cancel arrived ends cancelled: ended ready,
+            // the device would be listed on.
+            let result = match (
+                &result,
+                running.as_ref().and_then(|run| run.control.as_ref()),
+            ) {
+                (Ok(report), Some(control))
+                    if report.listing_complete == Some(false) && control.is_cancelled() =>
+                {
+                    Err(control.cancelled_error())
+                }
+                _ => result,
+            };
             // A device still reporting its files is listed on, behind whatever waits.
             let mut go_on = None;
             if let Some(Running {
@@ -844,6 +857,27 @@ fn absolute(path: &Path) -> Result<(), Error> {
 /// The indexed folders, in path order.
 fn indexed_folders(owner: &Owner) -> Result<Vec<crate::catalog_types::IndexedFolder>, Error> {
     folder_rows::indexed_folders(&owner.service.connection)
+}
+
+#[cfg(test)]
+impl super::OwnerHandle {
+    /// Report the running device listing `job_id` as ended to let other work in, its device's
+    /// listing still growing, as the lane does when that end crosses a cancel.
+    pub(crate) fn end_growing_listing(&self, job_id: JobId) {
+        let event = LaneEvent::Refreshed {
+            job_id,
+            result: Ok(IndexReport {
+                listing_complete: Some(false),
+                ..IndexReport::default()
+            }),
+            revision: None,
+        };
+        self.sender
+            .send(super::OwnerMessage::Catalog(
+                super::catalog::CatalogMessage::Files(FilesMessage::Lane(event)),
+            ))
+            .expect("the owner is running");
+    }
 }
 
 #[cfg(any(test, feature = "test-holds"))]
