@@ -315,7 +315,9 @@ impl Editor {
                         }
                         return Task::batch([flags, strip]);
                     }
-                    Err(error) => self.status.text = format!("Live refresh failed: {error}"),
+                    Err(error) => {
+                        self.status.text = format!("Couldn't load the latest changes: {error}")
+                    }
                 }
             }
             #[cfg(test)]
@@ -508,7 +510,7 @@ impl Editor {
                 self.seed_values();
             }
             Err(error) => {
-                self.status.text = format!("Tool discovery failed: {error}");
+                self.status.text = format!("Couldn't load the tools: {error}");
                 self.event("modules_failed", || json!({ "message": self.status.text }));
             }
         }

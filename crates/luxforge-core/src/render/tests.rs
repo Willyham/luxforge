@@ -365,7 +365,7 @@ pub(crate) fn varied(width: u32, height: u32) -> crate::LinearImage {
 }
 
 /// An independent f64 evaluation of the crop contract: the rotated box, the rounded output
-/// rectangle and one bilinear sample in linear light. It shares no code with the renderer.
+/// rectangle and one Catmull-Rom sample in linear light. It shares no code with the renderer.
 pub(crate) struct CropReference {
     box_width: f64,
     box_height: f64,
@@ -413,39 +413,43 @@ impl CropReference {
         let decode = |value: u8| -> f64 { srgb::decode(value) };
         let encode = |linear: f64| -> u8 { (srgb::encode_clamped(linear) * 255.0).round() as u8 };
         let (u, v) = self.position(source, i, j);
-        let (left, top) = (u.floor(), v.floor());
-        let (fraction_x, fraction_y) = (u - left, v - top);
+        // The Catmull-Rom kernel, the piecewise cubic with a = -1/2.
+        let kernel = |distance: f64| {
+            let d = distance.abs();
+            if d < 1.0 {
+                (1.5 * d - 2.5) * d * d + 1.0
+            } else {
+                ((-0.5 * d + 2.5) * d - 4.0) * d + 2.0
+            }
+        };
         let at = |x: f64, y: f64| -> [u8; 4] {
             let x = (x.max(0.0) as u32).min(source.width - 1);
             let y = (y.max(0.0) as u32).min(source.height - 1);
             let offset = ((y * source.width + x) * 4) as usize;
-            [
-                source.rgba[offset],
-                source.rgba[offset + 1],
-                source.rgba[offset + 2],
-                source.rgba[offset + 3],
-            ]
+            source.rgba[offset..offset + 4].try_into().unwrap()
         };
-        let samples = [
-            (at(left, top), (1.0 - fraction_x) * (1.0 - fraction_y)),
-            (at(left + 1.0, top), fraction_x * (1.0 - fraction_y)),
-            (at(left, top + 1.0), (1.0 - fraction_x) * fraction_y),
-            (at(left + 1.0, top + 1.0), fraction_x * fraction_y),
-        ];
-        let mut pixel = [0; 4];
+        let mut samples = Vec::with_capacity(16);
+        for down in -1..=2 {
+            for across in -1..=2 {
+                let (x, y) = (u.floor() + f64::from(across), v.floor() + f64::from(down));
+                let weight = kernel(u - x) * kernel(v - y);
+                if weight != 0.0 {
+                    samples.push((at(x, y), weight));
+                }
+            }
+        }
+        let mut pixel = [0, 0, 0, 255];
         for (channel, slot) in pixel.iter_mut().enumerate().take(3) {
+            let values = || samples.iter().map(|(sample, _)| decode(sample[channel]));
+            let sum: f64 = samples
+                .iter()
+                .map(|(sample, weight)| weight * decode(sample[channel]))
+                .sum();
             *slot = encode(
-                samples
-                    .iter()
-                    .map(|(sample, weight)| weight * decode(sample[channel]))
-                    .sum(),
+                sum.max(values().fold(f64::INFINITY, f64::min))
+                    .min(values().fold(f64::NEG_INFINITY, f64::max)),
             );
         }
-        pixel[3] = samples
-            .iter()
-            .map(|(sample, weight)| weight * f64::from(sample[3]))
-            .sum::<f64>()
-            .round() as u8;
         pixel
     }
 }

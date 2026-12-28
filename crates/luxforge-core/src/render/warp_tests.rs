@@ -539,7 +539,7 @@ fn byte_tail_quantizes_once_under_lens_perspective_straighten() {
     for y in 0..frame.height {
         for x in 0..frame.width {
             let (u, v) = map.to_content(x as f64 + 0.5, y as f64 + 0.5).unwrap();
-            let rgb = luxforge_reference::geometry::bilinear_linear(&decoded, 180, 120, [u, v]);
+            let rgb = luxforge_reference::geometry::cubic_linear(&decoded, 180, 120, [u, v]);
             let got = frame.pixel(x, y).unwrap();
             for i in 0..3 {
                 assert!(got[i].abs_diff(luxforge_reference::srgb::code(rgb[i])) <= 1);
@@ -578,7 +578,7 @@ fn linear_tail_with_lens_perspective_and_straighten_renders() {
     for y in 0..map.output.height {
         for x in 0..map.output.width {
             let (u, v) = map.to_content(x as f64 + 0.5, y as f64 + 0.5).unwrap();
-            let want = luxforge_reference::geometry::bilinear_linear(&pixels, 180, 120, [u, v]);
+            let want = luxforge_reference::geometry::cubic_linear(&pixels, 180, 120, [u, v]);
             let got = e.pixel(x, y).unwrap().unwrap();
             for i in 0..3 {
                 assert!((got[i] - want[i]).abs() <= 1e-6 + 1e-6 * want[i].abs());
@@ -920,7 +920,7 @@ fn all_eight_orientation_actions_carry_lens_perspective_and_crop_together() {
                             (got.0 - original_sample.0).hypot(got.1 - original_sample.1)
                                 <= shift.0.hypot(shift.1) * scale + 1e-9
                         );
-                        let rgb = luxforge_reference::geometry::bilinear_linear(
+                        let rgb = luxforge_reference::geometry::cubic_linear(
                             &linear_source,
                             180,
                             120,

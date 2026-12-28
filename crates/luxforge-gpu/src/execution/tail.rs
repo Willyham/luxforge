@@ -367,9 +367,9 @@ fn lf_output_requantize(rgb: vec3<f32>) -> vec3<f32> {{
     )
 }
 
-/// The tail's sampling: four taps of the content pass's result, each clamped to the rectangle of
+/// The tail's sampling, Catmull-Rom: 4 x 4 taps of the content pass's result, each clamped to the rectangle of
 /// the boundary stage the CPU reads and offset by the window the boundary holds, blended in linear
-/// light. A quantizing tail decodes the 8-bit codes the content pass wrote.
+/// light and held within the taps' range. A quantizing tail decodes the 8-bit codes the content pass wrote.
 pub fn sampling(quantize: bool) -> String {
     let load = if quantize {
         "    let c = textureLoad(lf_boundary, texel, 0).rgb;
@@ -393,16 +393,34 @@ fn lf_tail_tap(x: i32, y: i32, words: u32) -> vec3<f32> {{
 {load}
 }}
 
+// The Catmull-Rom weights of the four taps around a point t of the way from the second to the third.
+fn lf_tail_cubic(t: f32) -> vec4<f32> {{
+    return vec4<f32>(
+        t * (t * (2.0 - t) - 1.0),
+        t * t * (3.0 * t - 5.0) + 2.0,
+        t * (t * (4.0 - 3.0 * t) + 1.0),
+        t * t * (t - 1.0),
+    ) * 0.5;
+}}
+
 fn lf_tail_sample(uv: vec2<f32>, words: u32) -> vec3<f32> {{
     let p = uv - vec2<f32>(0.5);
     let corner = floor(p);
-    let w = p - corner;
-    let x = i32(corner.x);
-    let y = i32(corner.y);
-    return lf_tail_tap(x, y, words) * ((1.0 - w.x) * (1.0 - w.y))
-        + lf_tail_tap(x + 1, y, words) * (w.x * (1.0 - w.y))
-        + lf_tail_tap(x, y + 1, words) * ((1.0 - w.x) * w.y)
-        + lf_tail_tap(x + 1, y + 1, words) * (w.x * w.y);
+    let across = lf_tail_cubic(p.x - corner.x);
+    let down = lf_tail_cubic(p.y - corner.y);
+    let first = vec2<i32>(corner) - vec2<i32>(1);
+    var sum = vec3<f32>(0.0);
+    var least = lf_tail_tap(first.x + 1, first.y + 1, words);
+    var most = least;
+    for (var y = 0; y < 4; y++) {{
+        for (var x = 0; x < 4; x++) {{
+            let c = lf_tail_tap(first.x + x, first.y + y, words);
+            sum += c * (across[x] * down[y]);
+            least = min(least, c);
+            most = max(most, c);
+        }}
+    }}
+    return clamp(sum, least, most);
 }}
 "
     )

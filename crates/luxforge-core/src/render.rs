@@ -8,7 +8,7 @@
 //! - [`gpu`]: module-owned GPU programs and semantic plans for display, histogram, samples,
 //!   catalog tiers and export; the whole-frame CPU pipeline is the reference and fallback.
 //! - [`geometry`]: exact geometry, a resample's mapping and read rectangle, and the byte
-//!   domain's bilinear pass.
+//!   domain's Catmull-Rom pass.
 //! - [`colour_runs`]: colour runs and their masked blend.
 //! - [`pipeline`]: the one pipeline, generic over its pixel domain.
 //! - [`byte`] and [`linear`]: the two pixel domains, each with its rows and its driver.
@@ -81,7 +81,7 @@ pub(crate) use compiled::{Compiled, Entry, Segment};
 pub use context::{RenderContext, ScratchBudget};
 pub(crate) use entry::{MaskInputMode, StagePixels, layer_input, prefix_pixels};
 pub use entry::{Render, RenderOptions, RenderSource, render};
-use geometry::{bilinear, nearest_index, resample_frame};
+use geometry::{nearest_index, resample_frame, sampled};
 pub(crate) use input_grid::{GridRequest, grid_input};
 pub use input_grid::{INPUT_GRID_MAX_CELLS, InputGridCache};
 pub use linear::{LinearSettings, WhiteBalanceApproximation};

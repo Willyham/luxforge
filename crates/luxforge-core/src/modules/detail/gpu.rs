@@ -190,13 +190,14 @@ pub(super) fn denoise(
 }
 
 /// Noise reduction for a drafted layer, whose strengths and details a drag moves: the levels'
-/// bands, which only the input and the kernels decide, are held, and one pass shrinks them all, so
+/// bands and the first level's smoothed lightness, which only the input and the kernels decide, are
+/// held, and one pass shrinks them all, so
 /// a tick that moves a strength or a detail runs that pass alone. The first tick runs as many
 /// passes as [`denoise`]'s four levels do: the input in Oklab, two smoothing passes a level, three
 /// that pack the bands, and the shrinkage.
 ///
-/// The bands are eleven channels, since the fourth level's lightness has no threshold at any
-/// strength, in three `rgba16float` planes the link keeps across ticks
+/// They are twelve channels, since the fourth level's lightness has no threshold at any strength,
+/// in three `rgba16float` planes the link keeps across ticks
 /// ([`GpuPlane::scratch`]): 24 bytes a pixel beside the change. A half holds a band's own small
 /// values more finely than it holds the two smoothings the band is the difference of. The
 /// smoothings and the horizontal passes are four scratch planes.
@@ -403,6 +404,23 @@ mod tests {
             )),
             bits(&[super::super::filters::NEUTRAL_CHROMA_SNAP])
         );
+        use super::super::{denoise, sharpen};
+        for (name, cpu) in [
+            ("tone_pivot", denoise::TONE_PIVOT),
+            ("tone_power", denoise::TONE_POWER),
+            ("tone_least", denoise::TONE_RANGE[0]),
+            ("tone_most", denoise::TONE_RANGE[1]),
+            ("sharpen_limit", sharpen::LIMIT),
+        ] {
+            assert_eq!(
+                bits(&wgsl_constant(
+                    &DETAIL_PROGRAM,
+                    &format!("lf_detail_{name}")
+                )),
+                bits(&[cpu]),
+                "{name}"
+            );
+        }
     }
 
     /// Every setting's extremes at every scale the host compiles Detail at: each pass reads at

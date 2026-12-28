@@ -1471,7 +1471,7 @@ fn behind_detail_a_region_plan_reads_the_light_at_rest_or_its_stand_in() {
         anchor,
         crate::GpuAnchor {
             multiple: (64, 64),
-            lead: (300, 300)
+            lead: (270, 270)
         },
         "the drafted layer's three units, Texture's at nought, as a drag's shape holds them"
     );
@@ -1724,7 +1724,7 @@ fn a_picture_at_rest_is_planned_in_anchored_tiles_of_the_output_stage() {
             vec![Layer::new(crate::PRESENCE_EFFECT, json!({"texture": 30.0}))],
             crate::GpuAnchor {
                 multiple: (16, 16),
-                lead: (60, 60),
+                lead: (30, 30),
             },
         ),
     ] {

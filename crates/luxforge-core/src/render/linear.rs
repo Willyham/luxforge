@@ -588,28 +588,14 @@ impl PixelDomain for Linear<'_> {
         v: f64,
         width: u32,
         height: u32,
-        mut fetch: impl FnMut(u32, u32) -> Result<[f64; 3], Error>,
+        fetch: impl FnMut(u32, u32) -> Result<[f64; 3], Error>,
     ) -> Result<[f64; 3], Error> {
         if !u.is_finite() || !v.is_finite() || width == 0 || height == 0 {
             return Err(Error::render(
                 "linear resample has invalid coordinates or dimensions",
             ));
         }
-        let taps = Taps::new(u, v, width, height);
-        let [top_left, top_right, bottom_left, bottom_right] = taps.corners;
-        let [w0, w1, w2, w3] = taps.weights;
-        let corners = [
-            (fetch(top_left.0, top_left.1)?, w0),
-            (fetch(top_right.0, top_right.1)?, w1),
-            (fetch(bottom_left.0, bottom_left.1)?, w2),
-            (fetch(bottom_right.0, bottom_right.1)?, w3),
-        ];
-        let output = std::array::from_fn(|channel| {
-            corners
-                .iter()
-                .map(|(pixel, weight)| pixel[channel] * weight)
-                .sum::<f64>()
-        });
+        let output = Taps::new(u, v, width, height).blend(fetch)?;
         if output.iter().all(|value: &f64| value.is_finite()) {
             Ok(output)
         } else {
@@ -2332,7 +2318,7 @@ mod tests {
     }
 
     #[test]
-    fn bilinear_preserves_headroom() {
+    fn a_resample_preserves_headroom_and_never_rings_past_it() {
         let corners = [
             [2.0, -1.0, 0.0],
             [0.0, 1.0, 2.0],
@@ -2352,13 +2338,24 @@ mod tests {
         let actual =
             Linear::blend(1.25, 1.25, 2, 2, |x, y| Ok(precise[(y * 2 + x) as usize])).unwrap();
         let expected: [f64; 3] = std::array::from_fn(|channel| {
-            precise[0][channel] * 0.0625
-                + precise[1][channel] * 0.1875
-                + precise[2][channel] * 0.1875
-                + precise[3][channel] * 0.5625
+            // Three quarters of the way, the two taps beyond the edge repeating the two inside it.
+            let (near, far) = (0.203125, 0.796875);
+            precise[0][channel] * near * near
+                + precise[1][channel] * far * near
+                + precise[2][channel] * near * far
+                + precise[3][channel] * far * far
         });
         for (actual, expected) in actual.into_iter().zip(expected) {
             assert!((actual - expected).abs() < 1.0e-15);
+        }
+
+        // A highlight far above white beside black: the lobes' undershoot stops at the black and
+        // their overshoot at the highlight.
+        let edge = |x: u32, _: u32| Ok([if x < 4 { 0.01 } else { 8.0 }; 3]);
+        for step in 0..=40 {
+            let u = 2.5 + f64::from(step) / 10.0;
+            let [value, ..] = Linear::blend(u, 4.0, 8, 8, edge).unwrap();
+            assert!((0.01..=8.0).contains(&value), "{u}: {value}");
         }
     }
 

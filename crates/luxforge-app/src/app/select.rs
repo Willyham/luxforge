@@ -1710,7 +1710,7 @@ impl Editor {
         let session = match result {
             Ok(session) => *session,
             Err(error) => {
-                self.status.text = format!("Live refresh failed: {error}");
+                self.status.text = format!("Couldn't load the latest changes: {error}");
                 return Task::none();
             }
         };

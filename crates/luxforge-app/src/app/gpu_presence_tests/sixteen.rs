@@ -255,11 +255,11 @@ fn gpu_presence_sixteen_masked_layers_of_mixed_shapes_draw_what_a_whole_evaluati
         eprintln!("{test}: {}: {ran:?} passes", name(number));
     }
     // Each link's passes, tick by tick: every pass first, Detail's 4, 14 or 13 by its units and
-    // Presence's 14, 5 or 21. A link the tick leaves alone runs none, the link it changes the passes
+    // Presence's 10, 5 or 19. A link the tick leaves alone runs none, the link it changes the passes
     // its words change — sharpening its 4, noise reduction all 13, Clarity none, Texture 5, Dehaze
-    // all 21 when a later link holding Dehaze's planes wrote its scratch since, a colour step after a
+    // all 19 when a later link holding Dehaze's planes wrote its scratch since, a colour step after a
     // Detail step none of Detail's — and every link after it, whose input moved, all of its own.
-    const EVERY: [u64; 16] = [4, 14, 13, 4, 14, 13, 14, 5, 21, 14, 5, 21, 14, 5, 21, 14];
+    const EVERY: [u64; 16] = [4, 14, 13, 4, 14, 13, 10, 5, 19, 10, 5, 19, 10, 5, 19, 10];
     let after = |link: usize, ran: u64| {
         let mut passes = EVERY;
         passes[..link].fill(0);
@@ -273,7 +273,7 @@ fn gpu_presence_sixteen_masked_layers_of_mixed_shapes_draw_what_a_whole_evaluati
         after(6, 0),
         after(5, 0),
         after(15, 5),
-        after(11, 21),
+        after(11, 19),
         after(5, 13),
         after(15, 5),
     ];
@@ -446,9 +446,9 @@ fn gpu_presence_a_drag_of_each_of_sixteen_masked_layers_finds_its_links_warmed()
     for (number, ran) in passes.iter().enumerate() {
         eprintln!("{test}: tick {number}: {ran:?} passes");
     }
-    // The drafted layer holds Dehaze at its identity, so it runs Texture's and Clarity's 14 passes
+    // The drafted layer holds Dehaze at its identity, so it runs Texture's and Clarity's 10 passes
     // first and none for a Clarity drag; every link after it runs all of its own.
-    let every = [4, 14, 13, 4, 14, 13, 14, 5, 21, 14, 5, 21, 14, 5, 21, 14];
+    let every = [4, 14, 13, 4, 14, 13, 10, 5, 19, 10, 5, 19, 10, 5, 19, 10];
     let mut moved = every;
     moved[..=DETAILS].fill(0);
     assert_eq!(passes, [every, moved, moved, moved].map(|ran| ran.to_vec()));

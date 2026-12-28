@@ -23,7 +23,7 @@ use crate::{
     modules::{PointwiseColor, Stage},
     render::gpu::{GpuDescription, GpuProgram, GpuProgramKind},
 };
-use std::sync::OnceLock;
+use std::{f64::consts::FRAC_1_SQRT_2, sync::OnceLock};
 
 /// The vignette unit's GPU program (`unit.wgsl`): the shape, the stage's half sides, the falloff
 /// and the amount, eleven words. A finish-stage unit, so the plan places it in output space after
@@ -52,7 +52,7 @@ enum Shape {
     /// `s >= 0`: `r = sqrt(a·u² + b·v²)`, the ellipse-toward-circle family. `a` scales a column
     /// entry, `b` a row entry.
     Ellipse { a: f64, b: f64 },
-    /// `s < 0`: `r = ((|u|^p + |v|^p) / 2)^(1/p)`, the ellipse-toward-rounded-rectangle family.
+    /// `s < 0`: `r = (|u|^p + |v|^p)^(1/p) / sqrt(2)`, the ellipse-toward-rounded-rectangle family.
     Superellipse { p: f64 },
 }
 
@@ -187,7 +187,7 @@ impl Vignette {
     fn mask_of(&self, column: f64, row: f64) -> f64 {
         let r = match self.shape {
             Shape::Ellipse { .. } => (column + row).sqrt(),
-            Shape::Superellipse { p } => ((column + row) / 2.0).powf(1.0 / p),
+            Shape::Superellipse { p } => (column + row).powf(1.0 / p) * FRAC_1_SQRT_2,
         };
         self.falloff(r)
     }

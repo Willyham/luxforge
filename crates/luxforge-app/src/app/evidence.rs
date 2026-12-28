@@ -7475,7 +7475,8 @@ mod tests {
         let (mut editor, catalog, _, _) = scripted(
             r#"[{"performance":{"expanded":false}},{"performance":{"expanded":true}},{"performance":{"expanded":true}},{"performance":{"expanded":false}}]"#,
         );
-        // The section starts open: closing it first is captured on the next frame.
+        editor.performance.expanded = true;
+        // From open, closing it first is captured on the next frame.
         let _ = editor.next_step();
         assert!(!editor.performance.expanded);
         assert!(evidence(&editor).capture_pending);
@@ -7543,6 +7544,7 @@ mod tests {
         };
         let script = r#"[{"export":{"file":{"name":"a.jpg","reference":true,"background":true}}}]"#;
         let (mut editor, catalog, _, _) = scripted(script);
+        editor.performance.expanded = true;
         let _ = editor.next_step();
         assert!(editor.export.active(), "the export started");
         assert_eq!(evidence(&editor).awaiting, Some(Settle::ExportListed));
@@ -7593,6 +7595,7 @@ mod tests {
     #[test]
     fn a_performance_cancel_step_waits_for_the_buttons_own_command_answer() {
         let (mut editor, catalog, _, _) = scripted(r#"[{"performance_cancel":{"row":0}}]"#);
+        editor.performance.expanded = true;
         let job_id = luxforge_core::JobId::new();
         editor
             .performance

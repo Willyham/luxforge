@@ -1643,7 +1643,12 @@ impl Editor {
         error: &luxforge_core::Error,
     ) {
         self.presentation.refit_pending = false;
-        self.status.text = error.to_string();
+        // The refusal names the effect and its layers by id, which only a program can use.
+        self.status.text = if error.unavailable_effect_id().is_some() {
+            "This photo has an edit whose module is turned off".to_owned()
+        } else {
+            error.to_string()
+        };
         // The canvas explains the failure from its kind, detail and data: the data names what an
         // unavailable effect is, so the cause is never parsed out of the message.
         self.presentation.render_error = Some(error.clone());

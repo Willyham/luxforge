@@ -99,6 +99,7 @@ fn nothing_wakes_while_nothing_runs() {
 #[slow]
 fn the_section_and_the_status_bar_never_disagree_after_a_wake() {
     let (mut editor, catalog) = boot();
+    editor.performance.expanded = true;
     assert!(editor.performance_sampling(), "the section is open");
     // The first message starts the section's sampling, whose first read goes out and stays out:
     // the section samples nothing more here, so whatever its rows show came from long work's reads.
@@ -508,7 +509,6 @@ fn continue_in_background_sends_the_waiting_job_to_the_background() {
 #[test]
 fn the_status_bar_job_opens_the_performance_section() {
     let (mut editor, catalog) = boot();
-    let _ = editor.update(Message::Performance(PerformanceMessage::Toggle));
     assert!(!editor.performance.expanded);
     let _ = editor.update(Message::LongWork(LongWorkMessage::OpenPerformance));
     assert!(editor.performance.expanded && editor.performance_sampling());

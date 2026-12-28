@@ -17,7 +17,7 @@ use crate::{
 
 /// Every regularization and limit the units hold, for a test's cases.
 pub const EPS_TEXTURE: f32 = super::texture::EPS_TEXTURE;
-pub const EPS_CLARITY: f32 = super::clarity::EPS_CLARITY;
+pub const EPS_CLARITY: [f32; 2] = [super::clarity::EPS_POS, super::clarity::EPS_NEG];
 pub const EPS_DEHAZE: f32 = super::dehaze::EPS_DEHAZE;
 pub const LIMIT_TEXTURE: f32 = super::texture::LIMIT_TEXTURE;
 pub const LIMIT_CLARITY: f32 = super::clarity::LIMIT_CLARITY;
@@ -65,6 +65,24 @@ pub fn box_min(width: u32, height: u32, values: &[f32], r: u32) -> Vec<f32> {
         Parallelism::Serial,
     )
     .expect("the box minimum's planes");
+    out
+}
+
+/// The box maximum of radius `r`.
+pub fn box_max(width: u32, height: u32, values: &[f32], r: u32) -> Vec<f32> {
+    let mut source = values.to_vec();
+    let mut out = vec![0.0; values.len()];
+    let mut temp = vec![0.0; values.len()];
+    let source = plane(&mut source, width, height);
+    let mut dst = plane(&mut out, width, height);
+    filters::box_max(
+        &source.as_plane(),
+        i64::from(r),
+        &mut dst,
+        &mut temp,
+        Parallelism::Serial,
+    )
+    .expect("the box maximum's planes");
     out
 }
 

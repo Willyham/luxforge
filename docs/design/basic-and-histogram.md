@@ -246,7 +246,7 @@ Items 2, 3 and 4 are demonstrated, display-independently, by two chapters of `ca
 editor-acceptance`, both driven through the JSON method table. The Basic and histogram chapter
 checks against the independent f64 reference: whole-raster agreement within the frozen one output
 code for exposure, the nine-field patch and the frozen unit order; `analysis.request/read` on
-current, historical and drafted targets equal to an independent reduction; mixed stacks against a stepwise quantize-then-bilinear reference, under an orientation layer. A historical selection and its
+current, historical and drafted targets equal to an independent reduction; mixed stacks against a stepwise quantize-then-resample reference, under an orientation layer. A historical selection and its
 analysis staying attached to their entry through another client's commit, and one client's cancel
 leaving another's shared job intact, are the core's owner tests (`historical_preview_stays_selected_during_another_clients_commit`,
 `two_clients_share_one_job_and_keep_independent_current_and_historical_results` and

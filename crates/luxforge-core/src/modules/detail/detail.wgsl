@@ -10,9 +10,10 @@
 //   a proxy's scale for noise reduction, the blur and the guide for sharpening
 //   (`lf_detail_smooth_x`, `lf_detail_smooth_y`);
 // - one wavelet level's band, its 3 x 3 energy and the soft shrinkage that energy gates, added to
-//   the change the levels before it accumulated (`lf_detail_shrink`);
-// - the sharpening residual's coring, the guide's gradient-energy gate, the 3 x 3 extrema and the
-//   tanh limiter (`lf_detail_sharpen_l`);
+//   the change the levels before it accumulated (`lf_detail_shrink`), its thresholds scaled by the
+//   first level's smoothed lightness;
+// - the sharpening residual's coring, the guide's gradient-energy gate and the tanh limiter
+//   (`lf_detail_sharpen_l`);
 // - the reconstruction from Oklab, the change added and a near-neutral chroma snapped to grey
 //   (`lf_detail_denoise`, `lf_detail_sharpen`).
 //
@@ -42,6 +43,13 @@ const lf_detail_neutral_chroma_snap: f32 = 1e-6;
 // tanh is 1 to every bit an f32 holds past 9.01; the argument is held inside +-16 so no
 // implementation is asked for an exponent it cannot represent.
 const lf_detail_tanh_bound: f32 = 16.0;
+// How noise thresholds follow the lightness under them (`denoise.rs`'s `tone`).
+const lf_detail_tone_pivot: f32 = 0.5;
+const lf_detail_tone_power: f32 = 0.5;
+const lf_detail_tone_least: f32 = 0.7;
+const lf_detail_tone_most: f32 = 3.0;
+// The most sharpening moves a pixel's lightness.
+const lf_detail_sharpen_limit: f32 = 0.11;
 
 // The smoothing passes' forms: every channel through one kernel (a level of noise reduction), two
 // kernels over one channel each (sharpening's blur into x and guide into y), or one kernel that is
@@ -115,7 +123,7 @@ fn lf_detail_reconstruct(rgb: vec3<f32>, lab: vec3<f32>, delta: vec3<f32>) -> ve
 // Lightness is held less this in every plane the units smooth, so a half-float plane holds it
 // about zero, where a half's step is finer: two to four times finer than at the lightness itself
 // over most of its range. Every kernel that reads a plane takes differences of it — the
-// smoothing's taps against the centre, a level's band, the residual, the gradient, the extrema
+// smoothing's taps against the centre, a level's band, the residual, the gradient
 // and the change — and a smoothing's weights sum to one, so no value they compute depends on it.
 const lf_detail_lightness_offset: f32 = 0.5;
 
@@ -179,25 +187,41 @@ fn lf_detail_smooth_y(at: vec2<i32>, words: u32, block: u32) {
 
 // ---- Noise reduction: one wavelet level --------------------------------------------------------
 
-// One channel kind's garrote of band value `d` whose squared magnitude is `squared`, gated by the
-// band's mean energy over 3 x 3: the change `d * factor - d`, or none where the magnitude is zero.
-fn lf_detail_garrote(d: vec2<f32>, squared: f32, energy: f32, threshold: f32, detail: f32)
-    -> vec2<f32> {
-    let protection = energy / (energy + (3.0 * threshold) * (3.0 * threshold));
-    let effective = threshold * (1.0 - detail * protection);
-    if squared == 0.0 {
+// One channel kind's change of band value `d`: the share of it taken off, which the band's mean
+// energy over 3 x 3 decides, nearly all under the threshold squared and little far over it.
+fn lf_detail_shrinkage(d: vec2<f32>, energy: f32, threshold: f32, detail: f32) -> vec2<f32> {
+    let bound = (3.0 * threshold) * (3.0 * threshold);
+    if energy + bound <= 0.0 {
         return vec2<f32>(0.0);
     }
-    let factor = max(1.0 - effective * effective / squared, 0.0);
-    return d * factor - d;
+    let protection = energy / (energy + bound);
+    let effective = threshold * (1.0 - detail * protection);
+    let squared = effective * effective;
+    if energy + squared <= 0.0 {
+        return vec2<f32>(0.0);
+    }
+    return -d * (squared / (energy + squared));
+}
+
+// How much every threshold is scaled by where the first level's smoothed lightness is `l`.
+fn lf_detail_tone(l: f32) -> f32 {
+    if l <= 0.0 {
+        return lf_detail_tone_most;
+    }
+    return clamp(
+        pow(lf_detail_tone_pivot / l, lf_detail_tone_power),
+        lf_detail_tone_least,
+        lf_detail_tone_most,
+    );
 }
 
 // One level of the a-trous decomposition: the band `coarse - next` (planes 0 and 1), its energy
 // over the 3 x 3 neighbourhood (of L, and of a and b together), and the soft shrinkage of each
 // channel kind with a threshold, added to the change the levels before accumulated in plane 2,
-// which the first level, with none before it, does not read. Words: 0 whether a level came before
-// (1) or not (0), 1 the luminance threshold, 2 the chroma threshold, 3 the luminance detail, 4 the
-// colour detail.
+// which the first level, with none before it, does not read. The thresholds are scaled by the tone
+// of the first level's smoothing, which the change carries in w to the later levels. Words: 0
+// whether a level came before (1) or not (0), 1 the luminance threshold, 2 the chroma threshold,
+// 3 the luminance detail, 4 the colour detail.
 fn lf_detail_shrink(at: vec2<i32>, words: u32, block: u32) {
     var luminance = 0.0;
     var chroma = 0.0;
@@ -213,24 +237,27 @@ fn lf_detail_shrink(at: vec2<i32>, words: u32, block: u32) {
     chroma /= 9.0;
     let d = lf_plane(0u, at).xyz - lf_plane(1u, at).xyz;
     var delta = vec3<f32>(0.0);
+    var tone = 0.0;
     if lf_word(words) == 1u {
-        delta = lf_plane(2u, at).xyz;
+        let before = lf_plane(2u, at);
+        delta = before.xyz;
+        tone = before.w;
+    } else {
+        tone = lf_detail_tone(lf_plane(1u, at).x + lf_detail_lightness_offset);
     }
-    let luminance_threshold = lf_f32(words + 1u);
+    let luminance_threshold = lf_f32(words + 1u) * tone;
     if luminance_threshold != 0.0 {
-        delta.x += lf_detail_garrote(
+        delta.x += lf_detail_shrinkage(
             vec2<f32>(d.x, 0.0),
-            d.x * d.x,
             luminance,
             luminance_threshold,
             lf_f32(words + 3u),
         ).x;
     }
-    let chroma_threshold = lf_f32(words + 2u);
+    let chroma_threshold = lf_f32(words + 2u) * tone;
     if chroma_threshold != 0.0 {
-        let change = lf_detail_garrote(
+        let change = lf_detail_shrinkage(
             d.yz,
-            d.y * d.y + d.z * d.z,
             chroma,
             chroma_threshold,
             lf_f32(words + 4u),
@@ -238,13 +265,13 @@ fn lf_detail_shrink(at: vec2<i32>, words: u32, block: u32) {
         delta.y += change.x;
         delta.z += change.y;
     }
-    lf_store(at, vec4<f32>(delta, 0.0));
+    lf_store(at, vec4<f32>(delta, tone));
 }
 
 // ---- Noise reduction for a drag: every level's band held ----------------------------------------
 //
-// Eleven channels in three planes: level 0's band (L, a, b) and level 1's L; level 1's a and b and
-// level 2's L and a; level 2's b and level 3's a and b. Level 3's L has no threshold.
+// Twelve channels in three planes: level 0's band (L, a, b) and its smoothed lightness; level 1's
+// band and level 2's L; level 2's a and b and level 3's. Level 3's L has no threshold.
 
 // One of those planes, from three consecutive smoothings (planes 0 to 2). Words: 0 which.
 fn lf_detail_pack(at: vec2<i32>, words: u32, block: u32) {
@@ -252,24 +279,24 @@ fn lf_detail_pack(at: vec2<i32>, words: u32, block: u32) {
     let d = lf_plane(0u, at).xyz - middle;
     let e = middle - lf_plane(2u, at).xyz;
     let which = lf_word(words);
-    var packed = vec4<f32>(d, e.x);
+    var packed = vec4<f32>(d, middle.x);
     if which == 1u {
-        packed = vec4<f32>(d.yz, e.xy);
+        packed = vec4<f32>(d, e.x);
     } else if which == 2u {
-        packed = vec4<f32>(d.z, e.yz, 0.0);
+        packed = vec4<f32>(d.yz, e.yz);
     }
     lf_store(at, packed);
 }
 
 // The bands' lightness, a and b, a level a component, from the three planes' texels.
 fn lf_detail_held_l(x: vec4<f32>, y: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(x.x, x.w, y.z, 0.0);
+    return vec4<f32>(x.x, y.x, y.w, 0.0);
 }
 fn lf_detail_held_a(x: vec4<f32>, y: vec4<f32>, z: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(x.y, y.x, y.w, z.y);
+    return vec4<f32>(x.y, y.y, z.x, z.z);
 }
 fn lf_detail_held_b(x: vec4<f32>, y: vec4<f32>, z: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(x.z, y.y, z.x, z.z);
+    return vec4<f32>(x.z, y.z, z.y, z.w);
 }
 
 // Every level's shrinkage of its held band (planes 0 to 2), as `lf_detail_shrink` shrinks one,
@@ -302,36 +329,37 @@ fn lf_detail_shrink_held(at: vec2<i32>, words: u32, block: u32) {
         lf_detail_held_b(x, y, z),
         luminance,
         chroma,
+        lf_detail_tone(x.w + lf_detail_lightness_offset),
         words,
     ), 0.0));
 }
 
-// The change every level's shrinkage makes, from its band and its band's mean energies.
+// The change every level's shrinkage makes, from its band, its band's mean energies and the
+// tone that scales every threshold.
 fn lf_detail_shrunk(
     l: vec4<f32>,
     a: vec4<f32>,
     b: vec4<f32>,
     luminance: vec4<f32>,
     chroma: vec4<f32>,
+    tone: f32,
     words: u32,
 ) -> vec3<f32> {
     var delta = vec3<f32>(0.0);
     for (var level = 0u; level < 4u; level++) {
-        let luminance_threshold = lf_f32(words + level);
+        let luminance_threshold = lf_f32(words + level) * tone;
         if luminance_threshold != 0.0 {
-            delta.x += lf_detail_garrote(
+            delta.x += lf_detail_shrinkage(
                 vec2<f32>(l[level], 0.0),
-                l[level] * l[level],
                 luminance[level],
                 luminance_threshold,
                 lf_f32(words + 8u),
             ).x;
         }
-        let chroma_threshold = lf_f32(words + 4u + level);
+        let chroma_threshold = lf_f32(words + 4u + level) * tone;
         if chroma_threshold != 0.0 {
-            let change = lf_detail_garrote(
+            let change = lf_detail_shrinkage(
                 vec2<f32>(a[level], b[level]),
-                a[level] * a[level] + b[level] * b[level],
                 chroma[level],
                 chroma_threshold,
                 lf_f32(words + 9u),
@@ -347,7 +375,7 @@ fn lf_detail_shrunk(
 
 // The sharpened lightness's change at `at`: plane 0 the unit's Oklab (L in x), plane 1 the blurred
 // L and the guide (x and y). The residual against the blur is cored, gated by the guide's
-// central-difference gradient energy, scaled, and soft-limited by tanh to the 3 x 3 extrema of L.
+// central-difference gradient energy, scaled and held within the limit by tanh.
 // Words: 0 the gain, 1 the coring threshold squared, 2 the masking scale squared (0 admits every
 // edge).
 fn lf_detail_sharpen_l(at: vec2<i32>, words: u32, block: u32) {
@@ -371,26 +399,9 @@ fn lf_detail_sharpen_l(at: vec2<i32>, words: u32, block: u32) {
     if mask_squared != 0.0 {
         mask = energy / (energy + mask_squared);
     }
-    let proposed = l + gain * cored * mask;
-    var lo = l;
-    var hi = l;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let value = lf_plane(0u, at + vec2<i32>(x, y)).x;
-            lo = min(lo, value);
-            hi = max(hi, value);
-        }
-    }
-    let limit = 0.04 * (hi - lo);
-    var limited = proposed;
-    if limit == 0.0 {
-        limited = l;
-    } else if proposed > hi {
-        limited = hi + limit * tanh(min((proposed - hi) / limit, lf_detail_tanh_bound));
-    } else if proposed < lo {
-        limited = lo + limit * tanh(max((proposed - lo) / limit, -lf_detail_tanh_bound));
-    }
-    lf_store(at, vec4<f32>(limited - l, 0.0, 0.0, 0.0));
+    let raw = gain * cored * mask / lf_detail_sharpen_limit;
+    let held = clamp(raw, -lf_detail_tanh_bound, lf_detail_tanh_bound);
+    lf_store(at, vec4<f32>(lf_detail_sharpen_limit * tanh(held), 0.0, 0.0, 0.0));
 }
 
 // ---- The applies -------------------------------------------------------------------------------

@@ -43,18 +43,19 @@ pub const EPSILON_L: f64 = 1e-6;
 /// The reference long side every radius below is quoted at: 6000 px, a 24 MP stage.
 pub const REFERENCE_LONG_SIDE: f64 = 6000.0;
 
-/// Texture: the fine and coarse guided-filter radii in pixels at `REFERENCE_LONG_SIDE`.
-pub const R_TEXTURE_FINE_6000: f64 = 1.0;
-pub const R_TEXTURE_COARSE_6000: f64 = 4.0;
+/// Texture: the guided-filter radius in pixels at `REFERENCE_LONG_SIDE`: everything finer than
+/// about twice this is the detail Texture scales.
+pub const R_TEXTURE_6000: f64 = 11.0;
 /// Texture: the guided filter's regularization in squared encoded units. `a = 0.5` at a
-/// window standard deviation of `sqrt(EPS_TEXTURE) = 0.05` encoded (about 13 of 255 codes).
-pub const EPS_TEXTURE: f64 = 2.5e-3;
+/// window standard deviation of `sqrt(EPS_TEXTURE)`, 0.1 encoded (26 of 255 codes), so
+/// fine detail is left out of the base and a strong edge stays in it.
+pub const EPS_TEXTURE: f64 = 1.0e-2;
 /// Texture: the soft-clip limit on the encoded excursion, in encoded units.
 pub const LIMIT_TEXTURE: f64 = 0.10;
-/// Texture: gain applied to the band at `+100` (the band's own amplitude is multiplied by
-/// `1 + GAIN_TEXTURE_POS`) and at `-100` (the band is removed at `GAIN_TEXTURE_NEG = 1`).
-pub const GAIN_TEXTURE_POS: f64 = 3.0;
-pub const GAIN_TEXTURE_NEG: f64 = 1.0;
+/// Texture: gain applied to the residual at `+100` (fine detail is multiplied by
+/// `1 + GAIN_TEXTURE_POS`) and at `-100` (by `1 - GAIN_TEXTURE_NEG`).
+pub const GAIN_TEXTURE_POS: f64 = 0.80;
+pub const GAIN_TEXTURE_NEG: f64 = 0.70;
 
 /// Clarity: the integer reduction factor per axis its base is computed on.
 pub const CLARITY_REDUCTION: i64 = 4;
@@ -62,17 +63,19 @@ pub const CLARITY_REDUCTION: i64 = 4;
 /// (1.6% of the long side).
 pub const R_CLARITY_6000: f64 = 96.0;
 /// Clarity: the guided filter's regularization in squared encoded units. `a = 0.5` at a
-/// window standard deviation of `0.1` encoded (about 26 of 255 codes).
-pub const EPS_CLARITY: f64 = 1.0e-2;
+/// window standard deviation of `0.1` encoded (about 26 of 255 codes) for a positive amount. A
+/// negative amount's base follows only much stronger edges, so softening reaches the texture of
+/// a face or a landscape evenly instead of leaving its strongest detail behind.
+pub const EPS_CLARITY_POS: f64 = 1.0e-2;
+pub const EPS_CLARITY_NEG: f64 = 8.0e-2;
 /// Clarity: the soft-clip limit on the encoded excursion, in encoded units.
 pub const LIMIT_CLARITY: f64 = 0.15;
 /// Clarity: gain on the broad residual at `+100` (the residual is doubled) and at `-100`
-/// (three quarters of it is removed). The negative gain is not 1: removing the residual
-/// entirely replaces the image with its own base, which measures as 3% of the input
-/// amplitude surviving on low-contrast content -- a blur rather than the soft rendering a
-/// negative Clarity is reached for.
+/// (0.62 of it is removed). The negative gain is well short of 1: removing the residual
+/// entirely replaces the photograph with its own base, which is a fog rather than the soft
+/// rendering a negative Clarity is reached for.
 pub const GAIN_CLARITY_POS: f64 = 1.0;
-pub const GAIN_CLARITY_NEG: f64 = 0.75;
+pub const GAIN_CLARITY_NEG: f64 = 0.62;
 
 /// Dehaze: the integer reduction factor per axis its transmission map is computed on.
 pub const DEHAZE_REDUCTION: i64 = 4;
@@ -84,15 +87,18 @@ pub const R_DEHAZE_DARK_6000: f64 = 12.0;
 pub const R_DEHAZE_GUIDE_6000: f64 = 24.0;
 /// Dehaze: the transmission guided filter's regularization, in squared encoded units.
 pub const EPS_DEHAZE: f64 = 1.0e-4;
-/// Dehaze: the veil fraction removed at `|amount| = 100`. `1.0` means `+100` is the exact
-/// inverse of the forward model wherever the dark-channel estimate of `t` is exact.
-pub const OMEGA_MAX: f64 = 1.0;
-/// Dehaze: the transmission floor, bounding the recovery gain at `1 / T_FLOOR = 10`.
-pub const T_FLOOR: f64 = 0.1;
-/// Dehaze: the extra uniform veil a negative amount adds on top of deepening the estimated
-/// one. Without it a negative amount would be an exact no-op on a haze-free photograph,
-/// because the dark-channel estimate of a haze-free scene is `t = 1` everywhere.
-pub const VEIL_MAX: f64 = 0.5;
+/// Dehaze: the exponent the opened dark channel is raised to before it is read as a veil.
+pub const DARK_EXPONENT: f64 = 0.75;
+/// Dehaze: the veil fraction `+100` removes where the photograph is all haze. Well short of 1:
+/// the last of a veil holds little but noise and the airlight's own tint, which a full inverse
+/// blows up into false colour.
+pub const OMEGA_MAX: f64 = 0.48;
+/// Dehaze: the veil `-100` adds everywhere, haze-free or not.
+pub const VEIL_MAX: f64 = 0.24;
+/// Dehaze: the further veil `-100` adds where the photograph is all haze.
+pub const VEIL_SLOPE: f64 = 0.68;
+/// Dehaze: how far the encoded airlight is drawn toward its own grey.
+pub const AIRLIGHT_NEUTRAL: f64 = 0.5;
 /// Dehaze: the floor on each channel of the atmospheric light, so `I / A` is always finite.
 pub const A_FLOOR: f64 = 1.0e-3;
 /// Dehaze: the host reduction the atmospheric light is estimated from, per axis.
@@ -153,21 +159,14 @@ pub fn scaled_radius(radius_at_6000: f64, long_side: i64) -> i64 {
     (scaled.round() as i64).max(1)
 }
 
-/// Texture's fine radius in full-resolution pixels.
-pub fn texture_fine_radius(long_side: i64) -> i64 {
-    scaled_radius(R_TEXTURE_FINE_6000, long_side)
+/// Texture's radius in full-resolution pixels.
+pub fn texture_radius(long_side: i64) -> i64 {
+    scaled_radius(R_TEXTURE_6000, long_side)
 }
 
-/// Texture's coarse radius in full-resolution pixels. The band-nondegeneracy rule keeps it
-/// at least one pixel above the fine radius, so the band is never identically zero on a
-/// small stage (which would make Texture a silent no-op below a long side of about 750 px).
-pub fn texture_coarse_radius(long_side: i64) -> i64 {
-    scaled_radius(R_TEXTURE_COARSE_6000, long_side).max(texture_fine_radius(long_side) + 1)
-}
-
-/// Texture's halo: two box passes of the coarse guided filter, at full resolution.
+/// Texture's halo: the guided filter's two box passes, at full resolution.
 pub fn texture_halo(long_side: i64) -> i64 {
-    2 * texture_coarse_radius(long_side)
+    2 * texture_radius(long_side)
 }
 
 /// Clarity's guided-filter radius on its reduced grid.
@@ -205,10 +204,11 @@ pub fn dehaze_guide_reduced_radius(long_side: i64) -> i64 {
     (((full as f64) / (DEHAZE_REDUCTION as f64)).round() as i64).max(1)
 }
 
-/// Dehaze's halo in full-resolution pixels: the min filter and the guided filter are
-/// sequential on the reduced grid, so their reduced reaches add.
+/// Dehaze's halo in full-resolution pixels: the dark channel's min and max filters
+/// and the guided filter are sequential on the reduced grid, so their reduced reaches add.
 pub fn dehaze_halo(long_side: i64) -> i64 {
-    let reach = dehaze_dark_reduced_radius(long_side) + 2 * dehaze_guide_reduced_radius(long_side);
+    let reach =
+        2 * dehaze_dark_reduced_radius(long_side) + 2 * dehaze_guide_reduced_radius(long_side);
     reduced_halo(reach, DEHAZE_REDUCTION)
 }
 
@@ -491,6 +491,13 @@ pub fn box_min(src: &Plane, r: i64, out: Rect) -> Plane {
     out_plane
 }
 
+/// The maximum over a `(2r+1)x(2r+1)` window: [`box_min`] of the negated plane. Halo: `r`.
+pub fn box_max(src: &Plane, r: i64, out: Rect) -> Plane {
+    let negated = src.map_rect(src.rect, |value| -value);
+    let minimum = box_min(&negated, r, out);
+    minimum.map_rect(minimum.rect, |value| -value)
+}
+
 /// A guided filter's smoothed coefficients over one rectangle: the filter's value where the
 /// guide is `g` is `mean_a * g + mean_b`.
 pub struct Coefficients {
@@ -755,9 +762,8 @@ pub fn soft_clip(raw: f64, encoded: f64, limit: f64) -> f64 {
     lim * (raw / lim).tanh()
 }
 
-/// Texture's amount-to-gain mapping: `+100` amplifies the band to `1 + GAIN_TEXTURE_POS`
-/// times its own amplitude, `-100` removes it exactly. Piecewise linear, continuous and
-/// strictly increasing through 0.
+/// Texture's amount-to-gain mapping. Piecewise linear, continuous and strictly increasing
+/// through 0.
 pub fn texture_gain(amount: f64) -> f64 {
     if amount >= 0.0 {
         amount / 100.0 * GAIN_TEXTURE_POS
@@ -766,7 +772,8 @@ pub fn texture_gain(amount: f64) -> f64 {
     }
 }
 
-/// Clarity's amount-to-gain mapping: `+100` doubles the broad residual, `-100` removes it.
+/// Clarity's amount-to-gain mapping: `+100` doubles the broad residual, `-100` removes
+/// 0.62 of it.
 pub fn clarity_gain(amount: f64) -> f64 {
     if amount >= 0.0 {
         amount / 100.0 * GAIN_CLARITY_POS
@@ -775,32 +782,52 @@ pub fn clarity_gain(amount: f64) -> f64 {
     }
 }
 
-/// Dehaze's amount-to-strength mapping: the veil fraction the transmission estimate removes
-/// (`amount > 0`) or adds (`amount < 0`).
-pub fn dehaze_omega(amount: f64) -> f64 {
-    OMEGA_MAX * amount.abs() / 100.0
+/// The base smoother's regularization for a Clarity amount.
+pub fn clarity_eps(amount: f64) -> f64 {
+    if amount >= 0.0 {
+        EPS_CLARITY_POS
+    } else {
+        EPS_CLARITY_NEG
+    }
+}
+
+/// Dehaze's transmission line for an amount, `(base, slope)`: `t = base - slope * veil`, where
+/// `veil` in `[0, 1]` is the opened dark channel raised to [`DARK_EXPONENT`].
+pub fn dehaze_line(amount: f64) -> (f64, f64) {
+    let strength = amount.abs() / 100.0;
+    if amount >= 0.0 {
+        (1.0, OMEGA_MAX * strength)
+    } else {
+        (1.0 - VEIL_MAX * strength, VEIL_SLOPE * strength)
+    }
+}
+
+/// The encoded airlight the veil is taken from or toward: the atmospheric light encoded, each
+/// channel drawn [`AIRLIGHT_NEUTRAL`] of the way to their mean. A sky's own blue would otherwise
+/// be read wholly as haze and leave its complement behind.
+pub fn airlight(atmosphere: Atmosphere) -> [f64; 3] {
+    let encoded = atmosphere.0.map(encode_srgb_extended);
+    let grey = (encoded[0] + encoded[1] + encoded[2]) / 3.0;
+    encoded.map(|value| value + AIRLIGHT_NEUTRAL * (grey - value))
 }
 
 // ---------------------------------------------------------------------------
 // Texture
 // ---------------------------------------------------------------------------
 
-/// Texture over `out`: a medium-frequency luminance band isolated as the difference of two
-/// self-guided edge-preserving smoothers of the encoded luminance, scaled by the compressive
-/// gain and reapplied.
+/// Texture over `out`: the residual of encoded luminance against one edge-preserving smoother
+/// of a small fixed radius, scaled by the compressive gain and reapplied.
 ///
 /// ```text
 /// E     = encode(luminance(rgb))
-/// F     = guided_self(E, r_fine,   EPS_TEXTURE)
-/// C     = guided_self(E, r_coarse, EPS_TEXTURE)
-/// band  = F - C
-/// delta = soft_clip(texture_gain(amount) * band, E, LIMIT_TEXTURE)
+/// B     = guided_self(E, r_texture, EPS_TEXTURE)
+/// delta = soft_clip(texture_gain(amount) * (E - B), E, LIMIT_TEXTURE)
 /// out   = reconstruct(rgb, L, decode(E + delta))
 /// ```
 ///
-/// Structure finer than `r_fine` survives both smoothers and cancels; structure coarser than
-/// `r_coarse` is in both and cancels; a strong edge drives both filters' `a` toward 1, so
-/// both reproduce it and the band is near zero there. `amount == 0` returns the input
+/// Everything finer than the radius is in the residual, down to the pixel; structure coarser
+/// than it is in the base; a strong edge drives the filter's `a` toward 1, so the base
+/// reproduces it and little of it is scaled. `amount == 0` returns the input
 /// untouched, with no encode/decode round trip, and so does any pixel whose `delta` is
 /// exactly zero.
 pub fn texture_region(src: &Rgb, amount: f64, long_side: i64, out: Rect) -> Rgb {
@@ -815,19 +842,16 @@ pub fn texture_region(src: &Rgb, amount: f64, long_side: i64, out: Rect) -> Rgb 
         return result;
     }
 
-    let r_fine = texture_fine_radius(long_side);
-    let r_coarse = texture_coarse_radius(long_side);
+    let r = texture_radius(long_side);
     let gain = texture_gain(amount);
-    let encoded = src.encoded_luminance(out.expand(2 * r_coarse).clip(src.frame_rect()));
-    let fine = guided_self(&encoded, r_fine, EPS_TEXTURE, out);
-    let coarse = guided_self(&encoded, r_coarse, EPS_TEXTURE, out);
+    let encoded = src.encoded_luminance(out.expand(2 * r).clip(src.frame_rect()));
+    let base = guided_self(&encoded, r, EPS_TEXTURE, out);
 
     for y in out.y0..out.y1 {
         for x in out.x0..out.x1 {
             let rgb = src.get(x, y);
             let e = encoded.get(x, y);
-            let band = fine.get(x, y) - coarse.get(x, y);
-            let delta = soft_clip(gain * band, e, LIMIT_TEXTURE);
+            let delta = soft_clip(gain * (e - base.get(x, y)), e, LIMIT_TEXTURE);
             if delta == 0.0 {
                 result.set(x, y, rgb);
                 continue;
@@ -851,7 +875,7 @@ pub fn texture_region(src: &Rgb, amount: f64, long_side: i64, out: Rect) -> Rgb 
 /// ```text
 /// E        = encode(luminance(rgb))
 /// E_red    = downsample(E, 4)
-/// (a, b)   = guided_self_coefficients(E_red, clarity_reduced_radius, EPS_CLARITY)
+/// (a, b)   = guided_self_coefficients(E_red, clarity_reduced_radius, clarity_eps(amount))
 /// B        = upsample(a, 4) * E + upsample(b, 4)
 /// delta    = soft_clip(clarity_gain(amount) * (E - B), E, LIMIT_CLARITY)
 /// out      = reconstruct(rgb, L, decode(E + delta))
@@ -890,7 +914,7 @@ pub fn clarity_region(src: &Rgb, amount: f64, long_side: i64, out: Rect) -> Rgb 
 
     let encoded = src.encoded_luminance(encoded_rect);
     let encoded_reduced = downsample(&encoded, s, reduced_source);
-    let base = guided_self_coefficients(&encoded_reduced, r_red, EPS_CLARITY, base_rect)
+    let base = guided_self_coefficients(&encoded_reduced, r_red, clarity_eps(amount), base_rect)
         .upsampled(s, &encoded, out);
 
     for y in out.y0..out.y1 {
@@ -990,24 +1014,26 @@ pub fn estimate_atmosphere(stage: &Rgb) -> Atmosphere {
 ///
 /// ```text
 /// I_red      = downsample(rgb, 4)
-/// d(p)       = min_c clamp(I_red_c(p) / A_c, 0, 1)
-/// dark(p)    = min over the (2*r_dc+1)^2 window of d
-/// t_raw      = 1 - omega * dark
+/// d(p)       = min_c clamp(encode(I_red_c(p)) / encode(A_c), 0, 1)
+/// dark(p)    = max over the (2*r_dc+1)^2 window of min over the (2*r_dc+1)^2 window of d
+/// t_raw      = base - slope * dark^DARK_EXPONENT                (base, slope) = dehaze_line(amount)
 /// (a, b)     = guided_coefficients(encode(luminance(I_red)), t_raw, r_gf, EPS_DEHAZE)
 /// t          = upsample(a, 4) * encode(luminance(rgb)) + upsample(b, 4)
 /// ```
 ///
-/// The guide of the last line is the full-resolution pixel's own, so the map steps where the
-/// photograph does and not over the reduced grid's four pixels.
+/// The minimum followed by the maximum is a morphological opening: it still removes every bright
+/// thing smaller than the window, and gives the haze its extent back. The minimum alone draws the
+/// haze-free estimate of a dark object out past its outline, which leaves a light band of untouched
+/// haze around it. The guide of the last line is the full-resolution pixel's own, so the map
+/// steps where the photograph does and not over the reduced grid's four pixels.
 ///
 /// `d` is clamped to `[0, 1]` inside the estimator (not as a gamut clamp on pixel values):
-/// without it a pixel brighter than `A` would be read as opaque haze rather than as no haze,
-/// and `t_raw` could leave `[0, 1]` entirely. With it, `t_raw` is in `[1 - omega, 1]` for
-/// every input.
+/// without it a pixel brighter than `A` would be read as opaque haze rather than as no haze.
+/// With it, `t_raw` is in `[base - slope, base]` for every input.
 pub fn transmission_region(
     src: &Rgb,
     atmosphere: Atmosphere,
-    omega: f64,
+    amount: f64,
     long_side: i64,
     out: Rect,
 ) -> Plane {
@@ -1021,7 +1047,8 @@ pub fn transmission_region(
 
     let refined_rect = reduced_rect(out, s).expand(1).clip(reduced_frame_rect);
     let raw_rect = refined_rect.expand(2 * r_guide).clip(reduced_frame_rect);
-    let dark_source_rect = raw_rect.expand(r_dark).clip(reduced_frame_rect);
+    let opened_rect = raw_rect.expand(r_dark).clip(reduced_frame_rect);
+    let dark_source_rect = opened_rect.expand(r_dark).clip(reduced_frame_rect);
     let full_source = full_rect(dark_source_rect, s).clip(frame);
 
     debug_assert!(
@@ -1033,25 +1060,28 @@ pub fn transmission_region(
         reduced.planes[channel] = downsample(&src.planes[channel], s, dark_source_rect);
     }
 
-    let a = atmosphere.0;
+    let a = atmosphere.0.map(encode_srgb_extended);
     let mut normalized = Plane::zeros(rw, rh, dark_source_rect);
     for y in dark_source_rect.y0..dark_source_rect.y1 {
         for x in dark_source_rect.x0..dark_source_rect.x1 {
             let pixel = reduced.get(x, y);
             let mut value = f64::INFINITY;
             for channel in 0..3 {
-                value = value.min((pixel[channel] / a[channel]).clamp(0.0, 1.0));
+                let ratio = encode_srgb_extended(pixel[channel]) / a[channel];
+                value = value.min(ratio.clamp(0.0, 1.0));
             }
             normalized.set(x, y, value);
         }
     }
 
-    let dark = box_min(&normalized, r_dark, raw_rect);
+    let (base, slope) = dehaze_line(amount);
+    let eroded = box_min(&normalized, r_dark, opened_rect);
+    let dark = box_max(&eroded, r_dark, raw_rect);
     let mut raw = Plane::zeros(rw, rh, raw_rect);
     let mut guide = Plane::zeros(rw, rh, raw_rect);
     for y in raw_rect.y0..raw_rect.y1 {
         for x in raw_rect.x0..raw_rect.x1 {
-            raw.set(x, y, 1.0 - omega * dark.get(x, y));
+            raw.set(x, y, base - slope * dark.get(x, y).powf(DARK_EXPONENT));
             guide.set(x, y, encode_srgb_extended(luminance(reduced.get(x, y))));
         }
     }
@@ -1063,26 +1093,23 @@ pub fn transmission_region(
     )
 }
 
-/// Dehaze over `out`, on linear-light RGB because a veil is chromatic.
+/// Dehaze over `out`, on encoded RGB: the haze model of a veil laid over the picture as it is
+/// seen, which is where its contrast is judged.
 ///
 /// ```text
-/// t          = clamp(transmission(omega(|amount|)), T_FLOOR, 1)
-/// amount > 0 : out_c = (I_c - A_c) / t + A_c                       (the model inverted)
-/// amount < 0 : t_veil = t * (1 - VEIL_MAX * |amount| / 100)
-///              out_c  = t_veil * I_c + (1 - t_veil) * A_c          (the model forward)
+/// (base, slope) = dehaze_line(amount)          a = airlight(A)
+/// t             = clamp(transmission(amount), base - slope, base)
+/// amount > 0 :    out_c = decode((encode(I_c) - a_c) / t + a_c)      (the model inverted)
+/// amount < 0 :    out_c = decode((encode(I_c) - a_c) * t + a_c)      (the model forward)
 /// ```
 ///
-/// Both branches use the same estimated transmission and the same `A`. The negative branch
-/// scales that transmission by a further uniform factor because the estimate alone cannot
-/// add haze to a photograph that has none: a haze-free scene has `t = 1` everywhere, so a
-/// strict `out = t*I + (1-t)*A` would be an exact no-op there. With the factor, `-100`
-/// blends a haze-free pixel `1 - VEIL_MAX` of the way toward `A` and deepens an existing
-/// veil multiplicatively, which is what more atmosphere does. Both branches are continuous
-/// at `amount = 0`, where `omega = 0` gives `t = 1` and the factor gives 1.
+/// Both branches use the same estimated veil and the same airlight. The negative branch's
+/// transmission starts below 1, because the estimate alone cannot add haze to a photograph that
+/// has none. Both branches are continuous at `amount = 0`, where the line is `(1, 0)`.
 ///
-/// The forward branch is a convex combination of `I` and `A`, so it never leaves their span;
-/// the inverse branch's gain is bounded by `1/T_FLOOR = 10` and is not clamped, so a
-/// recovered value may leave `[0, 1]` and is preserved, per the host contract.
+/// The forward branch is a convex combination of the pixel and the airlight, so it never leaves
+/// their span; the inverse branch's gain is bounded by `1/(1 - OMEGA_MAX)`, under 2, and is not
+/// clamped, so a recovered value may leave `[0, 1]` and is preserved, per the host contract.
 pub fn dehaze_region(
     src: &Rgb,
     amount: f64,
@@ -1101,25 +1128,20 @@ pub fn dehaze_region(
         return result;
     }
 
-    let omega = dehaze_omega(amount);
-    let transmission = transmission_region(src, atmosphere, omega, long_side, out);
-    let a = atmosphere.0;
+    let (base, slope) = dehaze_line(amount);
+    let transmission = transmission_region(src, atmosphere, amount, long_side, out);
+    let a = airlight(atmosphere);
     for y in out.y0..out.y1 {
         for x in out.x0..out.x1 {
             let pixel = src.get(x, y);
-            // The guided refinement can overshoot slightly past 1 next to a transition, and a
-            // transmission above 1 has no physical meaning: it would attenuate the scene
-            // rather than restore it. The estimate is clamped to `[T_FLOOR, 1]` here; this is
-            // part of the estimator, not a gamut clamp on pixel values.
-            let t = transmission.get(x, y).clamp(T_FLOOR, 1.0);
+            // The guided refinement can overshoot the raw map's own range beside a transition;
+            // holding it there is part of the estimator, not a gamut clamp on pixel values.
+            let t = transmission.get(x, y).clamp(base - slope, base);
             let mut value = [0.0; 3];
             for channel in 0..3 {
-                value[channel] = if amount > 0.0 {
-                    (pixel[channel] - a[channel]) / t + a[channel]
-                } else {
-                    let veil = t * (1.0 - VEIL_MAX * amount.abs() / 100.0);
-                    veil * pixel[channel] + (1.0 - veil) * a[channel]
-                };
+                let from = encode_srgb_extended(pixel[channel]) - a[channel];
+                let scaled = if amount > 0.0 { from / t } else { from * t };
+                value[channel] = decode_srgb_extended(scaled + a[channel]);
             }
             result.set(x, y, value);
         }
@@ -1212,7 +1234,7 @@ mod internal_tests {
             }
         }
 
-        // A step of 0.6 encoded is far above sqrt(EPS_TEXTURE) = 0.05, so `a` is close to 1
+        // A step of 0.6 encoded is far above sqrt(EPS_TEXTURE), so `a` is close to 1
         // and the filter reproduces the input rather than blurring across the edge.
         let mut step = Plane::zeros(32, 8, Rect::frame(32, 8));
         for y in 0..8 {
@@ -1224,7 +1246,7 @@ mod internal_tests {
         let worst = (0..32)
             .map(|x| (smoothed.get(x, 4) - step.get(x, 4)).abs())
             .fold(0.0f64, f64::max);
-        assert!(worst < 0.02, "guided filter blurred a strong edge: {worst}");
+        assert!(worst < 0.08, "guided filter blurred a strong edge: {worst}");
     }
 
     #[test]
@@ -1287,22 +1309,22 @@ mod internal_tests {
     fn halos_at_the_documented_sizes() {
         assert_eq!(
             (texture_halo(480), clarity_halo(480), dehaze_halo(480)),
-            (4, 23, 19)
+            (2, 23, 23)
         );
         assert_eq!(
             (texture_halo(6000), clarity_halo(6000), dehaze_halo(6000)),
-            (8, 199, 67)
+            (22, 199, 79)
         );
         assert_eq!(
             (texture_halo(10000), clarity_halo(10000), dehaze_halo(10000)),
-            (14, 327, 107)
+            (36, 327, 127)
         );
-        assert_eq!(presence_halo(480), 46);
-        assert_eq!(presence_halo(6000), 274);
-        assert_eq!(presence_halo(10000), 448);
+        assert_eq!(presence_halo(480), 48);
+        assert_eq!(presence_halo(6000), 300);
+        assert_eq!(presence_halo(10000), 490);
         // The cap holds the halo flat above 60 MP, so the largest stage the host accepts
         // (16384 px per side) still fits the 512 bound.
-        assert_eq!(presence_halo(16384), 448);
+        assert_eq!(presence_halo(16384), 490);
         assert!(presence_halo(16384) <= 512);
     }
 }

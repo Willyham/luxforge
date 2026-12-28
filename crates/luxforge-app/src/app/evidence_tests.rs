@@ -135,7 +135,7 @@ fn failed_discovery_is_reported_and_never_blocks_evidence() {
     assert!(editor.modules_ready);
     assert!(editor.modules.is_empty());
     assert!(
-        editor.status.text.contains("Tool discovery failed"),
+        editor.status.text.contains("Couldn't load the tools"),
         "{}",
         editor.status.text
     );

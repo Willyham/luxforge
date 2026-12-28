@@ -384,13 +384,14 @@ fn corner_mask_reaches_one_exactly_when_the_derived_saturation_condition_holds()
 /// The required "corners reach 1" property, restricted to the parameter
 /// subset the study actually recommends production be checked against on
 /// small canvases (midpoint and feather each at most 75, well inside the
-/// derived saturation condition for every ASPECTS size and every roundness --
+/// derived saturation condition for every ASPECTS size and every roundness from
+/// the ellipse up --
 /// see the study note's table of `r_corner` values, all >= ~0.947, versus the
 /// worst-case r1 = 0.9375 this grid reaches).
 #[test]
 fn corner_mask_is_exactly_one_for_the_frozen_default_and_moderate_extreme_grid() {
     for &(width, height) in &ASPECTS {
-        for roundness in [-100.0, -50.0, 0.0, 50.0, 100.0] {
+        for roundness in [0.0, 50.0, 100.0] {
             for midpoint in [0.0, 25.0, 50.0, 75.0] {
                 for feather in [0.0, 25.0, 50.0, 75.0] {
                     let params = VignetteParams {
@@ -412,6 +413,33 @@ fn corner_mask_is_exactly_one_for_the_frozen_default_and_moderate_extreme_grid()
     }
 }
 
+/// Squaring the shape off clears the frame's corners and leaves the middle of
+/// each side as it was: a negative roundness never darkens the picture beyond
+/// the ellipse.
+#[test]
+fn a_negative_roundness_keeps_the_sides_and_clears_towards_the_corners() {
+    // An odd side puts a pixel centre exactly on each axis.
+    let (width, height) = (301, 201);
+    let at = |x, y, roundness| {
+        let params = VignetteParams {
+            roundness,
+            ..defaults()
+        };
+        mask(x, y, width, height, &params)
+    };
+    for roundness in [-25.0, -50.0, -75.0, -100.0] {
+        assert!((at(150, 0, roundness) - at(150, 0, 0.0)).abs() < 1e-12);
+        assert!((at(0, 100, roundness) - at(0, 100, 0.0)).abs() < 1e-12);
+        for y in 0..height {
+            for x in 0..width {
+                assert!(at(x, y, roundness) <= at(x, y, roundness + 25.0) + 1e-12);
+            }
+        }
+    }
+    let diagonal = |roundness| at(45, 30, roundness);
+    assert!(diagonal(-100.0) < 0.7 * diagonal(0.0));
+}
+
 // ---------------------------------------------------------------------------
 // Property: negative amount = -100 blackens every corner exactly, for every
 // parameter combination where the corner mask itself is exactly 1 (see
@@ -422,7 +450,7 @@ fn corner_mask_is_exactly_one_for_the_frozen_default_and_moderate_extreme_grid()
 fn corners_go_black_at_amount_minus_100_whenever_corner_mask_is_one() {
     let rgb = [0.6, 0.35, 0.05];
     for &(width, height) in &ASPECTS {
-        for roundness in [-100.0, -50.0, 0.0, 50.0, 100.0] {
+        for roundness in [0.0, 50.0, 100.0] {
             for midpoint in [0.0, 25.0, 50.0, 75.0] {
                 for feather in [0.0, 25.0, 50.0, 75.0] {
                     let params = VignetteParams {

@@ -289,7 +289,7 @@ Lens and perspective scope and approach: [design and rationale](design/lens-and-
 
 - **RAW mosaics need no acknowledgement.** A RAW source whose development applies no luminance warp (NEF, RAF, and the Air 2S DNG, whose WarpRectilinear corrects only lateral chromatic aberration) has distortion `known-unapplied`, so a profile applies without an acknowledgement. A JPEG's status stays unknown and needs the explicit assume-uncorrected acknowledgement.
 - **Perspective is not presettable**, like crop and transforms; Lightroom's Perspective and Upright settings stay unsupported as a different perspective model.
-- **Strong minification is refused.** A combined lens and perspective map whose local minification exceeds 1.8× is refused with its reason, because the bilinear sampler would alias; the limit is documented.
+- **Strong minification is refused.** A combined lens and perspective map whose local minification exceeds 1.8× is refused with its reason, because the sampler would alias; the limit is documented.
 
 The Lens correction section ([design](design/lens-and-perspective.md#decisions)):
 
