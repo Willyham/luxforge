@@ -415,7 +415,7 @@ fn copy_sentence(volume: &OnRemovable, originals: &Path, copies_used: bool) -> S
     };
     format!(
         "{} will be copied from {label} to {to} (up to {size}, the size of all {}). {other} in \
-         indexed folders, used once the fingerprints match.",
+         indexed folders, used if they are identical.",
         photographs(copied),
         thousands(volume.count),
     )
@@ -483,7 +483,7 @@ fn left_sentence(label: &str, count: u32, copies: u32, copies_used: bool) -> Str
         } else {
             "Their copies"
         };
-        format!("{on} {their} in indexed folders will be used once the fingerprints match.")
+        format!("{on} {their} in indexed folders will be used if they are identical.")
     } else {
         let have = if copies == 1 {
             "1 has a copy".to_owned()
@@ -497,7 +497,7 @@ fn left_sentence(label: &str, count: u32, copies: u32, copies_used: bool) -> Str
             format!("the other {} are", thousands(rest))
         };
         format!(
-            "{on} {have} in indexed folders, used once the fingerprints match; {other} \
+            "{on} {have} in indexed folders, used if they are identical; {other} \
              developed from it, and the catalog uses it."
         )
     }

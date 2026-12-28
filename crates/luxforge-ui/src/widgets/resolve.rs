@@ -354,7 +354,7 @@ mod tests {
         ResolveResultModel {
             icon: Icon::Check,
             tone,
-            text: "Found, same bytes".into(),
+            text: "Found".into(),
             detail: Some("…/Photographs/2026-08 Lake/".into()),
         }
     }

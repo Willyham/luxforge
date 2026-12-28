@@ -285,22 +285,22 @@ fn resolve_missing_rows_say_each_result_with_its_action() {
         vec![
             (
                 ResultGlyph::Found,
-                "Found, same bytes",
+                "Found",
                 Some("\u{2026}/Photographs/2026-08 Lake/")
             ),
             (
                 ResultGlyph::Found,
-                "Found, same bytes",
+                "Found",
                 Some("\u{2026}/Photographs/2026-08 Lake/")
             ),
             (
                 ResultGlyph::Refused,
-                "Different bytes at the same name",
+                "A different file with that name",
                 Some("left as it is")
             ),
             (
                 ResultGlyph::Several,
-                "2 files with the same bytes",
+                "2 identical copies found",
                 Some("choose one")
             ),
             (
@@ -357,7 +357,7 @@ fn resolve_missing_rows_say_each_result_with_its_action() {
         (chosen.glyph, chosen.text.as_str(), chosen.detail.as_deref()),
         (
             ResultGlyph::Found,
-            "Chosen, same bytes",
+            "Chosen",
             Some("\u{2026}/b/")
         )
     );
@@ -566,7 +566,7 @@ fn resolve_missing_info_describes_the_selected_row() {
                 "Found".into(),
                 "/Volumes/\u{2026}/2026-08 Lake/DSC_6617.NEF".into()
             ),
-            ("Check".into(), "Same size and fingerprint".into()),
+            ("Check".into(), "Identical file".into()),
             (
                 "Folder".into(),
                 "One of Reichenau \u{b7} Aug 2026 and Lake walks".into()
@@ -595,7 +595,7 @@ fn resolve_missing_info_describes_the_selected_row() {
     let MissingInfo::One(info) = derive(&state).info else {
         panic!("the Info panel describes the row");
     };
-    assert_eq!(info.rows[2].1, "Same name, different bytes");
+    assert_eq!(info.rows[2].1, "Same name, different photo");
     assert!(!info.verified);
 }
 
