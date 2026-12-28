@@ -6,11 +6,15 @@
 //   mask back to the known picture after each step, and the reference shows the model the whole
 //   picture, so what the transformer predicts there is thrown away. The others leave the sequence;
 //   the kept ones keep their positions, and the rest of the prediction is zero.
-// - The reference's keys and values are computed at the first step and reused by the later ones,
+// - The reference's keys and values are computed at the second step and reused by the later ones,
 //   which then run over the text and the picture tokens alone.
+//
+// The first step runs whole: it decides what the hole becomes, and with either shortcut there the
+// model may keep what it was asked to take away.
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,6 +31,15 @@ struct LuxforgeFluxRun {
     std::vector<int32_t> keep;
     std::vector<int32_t> restore;
     bool reuse_reference = false;
+
+    // Whether `timestep` is the generation's first; a graph is built more than once a step.
+    bool first_step(float timestep) {
+        if (!first_timestep.has_value()) {
+            first_timestep = timestep;
+        }
+        return *first_timestep == timestep;
+    }
+    std::optional<float> first_timestep;
 
     // The graph being built.
     Reference reference       = Reference::WHOLE;
@@ -47,7 +60,7 @@ inline std::vector<float> luxforge_flux_positions(const LuxforgeFluxRun& run, co
         kept.insert(kept.end(), all.begin() + from * width, all.begin() + to * width);
     };
     take(0, text);
-    if (run.keep.empty()) {
+    if (run.keep_rows == nullptr) {
         take(text, text + image);
     } else {
         for (int32_t token : run.keep) {

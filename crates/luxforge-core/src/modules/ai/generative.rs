@@ -42,6 +42,20 @@ fn drawn_seed() -> u64 {
     RandomState::new().hash_one(std::time::SystemTime::now()) & MAX_SEED
 }
 
+/// Whether one candidate shows the model its square mirrored. A single-step model answers nearly
+/// the same picture from every seed, so consecutive candidates differ by what it is shown.
+fn mirrored(steps: u32, seed: u64) -> bool {
+    steps == 1 && seed % 2 == 1
+}
+
+/// Each row of a `channels`-interleaved picture `width` pixels wide, reversed.
+fn mirror(values: &[f32], width: usize, channels: usize) -> Vec<f32> {
+    values
+        .chunks_exact(width * channels)
+        .flat_map(|row| row.chunks_exact(channels).rev().flatten().copied())
+        .collect()
+}
+
 /// The region of one request over `stage`: the strokes' coverage joined by maximum with each
 /// picked object's removal region, whose artifact is read here, on the lane, one at a time and
 /// released before the next. `None` when it covers no pixel.
@@ -97,7 +111,8 @@ pub(crate) fn run(
 ) -> Result<Value, Error> {
     let model = request.model;
     let count = request.candidates;
-    let first = request.seed.unwrap_or_else(drawn_seed);
+    // A drawn seed is even: a first Generate shows the model the scene as it is.
+    let first = request.seed.unwrap_or_else(|| drawn_seed() & !1);
     // Consecutive seeds stay within the seeds a request may name.
     let seeds: Vec<u64> = (0..u64::from(count))
         .map(|i| first.wrapping_add(i) & MAX_SEED)
@@ -154,17 +169,27 @@ pub(crate) fn run(
         // One pass of the model over `input`, the first or the second of `passes`.
         let run = |input: &Context, pass: u32, passes: u32| {
             let n = input.plan.n as u32;
+            let turned = mirrored(model.steps, seed).then(|| {
+                (
+                    mirror(&input.model_image, n as usize, 3),
+                    mirror(&input.model_mask, n as usize, 1),
+                )
+            });
+            let (image, mask) = match &turned {
+                Some((image, mask)) => (image, mask),
+                None => (&input.model_image, &input.model_mask),
+            };
             let generation = GenerateRequest {
                 width: n,
                 height: n,
-                image: &input.model_image,
-                mask: &input.model_mask,
+                image,
+                mask,
                 conditioning,
                 seed,
                 steps: model.steps,
                 share_gpu: true,
             };
-            let generated = generator.generate(
+            let mut generated = generator.generate(
                 &generation,
                 &mut |step| {
                     let done = (f64::from(pass) + step.fraction()) / f64::from(passes);
@@ -179,6 +204,12 @@ pub(crate) fn run(
                 },
                 context.cancel(),
             )?;
+            if turned.is_some() {
+                generated.image = mirror(&generated.image, n as usize, 3);
+                generated.changed = generated
+                    .changed
+                    .map(|changed| mirror(&changed, n as usize, 1));
+            }
             context.checkpoint()?;
             Ok::<_, Error>(generated)
         };
@@ -238,6 +269,9 @@ pub(crate) fn run(
         let mut provenance = generated.provenance.fields();
         provenance.insert("tier".into(), json!(GENERATIVE_TIER));
         provenance.insert("encoding".into(), json!(fill::encode::ENCODING));
+        if mirrored(model.steps, seed) {
+            provenance.insert("mirrored".into(), json!(true));
+        }
         provenance.insert("encoding_scale".into(), json!(filled.encoding.scale));
         provenance.insert("model_side".into(), json!(filled.plan.n));
         provenance.insert(
@@ -270,4 +304,23 @@ pub(crate) fn run(
         "rect": [bounds.x0, bounds.y0, bounds.width, bounds.height],
         "prompt": request.prompt.is_some(),
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_single_step_model_mirrors_and_only_on_odd_seeds() {
+        assert_eq!([4, 5].map(|seed| mirrored(1, seed)), [false, true]);
+        assert_eq!([4, 5].map(|seed| mirrored(4, seed)), [false, false]);
+    }
+
+    #[test]
+    fn mirroring_reverses_each_row_and_keeps_each_pixels_channels() {
+        let picture = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
+        let turned = mirror(&picture, 2, 2);
+        assert_eq!(turned, [3.0, 4.0, 1.0, 2.0, 7.0, 8.0, 5.0, 6.0]);
+        assert_eq!(mirror(&turned, 2, 2), picture);
+    }
 }

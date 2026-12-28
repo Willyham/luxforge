@@ -258,7 +258,8 @@ pub struct Request<'a> {
     /// With a mask and a reference, denoise only the 16-pixel tokens within this many of the
     /// mask's; `None` denoises them all, as upstream does.
     pub token_margin: Option<u32>,
-    /// Compute the reference's keys and values at the first step only and reuse them after it.
+    /// Compute the reference's keys and values at the second step and reuse them after it. The first
+    /// step runs whole with this or `token_margin`.
     pub reuse_reference: bool,
 }
 

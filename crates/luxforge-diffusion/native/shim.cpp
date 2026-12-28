@@ -63,7 +63,9 @@ typedef struct {
     const char* sample_method;  // optional, upstream's name
     int32_t token_margin;       // FLUX.2 with a mask and a reference: denoise only the tokens
                                 // within this many of the mask's; < 0 for every token
-    int32_t reuse_reference;    // compute the reference's keys and values at the first step only
+    int32_t reuse_reference;    // compute the reference's keys and values at the second step and
+                                // reuse them after it
+                                // (the first step runs whole with either)
 } lf_sd_request;
 
 // One single-step removal (lf_sd_remove): the whole crop, and the mask of what to remove.
