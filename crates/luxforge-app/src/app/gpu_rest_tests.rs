@@ -1575,8 +1575,9 @@ fn gpu_rest_a_late_edit_draws_the_last_sweep_alone() {
                 !draw(&mut surface, &other, &early, false).figures.resumed,
                 "{what}: another source"
             );
-            // The kept texture is charged, and goes when a plan needs its room: the least the plan
-            // draws in without it is one byte short beside it.
+            // The kept texture is charged, and goes when a plan needs its room: half of it short of
+            // the least the plan draws in without it. That least moves a little from draw to draw,
+            // with how soon the driver is done with buffers the draw outgrows.
             let tiles = with(None, None);
             let plan = super::gpu_preview::rest_now(&other, &tiles, 0)
                 .unwrap()
@@ -1591,10 +1592,8 @@ fn gpu_rest_a_late_edit_draws_the_last_sweep_alone() {
             );
             let kept = surface.preview_bytes();
             surface.forget_kept_stage();
-            assert!(
-                surface.preview_bytes() < kept,
-                "{what}: the kept texture is charged"
-            );
+            let texture = kept.saturating_sub(surface.preview_bytes());
+            assert!(texture > 0, "{what}: the kept texture is charged");
             let mut draws_in = |free: u64| {
                 surface.leave_budget(Some(free));
                 let drawn = surface.draw(&other, &plan);
@@ -1613,7 +1612,10 @@ fn gpu_rest_a_late_edit_draws_the_last_sweep_alone() {
             }
             let _ = draw(&mut surface, &other, &tiles, false);
             let kept = surface.preview_bytes();
-            surface.leave_budget(Some(short));
+            let free = short
+                .checked_sub(texture / 2)
+                .expect("a plan larger than half the kept texture");
+            surface.leave_budget(Some(free));
             surface
                 .draw(&other, &plan)
                 .unwrap_or_else(|fallback| panic!("{what}: in the kept room: {fallback:?}"));
