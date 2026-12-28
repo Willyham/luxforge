@@ -186,8 +186,11 @@ pub(crate) struct GenerativeModel {
     pub(crate) resident_bytes: u64,
     pub(crate) backends: &'static [&'static str],
     pub(crate) precision: Precision,
-    /// The square side the model generates at.
+    /// The largest square side the model generates at.
     pub(crate) side: u32,
+    /// Smaller sides it was qualified at, ascending: a region whose crop fits one is generated
+    /// there, since a larger side would only enlarge the crop.
+    pub(crate) smaller_sides: &'static [u32],
     /// Denoising steps per candidate.
     pub(crate) steps: u32,
     /// The text encoder a prompt needs, a separate optional resource.
@@ -198,6 +201,16 @@ pub(crate) struct GenerativeModel {
 }
 
 impl GenerativeModel {
+    /// The side a region whose square crop is `crop` stage pixels is generated at: the smallest
+    /// qualified side that holds the crop unreduced, or the largest.
+    pub(crate) fn side_for(&self, crop: u32) -> u32 {
+        self.smaller_sides
+            .iter()
+            .copied()
+            .find(|&side| crop <= side)
+            .unwrap_or(self.side)
+    }
+
     /// The capabilities the model declares: its files' downloads, its generator's runtime and, with
     /// a prompt runtime, the runtime that holds the text encoder with it.
     pub(crate) fn capabilities(&self) -> Vec<CapabilityDescriptor> {
@@ -319,6 +332,7 @@ pub(crate) const FAKE_MODEL: GenerativeModel = GenerativeModel {
     backends: &[crate::inference::fake::FAKE_HOST_BACKEND],
     precision: Precision::Fp32,
     side: 512,
+    smaller_sides: &[],
     steps: 8,
     text_encoder: Some(FAKE_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {
@@ -392,7 +406,9 @@ pub(crate) const KLEIN_GENERATOR: ModelFile = ModelFile {
             format: "lfsdcond-1",
         },
     ],
-    tradeoff: Some("Rebuilds hidden detail; about 2 minutes a fill on an M-series Mac"),
+    tradeoff: Some(
+        "Rebuilds hidden detail; half a minute for a small area to 2 minutes for a large one on an M4 Pro",
+    ),
     min_memory_bytes: Some(16 * GIB),
     redirect_origins: KLEIN_REDIRECTS,
 };
@@ -430,7 +446,7 @@ pub(crate) const KLEIN_TEXT_ENCODER: ModelFile = ModelFile {
 /// The backends `luxforge-diffusion` serves klein under: Metal on macOS, the CPU elsewhere.
 pub(crate) const DIFFUSION_BACKENDS: &[&str] = &["metal", "diffusion-cpu"];
 
-/// The qualified model: 1024 px, four flow steps, one candidate at a time;
+/// The qualified model: at most 1024 px, four flow steps, one candidate at a time;
 /// about 5 GiB resident for a removal and 9 GiB with the text encoder for Replace, as measured.
 pub(crate) const KLEIN: GenerativeModel = GenerativeModel {
     id: "generative-klein-4b",
@@ -440,6 +456,7 @@ pub(crate) const KLEIN: GenerativeModel = GenerativeModel {
     backends: DIFFUSION_BACKENDS,
     precision: Precision::Mixed,
     side: 1024,
+    smaller_sides: &[512, 768],
     steps: 4,
     text_encoder: Some(KLEIN_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {

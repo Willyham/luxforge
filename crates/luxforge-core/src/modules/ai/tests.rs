@@ -1006,3 +1006,11 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
+
+#[test]
+fn a_small_region_is_generated_at_the_smallest_side_that_holds_its_crop() {
+    use super::models::{FAKE_MODEL, KLEIN};
+    let sides = [1, 512, 513, 768, 769, 1024, 9000].map(|crop| KLEIN.side_for(crop));
+    assert_eq!(sides, [512, 512, 768, 768, 1024, 1024, 1024]);
+    assert_eq!(FAKE_MODEL.side_for(64), FAKE_MODEL.side);
+}

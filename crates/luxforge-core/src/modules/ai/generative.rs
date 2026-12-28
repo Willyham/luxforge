@@ -110,10 +110,11 @@ pub(crate) fn run(
         .iter()
         .map(|object| json!({"artifact": object.artifact, "prompt": object.prompt}))
         .collect();
+    let side = model.side_for(fill::crop::plan_crop(coverage.bounds(), stage).side);
     let prepared = Context::prepare(
         coverage,
         stage,
-        model.side as usize,
+        side as usize,
         MAX_MODULE_READ_PIXELS,
         &mut |region| reader.read(region).map(|read| read.linear),
         &|| context.checkpoint(),
@@ -144,8 +145,8 @@ pub(crate) fn run(
             preview_height,
         })?;
         let generation = GenerateRequest {
-            width: model.side,
-            height: model.side,
+            width: side,
+            height: side,
             image: &prepared.model_image,
             mask: &prepared.model_mask,
             conditioning,
@@ -173,7 +174,7 @@ pub(crate) fn run(
         provenance.insert("tier".into(), json!(GENERATIVE_TIER));
         provenance.insert("encoding".into(), json!(fill::encode::ENCODING));
         provenance.insert("encoding_scale".into(), json!(prepared.encoding.scale));
-        provenance.insert("model_side".into(), json!(model.side));
+        provenance.insert("model_side".into(), json!(side));
         provenance.insert(
             "blend".into(),
             json!(if prompt { "none" } else { "seam-and-detail" }),

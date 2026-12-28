@@ -7,6 +7,7 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 - Switching to Fit and quickly back to 100% keeps the photograph on the GPU, where it could hand that picture to the processor and take several seconds to turn sharp.
 - **Auto** no longer pulls every photograph to the same brightness, so a bright beach stays bright and a night scene dark. Photographs you already ran Auto on keep their values.
 - **Heal and Clone** line their automatic source up with an edge that runs through the brush, such as a shoreline or a roof. Repairs you already made are unchanged.
+- **Remove** is up to four times faster on small areas: about half a minute rather than 2 minutes on an M4 Pro for one up to 170 pixels across.
 - **Crop** offers 5:4. Trying one ratio after another, or pressing Swap repeatedly, no longer shrinks the frame, and a new 1:1 crop is exactly square, where it could be a pixel off.
 - **Lightroom presets** bring their sharpening and noise reduction, which imports used to leave out. Import a preset again to get them.
 - **Display P3 and Adobe RGB JPEGs open**, iPhone photographs among them. They are converted to sRGB as they open, and your original is not changed. The grid and loupe show the same colours.
