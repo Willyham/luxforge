@@ -343,6 +343,8 @@ pub(crate) struct CoverageWorker {
     /// mask-only commit cannot replace a newer grid merely because the photo pixels match.
     latest: Option<AnalysisIdentity>,
     adopted: Option<Adopted>,
+    /// What the grid still on screen was made for, while the grid that replaces it is on its way.
+    held: Option<Stamp>,
     unavailable: Option<(Stamp, String)>,
 }
 
@@ -428,6 +430,7 @@ impl Editor {
         worker.waiting = None;
         worker.latest = None;
         worker.adopted = None;
+        worker.held = None;
         worker.unavailable = None;
         worker.queue.cancel();
         self.mask_panel.coverage_refusal = None;
@@ -473,7 +476,11 @@ impl Editor {
         worker.spec = spec;
         worker.requested = None;
         worker.waiting = None;
-        worker.adopted = None;
+        // Only the update's end decides whether the grid on screen goes: a committed stroke takes the
+        // tool down and arms it again in one update, and the same question is asked once more.
+        if let Some(shown) = worker.adopted.take() {
+            worker.held = Some(shown.stamp);
+        }
         worker.unavailable = None;
         worker.queue.cancel();
         // A view change (zoom, region, tint) asks the same question of the same mask, so a
@@ -481,7 +488,9 @@ impl Editor {
         if retargeted {
             self.mask_panel.coverage_refusal = None;
         }
-        self.presentation.presenter.clear_coverage();
+        if self.coverage_worker.held.is_none() {
+            self.presentation.presenter.clear_coverage();
+        }
         true
     }
 
@@ -492,6 +501,7 @@ impl Editor {
     fn restamp_mask_coverage(&mut self) -> bool {
         let region = self.gpu_view_region();
         let generation = self.presentation.presented_generation;
+        let pending = self.mask_coverage_pending();
         let worker = &mut self.coverage_worker;
         let Some(shown) = worker.adopted.as_mut() else {
             return false;
@@ -500,7 +510,11 @@ impl Editor {
             return false;
         }
         if shown.stamp.content != self.presentation.presented_content {
-            return self.hold_mask_coverage(generation, region.as_ref());
+            // With no other grid on its way this one waits for its own photograph to come back.
+            if pending {
+                worker.held = worker.adopted.take().map(|shown| shown.stamp);
+            }
+            return false;
         }
         if self
             .presentation
@@ -515,33 +529,47 @@ impl Editor {
         true
     }
 
-    /// A committed stroke changes the photograph before its own grid is ready. The grid on screen
-    /// stays until that one arrives, so the overlay does not blink off between them. It is held
-    /// only while an answer for the same mask, view and output size is on its way, and it never
-    /// counts as the adopted grid of the new photograph.
-    fn hold_mask_coverage(&mut self, generation: u64, region: Option<&ViewRegion>) -> bool {
-        let pending = self.mask_coverage_pending();
-        let worker = &mut self.coverage_worker;
-        let (Some(shown), Some(wanted)) = (worker.adopted.as_ref(), worker.requested.as_ref())
-        else {
-            return false;
+    /// Keep the grid on screen until the one that replaces it arrives, so that the overlay does not
+    /// blink off after every stroke. It stays only while an answer for the same mask, view and
+    /// output size is on its way, and it never counts as adopted for what is now shown.
+    fn hold_mask_coverage(&mut self) {
+        let Some(held) = self.coverage_worker.held.as_ref() else {
+            return;
         };
-        let (old, new) = (&shown.stamp.identity, &wanted.identity);
-        let same_view = old.asset_id == new.asset_id
-            && old.source_fingerprint == new.source_fingerprint
-            && (old.width, old.height) == (new.width, new.height);
-        if pending
-            && same_view
+        let worker = &self.coverage_worker;
+        let same_question = worker.spec.as_ref().is_some_and(|spec| {
+            // A new mask's first stroke is drawn as a creation and lands as the mask it made.
+            let landed = held.spec.target == MaskCoverageTarget::DraftCreated;
+            let target = if landed {
+                &spec.target
+            } else {
+                &held.spec.target
+            };
+            *spec
+                == Spec {
+                    target: target.clone(),
+                    ..held.spec.clone()
+                }
+        });
+        let same_view = same_question
+            && self.document.state.as_ref().map(|state| &state.asset.id)
+                == Some(&held.identity.asset_id)
+            && worker.requested.as_ref().is_none_or(|wanted| {
+                (wanted.identity.width, wanted.identity.height)
+                    == (held.identity.width, held.identity.height)
+            });
+        let region = self.gpu_view_region();
+        let generation = self.presentation.presented_generation;
+        if !(same_view
+            && self.mask_coverage_pending()
             && self
                 .presentation
                 .presenter
-                .hold_coverage(generation, region)
+                .hold_coverage(generation, region.as_ref()))
         {
-            return false;
+            self.coverage_worker.held = None;
+            self.presentation.presenter.clear_coverage();
         }
-        worker.adopted = None;
-        self.presentation.presenter.clear_coverage();
-        !pending
     }
 
     /// Plan only coverage for the current entry/draft. Planning returns a source-bearing job once;
@@ -721,6 +749,7 @@ impl Editor {
                     painted.clone(),
                 )
             }) {
+                self.coverage_worker.held = None;
                 self.coverage_worker.adopted = Some(Adopted {
                     stamp: done.stamp,
                     generation,
@@ -753,11 +782,13 @@ pub(super) fn after_message(editor: &mut Editor, _: &Before) -> Task<Message> {
     if let Some(done) = editor.coverage_worker.waiting.take() {
         editor.mask_coverage_ready(done);
     }
-    if changed || missing {
+    let refresh = if changed || missing {
         editor.refresh_mask_coverage()
     } else {
         Task::none()
-    }
+    };
+    editor.hold_mask_coverage();
+    refresh
 }
 
 #[cfg(test)]

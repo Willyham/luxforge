@@ -1120,11 +1120,15 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> MasksModel {
         .unwrap_or_default();
     let brush = brush_model(inputs, tool_enabled, open);
     // The Brush section is the brush's while it is in hand or while a painted component is the
-    // one being looked at, and nobody's otherwise.
+    // one being looked at, and nobody's otherwise. Another shape being drawn is what is looked at.
+    let drawing_another = inputs
+        .mask_draft
+        .is_some_and(|draft| draft.brush().is_none());
     let brush_visible = brush.armed
-        || components
-            .iter()
-            .any(|component| component.selected && component.painted);
+        || !drawing_another
+            && components
+                .iter()
+                .any(|component| component.selected && component.painted);
     let name = match inputs.mask_panel.typing.as_ref() {
         Some(MaskTyping {
             target: TypingTarget::RenameMask(mask),

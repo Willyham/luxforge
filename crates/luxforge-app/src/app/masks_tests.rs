@@ -1390,8 +1390,10 @@ fn the_panel_shows_the_familys_refusals_instead_of_offering_them() {
         .delete_reason
         .as_ref()
         .expect("the only component names why it cannot be deleted");
-    assert!(reason.contains("one component"), "{reason}");
-    assert!(reason.contains("delete the mask"), "{reason}");
+    assert_eq!(
+        reason,
+        "This is the only component of Mask 1; delete the mask instead"
+    );
     // And the host agrees in the same words, because the panel's reason is the host's own rule.
     let revision = masking.editor.document.state.as_ref().unwrap().revision;
     let refused = call(
@@ -1402,7 +1404,7 @@ fn the_panel_shows_the_familys_refusals_instead_of_offering_them() {
     )
     .expect_err("the host refuses it too");
     assert!(
-        refused.contains(reason.as_str()),
+        refused.to_lowercase().contains(&reason.to_lowercase()),
         "{refused} against {reason}"
     );
 

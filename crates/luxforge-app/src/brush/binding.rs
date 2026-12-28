@@ -228,16 +228,17 @@ impl BrushBinding {
         }
     }
 
-    /// Move one bound number by `steps` of its own declared step: the brackets and a panel's nudges
-    /// are the same call.
+    /// Move one bound number by `steps`: the radius by [`SIZE_FACTOR`] a step, as the brackets do,
+    /// and every other number by its own declared step.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn nudge(&self, settings: &mut BrushSettings, name: &str, steps: f64) -> bool {
+        if name == self.radius {
+            return self.set(settings, name, settings.radius * SIZE_FACTOR.powf(steps));
+        }
         let Some(step) = step(&self.action, name) else {
             return false;
         };
-        let current = if name == self.radius {
-            Some(settings.radius)
-        } else if self.feather.as_deref() == Some(name) {
+        let current = if self.feather.as_deref() == Some(name) {
             settings.feather
         } else if self.opacity.as_deref() == Some(name) {
             settings.opacity
