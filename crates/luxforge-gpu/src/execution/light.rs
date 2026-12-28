@@ -52,6 +52,7 @@ use super::{
     BLOCK_CHUNK, BoundaryFormat, Charged, Compiled, GpuFallback, GpuStep, Held, TexelMap,
     blocks::{self, WrittenBlocks},
     buffer_capacity, chain,
+    light_watch::{Held as Tick, LightWatch, WATCH_BYTES},
     source::Derivation,
     spatial::{self, GpuSpatial, Place, PlaneSize, Pool, PoolTexture, Rect},
     storage_buffer,
@@ -83,6 +84,9 @@ pub struct GpuLight {
     pub steps: Vec<GpuStep>,
     /// What it reduces.
     pub input: LightInput,
+    /// Whether an incremental tick may draw with the light its slot holds while this one stays
+    /// near it ([`super::light_watch`]): a drag's sampled light's alone.
+    pub hold: bool,
 }
 
 /// What a light link reduces ([module documentation](self)).
@@ -214,6 +218,7 @@ pub fn lights_charge(
     for light in lights {
         let shape = Shape::of(light, format, limit)?;
         links += shape.texture_bytes() + shape.buffer_bytes(binding).ok()?;
+        links += if light.hold { WATCH_BYTES } else { 0 };
         tile = tile.max(shape.tile_bytes());
     }
     Some(links + tile)
@@ -546,6 +551,8 @@ pub struct LightLink {
     /// The bytes of its textures and of its buffers, charged.
     texture_bytes: u64,
     buffer_bytes: u64,
+    /// The held light a drag's ticks draw with while theirs stays near it, from the first that may.
+    watch: Option<LightWatch>,
 }
 
 impl LightLink {
@@ -636,6 +643,7 @@ impl LightLink {
             written_params: Vec::new(),
             texture_bytes,
             buffer_bytes,
+            watch: None,
         }
     }
 }
@@ -661,11 +669,15 @@ impl Executor {
             cuts,
             params,
             texture_bytes,
+            watch,
             ..
         } = link;
         self.retire_preview(Held::Pool(vec![blocks]), texture_bytes);
         for charged in [words, block_words, params].into_iter().chain(cuts) {
             self.retire_preview(Held::Buffer(charged.buffer), charged.bytes);
+        }
+        for buffer in watch.into_iter().flat_map(LightWatch::into_buffers) {
+            self.retire_preview(Held::Buffer(buffer), WATCH_BYTES / 2);
         }
     }
 
@@ -719,6 +731,10 @@ impl Executor {
     /// `stages`, the picture at rest's, rather than the source, and is restored from the kept
     /// lights where they hold it; a kept one ([`LightInput::Kept`]) is restored, or its stand-in
     /// encoded in its place, or the plan waits ([`GpuFallback::LightPending`]).
+    ///
+    /// With `incremental`, a light that may be held ([`GpuLight::hold`]) leaves the one the plane
+    /// holds there, its key with it, while it stays near it: `link`'s watch computes it beside the
+    /// held one, and its caller tells the watch once `encoder` is submitted.
     #[allow(clippy::too_many_arguments)]
     pub fn encode_light(
         &mut self,
@@ -730,6 +746,7 @@ impl Executor {
         encoder: &mut wgpu::CommandEncoder,
         light: &GpuLight,
         stages: Option<StagesIn<'_>>,
+        incremental: bool,
     ) -> Result<u64, GpuFallback> {
         match &light.input {
             LightInput::Source => {}
@@ -749,9 +766,9 @@ impl Executor {
                     return Ok(key);
                 }
                 return match stand_in.as_deref() {
-                    Some(stand_in) if stand_in.index() == Some(k) => {
-                        self.encode_light(link, tile, pool, device, queue, encoder, stand_in, None)
-                    }
+                    Some(stand_in) if stand_in.index() == Some(k) => self.encode_light(
+                        link, tile, pool, device, queue, encoder, stand_in, None, false,
+                    ),
                     Some(_) => Err(GpuFallback::PipelineFailed),
                     None => Err(GpuFallback::LightPending),
                 };
@@ -843,8 +860,33 @@ impl Executor {
         let plane = pool
             .light_texture(k)
             .expect("the pool holds the light plane");
+        // The light the plane holds, while the tick's own stays near it.
+        let mut beside = None;
+        if incremental
+            && light.hold
+            && let Some(held_key) = pool.light_key(k)
+        {
+            if held.watch.is_none() {
+                self.figures.preview.charge(WATCH_BYTES)?;
+                held.watch = Some(LightWatch::create(device));
+                held.buffer_bytes += WATCH_BYTES;
+            }
+            let watch = held.watch.as_mut().expect("a watch");
+            match watch.tick(held_key, key) {
+                Tick::Kept => return Ok(held_key),
+                Tick::Compare => {
+                    watch.save(encoder, plane);
+                    beside = Some(held_key);
+                }
+                Tick::Moved => {}
+            }
+        } else if let Some(watch) = held.watch.as_mut() {
+            watch.restart();
+        }
         // A light the pipeline keeps, its plane's pool refitted since it was computed: copied in.
-        if let Some(kept) = self.kept_lights.find(key) {
+        if beside.is_none()
+            && let Some(kept) = self.kept_lights.find(key)
+        {
             copy_light(encoder, kept, plane);
             self.kept_lights.restored += 1;
             pool.set_light_key(k, key);
@@ -862,6 +904,11 @@ impl Executor {
             pool.light_view(k).expect("the pool holds the light plane"),
         )?;
         self.kept_lights.encoded += 1;
+        if let Some(held_key) = beside {
+            let watch = held.watch.as_mut().expect("a watch");
+            watch.restore(encoder, plane);
+            return Ok(held_key);
+        }
         // Kept for a pool refitted later, charged before its texel is created.
         let preview = &self.figures.preview;
         if let Some(kept) = self.kept_lights.slot(device, key, |bytes| {
@@ -1112,6 +1159,7 @@ impl Executor {
                     &mut encoder,
                     light,
                     stages,
+                    change.is_some_and(|change| change.since.is_some()),
                 )
                 .map(|_| ());
             if encoded.is_err() {
@@ -1121,6 +1169,13 @@ impl Executor {
         // What was encoded is submitted whatever stopped the rest: each light plane's key names
         // the light its passes write.
         queue.submit([encoder.finish()]);
+        for watch in links
+            .iter_mut()
+            .flatten()
+            .filter_map(|link| link.watch.as_mut())
+        {
+            watch.submitted();
+        }
         let after = self.kept_lights.counts();
         let figures = &mut surface.evaluation;
         figures.lights_encoded += (after.0 - before.0) as u32;
@@ -2086,6 +2141,7 @@ mod bench {
                     &mut encoder,
                     light,
                     None,
+                    false,
                 );
                 self.queue.submit([encoder.finish()]);
                 self.trim();

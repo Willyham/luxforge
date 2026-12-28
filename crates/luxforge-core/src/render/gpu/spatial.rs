@@ -576,6 +576,14 @@ impl GpuLight {
         self
     }
 
+    /// Whether it takes a sample of its input's pixels, as [`Self::sampled`] makes it: a drag's.
+    pub fn is_sampled(&self) -> bool {
+        self.light
+            .words
+            .get(self.cell)
+            .is_some_and(|cell| *cell > 1)
+    }
+
     /// Whether its input is a staged sweep's stage texture ([`GpuLightInput::Stage`]).
     pub fn staged(&self) -> bool {
         matches!(self.input, GpuLightInput::Stage { .. })

@@ -260,6 +260,7 @@ pub(crate) fn sweep_plan_over(
                             key: input_key(key),
                             texture,
                         },
+                        hold: false,
                     })
                 }
                 // A first sweep reads no stage texture: a light sweep's, which reads the earlier
@@ -271,6 +272,7 @@ pub(crate) fn sweep_plan_over(
                         key: input_key(key),
                         stand_in: None,
                     },
+                    hold: false,
                 }),
                 (GpuLightInput::Stage { .. }, _) => Err(Unrunnable::Light { layer: light.layer }),
             }
@@ -483,6 +485,7 @@ pub(crate) fn surface_light(
                 key: input_key(key),
                 stand_in,
             },
+            hold: false,
         });
     }
     if !light.over_source() {
@@ -497,6 +500,7 @@ pub(crate) fn surface_light(
         stage: (light.stage.width, light.stage.height),
         steps,
         input: LightInput::Source,
+        hold: light.is_sampled(),
     })
 }
 
@@ -548,6 +552,7 @@ pub(crate) fn light_sweep_light(
             key: input_key(key),
             stand_in: None,
         },
+        hold: false,
     })
 }
 

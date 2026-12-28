@@ -16,8 +16,9 @@
 //!   device ([`HeadlessSurface::ticks`]) with the change measured since the previous tick, each
 //!   tick timed from handing the source to the GPU having finished it. The first tick is drawn
 //!   untimed: it waits out the compile and the source's upload, as a drag's first tick does. The
-//!   last tick's frame is held to the same plan drawn fresh, so a tick that drew less than it was
-//!   handed cannot pass for a fast one.
+//!   last tick's frame is compared with the same plan drawn fresh and the furthest code reported,
+//!   so a tick that drew less than it was handed cannot pass for a fast one: none, or the code or
+//!   two a light held within its bound leaves.
 //! - **The picture at rest at Fit**: the stack's tiles at full resolution reduced to the view, as
 //!   the editor draws it once a drag ends, its programs compiled by an untimed first draw.
 //! - **Export**: the stack's output stage streamed through the desktop's GPU tile worker on this
@@ -510,6 +511,12 @@ fn ms(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
+/// The furthest any channel of `drawn` lies from `fresh`, in 8-bit codes.
+fn furthest(drawn: &[[u8; 4]], fresh: &[[u8; 4]]) -> u8 {
+    let codes = drawn.iter().flatten().zip(fresh.iter().flatten());
+    codes.map(|(a, b)| a.abs_diff(*b)).max().unwrap_or(0)
+}
+
 /// A run of timings as the report records it.
 fn summary(ms: &[f64]) -> Value {
     let Some(distribution) = luxforge_testbase::Distribution::of(ms.iter().copied()) else {
@@ -688,7 +695,7 @@ fn ticks(
         "charged_bytes": charged,
         "within_budget": charged <= budget,
         "ticks": summary(&tick_ms),
-        "last_tick_is_a_fresh_draw": ticked.last == fresh.codes,
+        "last_tick_off_a_fresh_draw": furthest(&ticked.last, &fresh.codes),
         "planning": summary(&plan_ms[1..]),
     }))
 }
@@ -890,8 +897,10 @@ fn measure(
                 .as_str()
                 .map(|reason| format!(", {reason}"))
                 .or_else(|| {
-                    (measured["last_tick_is_a_fresh_draw"] == json!(false))
-                        .then(|| ", its last tick is not a fresh draw".to_owned())
+                    measured["last_tick_off_a_fresh_draw"]
+                        .as_u64()
+                        .filter(|codes| *codes > 0)
+                        .map(|codes| format!(", its last tick {codes} codes off a fresh draw"))
                 })
                 .unwrap_or_default(),
         );
