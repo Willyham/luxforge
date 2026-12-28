@@ -177,6 +177,18 @@ fn device_source_a_partial_listing_of_a_known_device_removes_nothing() {
     assert_eq!(reads(&port, id), Vec::<String>::new(), "no header again");
 }
 
+/// A camera that has reported its first file, whose header read is held at `gate`, so the job
+/// listing it cannot end before the test cancels it.
+fn held_growing(shots: &[Shot], hidden: &[(&str, Vec<u8>)], gate: &Arc<Gate>) -> ScriptedDevice {
+    gate.shut();
+    let gate = gate.clone();
+    camera("X100VI", shots, hidden).reporting(1).hold_at(
+        &format!("{FOLDER}/{}", shots[0].name),
+        0,
+        move || gate.pass(),
+    )
+}
+
 /// A cancelled listing stays cancelled as the device reports more, until it is asked for again.
 #[test]
 #[slow]
@@ -184,11 +196,13 @@ fn device_source_a_cancelled_growing_listing_is_not_started_again() {
     let (shots, hidden) = shots();
     let rig = Rig::new("growing-cancel", true);
     let port = rig.port();
-    let id = port.connect(camera("X100VI", &shots, &hidden).reporting(1));
-    rig.so_far(id, 1);
+    let gate = Arc::new(Gate::new());
+    let id = port.connect(held_growing(&shots, &hidden, &gate));
+    gate.wait_reached(1, "the first file's header read");
     let started = rig.ok("index.refresh", Rig::source(id));
     assert_eq!(started["deduplicated"], true, "{started}");
     rig.ok("job.cancel", json!({"job_id": started["job_id"]}));
+    gate.open();
     assert_eq!(rig.finished(&started["job_id"])["status"], "cancelled");
     port.complete(id);
     rig.device_when(id, |device| {
@@ -199,4 +213,29 @@ fn device_source_a_cancelled_growing_listing_is_not_started_again() {
     assert_eq!(again["deduplicated"], false, "{again}");
     assert_eq!(rig.finished(&again["job_id"])["status"], "ready");
     assert_eq!(rig.held(id).0, shots.len());
+}
+
+/// A listing that ends to let other work in just as it is cancelled ends cancelled, and the device
+/// is not listed on.
+#[test]
+#[slow]
+fn device_source_a_cancel_that_crosses_a_growing_listings_end_is_kept() {
+    let (shots, hidden) = shots();
+    let rig = Rig::new("growing-crossed", true);
+    let port = rig.port();
+    let gate = Arc::new(Gate::new());
+    let id = port.connect(held_growing(&shots, &hidden, &gate));
+    gate.wait_reached(1, "the first file's header read");
+    let started = rig.ok("index.refresh", Rig::source(id));
+    rig.ok("job.cancel", json!({"job_id": started["job_id"]}));
+    let job_id = serde_json::from_value(started["job_id"].clone()).unwrap();
+    rig.owner().end_growing_listing(job_id);
+    let job = rig.finished(&started["job_id"]);
+    assert_eq!(job["status"], "cancelled", "{job}");
+    gate.open();
+    port.complete(id);
+    rig.device_when(id, |device| {
+        device["listing_complete"] == true && device["state"] == "ready"
+    });
+    assert_eq!(rig.held(id).0, 1);
 }
