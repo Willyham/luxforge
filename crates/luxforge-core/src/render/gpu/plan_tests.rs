@@ -135,12 +135,11 @@ fn largest_difference(left: &[u8], right: &[u8]) -> u8 {
 /// inside a colour run), holds a stage boundary's frame at 16 bits that these tests read back at 8
 /// (`staged`), quantizes a spatial operation's output, or folds a mask in `f64`, and where a
 /// perspective warp's homography is evaluated in `f32`, as the CPU's map is in `f64`; two through a
-/// lens warp's grid, and where a perspective warp lies between a spatial operation and an output
-/// operation, since the kernel's negative lobes weigh the first's quantized codes by up to 1.6 in
-/// all before the warp's own quantization and the output's.
+/// lens warp's grid, and where a resample lies between colour or spatial operations and an output
+/// operation, since the kernel's negative lobes weigh the first ones' quantized codes by up to 1.6
+/// in all before the resample's own quantization and the output's.
 pub(super) fn tolerance(plan: &GpuPlan, staged: bool) -> u8 {
-    let between = !plan.spatial.is_empty() && !plan.output.is_empty();
-    if plan.geometry.needs_grid() || (plan.geometry.projective().is_some() && between) {
+    if plan.geometry.needs_grid() || (plan.geometry.clamps && !plan.output.is_empty()) {
         2
     } else if plan.geometry.clamps
         || plan.geometry.projective().is_some()
