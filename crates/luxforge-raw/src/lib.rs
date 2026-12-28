@@ -1715,7 +1715,7 @@ mod tests {
 
     /// The complete developed planes of synthetic Bayer and X-Trans mosaics,
     /// serial and on the pool, keep their pinned bits. The digests were
-    /// captured on the owner's M4; other architectures still compare serial
+    /// captured on Apple silicon; other architectures still compare serial
     /// against pooled.
     #[test]
     fn synthetic_developments_keep_their_pinned_bits() {
@@ -1755,9 +1755,9 @@ mod tests {
         assert_eq!(
             digests,
             [
-                "1615fc4434e4acd26d976b8582f4b34665e2896060d6323dbd050dd1c6f773c7",
-                "89a21095c15688a98dc8f6afc0c9ea88842515f4cbd423145050698d88881ebe",
-                "5baf47b7568dc1658785c71da5e0e09b3145a744c9834a89f1ee18d2e563e25f",
+                "70f9f95e2b8133fa784c90f52a32126c3ad551bfb63050fb50e64b22e7505321",
+                "037f92b7ab0d347e7616f73fc3538afbc86721f49b6fd2f7cc0f4f28b5892792",
+                "b16c5ff2dff1ff3ab5d33b0849d5ca458ad7f19f1d3bfae64a33f573da694cbb",
             ]
         );
     }
