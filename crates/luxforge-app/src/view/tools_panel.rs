@@ -2135,10 +2135,11 @@ fn group_rows<'a>(
     let header = sub_group_header_with_controls(
         &SubGroupHeaderModel {
             label: group.label.clone(),
-            state: group
-                .unavailable
-                .clone()
-                .or_else(|| group.state.map(|state| state.caption().to_owned())),
+            state: group.unavailable.clone().or_else(|| {
+                // A group at its defaults says nothing, as an untouched slider does.
+                (group.state == Some(GroupState::Custom))
+                    .then(|| GroupState::Custom.caption().to_owned())
+            }),
             state_accent: group.state == Some(GroupState::Custom),
             expanded: Some(group.expanded),
             reset: group.reset.is_some(),

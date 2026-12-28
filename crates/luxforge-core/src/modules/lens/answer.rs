@@ -35,12 +35,15 @@ pub(crate) struct Request<'a> {
     pub assume: bool,
 }
 
-fn status_word(status: OpticalStatus) -> &'static str {
-    match status {
-        OpticalStatus::Applied => "corrected",
-        OpticalStatus::KnownUnapplied => "not corrected",
-        OpticalStatus::Unknown => "unknown",
-    }
+/// What the camera already corrected in the file, as `Corrected in camera: lateral CA, shading`,
+/// or `None` when it is not known to have corrected anything.
+fn corrected_in_camera(corrections: [(&str, OpticalStatus); 3]) -> Option<String> {
+    let names: Vec<&str> = corrections
+        .into_iter()
+        .filter(|(_, status)| *status == OpticalStatus::Applied)
+        .map(|(name, _)| name)
+        .collect();
+    (!names.is_empty()).then(|| format!("Corrected in camera: {}", names.join(", ")))
 }
 
 fn millimetres(focal: f64) -> String {
@@ -155,7 +158,8 @@ pub(crate) fn answer(
             "focal_source": profile.focal.source,
         });
         if profile.optics.acknowledged.is_some() {
-            card["note"] = json!("Applied assuming the camera did not already correct distortion.");
+            card["note"] =
+                json!("The file doesn't say whether the camera already corrected distortion.");
         }
         card
     });
@@ -242,15 +246,13 @@ pub(crate) fn answer(
     {
         visible_shared.push("focal");
     }
-    let summary = format!(
-        "In camera: distortion {} · lateral CA {} · shading {}",
-        status_word(ledger.distortion.status),
-        status_word(ledger.lateral_ca.status),
-        status_word(ledger.shading.status),
-    );
+    let summary = corrected_in_camera([
+        ("distortion", ledger.distortion.status),
+        ("lateral CA", ledger.lateral_ca.status),
+        ("shading", ledger.shading.status),
+    ]);
     let mut status = object(json!({
         "state": state,
-        "summary": summary,
         "visible_shared": visible_shared,
         "search": search,
         "camera": detection.camera.map(|c| json!({"maker": c.maker, "model": c.model})),
@@ -274,6 +276,7 @@ pub(crate) fn answer(
         "detected": detection.detected,
     }));
     for (name, value) in [
+        ("summary", summary.map(Value::from)),
         ("current", current),
         ("suggestion", suggestion),
         ("notice", notice_value),

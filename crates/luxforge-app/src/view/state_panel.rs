@@ -295,16 +295,9 @@ fn save_button(can_save: bool) -> Element<'static, Message> {
 }
 
 fn history(model: &StatePanelModel) -> Element<'_, Message> {
-    let revision = model.revision.clone().map(|revision| {
-        text(revision)
-            .size(theme::SIZE_SMALL_CAPTION)
-            .style(theme::ink(Token::TextTertiary))
-            .wrapping(text::Wrapping::None)
-            .into()
-    });
     // The heading clears the first row by the rows' own spacing twice, as the board spaces them.
     let mut block = column![
-        container(inset(panel_heading("History", revision)))
+        container(inset(panel_heading("History", None)))
             .padding(Padding::default().bottom(theme::LIST_ROW_SPACING))
     ]
     .spacing(theme::LIST_ROW_SPACING);

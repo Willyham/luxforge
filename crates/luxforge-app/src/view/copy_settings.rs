@@ -103,12 +103,6 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
         .count();
     let header = column![
         text(format!("Copy settings from {}", model.source.name)).size(theme::SIZE_TITLE),
-        text(format!(
-            "{} · entry {}",
-            format!("{:?}", model.kind).to_uppercase(),
-            model.inspected_entry
-        ))
-        .size(theme::SIZE_CAPTION),
         row![
             button(
                 "All",
@@ -160,14 +154,17 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
             } else {
                 heading.clone()
             };
-            rows = rows.push(button(
-                &caption,
-                C::CheckMany {
-                    module: Some(group.group.module.clone()),
-                    edited: false,
-                    checked: selected != members.len(),
-                },
-            ));
+            // A tool that is one group of its own name needs no heading over it.
+            if members.len() > 1 || heading != label {
+                rows = rows.push(button(
+                    &caption,
+                    C::CheckMany {
+                        module: Some(group.group.module.clone()),
+                        edited: false,
+                        checked: selected != members.len(),
+                    },
+                ));
+            }
         }
         let mut check = checkbox(model.form.is_checked(&group.group))
             .label(label.clone())
@@ -186,7 +183,7 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
         let caption = group
             .reason
             .clone()
-            .unwrap_or_else(|| if group.custom { "Custom" } else { "Original" }.into());
+            .unwrap_or_else(|| if group.custom { "Edited" } else { "" }.into());
         rows = rows.push(
             row![
                 check,
@@ -211,9 +208,10 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
         .height(Length::Fixed(360.0)),
         text("Crop, orientation, lens, perspective, RAW look and masks stay with each photo.")
             .size(theme::SIZE_CAPTION),
-        text("A checked group that is unedited here is reset on the photo you paste to.")
+        text("A checked group you haven\u{2019}t edited is reset on the photo you paste to.")
             .size(theme::SIZE_CAPTION),
         row![
+            Space::new().width(Length::Fill),
             button("Cancel", C::Cancel),
             text_button(
                 "Copy",
@@ -237,12 +235,12 @@ pub(crate) fn confirmation(model: &CopyModel) -> Option<Element<'_, Message>> {
     let confirm = model.state.confirm.as_ref()?;
     let count = confirm.targets.count();
     let body = column![
-        text(format!("Paste settings to {count} photographs?")).size(theme::SIZE_TITLE),
+        text(format!("Paste settings to {count} photos?")).size(theme::SIZE_TITLE),
         text(format!("Settings from {}", confirm.clipboard.source.name)),
         text(confirm.clipboard.labels().join(" · ")).size(theme::SIZE_CAPTION),
         text("Each photo gets its own history entry. Undo in each photo’s history; there is no undo for the whole paste."),
         text(confirm.skip.clone()).size(theme::SIZE_CAPTION),
-        row![button("Cancel", C::Cancel), text_button(&format!("Paste to {count}"), ButtonTone::Primary, ButtonSize::Compact, Some(msg(C::Confirm)))].spacing(8),
+        row![Space::new().width(Length::Fill), button("Cancel", C::Cancel), text_button(&format!("Paste to {count}"), ButtonTone::Primary, ButtonSize::Compact, Some(msg(C::Confirm)))].spacing(8),
     ].spacing(14);
     Some(
         stack![
