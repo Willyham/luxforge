@@ -75,7 +75,7 @@ pub struct State {
     pub gpu_lights: light::Lights,
     /// The solved planes of the repair steps its plans read, kept from one to the next: a picture
     /// at rest's tiles', which are many windows of one stack. `None` for a surface that keeps none.
-    pub(crate) repairs: Option<Vec<Box<execution::SpatialSlot>>>,
+    pub(crate) repairs: Option<Vec<execution::SpatialSlot>>,
     pub rest: Option<Box<RestSlot>>,
     pub rest_refused: Option<(u64, GpuFallback)>,
     pub histogram: Option<histogram::HistogramReduction>,

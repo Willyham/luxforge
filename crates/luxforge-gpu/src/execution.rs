@@ -2637,7 +2637,7 @@ impl Executor {
         }
         for kept in surface.repairs.iter_mut().flat_map(|kept| kept.drain(..)) {
             let bytes = kept.planes.bytes;
-            self.retire_preview(Held::Planes(kept), bytes);
+            self.retire_preview(Held::Planes(Box::new(kept)), bytes);
         }
         self.retire_lights(&mut surface.gpu_lights, 0);
     }
@@ -2660,7 +2660,7 @@ impl Executor {
                     // The groups and the schedule are the slot's pool's, which may not outlive it.
                     spatial.solved = true;
                     spatial.groups = None;
-                    kept.push(spatial);
+                    kept.push(*spatial);
                 }
             }
         }
@@ -2678,7 +2678,7 @@ impl Executor {
         *kept = reads;
         for planes in unread {
             let bytes = planes.planes.bytes;
-            self.retire_preview(Held::Planes(planes), bytes);
+            self.retire_preview(Held::Planes(Box::new(planes)), bytes);
         }
     }
 
@@ -2688,7 +2688,7 @@ impl Executor {
     fn fit_repaired(
         &self,
         held: &mut Option<Box<SpatialSlot>>,
-        kept: Option<&mut Vec<Box<SpatialSlot>>>,
+        kept: Option<&mut Vec<SpatialSlot>>,
         repair: Option<u64>,
         pool: &mut spatial::Pool,
         device: &wgpu::Device,
@@ -2705,7 +2705,7 @@ impl Executor {
             return Ok(false);
         }
         if let Some(at) = kept.iter().position(|kept| kept.repair == Some(repair)) {
-            if let Some(old) = held.replace(kept.swap_remove(at)) {
+            if let Some(old) = held.replace(Box::new(kept.swap_remove(at))) {
                 let bytes = old.planes.bytes;
                 self.retire_preview(Held::Planes(old), bytes);
             }
