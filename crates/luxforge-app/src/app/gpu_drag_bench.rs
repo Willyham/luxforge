@@ -707,6 +707,23 @@ fn rest(
         Some(Err(reason)) => return Err(format!("the tiles are not drawn: {}", reason.code())),
         _ => return Err("no reduced tiles at Fit".to_owned()),
     };
+    // How the tiles are drawn: the whole chain each, or in sweeps, each sweep's side and tiles.
+    let staging = match &tiles.staging {
+        luxforge_core::GpuStaging::Staged(sweeps) => json!({
+            "stage_bytes": sweeps.stage_bytes(),
+            "slot_bytes": sweeps.slot_bytes(),
+            "sweeps": sweeps.sweeps.iter().map(|sweep| json!({
+                "links": sweep.spatial.len(),
+                "side": sweep.side,
+                "tiles": sweep.tiles.len(),
+                "window_pixels": sweep.tiles.iter().map(|tile| tile.window.pixels()).sum::<u64>(),
+            })).collect::<Vec<_>>(),
+        }),
+        luxforge_core::GpuStaging::Chained(why) => json!({
+            "chained": format!("{why:?}"),
+            "window_pixels": tiles.tiles.iter().map(|tile| tile.window.pixels()).sum::<u64>(),
+        }),
+    };
     let handed = rest_now(gpu, &tiles, 1)?;
     let mut draw = || {
         let started = Instant::now();
@@ -726,6 +743,7 @@ fn rest(
     Ok(json!({
         "status": "measured",
         "tiles": handed.tiles.len(),
+        "staging": staging,
         "first_includes_compile": first > ms(LONG),
         "drawn": summary(&drawn_ms),
     }))
@@ -823,23 +841,26 @@ fn measure(
     let evaluation = job.evaluation;
     let recipe = evaluation.recipe().clone();
     // The committed stack's exact frame first, which stores its global estimates in the context
-    // its export and its picture at rest read, as a settled frame stores them.
+    // its export and its picture at rest read, as a settled frame stores them; a stack measured in
+    // motion alone reads none of them.
     let started = Instant::now();
-    let exact = luxforge_core::render(
-        evaluation.registry(),
-        evaluation
-            .source()
-            .whole()
-            .map_err(|error| error.to_string())?,
-        evaluation.recipe(),
-        RenderOptions::exact(&Cancel::never()),
-        evaluation.context(),
-    )
-    .and_then(|rendered| rendered.frame(evaluation.entry().snapshot.id.clone()))
-    .map_err(|error| error.to_string())?;
-    let first_reference_ms = ms(started.elapsed());
-    let stage = (exact.width, exact.height);
-    drop(exact);
+    if stack.still {
+        luxforge_core::render(
+            evaluation.registry(),
+            evaluation
+                .source()
+                .whole()
+                .map_err(|error| error.to_string())?,
+            evaluation.recipe(),
+            RenderOptions::exact(&Cancel::never()),
+            evaluation.context(),
+        )
+        .and_then(|rendered| rendered.frame(evaluation.entry().snapshot.id.clone()))
+        .map_err(|error| error.to_string())?;
+    }
+    let first_reference_ms = stack.still.then(|| ms(started.elapsed()));
+    let identity = evaluation.identity().map_err(|error| error.to_string())?;
+    let stage = (identity.width, identity.height);
     let gpu =
         gpu_source_of(1, evaluation.source()).ok_or("the source cannot be held on the GPU")?;
     let gap = |error: String| json!({"status": "gap", "reason": error});
@@ -868,6 +889,10 @@ fn measure(
             measured["reason"]
                 .as_str()
                 .map(|reason| format!(", {reason}"))
+                .or_else(|| {
+                    (measured["last_tick_is_a_fresh_draw"] == json!(false))
+                        .then(|| ", its last tick is not a fresh draw".to_owned())
+                })
                 .unwrap_or_default(),
         );
         views.insert(view.id().to_owned(), measured);
@@ -875,7 +900,12 @@ fn measure(
     let shared = || json!({"status": "shared"});
     let (at_rest, exported, reference) = if stack.still {
         let at_rest = rest(&mut surface, &evaluation, &gpu, 3).unwrap_or_else(gap);
-        eprintln!("{} at rest: {}", stack.id, brief(&at_rest["drawn"]));
+        eprintln!(
+            "{} at rest: {}, {}",
+            stack.id,
+            brief(&at_rest["drawn"]),
+            at_rest["staging"]
+        );
         drop(surface);
         let exported = match exporter {
             None => gap("no adapter for the GPU tile worker".to_owned()),

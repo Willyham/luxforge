@@ -24,7 +24,7 @@
 //!   texel a sweep writes is the whole stage's, bit for bit, whatever tile wrote it, and the last
 //!   sweep's codes are the chained tiles' own. A sweep before the last covers the bounding box of
 //!   every window the sweep after it reads.
-//! - **Sides.** Each sweep takes the longest side whose middle tile's slot ([`super::preview`]'s
+//! - **Sides.** Each sweep takes the longest side whose every tile's slot ([`super::preview`]'s
 //!   `links_bytes`) and light links fit the budget beside the stage textures and whose window
 //!   carries at most [`super::REST_TILE_WORK`]. A stack one of whose sweeps fits no side is drawn
 //!   chained, and the figures say why ([`Chained`]).
