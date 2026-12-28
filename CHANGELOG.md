@@ -35,7 +35,7 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 - Heavily masked photographs edit faster: a masked slider redraws only what its mask covers, dragging tone or colour under Dehaze no longer reads every pixel of the photograph each frame, a masked slider or brush stroke on a photograph that uses Dehaze no longer redraws all of it unless it changes the haze colour, and masks that cover part of the view take less graphics memory at 100%, so fewer drags there turn soft.
 - On a photograph with more edits than the GPU can redraw as you drag, the picture is drawn softer for the rest of the drag so it keeps up, and is sharp again when you let go. The status bar says so, and lighter edits stay sharp throughout.
 - At 100%, a heavily edited photograph that needs more graphics memory than the editor allows itself is still drawn by the GPU once you let go, where it used to take the processor several seconds.
-- Photographs with many healed or cloned spots sharpen up sooner after each edit.
+- After a change late in a heavily edited photograph, such as its vignette or crop, the full-quality picture comes back several times sooner.
 - Lossless compressed Fujifilm RAW files and Canon CR3 files open faster: their sensor data unpacks on several processor cores at once.
 - Dragging Detail's noise-reduction sliders redraws less each frame, so it keeps up better at 100%.
 - Machines without a usable GPU render Basic edits faster. Air 2S lens corrections, HDR merges and compressed TIFF exports take less time.

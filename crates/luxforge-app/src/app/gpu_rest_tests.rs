@@ -1533,17 +1533,19 @@ fn gpu_rest_a_late_edit_draws_the_last_sweep_alone() {
                 let evaluation = committed(photograph.clone(), recipe);
                 luxforge_core::qualification::rest_tiles(&evaluation, bounds, 96).unwrap()
             };
-            let mut draw =
-                |gpu: &luxforge_gpu::GpuSource, tiles: &luxforge_core::RestTiles, whole: bool| {
-                    version += 1;
-                    if whole {
-                        surface.forget_kept_stage();
-                    }
-                    let rest = super::gpu_preview::rest_now(gpu, tiles, version).unwrap();
-                    surface
-                        .rest(gpu, &rest)
-                        .unwrap_or_else(|fallback| panic!("{what}: {fallback:?}"))
-                };
+            let mut draw = |surface: &mut luxforge_gpu::headless::HeadlessSurface,
+                            gpu: &luxforge_gpu::GpuSource,
+                            tiles: &luxforge_core::RestTiles,
+                            whole: bool| {
+                version += 1;
+                if whole {
+                    surface.forget_kept_stage();
+                }
+                let rest = super::gpu_preview::rest_now(gpu, tiles, version).unwrap();
+                surface
+                    .rest(gpu, &rest)
+                    .unwrap_or_else(|fallback| panic!("{what}: {fallback:?}"))
+            };
             let early = Layer::new(luxforge_core::BASIC_EFFECT, json!({"exposure": 0.5}));
             let _ = draw(&mut surface, &gpu, &with(None, None), true);
             for vignette in [Some(-40.0), Some(30.0), None] {
