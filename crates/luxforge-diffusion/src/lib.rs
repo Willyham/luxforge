@@ -5,9 +5,9 @@
 //!
 //! [`DiffusionRuntime`] names itself `stable-diffusion.cpp` with its pinned version and offers the
 //! backend [`METAL_BACKEND`] on macOS and [`CPU_BACKEND`] on Linux; Windows compiles no runtime and
-//! offers none. It opens the qualified model, FLUX.2 klein 4B, as a [`KleinGenerator`] from an
-//! installed resource whose files are laid out as [`layout`] names them, and opens no tensor
-//! session. The desktop and `luxforge-json` hand it to the catalog owner beside ONNX Runtime
+//! offers none. It opens an installed resource whose files are laid out as [`layout`] names them, and no
+//! tensor session: FLUX.2 klein 4B as a [`KleinGenerator`], and the single-step removal model as a
+//! [`RemovalGenerator`], told apart by the files beside them. The desktop and `luxforge-json` hand it to the catalog owner beside ONNX Runtime
 //! through a `CompositeInference` (`luxforge_onnx::host_runtime_with`), so the core links no
 //! generative runtime.
 //!
@@ -34,12 +34,15 @@ pub mod layout;
 #[cfg(luxforge_sdcpp)]
 #[allow(dead_code)]
 mod native;
+mod remover;
 #[cfg(test)]
 mod tests;
 
 pub use generator::{
     GPU_SLICE, KleinGenerator, LORA_PROMPT, MAX_SIDE, REPLACE_PREFIX, outlined, replace_prompt,
 };
+
+pub use remover::{MAX_REMOVAL_SIDE, REMOVAL_PROMPT, RemovalGenerator};
 
 /// The runtime's name in provenance.
 pub const RUNTIME_NAME: &str = "stable-diffusion.cpp";
@@ -134,6 +137,14 @@ impl InferenceRuntime for DiffusionRuntime {
             precision: Precision::Mixed,
             partitions: None,
         };
+        if layout::is_remover(model) {
+            return Ok(Box::new(RemovalGenerator::open(
+                model,
+                placement,
+                self.identity(),
+                cancel,
+            )?));
+        }
         Ok(Box::new(KleinGenerator::open(
             model,
             placement,

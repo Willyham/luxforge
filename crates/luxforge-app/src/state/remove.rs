@@ -130,9 +130,21 @@ pub(crate) struct FillTier {
 }
 
 impl FillTier {
-    /// The model a request fills with: the first installed one.
-    pub(crate) fn installed_model(&self) -> Option<&TierModel> {
-        self.models.iter().find(|model| model.state == "installed")
+    /// The model a request fills with: the first installed one, or with a prompt the first
+    /// installed one that reads prompts, before others one whose text encoder is installed too.
+    pub(crate) fn installed_model(&self, prompted: bool) -> Option<&TierModel> {
+        let mut installed = self.models.iter().filter(|m| m.state == "installed");
+        if !prompted {
+            return installed.next();
+        }
+        let readers: Vec<_> = installed
+            .filter_map(|model| Some((model, model.text_encoder.as_ref()?)))
+            .collect();
+        readers
+            .iter()
+            .find(|(_, encoder)| encoder.state == "installed")
+            .or(readers.first())
+            .map(|(model, _)| *model)
     }
 }
 
@@ -906,6 +918,37 @@ mod tests {
 
     fn model(state: &str) -> Value {
         json!([{"model": "m", "title": "Model", "resource": "m-file", "state": state, "runtime": "run-m", "text_encoder": {"resource": "m-text", "state": "not-installed"}}])
+    }
+
+    /// A removal takes the first installed model; a prompt goes to one that reads prompts, with its
+    /// text encoder installed before one without, and to none when no installed model reads them.
+    #[test]
+    fn a_prompt_fills_with_an_installed_model_that_reads_prompts() {
+        let models = |rows: &[(&str, &str, Option<&str>)]| {
+            let rows: Vec<Value> = rows
+                .iter()
+                .map(|(id, state, encoder)| {
+                    json!({"model": id, "resource": id, "state": state, "text_encoder": encoder
+                        .map(|state| json!({"resource": "text", "state": state}))})
+                })
+                .collect();
+            tier(json!([]), json!(rows))
+        };
+        let chosen = |tier: &FillTier, prompted: bool| {
+            tier.installed_model(prompted)
+                .map(|model| model.model.clone())
+        };
+        let (yes, no) = ("installed", "not-installed");
+        let both = models(&[("remover", yes, None), ("klein", yes, Some(yes))]);
+        assert_eq!(chosen(&both, false).as_deref(), Some("remover"));
+        assert_eq!(chosen(&both, true).as_deref(), Some("klein"));
+        let remover = models(&[("remover", yes, None), ("klein", no, Some(yes))]);
+        assert_eq!(chosen(&remover, true), None);
+        let klein = models(&[("remover", no, None), ("klein", yes, Some(no))]);
+        assert_eq!(chosen(&klein, false).as_deref(), Some("klein"));
+        assert_eq!(chosen(&klein, true).as_deref(), Some("klein"));
+        let two = models(&[("a", yes, Some(no)), ("b", yes, Some(yes))]);
+        assert_eq!(chosen(&two, true).as_deref(), Some("b"));
     }
 
     /// A missing runtime or model is the setup's to say, with its main line; anything else names

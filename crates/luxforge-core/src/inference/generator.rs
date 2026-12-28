@@ -128,6 +128,10 @@ pub struct Generated {
     pub width: u32,
     pub height: u32,
     pub image: Vec<f32>,
+    /// How much of each pixel the generator says it changed, `0..=1`, `width × height`: what a
+    /// removal takes away past its mask, such as the object's shadow and reflection. `None` from
+    /// a generator that answers only inside the mask.
+    pub changed: Option<Vec<f32>>,
     pub provenance: Provenance,
 }
 
@@ -145,6 +149,14 @@ impl Generated {
                 request.width,
                 request.height
             )));
+        }
+        if let Some(changed) = &self.changed
+            && (changed.len() != request.mask.len()
+                || !changed.iter().all(|value| (0.0..=1.0).contains(value)))
+        {
+            return Err(Error::render(
+                "the generator's mask of what it changed is not a 0 to 1 value a pixel",
+            ));
         }
         if !self.image.iter().all(|value| value.is_finite()) {
             return Err(Error::render(

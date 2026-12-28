@@ -3,7 +3,8 @@
 // is given its tokenizer as a file (sd_ctx_params_t::tokenizer, a Hugging Face tokenizer.json).
 // A context opened without a text encoder still constructs its conditioner, and with it a
 // tokenizer it never uses (every prompt then needs a supplied conditioning, which the hook in
-// shim.cpp enforces): for that context the tables are a one-merge stub.
+// shim.cpp enforces): for that context the tables are stubs. CLIP's tokenizer, which an SDXL
+// context constructs, requires its table's exact line count, so its stub has that many lines.
 #include "tokenizers/vocab/vocab.h"
 
 #include <stdexcept>
@@ -21,7 +22,11 @@ std::string not_bundled(const char* table) {
 }
 }  // namespace
 
-std::string load_clip_merges() { return not_bundled("CLIP merges"); }
+std::string load_clip_merges() {
+    std::string stub = not_bundled("CLIP merges");
+    stub.assign(48895, '\n');
+    return stub;
+}
 std::string load_qwen2_merges() { return not_bundled("Qwen2 merges"); }
 std::string load_mistral_merges() { return not_bundled("Mistral merges"); }
 std::string load_mistral_vocab_json() { return not_bundled("Mistral vocabulary"); }

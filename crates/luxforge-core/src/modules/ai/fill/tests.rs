@@ -811,6 +811,69 @@ fn a_candidate_keeps_the_input_where_coverage_is_zero_and_is_deterministic() {
     }
 }
 
+/// A model that says it changed more than the region (the object's shadow) gets a patch over both:
+/// its answer where it says so, the input's own bytes everywhere else, from the area read again.
+#[test]
+fn a_fill_widens_to_what_the_model_changed_past_the_region() {
+    let s = stage(640, 480);
+    let image = linear_image(s, 21);
+    let region = rect(250, 180, 100, 90);
+    let coverage = soft_rect(s, region, 6);
+    let n = 128;
+    let context = Context::prepare(
+        coverage.clone(),
+        s,
+        n,
+        50_000,
+        &mut reader(&image, s, &mut Vec::new()),
+        &ok,
+    )
+    .unwrap();
+    let crop = context.plan.crop;
+    // The shadow: a rectangle of the stage right of the region, in the model's pixels.
+    let shadow = rect(360, 230, 60, 30);
+    let mut changed = vec![0.0_f32; n * n];
+    for (i, value) in changed.iter_mut().enumerate() {
+        let at = |i: usize, origin: i64| origin as f64 + (i as f64 + 0.5) * context.plan.scale;
+        let (x, y) = (at(i % n, crop.origin.0), at(i / n, crop.origin.1));
+        if x >= 360.0 && x < 420.0 && y >= 230.0 && y < 260.0 {
+            *value = 1.0;
+        } else {
+            // Under the ramp: the model's noise, which is nothing changed.
+            *value = 0.05;
+        }
+    }
+    let mut widen = |changed: &[f32], reads: &mut Vec<Region>| {
+        context
+            .widened(changed, 20_000, &mut reader(&image, s, reads), &ok)
+            .unwrap()
+    };
+    assert!(widen(&vec![0.09; n * n], &mut Vec::new()).is_none());
+    let mut reads = Vec::new();
+    let wide = widen(&changed, &mut reads).expect("the shadow is past the region");
+    assert!(reads.len() > 1 && reads.iter().all(|r| r.pixels() <= 20_000));
+    let bounds = wide.coverage.bounds();
+    assert!(bounds.x0 <= region.x0 && bounds.x1() >= shadow.x1());
+    assert_eq!(wide.plan.crop, crop, "the model's square stays");
+    assert_eq!(wide.coverage.at(390, 245), 1.0);
+    assert_eq!(wide.coverage.at(300, 225), coverage.at(300, 225));
+    // Clear of both, inside their joint bounds.
+    assert_eq!(wide.coverage.at(400, 190), 0.0);
+
+    let finished = wide.finish(&flat_answer(n, [0.2, 0.6, 0.4]), 3).unwrap();
+    assert_eq!(
+        finished.rect,
+        [bounds.x0, bounds.y0, bounds.width, bounds.height]
+    );
+    let value = |x: u32, y: u32| {
+        let i = ((y - bounds.y0) * bounds.width + (x - bounds.x0)) as usize * 3;
+        &finished.linear[i..i + 3]
+    };
+    let input = |x: u32, y: u32| &image[(y * s.width + x) as usize][..];
+    assert_eq!(value(400, 190), input(400, 190));
+    assert_ne!(value(390, 245), input(390, 245));
+}
+
 #[test]
 fn the_seam_correction_takes_out_a_colour_offset() {
     // A flat image whose answer is 30 codes too bright in the hole: the correction meets the input.

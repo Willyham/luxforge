@@ -44,6 +44,18 @@ struct RequestC {
     strength: f32,
     seed: i64,
     sample_method: *const c_char,
+    token_margin: i32,
+    reuse_reference: i32,
+}
+
+#[repr(C)]
+struct RemoveRequestC {
+    rgb: *const u8,
+    mask: *const u8,
+    width: u32,
+    height: u32,
+    prompt: *const c_char,
+    seed: i64,
 }
 
 type ProgressC = extern "C" fn(step: i32, steps: i32, seconds: f32, user: *mut c_void);
@@ -68,6 +80,14 @@ unsafe extern "C" {
         ctx: *mut c_void,
         request: *const RequestC,
         out_rgb: *mut u8,
+        error: *mut c_char,
+        error_len: usize,
+    ) -> i32;
+    fn lf_sd_remove(
+        ctx: *mut c_void,
+        request: *const RemoveRequestC,
+        out_rgb: *mut u8,
+        out_alpha: *mut u8,
         error: *mut c_char,
         error_len: usize,
     ) -> i32;
@@ -235,6 +255,35 @@ pub struct Request<'a> {
     pub strength: f32,
     pub seed: i64,
     pub sample_method: Option<&'a str>,
+    /// With a mask and a reference, denoise only the 16-pixel tokens within this many of the
+    /// mask's; `None` denoises them all, as upstream does.
+    pub token_margin: Option<u32>,
+    /// Compute the reference's keys and values at the first step only and reuse them after it.
+    pub reuse_reference: bool,
+}
+
+/// One single-step removal.
+#[derive(Clone, Debug)]
+pub struct Removal<'a> {
+    /// RGB, `width * height * 3`.
+    pub rgb: &'a [u8],
+    /// `width * height`, 255 on what to remove and 0 elsewhere.
+    pub mask: &'a [u8],
+    /// Both sides are multiples of 8.
+    pub width: u32,
+    pub height: u32,
+    /// The text whose conditioning was supplied ([`Context::supply_condition`]).
+    pub prompt: &'a str,
+    pub seed: i64,
+}
+
+/// What a single-step removal answers.
+#[derive(Clone, Debug)]
+pub struct Removed {
+    /// The whole crop, RGB, `width * height * 3`.
+    pub rgb: Vec<u8>,
+    /// `width * height`: the model's own mask of what it changed, 255 where the answer is its.
+    pub alpha: Vec<u8>,
 }
 
 /// A loaded model.
@@ -345,6 +394,15 @@ impl Context {
             }
         }
         let _clear = Clear;
+        self.watched(cancelled, |context| context.generate(request))
+    }
+
+    /// Run `call`, asking the runtime to stop as soon as `cancelled` answers true.
+    fn watched<T>(
+        &mut self,
+        cancelled: &(dyn Fn() -> bool + Sync),
+        call: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         let raw = self.0.as_ptr() as usize;
         let (done, finished) = std::sync::mpsc::channel::<()>();
         std::thread::scope(|scope| {
@@ -363,10 +421,57 @@ impl Context {
                     }
                 }
             });
-            let answer = self.generate(request);
+            let answer = call(self);
             drop(done);
             answer
         })
+    }
+
+    /// Remove what `request`'s mask covers in one step of an SDXL inpainting UNet with a mask
+    /// output, stopping between its stages once `cancelled` answers true.
+    pub fn remove_watched(
+        &mut self,
+        request: &Removal,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Removed, String> {
+        let pixels = request.width as usize * request.height as usize;
+        if pixels == 0 || request.width % 8 != 0 || request.height % 8 != 0 {
+            return Err("a removal's sides are multiples of 8".into());
+        }
+        if request.rgb.len() != pixels * 3 || request.mask.len() != pixels {
+            return Err("the crop or its mask is not width × height".into());
+        }
+        let prompt = c_string(request.prompt)?;
+        let raw = RemoveRequestC {
+            rgb: request.rgb.as_ptr(),
+            mask: request.mask.as_ptr(),
+            width: request.width,
+            height: request.height,
+            prompt: prompt.as_ptr(),
+            seed: request.seed,
+        };
+        let mut removed = Removed {
+            rgb: vec![0u8; pixels * 3],
+            alpha: vec![0u8; pixels],
+        };
+        let mut error = vec![0u8; ERROR_LEN];
+        // SAFETY: the buffers' sizes were checked above, the outputs hold width × height × 3 and
+        // width × height bytes, and the prompt outlives the call.
+        let status = self.watched(cancelled, |context| unsafe {
+            lf_sd_remove(
+                context.0.as_ptr(),
+                &raw,
+                removed.rgb.as_mut_ptr(),
+                removed.alpha.as_mut_ptr(),
+                error.as_mut_ptr().cast(),
+                ERROR_LEN,
+            )
+        });
+        if status == 0 {
+            Ok(removed)
+        } else {
+            Err(format!("removal failed: {}", message(&error)))
+        }
     }
 
     /// Generate one RGB image of `width * height`.
@@ -404,6 +509,10 @@ impl Context {
             strength: request.strength,
             seed: request.seed,
             sample_method: method.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
+            token_margin: request
+                .token_margin
+                .map_or(-1, |margin| i32::try_from(margin).unwrap_or(i32::MAX)),
+            reuse_reference: i32::from(request.reuse_reference),
         };
         let mut out = vec![0u8; pixels * 3];
         let mut error = vec![0u8; ERROR_LEN];

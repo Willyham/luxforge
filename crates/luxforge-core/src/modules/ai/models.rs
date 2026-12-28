@@ -91,6 +91,8 @@ pub(crate) struct ModelFile {
     pub(crate) download: &'static str,
     pub(crate) files: &'static [FurtherFile],
     pub(crate) tradeoff: Option<&'static str>,
+    /// What the weights' licence forbids, which the consent disclosure says.
+    pub(crate) use_restriction: Option<&'static str>,
     pub(crate) min_memory_bytes: Option<u64>,
     pub(crate) redirect_origins: &'static [&'static str],
 }
@@ -139,7 +141,7 @@ impl ModelFile {
                 })
                 .collect(),
             tradeoff: self.tradeoff.map(Into::into),
-            use_restriction: None,
+            use_restriction: self.use_restriction.map(Into::into),
             min_memory_bytes: self.min_memory_bytes,
             flag: None,
         }
@@ -296,6 +298,7 @@ pub(crate) const FAKE_GENERATOR: ModelFile = ModelFile {
     download: "download-fake-generator",
     files: &[],
     tradeoff: None,
+    use_restriction: None,
     // Two gigabytes, which every machine a developer run is on has and which covers the model, the
     // held candidates and the analysis cache, so the setup sheet's memory fact
     // and a machine below the minimum (an evidence run's `--evidence-machine-memory`) can be shown
@@ -319,6 +322,7 @@ pub(crate) const FAKE_TEXT_ENCODER: ModelFile = ModelFile {
     download: "download-fake-text-encoder",
     files: &[],
     tradeoff: None,
+    use_restriction: None,
     min_memory_bytes: None,
     redirect_origins: &[],
 };
@@ -409,6 +413,7 @@ pub(crate) const KLEIN_GENERATOR: ModelFile = ModelFile {
     tradeoff: Some(
         "Rebuilds hidden detail; half a minute for a small area to 2 minutes for a large one on an M4 Pro",
     ),
+    use_restriction: None,
     min_memory_bytes: Some(16 * GIB),
     redirect_origins: KLEIN_REDIRECTS,
 };
@@ -439,6 +444,7 @@ pub(crate) const KLEIN_TEXT_ENCODER: ModelFile = ModelFile {
     tradeoff: Some(
         "Needed only to describe what Replace puts in the region; needs 24 GB of memory",
     ),
+    use_restriction: None,
     min_memory_bytes: Some(24 * GIB),
     redirect_origins: HUGGING_FACE_REDIRECTS,
 };

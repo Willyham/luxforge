@@ -214,7 +214,11 @@ pub(crate) struct FillPlan {
 
 impl FillPlan {
     pub(crate) fn new(bounds: Region, stage: Stage, n: usize) -> Self {
-        let crop = crop::plan_crop(bounds, stage);
+        Self::within(crop::plan_crop(bounds, stage), bounds, n)
+    }
+
+    /// The plan for `bounds` inside a square already chosen.
+    fn within(crop: CropPlan, bounds: Region, n: usize) -> Self {
         let scale = f64::from(crop.side) / n as f64;
         let levels = crop::blend_levels(scale);
         let window = crop::grow_within(bounds, crop::blend_reach(levels), crop.inside);
@@ -231,6 +235,14 @@ impl FillPlan {
         }
     }
 }
+
+/// A generator's answer of how much it changed a pixel counts from the first of these and is whole
+/// at the second ([`Context::widened`]): under it is the model's noise, over it the soft edge of a
+/// shadow it took away.
+const CHANGED_RAMP: (f32, f32) = (0.1, 0.5);
+
+/// The least coverage an enlarged [`CHANGED_RAMP`] keeps: under one 8-bit code it is none.
+const LEAST_COVERAGE: f32 = 1.0 / 255.0;
 
 /// What the input gives every candidate of one request: read once, then shared by each.
 #[derive(Clone, Debug)]
@@ -268,6 +280,18 @@ pub(crate) struct Finished {
     pub(crate) grain: [f32; 3],
     /// Pixels in the band the seam correction measured.
     pub(crate) seam_band: usize,
+}
+
+/// `input`'s pixels over `bounds`, which `area` (what `input` covers) holds.
+fn linear_over(input: &Planes, area: Region, bounds: Region) -> Vec<[f32; 3]> {
+    let mut linear = Vec::with_capacity(bounds.pixels() as usize);
+    for y in bounds.y0..bounds.y1() {
+        for x in bounds.x0..bounds.x1() {
+            let i = ((y - area.y0) * area.width + (x - area.x0)) as usize;
+            linear.push([input.c[0][i], input.c[1][i], input.c[2][i]]);
+        }
+    }
+    linear
 }
 
 /// A preview's size: `width × height` reduced to at most [`MAX_PREVIEW_SIDE`] on its longer side.
@@ -319,14 +343,7 @@ impl Context {
             },
             checkpoint,
         )?;
-        let bounds = coverage.bounds();
-        let mut linear = Vec::with_capacity(bounds.pixels() as usize);
-        for y in bounds.y0..bounds.y1() {
-            for x in bounds.x0..bounds.x1() {
-                let i = ((y - area.y0) * area.width + (x - area.x0)) as usize;
-                linear.push([input.c[0][i], input.c[1][i], input.c[2][i]]);
-            }
-        }
+        let linear = linear_over(&input, area, coverage.bounds());
         let encoding = Encoding::measure(
             reduced
                 .pixels
@@ -347,7 +364,7 @@ impl Context {
             }
         }
         let model_mask = reduced.hole.iter().map(|&h| f32::from(h)).collect();
-        let ring = grain::ring_grain(&input, area, &coverage, bounds, plan.ring_width);
+        let ring = grain::ring_grain(&input, area, &coverage, coverage.bounds(), plan.ring_width);
         Ok(Self {
             plan,
             coverage,
@@ -359,6 +376,123 @@ impl Context {
             linear,
             ring,
         })
+    }
+
+    /// This fill over its region joined with what the model says it `changed` past it (`n × n`,
+    /// `0..=1`), so a removal's patch holds the shadow and the reflection the model took away with
+    /// the object. The square, the model's input and the encoding stay; the area the later stages
+    /// read is read again, through `read` in bands of at most `tile_pixels`. `None` when the model
+    /// changed nothing past the region.
+    pub(crate) fn widened(
+        &self,
+        changed: &[f32],
+        tile_pixels: u64,
+        read: &mut dyn FnMut(Region) -> Result<Vec<[f32; 3]>, Error>,
+        checkpoint: &dyn Fn() -> Result<(), Error>,
+    ) -> Result<Option<Self>, Error> {
+        let FillPlan { crop, n, scale, .. } = self.plan;
+        if changed.len() != n * n {
+            return Err(Error::render(format!(
+                "the model answered {} changed values for a {n}x{n} fill",
+                changed.len()
+            )));
+        }
+        let (from, whole) = CHANGED_RAMP;
+        let ramped: Vec<f32> = changed
+            .iter()
+            .map(|value| ((value - from) / (whole - from)).clamp(0.0, 1.0))
+            .collect();
+        let (mut x0, mut y0, mut x1, mut y1) = (n, n, 0, 0);
+        for (i, _) in ramped.iter().enumerate().filter(|(_, v)| **v > 0.0) {
+            x0 = x0.min(i % n);
+            y0 = y0.min(i / n);
+            x1 = x1.max(i % n + 1);
+            y1 = y1.max(i / n + 1);
+        }
+        if x0 == n {
+            return Ok(None);
+        }
+        // The stage pixels those model pixels reach once enlarged: two more on every side.
+        let axis = |lo: usize, hi: usize, origin: i64, from: u32, to: u32| {
+            let lo = origin + ((lo as f64 - 2.0) * scale).floor() as i64;
+            let hi = origin + ((hi as f64 + 2.0) * scale).ceil() as i64;
+            let clamp = |v: i64| v.clamp(i64::from(from), i64::from(to)) as u32;
+            (clamp(lo), clamp(hi))
+        };
+        let inside = crop.inside;
+        let (sx0, sx1) = axis(x0, x1, crop.origin.0, inside.x0, inside.x1());
+        let (sy0, sy1) = axis(y0, y1, crop.origin.1, inside.y0, inside.y1());
+        if sx0 >= sx1 || sy0 >= sy1 {
+            return Ok(None);
+        }
+        let reach = Region {
+            x0: sx0,
+            y0: sy0,
+            width: sx1 - sx0,
+            height: sy1 - sy0,
+        };
+        let mut values = resample::upscale_plane(&ramped, n, &crop, reach);
+        for value in &mut values {
+            *value = if *value < LEAST_COVERAGE {
+                0.0
+            } else {
+                value.min(1.0)
+            };
+        }
+        let past = Coverage::new(reach, values)?;
+        let Some(coverage) = Coverage::join(vec![self.coverage.clone(), past]) else {
+            return Ok(None);
+        };
+        if coverage == self.coverage {
+            return Ok(None);
+        }
+        let bounds = coverage.bounds();
+        let plan = FillPlan::within(crop, bounds, n);
+        let area = plan.area;
+        let mut input = Planes::new(area.width as usize, area.height as usize);
+        let band = (tile_pixels / u64::from(area.width.max(1))).max(1) as u32;
+        let mut y = area.y0;
+        while y < area.y1() {
+            checkpoint()?;
+            let height = band.min(area.y1() - y);
+            let pixels = read(Region {
+                x0: area.x0,
+                y0: y,
+                width: area.width,
+                height,
+            })?;
+            let start = ((y - area.y0) * area.width) as usize;
+            for (i, p) in pixels.iter().enumerate() {
+                for (plane, &value) in input.c.iter_mut().zip(p) {
+                    plane[start + i] = value;
+                }
+            }
+            y += height;
+        }
+        let linear = linear_over(&input, area, bounds);
+        for plane in &mut input.c {
+            for value in plane.iter_mut() {
+                *value = self.encoding.code(*value);
+            }
+        }
+        let hole = self
+            .hole
+            .iter()
+            .zip(&ramped)
+            .map(|(&hole, &changed)| u8::from(hole != 0 || changed > 0.0))
+            .collect();
+        let ring = grain::ring_grain(&input, area, &coverage, bounds, plan.ring_width);
+        Ok(Some(Self {
+            plan,
+            coverage,
+            encoding: self.encoding,
+            model_image: Vec::new(),
+            model_mask: Vec::new(),
+            hole,
+            input,
+            linear,
+            ring,
+        }))
     }
 
     /// The candidate a model answered `generated` with (`n × n` interleaved RGB, display-referred),
