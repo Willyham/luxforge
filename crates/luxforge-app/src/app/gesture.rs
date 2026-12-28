@@ -1325,6 +1325,15 @@ impl Editor {
                     return Task::batch([task, self.candidate_commit_refused(&error)]);
                 }
                 self.correction_commit_refused(&error);
+                // A stroke the host will not take, past a limit say, can never commit: it goes,
+                // and the brush stays in hand. A conflicted one waits for its Reapply.
+                if !error.starts_with(ErrorKind::Conflict.code()) {
+                    let detail = error
+                        .split_once(": ")
+                        .map_or(error.as_str(), |(_, said)| said);
+                    let dropped = self.drop_stroke(crate::state::masks::sentence(detail));
+                    return Task::batch([task, dropped]);
+                }
                 return task;
             }
         };

@@ -4048,6 +4048,64 @@ fn a_discard_during_a_stroke_commit_puts_the_brush_down() {
     );
 }
 
+/// Strokes painted while the one before them commits are kept, in order, and each is drawn once the
+/// brush is back in hand: a whole one commits, and one still down carries on under the pointer.
+#[test]
+fn a_stroke_painted_during_a_commit_is_drawn_once_it_lands() {
+    let mut masking = Masking::opened();
+    masking.enter_mask_mode();
+    masking.message(MaskMessage::Paint(PaintTarget::NewMask));
+    masking.open_gesture();
+    let stroke = |masking: &mut Masking, x: f64, up: bool| {
+        masking.message(MaskMessage::Handle(MaskPointer::PaintBegin { x, y: 0.3 }));
+        masking.message(MaskMessage::Handle(MaskPointer::PaintTo { x, y: 0.6 }));
+        if up {
+            masking.message(MaskMessage::Handle(MaskPointer::PaintEnd));
+        }
+    };
+    stroke(&mut masking, 0.2, true);
+    stroke(&mut masking, 0.4, true);
+    stroke(&mut masking, 0.6, false);
+    masking.commit_open_draft();
+    masking.commit_open_draft();
+    let held = masking
+        .editor
+        .mask_shape()
+        .and_then(MaskDraft::brush)
+        .expect("the third stroke is under the pointer");
+    assert!(held.painting());
+    masking.message(MaskMessage::Handle(MaskPointer::PaintEnd));
+    masking.commit_open_draft();
+    let listing = masking.listing();
+    assert_eq!(listing.masks.len(), 1, "every stroke is on the one mask");
+    assert_eq!(listing.masks[0].components[0].strokes.len(), 3);
+    assert!(masking.editor.armed_brush());
+}
+
+/// A stroke the host refuses is dropped with the reason and the brush stays in hand, so painting
+/// carries on elsewhere.
+#[test]
+fn a_refused_stroke_is_dropped_and_the_brush_stays_in_hand() {
+    let mut masking = Masking::opened();
+    masking.enter_mask_mode();
+    masking.message(MaskMessage::Paint(PaintTarget::NewMask));
+    masking.open_gesture();
+    masking.message(MaskMessage::Handle(MaskPointer::PaintBegin {
+        x: 0.3,
+        y: 0.3,
+    }));
+    masking.message(MaskMessage::Handle(MaskPointer::PaintEnd));
+    testing::answer_commit(
+        &mut masking.editor,
+        Err("resource-limit: Brush 1 of Mask 1 is full".into()),
+    );
+    assert!(masking.editor.core_gesture().is_none());
+    assert!(masking.editor.armed_brush());
+    assert_eq!(masking.editor.status.text, "Brush 1 of Mask 1 is full");
+    masking.paint(&[(0.3, 0.3), (0.7, 0.6)]);
+    assert_eq!(masking.listing().masks.len(), 1);
+}
+
 /// (e) A slider's Discard holds back the drafted frames still queued, exactly as a mask gesture's
 /// does: one path for both.
 #[test]

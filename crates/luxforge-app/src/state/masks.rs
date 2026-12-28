@@ -974,7 +974,7 @@ pub(crate) fn mode_index(mode: ComponentMode) -> usize {
 
 /// A host sentence as a line the panel shows on its own: its first letter capitalised, nothing else
 /// changed.
-fn sentence(text: &str) -> String {
+pub(crate) fn sentence(text: &str) -> String {
     let mut characters = text.chars();
     match characters.next() {
         Some(first) => first.to_uppercase().chain(characters).collect(),

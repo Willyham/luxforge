@@ -1678,9 +1678,9 @@ impl Editor {
     /// still down.
     fn queue_stroke(&mut self, step: &crate::app::message::mask::MaskPointer) -> bool {
         use crate::app::message::mask::MaskPointer;
-        let committing = self
-            .mask_gesture()
-            .is_some_and(|mask| mask.shape.brush().is_some_and(|stroke| !stroke.painting()));
+        let committing = self.core_gesture().is_some_and(|open| {
+            open.draft.released() && open.mask().is_some_and(|mask| mask.shape.paints())
+        });
         if !committing {
             // Nothing is on its way that could draw what is left here.
             self.queued_strokes.clear();
@@ -1825,16 +1825,25 @@ impl Editor {
     /// on the same target, so the next press is the new stroke the refusal asks for. Nothing was
     /// committed, and a creation still owns the controls.
     fn drop_failed_stroke(&mut self) -> Task<Message> {
-        let Some((error, armed)) = self.core_gesture().and_then(|gesture| {
-            let mask = gesture.mask()?;
-            Some((
-                mask.shape.capture_error()?.to_string(),
-                ArmedBrush {
-                    id: gesture.draft.gesture,
-                    mask: mask.clone(),
-                    entry: self.displayed_entry(),
-                },
-            ))
+        match self
+            .mask_gesture()
+            .and_then(|mask| mask.shape.capture_error())
+        {
+            Some(error) => self.drop_stroke(error.to_string()),
+            None => Task::none(),
+        }
+    }
+
+    /// Discard the open stroke, keep the brush in hand for the next one and say `reason`. Nothing
+    /// when no stroke is open.
+    pub(crate) fn drop_stroke(&mut self, reason: String) -> Task<Message> {
+        let Some(armed) = self.core_gesture().and_then(|gesture| {
+            let mask = gesture.mask().filter(|mask| mask.shape.paints())?;
+            Some(ArmedBrush {
+                id: gesture.draft.gesture,
+                mask: mask.clone(),
+                entry: self.displayed_entry(),
+            })
         }) else {
             return Task::none();
         };
@@ -1842,7 +1851,7 @@ impl Editor {
         if self.core_gesture().is_none() {
             self.armed = Some(armed);
         }
-        self.status.text = error;
+        self.status.text = reason;
         discarded
     }
 
