@@ -357,8 +357,11 @@ fn shows_draft(frame: &Frame) -> Result<Value> {
         scale_x.is_finite() && scale_x > 0.4 && scale_y > 0.4,
         format!("The drawn crop is {drawn_width}x{drawn_height} for a {rect:?} rectangle"),
     )?;
+    // The frame's inset is a pixel or two whatever the rectangle's size, so a small one is allowed
+    // that much rather than the ratio's own margin.
+    let margin = (2.0 / drawn_width.min(drawn_height)).max(0.04);
     ensure(
-        (scale_x / scale_y - 1.0).abs() <= 0.04,
+        (scale_x / scale_y - 1.0).abs() <= margin,
         format!(
             "The drawn crop's ratio {:.4} is not the draft's {:.4}",
             drawn_width / drawn_height,

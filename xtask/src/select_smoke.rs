@@ -918,8 +918,13 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     // panel.
     let viewed = launch.at("viewed")?;
     let block = select(viewed);
+    // The recorded state names the kind of source and leaves its path out.
+    let mut source = expected["viewed"]["source"].clone();
+    if let Some(source) = source.as_object_mut() {
+        source.remove("path");
+    }
     ensure(
-        block["source"] == expected["viewed"]["source"],
+        block["source"] == source,
         format!("The view is of {}, not {FOLDER}", block["source"]),
     )?;
     let first = view_is(viewed, "viewed", &expected["first"])?;

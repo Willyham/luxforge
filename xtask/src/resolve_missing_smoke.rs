@@ -837,7 +837,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         info["kind"] == "one"
             && info["asset_id"] == asset(FOUND[0])
             && info["labels"] == json!(["Was", "Found", "Check", "Folder", "Edits"])
-            && info["check"] == "Same size and fingerprint"
+            && info["check"] == "Identical file"
             && info["verified"] == true,
         format!("The Info panel: {info}"),
     )?;
