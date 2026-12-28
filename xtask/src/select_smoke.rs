@@ -939,7 +939,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     let line = format!(
         "Camera previews \u{b7} {} in view \u{b7} {picked} picked",
-        expected["first"]["count"]
+        thousands(expected["first"]["count"].as_u64().unwrap_or(0))
     );
     ensure(
         block["status_line"] == line.as_str(),
