@@ -1088,6 +1088,22 @@ impl Executor {
         if surface.drawing {
             return;
         }
+        // The view waits for a light that no sweep still to come computes, let go for a drag's
+        // since: every sweep again, once, none skipped for a stage texture kept from before.
+        if surface.lights_wanted {
+            self.release_kept_stage();
+            if surface.relit != Some(rest.version)
+                && surface
+                    .rest
+                    .as_ref()
+                    .is_some_and(|slot| slot.done || slot.resumed)
+            {
+                surface.relit = Some(rest.version);
+                self.release_rest(surface);
+                self.release_kept_stage();
+                self.figures.wake();
+            }
+        }
         if surface
             .rest
             .as_ref()

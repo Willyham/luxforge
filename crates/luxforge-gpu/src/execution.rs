@@ -2665,6 +2665,7 @@ impl Executor {
             self.retire_slot(slot);
         }
         surface.drawing = false;
+        surface.lights_wanted = false;
         for kept in surface.repairs.iter_mut().flat_map(|kept| kept.drain(..)) {
             let bytes = kept.planes.bytes;
             self.retire_preview(Held::Planes(Box::new(kept)), bytes);

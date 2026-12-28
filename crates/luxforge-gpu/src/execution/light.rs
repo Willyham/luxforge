@@ -371,8 +371,9 @@ impl LightTile {
 }
 
 /// How many lights a pipeline keeps beside its slots' pools ([`LightCache`]), the least recently
-/// used overwritten first: a plan reads at most one for each estimating layer.
-pub const LIGHT_CACHE: usize = 8;
+/// used overwritten first: a plan reads at most one for each estimating layer, and all a plan reads
+/// must be held at once ([`LightInput::Kept`]), beside those a drag's ticks leave.
+pub const LIGHT_CACHE: usize = 64;
 
 /// The lights a pipeline keeps, each under its content key, one [`spatial::LIGHT_BYTES`] texel
 /// apiece, so a slot refitted to another window's shape — whose new pool's light planes hold no
@@ -1108,6 +1109,11 @@ impl Executor {
             }
         }
         surface.drawing = evaluated == Err(GpuFallback::Drawing);
+        // A region waits for its lights with nothing at full detail in its place; a whole frame is
+        // the picture at rest's own once that is drawn.
+        surface.lights_wanted =
+            plan.region.is_some() && evaluated == Err(GpuFallback::LightPending);
+        surface.relit = surface.relit.filter(|_| surface.lights_wanted);
         evaluated
     }
 

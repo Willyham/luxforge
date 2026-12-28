@@ -1533,9 +1533,30 @@ fn a_lean_picture_is_drawn_a_submission_a_frame_behind_the_one_before() {
             "the third plan's frame {frame}"
         );
     }
-    for _ in 0..2 {
-        assert!(draw(&chained(0.3, true), 3) == (third.clone(), None));
-    }
+    assert!(draw(&chained(0.3, true), 3) == (third.clone(), None));
+    // Drawn, it holds less than a slot that keeps every link, and a frame more draws nothing.
+    settle(&pipeline);
+    let passes = pipeline.figures.preview.passes();
+    let mut draw = |plan: &GpuPlan, serial: u64| {
+        let drawn = paint(&device, &queue, &mut pipeline, &handed(plan, serial));
+        (drawn, diagnostics(&pipeline, ID).gpu_fallback)
+    };
+    assert!(draw(&chained(0.3, true), 3) == (third.clone(), None));
+    settle(&pipeline);
+    settle(&reference);
+    assert_eq!(pipeline.figures.preview.passes(), passes);
+    let (held, whole) = (
+        pipeline.figures.preview.in_use(),
+        reference.figures.preview.in_use(),
+    );
+    assert!(
+        held < whole,
+        "{held} bytes held once drawn, {whole} in full"
+    );
+    let mut draw = |plan: &GpuPlan, serial: u64| {
+        let drawn = paint(&device, &queue, &mut pipeline, &handed(plan, serial));
+        (drawn, diagnostics(&pipeline, ID).gpu_fallback)
+    };
     for _ in 0..3 {
         assert!(draw(&chained(0.6, true), 4) == (third.clone(), drawing));
     }

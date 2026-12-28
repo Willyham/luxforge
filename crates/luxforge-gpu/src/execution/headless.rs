@@ -437,6 +437,65 @@ impl HeadlessSurface {
             .collect())
     }
 
+    /// `plan`, a view's at rest, and `rest`, its picture at rest, handed together frame after
+    /// frame as the desktop hands both, until the plan is drawn: how many frames that took. The
+    /// surface keeps both for the next call. The fallback that stops the plan otherwise, or the one
+    /// it still waits on at the test base's hang bound.
+    pub fn view(
+        &mut self,
+        source: &GpuSource,
+        plan: &GpuPlan,
+        serial: u64,
+        rest: &GpuRest,
+    ) -> Result<u32, GpuFallback> {
+        use luxforge_testbase::Look;
+        let change = Some(super::GpuChange {
+            serial,
+            since: None,
+        });
+        let (mut frames, mut tiles) = (0, 0);
+        let mut waited = GpuFallback::Compiling;
+        luxforge_testbase::try_wait_progressing("a view's picture at rest", || {
+            frames += 1;
+            self.hand(source);
+            let drawn = self.pipeline.evaluate_lit(
+                &mut self.surface,
+                &self.device,
+                &self.queue,
+                plan,
+                change,
+            );
+            self.pipeline
+                .prepare_rest(&mut self.surface, &self.device, &self.queue, Some(rest));
+            match drawn {
+                Ok(_) => return Look::Ready(Ok(frames)),
+                Err(
+                    waiting @ (GpuFallback::Compiling
+                    | GpuFallback::SourceUploading { .. }
+                    | GpuFallback::LightPending
+                    | GpuFallback::Drawing),
+                ) => waited = waiting,
+                Err(fallback) => return Look::Ready(Err(fallback)),
+            }
+            let drawn = self
+                .surface
+                .rest_figures()
+                .map_or(0, |figures| figures.drawn);
+            match std::mem::replace(&mut tiles, drawn) != drawn {
+                true => Look::Progressed,
+                false => Look::Waiting,
+            }
+        })
+        .unwrap_or(Err(waited))
+    }
+
+    /// Let go of what [`Self::view`] left the surface holding.
+    pub fn close_view(&mut self) {
+        self.pipeline.release_gpu(&mut self.surface);
+        self.pipeline.release_rest(&mut self.surface);
+        self.retired();
+    }
+
     /// Let go of every light the surface's pipeline keeps, so the next picture at rest computes
     /// its lights again: for a measurement drawing one picture twice.
     pub fn forget_lights(&mut self) {

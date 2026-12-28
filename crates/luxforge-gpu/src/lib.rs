@@ -85,6 +85,11 @@ pub struct State {
     /// Its lean slot is part way through its picture, a submission a frame, or waits for the budget
     /// to hold it: its picture at rest waits ([`GpuFallback::Drawing`]).
     pub(crate) drawing: bool,
+    /// Its region's plan waits for a light a picture at rest's sweep computes
+    /// ([`GpuFallback::LightPending`]).
+    pub(crate) lights_wanted: bool,
+    /// The picture at rest swept again for such a light, until the plan is drawn.
+    pub(crate) relit: Option<u64>,
     pub evaluation: EvaluationFigures,
     /// The minimap overviews this surface holds beside its picture ([`execution::overview`]).
     pub overview: OverviewStore,

@@ -1504,6 +1504,73 @@ fn gpu_light_a_light_behind_a_spatial_layer_is_the_cpus_over_its_exact_prefix() 
     );
 }
 
+/// A 100% view at rest waits for the light a picture at rest's sweep keeps, and never for good: when
+/// a drag has let that light go since and the sweeps are done, they run again and the view is drawn.
+#[test]
+#[slow]
+fn gpu_light_a_view_whose_light_was_let_go_has_it_swept_again() {
+    let test = "gpu_light_a_view_whose_light_was_let_go_has_it_swept_again";
+    let Some(qualifier) = qualifier(test) else {
+        return;
+    };
+    let photo = Photo::synthetic(1001, 667, 0x11);
+    let preview = luxforge_core::PreviewSource::Jpeg(photo.jpeg());
+    let gpu = photo.gpu(Path::Byte, 1);
+    let bounds = luxforge_core::ProxyBounds {
+        width: 320,
+        height: 240,
+    };
+    let region = luxforge_core::GpuView::Region {
+        rect: luxforge_core::Region {
+            x0: 200,
+            y0: 100,
+            width: 400,
+            height: 300,
+        },
+        magnification: 1.0,
+    };
+    for (index, (case, recipe, _)) in behind_spatial().into_iter().enumerate() {
+        let version = 10 * (index as u64 + 1);
+        let evaluation = super::gpu_rest_tests::committed(preview.clone(), recipe);
+        let tiles = qualification::rest_tiles(&evaluation, bounds, 256)
+            .unwrap_or_else(|reason| panic!("{case}: {reason}"));
+        let view = qualification::rest_plan(&evaluation, region)
+            .expect("a rest plan")
+            .view;
+        let (GpuAnswer::Plan(plan), Some(request)) = (&view.answer, &view.boundary) else {
+            panic!("{case}: a view plan");
+        };
+        let mut surface = qualifier.surface();
+        let rest = super::gpu_preview::rest_now(&gpu, &tiles, version).unwrap();
+        let mut draw = |serial: u64| {
+            let (boundary, origin, grid) =
+                super::gpu_preview::derived_now(&gpu, plan, request, version + serial)
+                    .expect("the view plan's boundary");
+            let converted = super::gpu_plan::surface_plan_over(
+                plan,
+                boundary,
+                origin,
+                grid.as_ref(),
+                request.key.region(),
+            )
+            .expect("a runnable view plan");
+            let frames = surface
+                .view(&gpu, &converted, serial, &rest)
+                .unwrap_or_else(|fallback| panic!("{case}, view {serial}: {fallback:?}"));
+            // The sweeps left run out, as they do while the view stands.
+            for _ in 0..rest.tiles.len() {
+                surface.view(&gpu, &converted, serial, &rest).unwrap();
+            }
+            surface.forget_lights();
+            frames
+        };
+        assert!(draw(1) > 1, "{case}: the view waits for its light");
+        assert!(draw(2) > 1, "{case}: let go, it is swept again");
+        assert!(draw(3) > 1, "{case}: and again");
+        surface.close_view();
+    }
+}
+
 /// Where its stage textures do not fit, a picture at rest computes a light behind a spatial layer
 /// by a light sweep with no stage texture: each tile draws the layers before the light over its
 /// window and reduces its rectangle into the light's block plane. That light is the staged
