@@ -355,11 +355,7 @@ fn resolve_missing_rows_say_each_result_with_its_action() {
     let chosen = &lake(&model).rows[3];
     assert_eq!(
         (chosen.glyph, chosen.text.as_str(), chosen.detail.as_deref()),
-        (
-            ResultGlyph::Found,
-            "Chosen",
-            Some("\u{2026}/b/")
-        )
+        (ResultGlyph::Found, "Chosen", Some("\u{2026}/b/"))
     );
 
     // While one photograph is being located, its row says so and no other offers Locate….

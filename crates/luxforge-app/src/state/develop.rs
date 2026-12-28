@@ -398,8 +398,7 @@ fn copy_sentence(volume: &OnRemovable, originals: &Path, copies_used: bool) -> S
             "Their copies"
         };
         return format!(
-            "{} {} on {label}. {their} in indexed folders will be used once the fingerprints \
-             match; any that does not match is copied to {to}.",
+            "{} {} on {label}. {their} in indexed folders will be used if they are identical; any that is not is copied to {to}.",
             thousands(volume.count),
             if volume.count == 1 {
                 "pick is"

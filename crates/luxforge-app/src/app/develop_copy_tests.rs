@@ -219,7 +219,7 @@ fn develop_copy_copies_a_cards_picks_by_default() {
         model.notes,
         [format!(
             "2 photos will be copied from {CARD} to {} (up to {}, the size of all 3). The \
-             other has a copy in indexed folders, used once the fingerprints match.",
+             other has a copy in indexed folders, used if they are identical.",
             breadcrumb(&originals),
             decimal_bytes(on_card.bytes)
         )]
@@ -290,7 +290,7 @@ fn develop_copy_leave_them_on_the_card_develops_from_the_card() {
     assert_eq!(
         model.notes,
         [format!(
-            "2 picks are on {CARD}. They are developed from it, and the catalog points at it."
+            "2 picks are on {CARD}. They are developed from it, and the catalog uses it."
         )]
     );
     send(editor, DevelopMessage::Confirm);

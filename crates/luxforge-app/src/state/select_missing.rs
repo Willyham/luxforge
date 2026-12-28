@@ -1026,7 +1026,7 @@ fn info(state: &MissingState, list: &MissingOriginals, home: Option<&Path>) -> M
         ),
         FindResult::Claimed { path, .. } => (
             short_path(path, home, INFO_PATH),
-            "Same bytes, another photo's file".to_owned(),
+            "Already used by another photo".to_owned(),
             false,
         ),
         FindResult::NotFound => (
