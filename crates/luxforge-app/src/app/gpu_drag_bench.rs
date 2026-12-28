@@ -1,12 +1,13 @@
 //! The drag-tick benchmark (`docs/specs/performance.md`, "Software adapters"): what a drag costs on
 //! the GPU of a named adapter, beside what the reference renderer's whole frame costs per tick, on
-//! the 24 MP generated JPEG, so the software-adapter fallback (`docs/design/gpu-first.md`) is
+//! the 24 MP generated JPEG (or another), so the software-adapter fallback (`docs/design/gpu-first.md`) is
 //! decided on measured figures rather than estimates.
 //!
 //! For each stack — Basic alone, an Exposure drag; Basic, Tone curve and the colour mixer, an
 //! Exposure drag; Detail and Presence, a Clarity drag and a Detail drag, which draws Presence again
-//! over Detail's new output; and three masked Presence layers, a Clarity drag of the last — it
-//! records:
+//! over Detail's new output; three masked Presence layers, a Clarity drag of the last; and the heavy
+//! edits ([`heavy_steps`]), a retouched photograph with every global section and eight or ten masks,
+//! dragged, painted and healed — it records:
 //!
 //! - **Ticks** at Fit (the evidence window's bounds, [`super::gpu_qualification::fit_bounds`]) and
 //!   at 100% (that window's visible region at full scale): a draft of the stack's dragged slider,
@@ -28,6 +29,7 @@
 //! directory, an absolute path) and judges nothing. Reads `LUXFORGE_GENERATED_FIXTURES` (`fixtures/generated` by
 //! default), `LUXFORGE_DRAG_BENCH_TICKS` (timed GPU ticks a view, 40 by default),
 //! `LUXFORGE_DRAG_BENCH_REFERENCE_TICKS` (reference frames a stack, 8 by default),
+//! `LUXFORGE_DRAG_BENCH_PHOTO` (`24mp.jpg` by default, or another generated JPEG),
 //! `LUXFORGE_DRAG_BENCH_STACKS` (stack ids, comma-separated) and `LUXFORGE_GPU_ADAPTER=software`,
 //! which asks wgpu for the platform's software adapter alone. Release builds only:
 //!
@@ -52,19 +54,308 @@ use std::time::{Duration, Instant};
 const LONG: Duration = Duration::from_secs(20);
 
 /// One stack the benchmark drags: its corpus-style steps, the action its drag drafts, through the
-/// mask named, and the slider it moves from `from` to `to`.
+/// mask named, and what the drag moves.
 struct Stack {
     id: &'static str,
     title: &'static str,
     steps: Value,
     action: &'static str,
     mask: Option<&'static str>,
-    field: &'static str,
-    from: f64,
-    to: f64,
+    drag: Drag,
+    /// The picture at rest, the export and the reference frames are measured beside the ticks.
+    /// Stacks that share their steps measure them once.
+    still: bool,
 }
 
-/// The four stacks, in the order the report lists them.
+/// What a drag's ticks set.
+#[derive(Clone, Copy)]
+enum Drag {
+    /// A slider moved from `from` to `to` and back.
+    Slider {
+        field: &'static str,
+        from: f64,
+        to: f64,
+    },
+    /// A curved stroke that grows by a position a tick across the frame's middle, with the brush's
+    /// other fields: a mask's stroke, or a correction's.
+    Stroke { brush: fn() -> Value },
+}
+
+impl Drag {
+    /// The fields of each of `count` ticks.
+    fn fields(self, count: usize) -> Vec<Value> {
+        match self {
+            Self::Slider { field, from, to } => sweep(from, to, count)
+                .into_iter()
+                .map(|value| json!({ field: value }))
+                .collect(),
+            Self::Stroke { brush } => {
+                let path: Vec<[f64; 2]> = (0..=count)
+                    .map(|index| {
+                        let t = index as f64 / count as f64;
+                        [
+                            0.3 + 0.4 * t,
+                            0.5 + 0.12 * (std::f64::consts::TAU * 1.5 * t).sin(),
+                        ]
+                    })
+                    .collect();
+                (0..count)
+                    .map(|tick| {
+                        let mut fields = brush();
+                        fields["points"] = json!(path[..tick + 2]);
+                        fields
+                    })
+                    .collect()
+            }
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Slider { field, .. } => field,
+            Self::Stroke { .. } => "stroke",
+        }
+    }
+}
+
+fn api(method: &str, params: Value) -> Value {
+    json!({"api": {"method": method, "params": params}})
+}
+
+/// A heavily edited photograph: 24 spots cloned or healed, Detail, Basic, Tone curve, the colour
+/// mixer, Presence and the vignette over the whole frame, and masks each with changes of its own.
+/// `crowded` holds ten masks, every one with a masked Basic and a masked Presence layer; otherwise
+/// eight masks of every positional kind and a luminance range, four of them with Presence and one
+/// with Detail, as a landscape or a portrait is worked.
+fn heavy_steps(crowded: bool) -> Value {
+    let mut steps = Vec::new();
+    for spot in 0..24 {
+        let t = f64::from(spot) / 24.0;
+        let (x, y) = (0.08 + 0.84 * (t * 7.0).fract(), 0.1 + 0.8 * t);
+        steps.push(api(
+            "edit.add-correction",
+            json!({"points": [[x, y]], "radius": 0.006 + 0.004 * f64::from(spot % 4),
+                   "mode": if spot % 4 == 0 { "clone" } else { "heal" }, "feather": 50,
+                   "opacity": 100, "source-x": if x < 0.5 { x + 0.06 } else { x - 0.06 },
+                   "source-y": y}),
+        ));
+    }
+    steps.push(api(
+        "edit.set-detail",
+        json!({"luminance": 30, "colour": 30, "sharpening": 50, "radius": 1.0}),
+    ));
+    steps.push(api(
+        "edit.set-basic",
+        json!({"exposure": 0.4, "contrast": 15.0, "highlights": -40.0, "shadows": 30.0,
+               "whites": 10.0, "blacks": -10.0, "vibrance": 20.0, "saturation": 5.0,
+               "temperature": 8.0, "tint": -4.0}),
+    ));
+    steps.push(api(
+        "edit.set-curve",
+        json!({"luminance": [[0.0, 0.0], [0.25, 0.22], [0.75, 0.79], [1.0, 1.0]]}),
+    ));
+    steps.push(api(
+        "edit.set-mixer",
+        json!({"orange-saturation": -15, "green-saturation": -20, "aqua-hue": -10,
+               "blue-luminance": -25, "blue-saturation": 15}),
+    ));
+    steps.push(api(
+        "edit.set-presence",
+        json!({"texture": 15, "clarity": 20, "dehaze": 12}),
+    ));
+    steps.push(api("edit.set-vignette", json!({"amount": -25})));
+    let radial = |x: f64, y: f64, rx: f64, ry: f64| {
+        api(
+            "mask.create-radial",
+            json!({"x": x, "y": y, "radius_x": rx, "radius_y": ry, "angle": 12.0,
+                   "feather": 50.0}),
+        )
+    };
+    let brush = |points: Value, size: f64| {
+        api(
+            "mask.add-stroke",
+            json!({"points": points, "size": size, "feather": 60.0, "flow": 80.0,
+                   "erase": false}),
+        )
+    };
+    let on = |method: &str, mask: usize, mut params: Value| {
+        params["mask"] = json!({"name": format!("Mask {mask}")});
+        api(method, params)
+    };
+    let shapes = [
+        api(
+            "mask.create-linear",
+            json!({"x0": 0.5, "y0": 0.42, "x1": 0.5, "y1": 0.2}),
+        ),
+        radial(0.55, 0.5, 0.2, 0.26),
+        radial(0.55, 0.36, 0.06, 0.08),
+        brush(
+            json!([[0.1, 0.75], [0.35, 0.68], [0.6, 0.78], [0.9, 0.7]]),
+            0.09,
+        ),
+        api(
+            "mask.create-luminance-range",
+            json!({"low": 65.0, "low_feather": 15.0, "high": 100.0, "high_feather": 0.0}),
+        ),
+        radial(0.12, 0.2, 0.18, 0.2),
+        brush(json!([[0.42, 0.4], [0.5, 0.46], [0.62, 0.42]]), 0.03),
+        radial(0.82, 0.62, 0.14, 0.12),
+        radial(0.25, 0.55, 0.12, 0.16),
+        radial(0.7, 0.3, 0.1, 0.1),
+    ];
+    for (index, shape) in shapes
+        .into_iter()
+        .take(if crowded { 10 } else { 8 })
+        .enumerate()
+    {
+        let mask = index + 1;
+        steps.push(shape);
+        steps.push(on(
+            "edit.set-basic",
+            mask,
+            json!({"exposure": if mask % 2 == 0 { 0.35 } else { -0.4 }, "contrast": 10.0,
+                   "shadows": 15.0, "temperature": 5.0}),
+        ));
+        if crowded || matches!(mask, 1..=4) {
+            steps.push(on(
+                "edit.set-presence",
+                mask,
+                json!({"texture": 20, "clarity": if mask == 3 { -20 } else { 25 },
+                       "dehaze": if mask == 1 { 20 } else { 0 }}),
+            ));
+        } else if mask == 7 {
+            steps.push(on("edit.set-detail", mask, json!({"sharpening": 60})));
+        }
+    }
+    Value::Array(steps)
+}
+
+/// The heavy edits' drags: the global and masked sliders a person moves last, a radial moved, a
+/// mask painted and a blemish healed.
+fn heavy_stacks() -> Vec<Stack> {
+    let slider = |field, from, to| Drag::Slider { field, from, to };
+    let brush = Drag::Stroke {
+        brush: || json!({"size": 0.05, "feather": 50.0, "flow": 100.0, "erase": false}),
+    };
+    let heal = Drag::Stroke {
+        brush: || {
+            json!({"radius": 0.012, "mode": "heal", "feather": 50, "opacity": 100,
+                   "source-x": 0.3, "source-y": 0.8})
+        },
+    };
+    let stack = |id, title, crowded, action, mask, drag, still| Stack {
+        id,
+        title,
+        steps: heavy_steps(crowded),
+        action,
+        mask,
+        drag,
+        still,
+    };
+    vec![
+        stack(
+            "heavy-exposure",
+            "(e) Heavy edit, a global Exposure drag",
+            false,
+            "set-basic",
+            None,
+            slider("exposure", 0.0, 1.0),
+            true,
+        ),
+        stack(
+            "heavy-detail",
+            "(e) Heavy edit, a global Detail drag",
+            false,
+            "set-detail",
+            None,
+            slider("luminance", 10.0, 90.0),
+            false,
+        ),
+        stack(
+            "heavy-vignette",
+            "(e) Heavy edit, a vignette drag",
+            false,
+            "set-vignette",
+            None,
+            slider("amount", -80.0, 0.0),
+            false,
+        ),
+        stack(
+            "heavy-mask-exposure",
+            "(e) Heavy edit, a masked Exposure drag",
+            false,
+            "set-basic",
+            Some("Mask 2"),
+            slider("exposure", 0.0, 1.0),
+            false,
+        ),
+        stack(
+            "heavy-mask-clarity",
+            "(e) Heavy edit, a masked Clarity drag",
+            false,
+            "set-presence",
+            Some("Mask 2"),
+            slider("clarity", 10.0, 90.0),
+            false,
+        ),
+        stack(
+            "heavy-mask-move",
+            "(e) Heavy edit, a radial mask moved",
+            false,
+            "mask.set-radial",
+            Some("Mask 2"),
+            slider("x", 0.45, 0.65),
+            false,
+        ),
+        stack(
+            "heavy-paint",
+            "(e) Heavy edit, a mask painted",
+            false,
+            "mask.add-stroke",
+            Some("Mask 4"),
+            brush,
+            false,
+        ),
+        stack(
+            "heavy-heal",
+            "(e) Heavy edit, a stroke healed",
+            false,
+            "add-correction",
+            None,
+            heal,
+            false,
+        ),
+        stack(
+            "crowded-exposure",
+            "(f) Ten masks with Presence, a global Exposure drag",
+            true,
+            "set-basic",
+            None,
+            slider("exposure", 0.0, 1.0),
+            true,
+        ),
+        stack(
+            "crowded-mask-exposure",
+            "(f) Ten masks with Presence, a masked Exposure drag",
+            true,
+            "set-basic",
+            Some("Mask 2"),
+            slider("exposure", 0.0, 1.0),
+            false,
+        ),
+        stack(
+            "crowded-paint",
+            "(f) Ten masks with Presence, a mask painted",
+            true,
+            "mask.add-stroke",
+            Some("Mask 4"),
+            brush,
+            false,
+        ),
+    ]
+}
+
+/// The stacks, in the order the report lists them.
 fn stacks() -> Vec<Stack> {
     let basic = json!({"api": {"method": "edit.set-basic", "params": {
         "exposure": 0.5, "contrast": 25.0, "highlights": -30.0, "shadows": 30.0, "whites": -15.0,
@@ -87,16 +378,19 @@ fn stacks() -> Vec<Stack> {
                 "mask": {"name": name}, "texture": 50, "clarity": 50, "dehaze": 30}}}),
         ]
     };
-    vec![
+    let mut stacks = vec![
         Stack {
             id: "basic",
             title: "(a) Basic",
             steps: json!([basic]),
             action: "set-basic",
             mask: None,
-            field: "exposure",
-            from: 0.0,
-            to: 1.0,
+            drag: Drag::Slider {
+                field: "exposure",
+                from: 0.0,
+                to: 1.0,
+            },
+            still: true,
         },
         Stack {
             id: "basic-curve-mixer",
@@ -104,9 +398,12 @@ fn stacks() -> Vec<Stack> {
             steps: json!([basic, curve, mixer]),
             action: "set-basic",
             mask: None,
-            field: "exposure",
-            from: 0.0,
-            to: 1.0,
+            drag: Drag::Slider {
+                field: "exposure",
+                from: 0.0,
+                to: 1.0,
+            },
+            still: true,
         },
         Stack {
             id: "detail-presence",
@@ -114,9 +411,12 @@ fn stacks() -> Vec<Stack> {
             steps: json!([detail, presence]),
             action: "set-presence",
             mask: None,
-            field: "clarity",
-            from: 10.0,
-            to: 90.0,
+            drag: Drag::Slider {
+                field: "clarity",
+                from: 10.0,
+                to: 90.0,
+            },
+            still: true,
         },
         Stack {
             id: "detail-presence-detail-drag",
@@ -124,9 +424,12 @@ fn stacks() -> Vec<Stack> {
             steps: json!([detail, presence]),
             action: "set-detail",
             mask: None,
-            field: "luminance",
-            from: 10.0,
-            to: 90.0,
+            drag: Drag::Slider {
+                field: "luminance",
+                from: 10.0,
+                to: 90.0,
+            },
+            still: true,
         },
         Stack {
             id: "masked-presence-3",
@@ -141,11 +444,16 @@ fn stacks() -> Vec<Stack> {
             ),
             action: "set-presence",
             mask: Some("Mask 3"),
-            field: "clarity",
-            from: 10.0,
-            to: 90.0,
+            drag: Drag::Slider {
+                field: "clarity",
+                from: 10.0,
+                to: 90.0,
+            },
+            still: true,
         },
-    ]
+    ];
+    stacks.extend(heavy_stacks());
+    stacks
 }
 
 /// One view the ticks are drawn at.
@@ -221,15 +529,14 @@ fn summary(ms: &[f64]) -> Value {
 fn tick_plan(
     opened: &Opened,
     draft: &Value,
-    field: &str,
-    value: f64,
+    fields: &Value,
     view: (ProxyBounds, Option<Region>),
 ) -> Result<GpuPreview, String> {
     call(
         &opened.owner,
         opened.client,
         "draft.set",
-        json!({"draft_id": draft, "fields": {field: value}}),
+        json!({"draft_id": draft, "fields": fields}),
     )?;
     let draft_id = serde_json::from_value(draft.clone()).map_err(|error| error.to_string())?;
     let (bounds, region) = view;
@@ -255,6 +562,10 @@ fn begin(opened: &Opened, stack: &Stack, recipe: &luxforge_core::Recipe) -> Resu
             .find(|mask| mask.name == name)
             .ok_or_else(|| format!("no mask named {name}"))?;
         params["mask"] = json!(mask.id);
+        // A mask command's draft names the component it edits, the mask's only one.
+        if stack.action.starts_with("mask.") {
+            params["component"] = json!(mask.components[0].id);
+        }
     }
     let begun = call(&opened.owner, opened.client, "draft.begin", params)?;
     Ok(begun["draft_id"].clone())
@@ -290,9 +601,9 @@ fn ticks(
     let planned = (|| {
         let mut plans = Vec::with_capacity(count + 1);
         let mut plan_ms = Vec::with_capacity(count + 1);
-        for value in sweep(stack.from, stack.to, count + 1) {
+        for fields in stack.drag.fields(count + 1) {
             let started = Instant::now();
-            let preview = tick_plan(opened, &draft, stack.field, value, (fit_bounds(), region))?;
+            let preview = tick_plan(opened, &draft, &fields, (fit_bounds(), region))?;
             plan_ms.push(ms(started.elapsed()));
             match preview {
                 GpuPreview {
@@ -349,13 +660,19 @@ fn ticks(
         .charged_bytes(&converted[0].0)
         .map_err(|reason| format!("{reason:?}"))?;
     let budget = luxforge_gpu::GPU_PREVIEW_BUDGET;
+    let first_window = converted[0].0.boundary.size();
     let size = converted[0]
         .0
         .region
         .map_or(converted[0].0.boundary.size(), |region| region.size());
-    let ticked = surface
-        .ticks(gpu, &converted)
-        .map_err(|fallback| format!("a tick fell back: {fallback:?}"))?;
+    let ticked = surface.ticks(gpu, &converted).map_err(|fallback| {
+        format!(
+            "a tick fell back: {fallback:?} (the slot charges {:.0} MB over {}x{})",
+            charged as f64 / 1e6,
+            first_window.0,
+            first_window.1
+        )
+    })?;
     // The last tick, drawn through the slot that held every tick before it, against the same plan
     // drawn fresh: the ticks drew what they were handed, not a frame a change left stale.
     let (last, _) = converted.last().expect("a tick");
@@ -367,6 +684,7 @@ fn ticks(
         "status": "measured",
         "size": [size.0, size.1],
         "region": region.map(|rect| [rect.x0, rect.y0, rect.width, rect.height]),
+        "window": [first_window.0, first_window.1],
         "charged_bytes": charged,
         "within_budget": charged <= budget,
         "ticks": summary(&tick_ms),
@@ -446,12 +764,12 @@ fn reference_ticks(
     let draft = begin(opened, stack, recipe)?;
     let measured = (|| {
         let mut frame_ms = Vec::with_capacity(count);
-        for value in sweep(stack.from, stack.to, count) {
+        for fields in stack.drag.fields(count) {
             call(
                 &opened.owner,
                 opened.client,
                 "draft.set",
-                json!({"draft_id": draft, "fields": {stack.field: value}}),
+                json!({"draft_id": draft, "fields": fields}),
             )?;
             let draft_id =
                 serde_json::from_value(draft.clone()).map_err(|error| error.to_string())?;
@@ -541,42 +859,53 @@ fn measure(
         )
         .unwrap_or_else(gap);
         eprintln!(
-            "{} at {}: {}",
+            "{} at {}: {}, planning {}, {:.0} MB{}",
             stack.id,
             view.id(),
-            brief(&measured["ticks"])
+            brief(&measured["ticks"]),
+            brief(&measured["planning"]),
+            measured["charged_bytes"].as_u64().unwrap_or(0) as f64 / 1e6,
+            measured["reason"]
+                .as_str()
+                .map(|reason| format!(", {reason}"))
+                .unwrap_or_default(),
         );
         views.insert(view.id().to_owned(), measured);
     }
-    let at_rest = rest(&mut surface, &evaluation, &gpu, 3).unwrap_or_else(gap);
-    eprintln!("{} at rest: {}", stack.id, brief(&at_rest["drawn"]));
-    drop(surface);
-    let exported = match exporter {
-        None => gap("no adapter for the GPU tile worker".to_owned()),
-        // Cold, then warm unless the cold one took past [`LONG`], whose compile is a small share.
-        Some(worker) => match export(worker, &evaluation) {
-            Ok((cold, bands)) if cold > LONG.as_secs_f64() => {
-                json!({"status": "measured", "cold_s": cold, "warm_s": null, "bands": bands})
-            }
-            Ok((cold, bands)) => match export(worker, &evaluation) {
-                Ok((warm, _)) => {
-                    json!({"status": "measured", "cold_s": cold, "warm_s": warm, "bands": bands})
+    let shared = || json!({"status": "shared"});
+    let (at_rest, exported, reference) = if stack.still {
+        let at_rest = rest(&mut surface, &evaluation, &gpu, 3).unwrap_or_else(gap);
+        eprintln!("{} at rest: {}", stack.id, brief(&at_rest["drawn"]));
+        drop(surface);
+        let exported = match exporter {
+            None => gap("no adapter for the GPU tile worker".to_owned()),
+            // Cold, then warm unless the cold one took past [`LONG`], whose compile is a small share.
+            Some(worker) => match export(worker, &evaluation) {
+                Ok((cold, bands)) if cold > LONG.as_secs_f64() => {
+                    json!({"status": "measured", "cold_s": cold, "warm_s": null, "bands": bands})
                 }
+                Ok((cold, bands)) => match export(worker, &evaluation) {
+                    Ok((warm, _)) => {
+                        json!({"status": "measured", "cold_s": cold, "warm_s": warm, "bands": bands})
+                    }
+                    Err(error) => gap(error),
+                },
                 Err(error) => gap(error),
             },
-            Err(error) => gap(error),
-        },
+        };
+        eprintln!("{} export: {exported}", stack.id);
+        let reference =
+            reference_ticks(&opened, stack, &recipe, reference_per_stack).unwrap_or_else(gap);
+        eprintln!("{} reference: {}", stack.id, brief(&reference["frames"]));
+        (at_rest, exported, reference)
+    } else {
+        (shared(), shared(), shared())
     };
-    eprintln!("{} export: {exported}", stack.id);
-    let reference =
-        reference_ticks(&opened, stack, &recipe, reference_per_stack).unwrap_or_else(gap);
-    eprintln!("{} reference: {}", stack.id, brief(&reference["frames"]));
     Ok(json!({
         "id": stack.id,
         "title": stack.title,
         "steps": stack.steps,
-        "dragged": {"action": stack.action, "mask": stack.mask, "field": stack.field,
-                    "from": stack.from, "to": stack.to},
+        "dragged": {"action": stack.action, "mask": stack.mask, "moves": stack.drag.name()},
         "stage": [stage.0, stage.1],
         "views": views,
         "at_rest_fit": at_rest,
@@ -600,6 +929,7 @@ fn brief(summary: &Value) -> String {
 /// A figure for the table: milliseconds, or the gap's reason in brief.
 fn cell(value: &Value, key: &str) -> String {
     match value["status"].as_str() {
+        Some("shared") => "—".to_owned(),
         Some("measured") => match value.pointer(key).and_then(Value::as_f64) {
             Some(figure) if figure >= 1000.0 => format!("{:.2} s", figure / 1000.0),
             Some(figure) => format!("{figure:.1} ms"),
@@ -622,7 +952,7 @@ fn cell(value: &Value, key: &str) -> String {
 fn table(document: &Value) -> String {
     let mut out = format!(
         "# Drag ticks on {}\n\nHost: {} logical CPUs, {} {}; build release; {} timed GPU ticks a \
-         view, {} reference frames a stack; 24 MP generated JPEG ({}).\n\n\
+         view, {} reference frames a stack; generated JPEG ({}).\n\n\
          | Stack | Fit tick p50 | Fit tick p95 | 100% tick p50 | 100% tick p95 | At rest, Fit | \
          Export | Reference frame p50 | Reference frame p95 |\n\
          | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n",
@@ -645,6 +975,7 @@ fn table(document: &Value) -> String {
                     stack["export"]["cold_s"].as_f64().unwrap_or(f64::NAN)
                 ),
             },
+            Some("shared") => "—".to_owned(),
             _ => format!("gap: {}", stack["export"]["reason"].as_str().unwrap_or("")),
         };
         out.push_str(&format!(
@@ -710,9 +1041,11 @@ fn drag_tick_benchmark() {
     let generated = std::env::var("LUXFORGE_GENERATED_FIXTURES")
         .map(PathBuf::from)
         .unwrap_or_else(|_| root.join("fixtures/generated"));
+    let photo =
+        std::env::var("LUXFORGE_DRAG_BENCH_PHOTO").unwrap_or_else(|_| "24mp.jpg".to_owned());
     let source = CorpusSource {
-        id: "jpeg-24mp".to_owned(),
-        path: generated.join("24mp.jpg"),
+        id: "jpeg".to_owned(),
+        path: generated.join(&photo),
         raw: false,
         derived: None,
     };
