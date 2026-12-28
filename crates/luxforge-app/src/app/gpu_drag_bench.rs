@@ -231,6 +231,14 @@ fn heavy_steps(crowded: bool) -> Value {
     Value::Array(steps)
 }
 
+/// `steps` with the frame straightened after them, so every output pixel is resampled.
+fn straightened(mut steps: Value) -> Value {
+    let crop = json!({"angle": 2.0, "x": 0.05, "y": 0.05, "width": 0.9, "height": 0.9});
+    let steps_of = steps.as_array_mut().expect("steps");
+    steps_of.push(api("edit.crop", crop));
+    steps
+}
+
 /// The heavy edits' drags: the global and masked sliders a person moves last, a radial moved, a
 /// mask painted and a blemish healed.
 fn heavy_stacks() -> Vec<Stack> {
@@ -263,6 +271,18 @@ fn heavy_stacks() -> Vec<Stack> {
             slider("exposure", 0.0, 1.0),
             true,
         ),
+        Stack {
+            steps: straightened(heavy_steps(false)),
+            ..stack(
+                "heavy-straight",
+                "(e) Heavy edit straightened by 2 degrees, a global Exposure drag",
+                false,
+                "set-basic",
+                None,
+                slider("exposure", 0.0, 1.0),
+                true,
+            )
+        },
         stack(
             "heavy-detail",
             "(e) Heavy edit, a global Detail drag",
