@@ -1319,7 +1319,9 @@ fn full_capacity(size: (u32, u32)) -> (u32, u32) {
 /// preview the GPU does not draw.
 ///
 /// A region past `room`, what the budget leaves it beside the source, is drawn lean
-/// ([`lean_slot_bytes`]), as the desktop draws it.
+/// ([`lean_slot_bytes`]), as the desktop draws it. The surface draws it before the picture at
+/// rest's tiles, and it then holds its boundary, its tail's intermediate and its output alone, so
+/// those are all the tiles are planned beside.
 fn view_bytes(preview: &GpuPreview, room: u64) -> u64 {
     let (GpuAnswer::Plan(plan), Some(boundary)) = (&preview.answer, &preview.boundary) else {
         return 0;
@@ -1354,7 +1356,12 @@ fn view_bytes(preview: &GpuPreview, room: u64) -> u64 {
     let lights = rest_light_bytes(plan, boundary.format);
     let slot = rest_slot_bytes(plan, window, boundary.format, output, region) + lights;
     if region && slot > room {
-        lean_slot_bytes(plan, window, boundary.format, output, region) + lights
+        let drawn = Links {
+            spatial: 0..0,
+            first: true,
+            last: true,
+        };
+        links_bytes(plan, &drawn, window, boundary.format, output, region)
     } else {
         slot
     }
