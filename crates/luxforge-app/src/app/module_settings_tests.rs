@@ -134,7 +134,7 @@ fn settings_modules_switch_writes_once_and_undo_writes_it_back() {
     assert_eq!(tab.toast.as_deref(), Some("Turned Vignette off"));
     assert_eq!(
         editor.status.text,
-        "Turned Vignette off \u{b7} rendering unchanged"
+        "Turned Vignette off \u{b7} photos unchanged"
     );
     let summary = editor.settings_summary();
     assert_eq!(summary["modules"]["toast"], json!("Turned Vignette off"));

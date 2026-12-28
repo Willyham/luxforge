@@ -38,6 +38,8 @@ pub(crate) struct Confirmation {
     pub(crate) leave: bool,
     /// The event whose Or add to an existing folder menu is open.
     pub(crate) menu: Option<usize>,
+    /// The view's picks when the plan was read. Once they differ the confirmation is out of date.
+    pub(crate) picked: Option<u32>,
 }
 
 /// The picks on one card or device across the plan's events, as the confirmation speaks of them.
@@ -97,6 +99,7 @@ impl Confirmation {
             use_copies: true,
             leave: false,
             menu: None,
+            picked: None,
         }
     }
 
@@ -190,8 +193,12 @@ impl Confirmation {
         count > covered
     }
 
-    /// Why Develop cannot be pressed: a place's name is empty or too long.
+    /// Why Develop cannot be pressed: every pick's drive is away, or a place's name is empty or
+    /// too long.
     pub(crate) fn refusal(&self) -> Option<String> {
+        if self.plan.count > 0 && self.plan.offline >= self.plan.count {
+            return Some("Connect the drive these photos are on".to_owned());
+        }
         self.events.iter().find_map(|choice| {
             if choice.existing.is_some() {
                 return None;
@@ -469,7 +476,7 @@ fn left_sentence(label: &str, count: u32, copies: u32, copies_used: bool) -> Str
     };
     if copies == 0 || !copies_used {
         let they = if count == 1 { "It is" } else { "They are" };
-        format!("{on} {they} developed from it, and the catalog points at it.")
+        format!("{on} {they} developed from it, and the catalog uses it.")
     } else if copies == count {
         let their = if count == 1 {
             "Its copy"
@@ -491,7 +498,7 @@ fn left_sentence(label: &str, count: u32, copies: u32, copies_used: bool) -> Str
         };
         format!(
             "{on} {have} in indexed folders, used once the fingerprints match; {other} \
-             developed from it, and the catalog points at it."
+             developed from it, and the catalog uses it."
         )
     }
 }

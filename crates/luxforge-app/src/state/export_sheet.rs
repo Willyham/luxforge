@@ -1127,7 +1127,7 @@ fn optimise_caption(format: ExportFormat, on: bool) -> String {
         (ExportFormat::Jpeg, true) => "smaller at the same quality; takes longer",
         (ExportFormat::Jpeg, false) => "off: written as it renders, fastest",
         (ExportFormat::Webp, _) => "slowest WebP method, sharper colour edges",
-        (ExportFormat::Tiff, _) => "lossless Deflate; slower to write, identical pixels",
+        (ExportFormat::Tiff, _) => "smaller file, slower to write, same quality",
     }
     .to_owned()
 }
@@ -1182,7 +1182,7 @@ fn size_readout(plan: &Value, size: OutputSize) -> String {
             stage.0, stage.1
         ));
     } else if size != OutputSize::Full {
-        text.push_str(" \u{b7} already within the bound; never enlarged");
+        text.push_str(" \u{b7} already smaller, so not enlarged");
     }
     text
 }

@@ -312,7 +312,7 @@ fn module_layout_status_and_footer_words() {
     );
     assert_eq!(
         switched_status("Vignette", false),
-        "Turned off Vignette \u{b7} rendering unchanged"
+        "Turned off Vignette \u{b7} photos unchanged"
     );
     let titles: BTreeMap<&str, &str> = [("curve", "Tone curve"), ("presence", "Presence")]
         .into_iter()
@@ -326,7 +326,7 @@ fn module_layout_status_and_footer_words() {
             "curve",
             "panel"
         ),
-        "Moved Tone curve above Presence in your panel \u{b7} rendering unchanged"
+        "Moved Tone curve above Presence in your panel \u{b7} photos unchanged"
     );
 }
 

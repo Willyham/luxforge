@@ -13,8 +13,8 @@ use std::{
 };
 
 /// The tab's one opening sentence.
-pub(crate) const INTRO: &str = "Agents use the same operations you do: every edit an agent makes \
-     is in history and can be undone, and an agent can never grant consent or permissions.";
+pub(crate) const INTRO: &str = "Connect an AI agent to edit with you. Its edits appear in \
+     history and can be undone, and it can\u{2019}t grant itself permissions.";
 
 /// What a listed client without a label is called.
 pub(crate) const UNNAMED: &str = "Unnamed client";

@@ -619,6 +619,25 @@ impl Editor {
         self.plan_task()
     }
 
+    /// How many files of the view are picked; none while its count is on its way.
+    fn picks_in_view(&self) -> Option<u32> {
+        let summary = self.select.state.summary.as_ref()?;
+        Some(summary.picked)
+    }
+
+    /// Close the confirmation once the view's picks are no longer the ones it was planned for, so
+    /// it never develops a set other than the one it describes.
+    fn close_outdated_confirmation(&mut self) {
+        let picked = self.picks_in_view();
+        let outdated = self.develop.state.confirm.as_ref().is_some_and(|confirm| {
+            confirm.picked.is_some() && picked.is_some() && confirm.picked != picked
+        });
+        if outdated {
+            self.develop.state.confirm = None;
+            self.status.text = "The picks changed. Choose Develop again.".into();
+        }
+    }
+
     /// Ask for the plan of the picks in view.
     fn plan_task(&mut self) -> Task<Message> {
         self.develop.plan_serial += 1;
@@ -655,7 +674,8 @@ impl Editor {
             return Task::none();
         }
         let from = state::select::title(&self.select.state).name;
-        let confirmation = Confirmation::new(plan, folders, from);
+        let mut confirmation = Confirmation::new(plan, folders, from);
+        confirmation.picked = self.picks_in_view();
         // The first event's field, its name selected for typing.
         let first = (!confirmation.events.is_empty()).then_some(0);
         self.develop.state.confirm = Some(confirmation);
@@ -1720,6 +1740,7 @@ fn strip_message(message: SelectPreviewMessage) -> Message {
 /// previews and its strip's grid previews read and decoded; a move followed through; and both
 /// caches emptied while Select is shown. An evidence run also hears when a develop step settles.
 pub(super) fn after_message(editor: &mut Editor, _: &Before) -> Task<Message> {
+    editor.close_outdated_confirmation();
     let (width, _) = layout::photo_surface(
         editor.view_state.window,
         editor.session.workspace.state_panel,

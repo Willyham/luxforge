@@ -119,7 +119,7 @@ impl Clipboard {
                 "{names} will be skipped on {count} photos of a different source kind; they keep their own."
             ),
             None => format!(
-                "{names} {verb} skipped on photos of a different source kind; each keeps its own. The report identifies any skips."
+                "{names} {verb} skipped on photos of a different source kind; each keeps its own."
             ),
         }
     }
@@ -476,7 +476,7 @@ mod tests {
         );
         assert_eq!(
             raw.skip_notice(None),
-            "White balance is skipped on photos of a different source kind; each keeps its own. The report identifies any skips."
+            "White balance is skipped on photos of a different source kind; each keeps its own."
         );
         let tone_only = Clipboard {
             groups: vec![group("luxforge.basic/tone")],

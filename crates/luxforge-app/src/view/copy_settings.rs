@@ -211,7 +211,8 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
         .height(Length::Fixed(360.0)),
         text("Crop, orientation, lens, perspective, RAW look and masks stay with each photo.")
             .size(theme::SIZE_CAPTION),
-        text("Checked Original groups reset those groups on the target.").size(theme::SIZE_CAPTION),
+        text("A checked group that is unedited here is reset on the photo you paste to.")
+            .size(theme::SIZE_CAPTION),
         row![
             button("Cancel", C::Cancel),
             text_button(

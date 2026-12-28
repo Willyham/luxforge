@@ -11,7 +11,7 @@
 //! request copies exactly those. Features have no default model tiers yet, so the tab shows none.
 use super::{
     MenuTarget,
-    capabilities::{CapabilityStore, ModuleCapabilities, human_bytes, version_label},
+    capabilities::{CapabilityStore, ModuleCapabilities, human_bytes, resource_detail},
     fill_setup::{self, SetupAction},
     settings::resource_offered,
 };
@@ -119,7 +119,7 @@ pub(crate) struct ModelsModel {
     pub(crate) resident: Vec<ResidentRow>,
     /// `64 MB of 16 GB held by loaded models`, once a status has been read.
     pub(crate) resident_line: Option<String>,
-    /// `This machine has 16 GB of memory. Proof segmenter needs 2 GB.`
+    /// `This computer has 4 GB of memory. Segmenter needs 8 GB.`
     pub(crate) machine: Option<String>,
     /// No module's status has been read yet.
     pub(crate) loading: bool,
@@ -268,22 +268,17 @@ pub(crate) fn derive(
     model
 }
 
-/// One line: this machine's memory, then each model's minimum, and which of them it cannot hold.
+/// One line: this machine's memory, then the minimum of each model it cannot hold.
 fn machine_line(memory: Option<u64>, minimums: &[(String, u64)]) -> String {
     let mut line = match memory {
-        Some(memory) => format!("This machine has {} of memory.", memory_text(memory)),
-        None => "This machine's memory is not known, so no minimum is checked.".to_owned(),
+        Some(memory) => format!("This computer has {} of memory.", memory_text(memory)),
+        None => "This computer's memory is unknown.".to_owned(),
     };
+    // Each row says what its model needs, so this names only the ones this computer cannot hold.
     let needs: Vec<String> = minimums
         .iter()
-        .map(|(title, minimum)| {
-            let short = memory.is_some_and(|memory| memory < *minimum);
-            format!(
-                "{title} needs {}{}",
-                memory_text(*minimum),
-                if short { ", more than it has" } else { "" }
-            )
-        })
+        .filter(|(_, minimum)| memory.is_some_and(|memory| memory < *minimum))
+        .map(|(title, minimum)| format!("{title} needs {}", memory_text(*minimum)))
         .collect();
     if !needs.is_empty() {
         line.push(' ');
@@ -331,12 +326,7 @@ fn tool_label(setup: &SetupDescriptor) -> String {
 }
 
 /// `Needs 2 GB of memory · 64 MB while loaded · cpu · fp32`, from a model's requirements.
-fn requirement_text(
-    minimum: Option<u64>,
-    resident: Option<u64>,
-    backends: &[String],
-    precision: Option<String>,
-) -> Option<String> {
+fn requirement_text(minimum: Option<u64>, resident: Option<u64>) -> Option<String> {
     let mut parts = Vec::new();
     if let Some(minimum) = minimum {
         parts.push(format!("Needs {} of memory", memory_text(minimum)));
@@ -344,10 +334,6 @@ fn requirement_text(
     if let Some(resident) = resident {
         parts.push(format!("{} while loaded", human_bytes(resident)));
     }
-    if !backends.is_empty() {
-        parts.push(backends.join(" or "));
-    }
-    parts.extend(precision);
     (!parts.is_empty()).then(|| parts.join(" \u{b7} "))
 }
 
@@ -471,7 +457,7 @@ fn part_row(
         };
         if staged > 0 {
             text.push_str(&format!(
-                " \u{b7} {} of {} downloaded, resumes on the next download",
+                " \u{b7} {} of {} downloaded",
                 human_bytes(staged),
                 human_bytes(missing)
             ));
@@ -491,15 +477,6 @@ fn part_row(
             .iter()
             .filter_map(|needs| needs.resident_bytes)
             .reduce(|one, two| one.saturating_add(two)),
-        requirements
-            .iter()
-            .map(|needs| needs.backends.as_slice())
-            .find(|backends| !backends.is_empty())
-            .unwrap_or_default(),
-        requirements
-            .iter()
-            .find_map(|needs| needs.precision)
-            .map(|precision| format!("{precision:?}").to_lowercase()),
     );
     let fits = if rows.iter().any(|row| row.fits == Some(false)) {
         Some(false)
@@ -579,11 +556,7 @@ fn row(
         })
         .map(|model| model.state.as_str());
     let files = resource.files.len() + 1;
-    let mut detail = format!(
-        "{} · {}",
-        version_label(&resource.version),
-        human_bytes(resource.total_bytes())
-    );
+    let mut detail = resource_detail(&resource.version, resource.total_bytes());
     if files > 1 {
         detail.push_str(&format!(" · {files} files"));
     }
@@ -633,7 +606,7 @@ fn row(
             };
             if let Some(staged) = staged {
                 text.push_str(&format!(
-                    " · {} of {} downloaded, resumes on the next download",
+                    " · {} of {} downloaded",
                     human_bytes(staged),
                     human_bytes(resource.total_bytes())
                 ));
@@ -643,16 +616,7 @@ fn row(
     };
     let requirement = reported
         .and_then(|row| row.requirements.as_ref())
-        .and_then(|needs| {
-            requirement_text(
-                needs.min_memory_bytes,
-                needs.resident_bytes,
-                &needs.backends,
-                needs
-                    .precision
-                    .map(|precision| format!("{precision:?}").to_lowercase()),
-            )
-        });
+        .and_then(|needs| requirement_text(needs.min_memory_bytes, needs.resident_bytes));
     let removable = resource_state == Some(ResourceState::Installed) || staged.is_some();
     ModelRow {
         module_id: module.id.clone(),
@@ -685,7 +649,7 @@ fn row(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::state::capabilities::{ModuleStatus, ResidentModel, RuntimeStatus, resource_detail};
+    use crate::state::capabilities::{ModuleStatus, ResidentModel, RuntimeStatus, version_label};
 
     fn module() -> ModuleDescriptor {
         serde_json::from_value(json!({
@@ -825,7 +789,7 @@ mod tests {
         assert!(row.removable && row.enabled && !row.menu_open);
         assert_eq!(
             row.requirement.as_deref(),
-            Some("Needs 8 GB of memory · 64.0 MB while loaded · coreml or cpu · fp16")
+            Some("Needs 8 GB of memory · 64.0 MB while loaded")
         );
         assert_eq!(model.resident.len(), 1);
         assert_eq!(model.resident[0].detail, "Loaded · 64.0 MB · cpu · fp16");
@@ -836,7 +800,7 @@ mod tests {
         );
         assert_eq!(
             model.machine.as_deref(),
-            Some("This machine has 36 GB of memory. Segmenter needs 8 GB.")
+            Some("This computer has 36 GB of memory.")
         );
         assert!(!model.loading);
     }
@@ -853,14 +817,11 @@ mod tests {
         let model = derive(&modules, None, &store, None);
         let row = &model.rows[0];
         assert_eq!(row.fits, Some(false));
-        assert_eq!(
-            row.state,
-            "Not installed · 512 B of 2.0 KB downloaded, resumes on the next download"
-        );
+        assert_eq!(row.state, "Not installed · 512 B of 2.0 KB downloaded");
         assert!(row.removable, "a kept partial download can be removed");
         assert_eq!(
             model.machine.as_deref(),
-            Some("This machine has 4 GB of memory. Segmenter needs 8 GB, more than it has.")
+            Some("This computer has 4 GB of memory. Segmenter needs 8 GB.")
         );
         assert!(model.resident.is_empty());
     }
