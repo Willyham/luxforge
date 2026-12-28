@@ -25,14 +25,14 @@ jobs:
       fail-fast: false
       max-parallel: 8
       matrix:
-        os: [macos-15]
-        shard: [2, 3]
+        os: [ubuntu-24.04-arm]
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Verify offline corpus tooling
         run: python3 -m unittest discover -s tools -p 'test_sample_corpus.py' -v
       - name: Pinned AWS CLI for R2
-        if: runner.os == 'Linux'
+        if: false
         run: |
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             --max-time 180 -o /tmp/luxforge-awscli.zip \
@@ -41,6 +41,7 @@ jobs:
           unzip -q /tmp/luxforge-awscli.zip -d /tmp/luxforge-awscli
           /tmp/luxforge-awscli/aws/install --install-dir "$GITHUB_WORKSPACE/.tools/aws-cli" --bin-dir "$GITHUB_WORKSPACE/.tools/bin"
           echo "$GITHUB_WORKSPACE/.tools/bin" >> "$GITHUB_PATH"
+      - run: aws --version
       - name: Pinned Rust toolchain
         run: rustup toolchain install 1.96.0 --profile minimal
       - name: Native compiler cache identity
