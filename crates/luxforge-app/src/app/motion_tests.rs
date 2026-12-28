@@ -39,6 +39,7 @@ fn surface_drew_newest(editor: &mut Editor) {
         fallback: None,
         drawn: Some((version, revision)),
         evaluated: None,
+        pass: None,
     });
 }
 

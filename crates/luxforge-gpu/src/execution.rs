@@ -3411,6 +3411,10 @@ impl Executor {
             queue.submit([encoder.finish()]);
             slot.passes += 1;
             slot.clock.follow(queue, slot.passes, started);
+            if change.is_some() {
+                // Looked for as a retirement is, so a gesture's pace is known at its next tick.
+                self.retire_preview(Held::Pool(Vec::new()), 0);
+            }
             slot.evaluated = Some(pipeline_id);
             slot.input_key = Some(last_input);
             slot.output.version = plan.boundary.version;

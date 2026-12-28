@@ -323,6 +323,7 @@ impl Drawn {
             super::gpu_preview::GpuAsk::Fit => request.gpu_fit(self.proxy.ok_or_else(|| {
                 luxforge_core::Error::validation("a GPU Fit preview requires display bounds")
             })?),
+            super::gpu_preview::GpuAsk::Coarser(bounds) => request.gpu_fit(bounds),
             super::gpu_preview::GpuAsk::Region(rect, magnification, reduce_after) => {
                 request.gpu_region_reducing(rect, magnification, reduce_after)
             }

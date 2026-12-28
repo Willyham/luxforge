@@ -268,6 +268,12 @@ impl SurfaceFigures {
         overall.gpu_stage = self.preview.stage_state();
         // Read live, as the budget is: the queue reports the drawn GPU frame's pass complete at a
         // later submit or poll.
+        overall.gpu_preview_pass = self
+            .clocks
+            .lock()
+            .expect("surface pass clocks lock")
+            .get(&surface)
+            .and_then(|clock| clock.own());
         overall.gpu_preview_done_us = self
             .clocks
             .lock()
@@ -506,6 +512,9 @@ pub struct SurfaceDiagnostics {
     /// (`gpu_preview::timing`). Read live; `None` before one is reported. Evidence only, an upper
     /// bound on when the GPU finished: the wait for the next submit is most of it.
     pub gpu_preview_done_us: Option<u64>,
+    /// The newest pass of that slot the GPU has finished and what it took on its own, in
+    /// microseconds ([`gpu_preview::PassClock::own`]): what a drag's pace is read from. Read live.
+    pub gpu_preview_pass: Option<(u64, u64)>,
     /// The settle dissolve the last draw drew, with its identities and progress.
     pub drawn_dissolve: Option<DrawnDissolve>,
     /// The frame the last draw drew and when it was first drawn: kept across redraws of the same

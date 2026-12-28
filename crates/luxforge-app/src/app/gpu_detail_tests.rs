@@ -1623,6 +1623,7 @@ mod drags {
             fallback: None,
             drawn: None,
             evaluated: None,
+            pass: None,
         });
     }
 

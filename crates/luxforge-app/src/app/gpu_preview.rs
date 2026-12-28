@@ -91,6 +91,8 @@ pub(crate) struct SurfaceReport {
     pub(crate) drawn: Option<(u64, u64)>,
     /// The serial of the plan whose values the surface's slot holds ([`luxforge_gpu::GpuChange`]).
     pub(crate) evaluated: Option<u64>,
+    /// The newest pass the GPU finished for it, and what it took on its own, in microseconds.
+    pub(crate) pass: Option<(u64, u64)>,
 }
 
 impl SurfaceReport {
@@ -106,6 +108,7 @@ impl SurfaceReport {
                 })
                 .flatten(),
             evaluated: diagnostics.gpu_evaluated_serial,
+            pass: diagnostics.gpu_preview_pass,
         }
     }
 }
@@ -1029,6 +1032,56 @@ struct Compiling {
     lasted: Duration,
 }
 
+/// How many times shorter a side a drag that cannot keep up is drawn at, at Fit and below 100%
+/// ([`Pace`]). 1 draws every drag at the view's own size, whatever it takes.
+const COARSER: u32 = 2;
+
+/// What one pass of a drag takes before it falls behind: two of these running, or one of
+/// [`FAR_BEHIND`], draw the rest of the drag coarser. A drag at 25 frames a second or better stays
+/// at the view's size.
+const BEHIND: Duration = Duration::from_millis(40);
+const FAR_BEHIND: Duration = Duration::from_millis(120);
+
+/// Whether the open drag keeps up, from what each pass the GPU finished for it took on its own.
+/// Once it does not, the drag's later ticks are planned at the view's bounds [`COARSER`] times
+/// shorter a side, scaled to the view, until it ends: it never goes back, so a drag changes
+/// sharpness at most once, and the release draws the picture at rest at full size as always.
+#[derive(Clone, Copy, Debug, Default)]
+struct Pace {
+    /// The newest pass looked at.
+    seen: Option<u64>,
+    /// The drag's first pass has been seen. It draws the whole stack whatever the drag changes, so
+    /// it says nothing of the ticks after it.
+    begun: bool,
+    /// Passes running that took [`BEHIND`] or longer.
+    slow: u32,
+    behind: bool,
+}
+
+impl Pace {
+    /// A drag that starts where the surface last reported `pass`, another picture's.
+    fn after(pass: Option<(u64, u64)>) -> Self {
+        Self {
+            seen: pass.map(|(pass, _)| pass),
+            ..Self::default()
+        }
+    }
+
+    /// Take up what the surface reports of the newest pass, if it is new.
+    fn look(&mut self, pass: Option<(u64, u64)>) {
+        let Some((pass, took)) = pass.filter(|(pass, _)| self.seen != Some(*pass)) else {
+            return;
+        };
+        self.seen = Some(pass);
+        if !std::mem::replace(&mut self.begun, true) {
+            return;
+        }
+        let took = Duration::from_micros(took);
+        self.slow = if took >= BEHIND { self.slow + 1 } else { 0 };
+        self.behind |= self.slow >= 2 || took >= FAR_BEHIND;
+    }
+}
+
 /// The open draft's GPU preview.
 struct Drag {
     draft: DraftId,
@@ -1059,6 +1112,10 @@ struct Drag {
     /// The percentage zoom at which this drag's region went past the budget, from when it is drawn
     /// at the reduced stage of the view's area while it stays at that zoom ([`SOFTER`]).
     softer: Option<f32>,
+    /// Whether the drag keeps up at the view's size.
+    pace: Pace,
+    /// The latest tick was planned at the coarser bounds a drag that falls behind takes.
+    coarser: bool,
     /// At a percentage zoom, the shape the latest tick's restoration or spatial layer is planned
     /// in when its owner planned both: `gpu`, every unit, or `cpu`, the units its values need,
     /// when only that one fits the budget. `None` when there was no choice.
@@ -1089,6 +1146,8 @@ impl Drag {
             zoom: None,
             over_budget: None,
             softer: None,
+            pace: Pace::default(),
+            coarser: false,
             shape: None,
             ended: None,
             gpu_ticks: 0,
@@ -1256,6 +1315,8 @@ pub(crate) enum GpuAsk {
     /// A whole frame at the job's display bounds: at Fit, and at a percentage zoom below 100%,
     /// whose bounds are the displayed size of the whole stage, the proxy the CPU path draws there.
     Fit,
+    /// A drag's whole frame at these bounds, coarser than the job's: one that has fallen behind.
+    Coarser(luxforge_core::ProxyBounds),
     /// At a percentage zoom of 100% or more: this region of the output stage at full scale, drawn
     /// at this many physical pixels an output pixel, with its draft planned at the reduced stage
     /// of the view's area too where the region's own figures pass these bytes
@@ -1370,6 +1431,10 @@ pub(crate) fn reduced_charge(plan: &CorePlan, request: &SourceBoundary) -> u64 {
 /// where its region's slot would pass the budget: the drag's reason while it is drawn so, which the
 /// status bar's notice says, though the GPU draws every tick.
 pub(crate) const SOFTER: &str = "budget-reduced";
+
+/// What a drag's frame drawn coarser than the view is called, once the drag falls behind
+/// ([`Pace`]): as [`SOFTER`], the drag's reason while the GPU draws every tick.
+pub(crate) const BEHIND_REASON: &str = "pace-reduced";
 
 /// The bytes a boundary over `window` in `format` takes, and so does each of a chain's
 /// intermediates over it, which take the boundary's size and format.
@@ -1631,6 +1696,9 @@ impl GpuPreviews {
                 // At 100% and above, the zoom at which the drag went to its reduced stage, the
                 // softer frame, past the budget.
                 "softer": drag.softer,
+                // Whether the latest tick was planned coarser than the view, the drag having
+                // fallen behind.
+                "coarser": drag.coarser,
                 "boundaries_derived": drag.derived,
                 "reason": drag.reason,
                 "ended": drag.ended.is_some(),
@@ -1756,6 +1824,7 @@ impl Editor {
                 // A new draft starts from the boundary held between drafts, which the surface's
                 // slot still holds: its first tick is drawn on the GPU when its key is the same.
                 let mut drag = Drag::new(set.draft_id.clone());
+                drag.pace = Pace::after(report.pass);
                 if let Some(resident) = resident.take() {
                     drag.held = Some(resident.held);
                     drag.standby = resident.plan;
@@ -1763,6 +1832,9 @@ impl Editor {
                 slot.insert(drag)
             }
         };
+        if drag.surface.is_some() {
+            drag.pace.look(report.pass);
+        }
         // A tick with no plan draws nothing of its own; the boundary stays held, behind the CPU
         // frame, for the next tick or draft that plans from it. Only the gate's refusal lets it go:
         // a GPU stage that cannot draw at all — a lost device, an
@@ -1910,6 +1982,9 @@ impl Editor {
                                     && report.fallback.is_none()
                                 {
                                     drag.drew();
+                                    if drag.coarser {
+                                        drag.reason = Some(BEHIND_REASON.into());
+                                    }
                                     if placed.is_some() {
                                         // Drawn on the GPU at the reduced stage: the notice says
                                         // the frame is softer than the picture at rest.
@@ -3301,6 +3376,46 @@ impl Editor {
         )
     }
 
+    /// [`Self::gpu_ask`] for the open gesture's next tick: coarser than the view at Fit and below
+    /// 100% once its drag has fallen behind.
+    pub(crate) fn gpu_tick_ask(&mut self) -> GpuAsk {
+        let ask = self.gpu_ask();
+        let coarser = (ask == GpuAsk::Fit)
+            .then(|| self.coarser_bounds())
+            .flatten();
+        if let Some(drag) = &mut self.gpu.drag {
+            if coarser.is_some() && !drag.coarser {
+                let detail = json!({"draft_id": drag.draft.as_str(), "times": COARSER});
+                drag.coarser = true;
+                self.event("gpu_preview_coarser", || detail);
+            } else {
+                drag.coarser = coarser.is_some();
+            }
+        }
+        coarser.map_or(ask, GpuAsk::Coarser)
+    }
+
+    /// Whether the open drag's latest tick was planned coarser than the view, so its job's bounds
+    /// are not the view's.
+    pub(crate) fn gpu_tick_coarser(&self) -> bool {
+        self.gpu.drag.as_ref().is_some_and(|drag| drag.coarser)
+    }
+
+    /// The bounds the open drag's next tick is planned at once it has fallen behind: the view's,
+    /// [`COARSER`] times shorter a side.
+    fn coarser_bounds(&self) -> Option<luxforge_core::ProxyBounds> {
+        let drag = self.gpu.drag.as_ref()?;
+        let open = self.session.draft.as_ref()?;
+        if COARSER < 2 || !drag.pace.behind || drag.ended.is_some() || drag.draft != open.draft_id {
+            return None;
+        }
+        let bounds = self.proxy_bounds()?;
+        Some(luxforge_core::ProxyBounds {
+            width: (bounds.width / COARSER).max(1),
+            height: (bounds.height / COARSER).max(1),
+        })
+    }
+
     /// What a region's own figures pass before the owner plans its draft at the reduced stage of
     /// the view's area too: the core's figure, or a test's.
     fn gpu_reduce_after(&self) -> u64 {
@@ -3576,6 +3691,30 @@ mod tests {
     use luxforge_core::{
         BASIC_EFFECT, GpuAnswer, GpuPlanRequest, Layer, ModuleRegistry, Recipe, Stage,
     };
+
+    /// A drag is behind after two slow passes running or one very slow one, whatever its first
+    /// pass took; a pass reported again is not a second one, and a quick one ends the run.
+    #[test]
+    fn a_drag_falls_behind_on_what_its_own_later_passes_took() {
+        let looked = |after: Option<(u64, u64)>, passes: &[(u64, u64)]| {
+            let mut pace = Pace::after(after);
+            for pass in passes {
+                pace.look(Some(*pass));
+            }
+            pace.behind
+        };
+        let slow = BEHIND.as_micros() as u64;
+        let far = FAR_BEHIND.as_micros() as u64;
+        assert!(!looked(Some((4, far)), &[(4, far), (5, far)]), "its first");
+        assert!(!looked(None, &[(1, far), (2, slow), (2, slow)]), "one slow");
+        assert!(!looked(None, &[(1, 9), (2, slow), (3, 9), (4, slow)]));
+        assert!(looked(None, &[(1, 9), (2, slow), (3, slow)]));
+        assert!(looked(None, &[(1, 9), (2, far)]));
+        assert!(
+            looked(None, &[(1, 9), (2, far), (3, 9), (4, 9)]),
+            "for good"
+        );
+    }
 
     /// A plan's change is measured from an earlier one only in the same context: over another
     /// boundary, or with other clipping marks, it changes anywhere, however its operations compare.

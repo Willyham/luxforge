@@ -958,7 +958,8 @@ impl Editor {
         let preview = previews.then(|| (asset, self.proxy_bounds()));
         // The GPU preview is planned with the tick's job at every zoom: a whole frame at the job's
         // bounds at Fit and below 100%, the visible region at 100% or more.
-        let gpu = self.gpu_ask();
+        // A drag that has fallen behind has its frame planned coarser than the job's bounds.
+        let gpu = self.gpu_tick_ask();
         // Only fields that ask for a colour limit can read a pixel, so only they are kept to send
         // again: an ordinary tick's path is not copied. A candidate's fields name a patch the
         // owner reads off its thread before it answers, and are two numbers.
@@ -1046,6 +1047,10 @@ impl Editor {
                 self.session.draft = Some(answered);
                 let mut drawn_on_gpu = false;
                 if let Some(mut job) = job {
+                    if self.gpu_tick_coarser() {
+                        // Only the GPU's frame is coarser: what else reads the job is at the view.
+                        job.proxy = self.proxy_bounds();
+                    }
                     if self.view_plan.released_draft.as_ref() != Some(&set.draft_id) {
                         self.note_view_motion();
                     }

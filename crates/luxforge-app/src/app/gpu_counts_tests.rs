@@ -861,6 +861,7 @@ fn a_tick_with_no_plan_after_a_drawn_one_keeps_the_drags_own_frame() {
         fallback: None,
         drawn: Some((boundary, revision)),
         evaluated: Some(serial),
+        pass: None,
     });
     tick_without_a_plan(&mut editor);
     let surfaces = editor.surfaces();

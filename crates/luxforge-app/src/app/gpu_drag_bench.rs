@@ -461,6 +461,8 @@ fn stacks() -> Vec<Stack> {
 #[derive(Clone, Copy)]
 enum View {
     Fit,
+    /// Fit as a drag that has fallen behind draws it, at half the view's size.
+    Coarser,
     Full,
 }
 
@@ -468,6 +470,7 @@ impl View {
     fn id(self) -> &'static str {
         match self {
             Self::Fit => "fit",
+            Self::Coarser => "fit-coarser",
             Self::Full => "100%",
         }
     }
@@ -599,18 +602,24 @@ fn ticks(
     stage: (u32, u32),
     view: View,
     count: usize,
+    pictures: Option<&Path>,
 ) -> Result<Value, String> {
     let region = match view {
-        View::Fit => None,
+        View::Fit | View::Coarser => None,
         View::Full => Some(full_view(stage).ok_or("no visible region at 100%")?),
     };
+    let mut bounds = fit_bounds();
+    if matches!(view, View::Coarser) {
+        bounds.width /= 2;
+        bounds.height /= 2;
+    }
     let draft = begin(opened, stack, recipe)?;
     let planned = (|| {
         let mut plans = Vec::with_capacity(count + 1);
         let mut plan_ms = Vec::with_capacity(count + 1);
         for fields in stack.drag.fields(count + 1) {
             let started = Instant::now();
-            let preview = tick_plan(opened, &draft, &fields, (fit_bounds(), region))?;
+            let preview = tick_plan(opened, &draft, &fields, (bounds, region))?;
             plan_ms.push(ms(started.elapsed()));
             match preview {
                 GpuPreview {
@@ -686,6 +695,15 @@ fn ticks(
     let fresh = surface
         .draw(gpu, last)
         .map_err(|fallback| format!("the fresh draw fell back: {fallback:?}"))?;
+    if let Some(pictures) = pictures {
+        let rgb: Vec<u8> = fresh
+            .codes
+            .iter()
+            .flat_map(|c| [c[0], c[1], c[2]])
+            .collect();
+        let name = format!("{}-{}", stack.id, view.id().trim_end_matches('%'));
+        super::gpu_qualification::write_png(pictures, &name, fresh.size, &rgb)?;
+    }
     let tick_ms: Vec<f64> = ticked.times.into_iter().map(ms).collect();
     Ok(json!({
         "status": "measured",
@@ -873,7 +891,7 @@ fn measure(
     let gap = |error: String| json!({"status": "gap", "reason": error});
     let mut surface = qualifier.surface();
     let mut views = serde_json::Map::new();
-    for view in [View::Fit, View::Full] {
+    for view in [View::Fit, View::Coarser, View::Full] {
         let measured = ticks(
             qualifier,
             &mut surface,
@@ -884,6 +902,7 @@ fn measure(
             stage,
             view,
             ticks_per_view,
+            stack.still.then_some(output),
         )
         .unwrap_or_else(gap);
         eprintln!(

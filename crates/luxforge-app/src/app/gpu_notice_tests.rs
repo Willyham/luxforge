@@ -424,6 +424,7 @@ fn gpu_preview_the_notice_says_compiling_once_it_has_lasted_half_a_second() {
             fallback: Some(SurfaceFallback::Compiling),
             drawn: None,
             evaluated: None,
+            pass: None,
         });
     };
     // The first tick that finds the sequence compiling is its first moment: nothing is said.
