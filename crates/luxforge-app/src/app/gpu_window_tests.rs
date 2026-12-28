@@ -1035,6 +1035,10 @@ fn gpu_window_a_still_region_past_the_budget_is_drawn_lean() {
     let (mut editor, asset, agent) = crate::app::testing::real_photo_at(&catalog, &photograph);
     masked_chain(&mut editor, &asset, agent);
     at_100(&mut editor);
+    // On the owner too: a commit's answer brings the owner's view back with it.
+    let zoom = serde_json::json!({"zoom": {"mode": "percent", "value": 100.0}});
+    luxforge_testkit::client::call(&editor.owner, editor.client, "view.set", zoom)
+        .expect("the zoom");
     editor.gpu.surface = Some(SurfaceReport::default());
     let _ = slide(&mut editor, "set-basic", "exposure", 0.4);
     let (_, region) = editor.gpu.region_charge().expect("a region plan");
@@ -1042,24 +1046,10 @@ fn gpu_window_a_still_region_past_the_budget_is_drawn_lean() {
     // Each release's committed stack is drawn at rest by its own plan of the region.
     let mut released = |value: f64, budget: u64| {
         editor.gpu.budget = Some(budget);
-        let log = attach_log(&mut editor);
         let _ = slide(&mut editor, "set-basic", "exposure", value);
         let _ = let_go(&mut editor, "set-basic", "exposure");
         assert!(run_commit(&mut editor));
-        let mut looks = 0;
         deliver_until(&mut editor, "the stack's plan", |editor| {
-            looks += 1;
-            if looks > 3000 {
-                std::thread::sleep(std::time::Duration::from_secs(1));
-                let log = std::fs::read_to_string(&log).unwrap_or_default();
-                for line in log
-                    .lines()
-                    .filter(|line| line.contains("gpu") || line.contains("preview"))
-                {
-                    eprintln!("{line}");
-                }
-                panic!("{value}: {}", editor.gpu.summary());
-            }
             !editor.gpu.has_drag() && editor.gpu_rest_plan().is_some()
         });
         let (plan, _) = editor.gpu_rest_plan().expect("a plan at rest");
