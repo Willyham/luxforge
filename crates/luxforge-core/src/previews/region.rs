@@ -95,7 +95,7 @@ use crate::{
     export::metadata::jpeg_orientation,
     jobs::JobControl,
     read_bounded_file,
-    source::{JPEG_LIMITS, RawPrepared, raw_error, upright_position},
+    source::{JPEG_LIMITS, RawPrepared, raw_error, through_last_eoi, upright_position},
 };
 use luxforge_jpeg::{Region, RegionDecoder, Settings};
 use luxforge_raw::{EmbeddedImage, EmbeddedPreviews, RandomAccess, RawError};
@@ -631,12 +631,13 @@ fn jpeg_region(
     cancel.check()?;
     let bytes = read_bounded_file(&mut opened.file)?;
     drop(opened);
-    let header = luxforge_jpeg::header(&bytes)?;
+    let bytes = through_last_eoi(&bytes);
+    let header = luxforge_jpeg::header(bytes)?;
     let stored = FrameSize {
         width: header.width,
         height: header.height,
     };
-    upright_region(&bytes, stored, jpeg_orientation(&bytes), request, cancel)
+    upright_region(bytes, stored, jpeg_orientation(bytes), request, cancel)
 }
 
 /// The embedded path for the RAW read through `file`: its largest embedded JPEG's region when it
@@ -768,12 +769,19 @@ fn decode_region(
     let mut decoder = RegionDecoder::new(jpeg, JPEG_LIMITS, region)?;
     let (width, height) = (region.width as usize, region.height as usize);
     let stride = width * 4;
+    // As a tier's: a wide gamut becomes sRGB, and a profile that cannot be read is left alone.
+    let conversion = crate::profile::conversion(decoder.icc_profile(), decoder.components())
+        .ok()
+        .flatten();
     let mut rgba = vec![0; stride * height];
     allocations::note(rgba.len());
     if orientation == 1 {
         for strip in rgba.chunks_mut(REGION_STRIP_ROWS * stride) {
             cancel.check()?;
             decoder.read_rows(strip)?;
+            if let Some(conversion) = &conversion {
+                conversion.convert_to_srgb(strip);
+            }
         }
         return Ok(rgba);
     }
@@ -785,6 +793,9 @@ fn decode_region(
         let rows = REGION_STRIP_ROWS.min(height - first);
         let strip = &mut strip[..rows * stride];
         decoder.read_rows(strip)?;
+        if let Some(conversion) = &conversion {
+            conversion.convert_to_srgb(strip);
+        }
         // Column by column, so a quarter turn writes each decoded column's rows as one run of an
         // upright row.
         for x in 0..width {

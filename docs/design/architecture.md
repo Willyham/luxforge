@@ -13,7 +13,7 @@ A Rust 1.96 workspace. Exact versions are pinned in `Cargo.lock`. Add boundaries
 | Iced 0.14 on wgpu | The desktop |
 | `image` | PNG |
 | libjpeg-turbo through `mozjpeg` (its bundled source built with `cc`) | Reading and writing JPEG, behind the private `luxforge-jpeg` crate, the only code that names it (`cargo xtask check-repository` enforces this) |
-| `moxcms` | Conservative sRGB profile recognition |
+| `moxcms` | Conservative sRGB profile recognition, and reading the matrix/TRC profiles that are converted to sRGB |
 | `rfd` | Native and portal dialogs |
 | `tokio` | The desktop's job readers on Iced's executor; the core's bounded loopback connections each multiplex socket reads and held owner replies on a current-thread runtime (`rt`, `net`, `io-util`, `time`) |
 | Pinned, bundled LibRaw and librtprocess | RAW, behind the private `luxforge-raw` adapter |
@@ -200,7 +200,7 @@ What a render reads besides its source and recipe — the colour scratch budget 
 
 ### Pixel domains
 
-Orient once to upright content and give every buffer explicit colour meaning: 8-bit sRGB for the supported JPEG subset, or signed unbounded planar float32 linear sRGB/D65 for RAW. Decode once through a signature-validated cache and share immutable pixels. Exact buffers on synthetic fixtures prove the reference renderer's correctness, and the GPU's is its distance from the reference within the declared tolerance; JPEG re-encoding is not an oracle.
+Orient once to upright content and give every buffer explicit colour meaning: 8-bit sRGB for a JPEG, another profile converted as it is decoded, or signed unbounded planar float32 linear sRGB/D65 for RAW. Decode once through a signature-validated cache and share immutable pixels. Exact buffers on synthetic fixtures prove the reference renderer's correctness, and the GPU's is its distance from the reference within the declared tolerance; JPEG re-encoding is not an oracle.
 
 RAW sensor data stays in an immutable u16 mosaic. White balance redevelops that mosaic, while exposure and geometry reuse its float development. Crop and orientation views share those planes without a full-frame copy. The RAW renderer samples composed geometry and one crop directly into a terminal RGBA display buffer; it does not quantize an intermediate crop.
 

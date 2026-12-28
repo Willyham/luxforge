@@ -1,5 +1,5 @@
-//! The `grain` smoke scenario: the Grain section offered once another client turns the `grain`
-//! experiment on, its own expand, an Amount drag and commit, Size and Roughness commits, a crop,
+//! The `grain` smoke scenario: the Grain section as launched, hidden and offered again as another
+//! client turns the `grain` experiment off and on, its own expand, an Amount drag and commit, Size and Roughness commits, a crop,
 //! and its undo and redo, on the real editor, captured at Fit and 100%.
 //!
 //! The fixture is `fixtures/generated/grain.jpg` (`cargo xtask generate-fixtures`): 2400 × 1600, so
@@ -99,11 +99,18 @@ pub fn plan(_: &[PathBuf]) -> Plan {
     let view = |name: &str, step: ViewStep| Step::new(name, step).no_draft().commits(0);
     let all = json!({AMOUNT: 60.0, SIZE: 80.0, ROUGHNESS: 90.0});
     Plan::new(vec![
-        // The fixture opens with the grain experiment off: no Grain section, no draft and no grain
-        // layer.
-        Step::opened("opened").no_draft().no_layer(GRAIN_EFFECT),
-        // Another client turns the experiment on; the desktop follows its `flags.set` event and
-        // lists the Grain section, collapsed, every field at its default.
+        // The fixture opens with Grain offered, collapsed, no draft and no grain layer.
+        Step::opened("opened")
+            .collapsed(GRAIN_MODULE)
+            .no_draft()
+            .no_layer(GRAIN_EFFECT),
+        // Another client turns it off, then on; the desktop follows each `flags.set` event and
+        // lists the Grain section again, collapsed, every field at its default.
+        Step::new(
+            "grain-off",
+            script::Step::agent("flags.set", json!({"flag": GRAIN_FLAG, "value": false})),
+        )
+        .commits(0),
         Step::new(
             "grain-on",
             script::Step::agent("flags.set", json!({"flag": GRAIN_FLAG, "value": true})),
@@ -417,14 +424,20 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
 
     let opened = launch.at("opened")?;
     opened.module_available(GRAIN_MODULE)?;
+    checks.note(
+        opened,
+        "the collapsed Grain section as launched",
+        drawing(opened),
+    );
+    let off = launch.at("grain-off")?;
     ensure(
-        opened.state()["expanded"][GRAIN_MODULE].is_null(),
+        off.state()["expanded"][GRAIN_MODULE].is_null(),
         "The Grain section is listed with the grain experiment off",
     )?;
     checks.note(
-        opened,
-        "no Grain section as launched, with the grain experiment off",
-        drawing(opened),
+        off,
+        "no Grain section with the grain experiment off",
+        drawing(off),
     );
     let on = launch.at("grain-on")?;
     ensure(
@@ -433,7 +446,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     )?;
     checks.note(
         on,
-        "the collapsed Grain section once the experiment is on",
+        "the collapsed Grain section once the experiment is on again",
         drawing(on),
     );
 

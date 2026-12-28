@@ -20,7 +20,7 @@ pub const DEVELOPER: &str = "developer";
 /// selection renders.
 pub const AI_ANALYSIS: &str = "ai.analysis";
 
-/// The grain experiment (`docs/design/grain.md`): whether the Grain section is offered and the
+/// Grain (`docs/design/grain.md`), on by default: whether the Grain section is offered and the
 /// commands that add grain run, `edit.set-grain` and a settings set carrying it. It gates what is
 /// offered and what writes new grain, never how a stored grain layer renders.
 pub const GRAIN: &str = "grain";
@@ -147,7 +147,7 @@ const FLAGS: &[FlagSpec] = &[
         id: GRAIN,
         title: "Grain",
         description: "Adds film grain to the Develop tools. Photos that already have grain keep it when this is off.",
-        kind: FlagKind::Toggle { default: false },
+        kind: FlagKind::Toggle { default: true },
         applies: Applies::Live,
     },
     FlagSpec {

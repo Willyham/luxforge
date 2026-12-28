@@ -42,7 +42,7 @@ use crate::{
     jobs::JobControl,
     library::locate::{self, CHUNK, Phase},
     organize::Gazetteer,
-    source::{JPEG_LIMITS, MAX_JPEG_BYTES, raw_error},
+    source::{JPEG_LIMITS, MAX_JPEG_BYTES, raw_error, through_last_eoi},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -79,16 +79,6 @@ pub(crate) struct ReadFile {
     pub kept: Option<ReadContent>,
 }
 
-/// The embedded colour profiles a JPEG may carry, by what reads it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum JpegProfiles {
-    /// The editor's: none, or a standard sRGB matrix/TRC profile ([`crate::profile::check`]).
-    Srgb,
-    /// A merge's: none, or any RGB matrix/TRC profile, which it converts to linear sRGB
-    /// ([`crate::profile::RgbProfile`]).
-    Rgb,
-}
-
 /// Read, fingerprint and interpret the file at `path`, bounded by its kind's limit (JPEG
 /// [`MAX_JPEG_BYTES`], anything else RAW's `MAX_SOURCE_BYTES`), in [`CHUNK`]s, cancellable
 /// between them, keeping what it read when `keep` is set ([`ReadFile::kept`]). A file that is
@@ -100,19 +90,8 @@ pub(crate) fn read(
     control: &JobControl,
     pause: &dyn Fn(Phase),
 ) -> Result<ReadFile, Error> {
-    read_with(path, keep, JpegProfiles::Srgb, control, pause)
-}
-
-/// [`read`], with a JPEG's embedded colour profile held to `profiles`.
-pub(crate) fn read_with(
-    path: &Path,
-    keep: bool,
-    profiles: JpegProfiles,
-    control: &JobControl,
-    pause: &dyn Fn(Phase),
-) -> Result<ReadFile, Error> {
     let (path, signature, bytes, fingerprint) = read_bytes(path, control, pause)?;
-    let interpreted = interpret(bytes, keep, profiles, control)?;
+    let interpreted = interpret(bytes, keep, control)?;
     ReadFile::new(path, signature, fingerprint, interpreted)
 }
 
@@ -140,7 +119,6 @@ pub(crate) fn header_of(bytes: &[u8]) -> HeaderMetadata {
 pub(crate) fn interpret(
     bytes: Vec<u8>,
     keep: bool,
-    profiles: JpegProfiles,
     control: &JobControl,
 ) -> Result<Interpreted, Error> {
     let cancelled = |error: Error| {
@@ -152,7 +130,7 @@ pub(crate) fn interpret(
     };
     let header = header_of(&bytes);
     let (source, stored, orientation, kept) = if bytes.starts_with(&[0xff, 0xd8]) {
-        let (source, stored, orientation) = jpeg(&bytes, profiles)?;
+        let (source, stored, orientation) = jpeg(&bytes)?;
         let kept = keep.then(|| ReadContent::Jpeg(Arc::new(bytes)));
         (source, stored, orientation, kept)
     } else {
@@ -417,16 +395,9 @@ fn unreadable(path: &Path, error: std::io::Error) -> Error {
 
 /// A JPEG's interpretation from its header alone, checked as a decode checks it before its first
 /// row: its stored size and EXIF orientation.
-fn jpeg(bytes: &[u8], profiles: JpegProfiles) -> Result<(SourceKind, (u32, u32), u8), Error> {
-    let decoder = luxforge_jpeg::Decoder::new(bytes, JPEG_LIMITS)?;
-    if let Some(profile) = decoder.icc_profile() {
-        match profiles {
-            JpegProfiles::Srgb => crate::profile::check(profile, decoder.components())?,
-            JpegProfiles::Rgb => {
-                crate::profile::RgbProfile::of(Some(profile), decoder.components())?;
-            }
-        }
-    }
+fn jpeg(bytes: &[u8]) -> Result<(SourceKind, (u32, u32), u8), Error> {
+    let decoder = luxforge_jpeg::Decoder::new(through_last_eoi(bytes), JPEG_LIMITS)?;
+    crate::profile::conversion(decoder.icc_profile(), decoder.components())?;
     Ok((
         SourceKind::Jpeg,
         (decoder.width(), decoder.height()),

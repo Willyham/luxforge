@@ -136,7 +136,7 @@ fn assert_gated(what: &str, failure: Option<ApiFailure>) {
 fn grain_is_added_only_with_the_flag_on_and_stored_grain_renders_and_resets_either_way() {
     let mut harness = Harness::start("live");
 
-    // Listed, off by default and live; the module and its patch say what they are offered under.
+    // Listed, on by default and live; the module and its patch say what they are offered under.
     let listed = harness.ok("flags.list", json!({}));
     let flag = listed["flags"]
         .as_array()
@@ -156,8 +156,8 @@ fn grain_is_added_only_with_the_flag_on_and_stored_grain_renders_and_resets_eith
         (
             &json!("Grain"),
             &json!("toggle"),
-            &json!(false),
-            &json!(false),
+            &json!(true),
+            &json!(true),
             &json!("live")
         )
     );
@@ -176,10 +176,11 @@ fn grain_is_added_only_with_the_flag_on_and_stored_grain_renders_and_resets_eith
         .unwrap()
         .iter()
         .find(|module| module["id"] == "luxforge.grain")
-        .expect("the Grain module is listed with the flag off");
+        .expect("the Grain module is listed");
     assert_eq!(grain["flags"], json!([GRAIN]));
 
     // Off: every way of adding grain is refused by name, and none writes anything.
+    harness.set_flag(false);
     let before = harness.picture();
     let grain_set = json!({"set-grain": {"amount": 30}});
     let refusals = [

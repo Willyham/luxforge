@@ -149,7 +149,7 @@ An external commit preserves the draft and marks conflict. Discard or explicit R
 
 ### Pointwise foundation and exposure
 
-- Input is the existing verified, oriented sRGB/greyscale JPEG decode. Preserve source/profile rejection behavior. Do not silently reinterpret Adobe RGB, Display P3 or malformed ICC inputs as sRGB.
+- Input is the existing verified, oriented sRGB/greyscale JPEG decode. A JPEG in another RGB matrix/TRC profile, such as Adobe RGB or Display P3, is converted to 8-bit sRGB as it is decoded, relative colorimetric and clamped to the gamut; a standard sRGB file keeps its decoded bytes. Malformed or unsupported profiles are refused, never read as sRGB.
 - Decode the sRGB transfer function into float linear sRGB, D65, apply the ordered operations, then encode and quantize at an explicitly declared output boundary. Use standard sRGB transfer constants; the [W3C conversion reference](https://www.w3.org/TR/css-color-4/#color-conversion-code) is an independent reference for conversion tests, not a dependency or an adopted CSS rendering pipeline.
 - Exposure shifts each channel by its value in stops on the scene scale, together with Temperature's and Tint's stops ([Basic on the scene scale](basic-scene.md)). Preserve finite values outside `[0,1]` between color operations so a later operation can bring them back. For the initial SDR output, explicitly clamp at the output boundary, encode, and round nonnegative codes using `floor(255 * encoded + 0.5)`. Do not clip/quantize after each slider or transient preview.
 - Preserve alpha. The supported JPEG path is opaque. Identity/no-color stacks retain the exact existing byte path and source sharing; zero-valued Basic must not introduce round-trip changes.
