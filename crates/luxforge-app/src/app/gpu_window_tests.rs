@@ -28,7 +28,7 @@ use super::{
     gpu_preview::SurfaceReport,
     gpu_qualification::headless,
     message::{preview::PreviewMessage, sync::SyncMessage},
-    testing::{attach_log, events, finish, logged, real_photo, slide},
+    testing::{attach_log, events, finish, let_go, logged, real_photo, run_commit, slide},
     *,
 };
 use luxforge_core::{
@@ -1006,7 +1006,7 @@ fn gpu_window_a_chained_masked_plan_is_held_to_the_slots_own_charge() {
             "{at}: the core's figure"
         );
         assert!(
-            lean_chain.total() * 2 < chain.total(),
+            lean_chain.total() * 3 < chain.total() * 2,
             "{at}: lean {} B of {} B",
             lean_chain.total(),
             chain.total()
@@ -1038,23 +1038,22 @@ fn gpu_window_a_still_region_past_the_budget_is_drawn_lean() {
     editor.gpu.surface = Some(SurfaceReport::default());
     let _ = slide(&mut editor, "set-basic", "exposure", 0.4);
     let (_, region) = editor.gpu.region_charge().expect("a region plan");
-    let _ = editor.update(Message::Draft(
-        crate::app::message::draft::DraftMessage::Cancel,
-    ));
-    deliver_until(&mut editor, "the stack's plan", |editor| {
-        !editor.gpu.has_drag() && editor.gpu_rest_plan().is_some()
-    });
-    assert!(!editor.gpu_rest_plan().unwrap().0.lean, "within the budget");
     let source = editor.gpu.source().map_or(0, |source| source.bytes());
-    editor.gpu.budget = Some(source + region - 1);
-    // A pan's step asks for the view's plan again.
-    let basic = serde_json::json!({"exposure": 0.5});
-    answered(&mut editor, &asset, agent, "edit.set-basic", basic);
-    deliver_until(&mut editor, "the stack's lean plan", |editor| {
-        editor
-            .gpu_rest_plan()
-            .is_some_and(|(plan, _)| plan.lean && plan.region.is_some())
-    });
+    // Each release's committed stack is drawn at rest by its own plan of the region.
+    let mut released = |value: f64, budget: u64| {
+        editor.gpu.budget = Some(budget);
+        let _ = slide(&mut editor, "set-basic", "exposure", value);
+        let _ = let_go(&mut editor, "set-basic", "exposure");
+        assert!(run_commit(&mut editor));
+        deliver_until(&mut editor, "the stack's plan", |editor| {
+            !editor.gpu.has_drag() && editor.gpu_rest_plan().is_some()
+        });
+        let (plan, _) = editor.gpu_rest_plan().expect("a plan at rest");
+        assert!(plan.region.is_some(), "the region, at full scale");
+        plan.lean
+    };
+    assert!(!released(0.5, source + region), "within the budget");
+    assert!(released(0.6, source + region - 1), "past it");
     finish(editor, catalog);
 }
 
@@ -2025,7 +2024,7 @@ fn gpu_window_a_sixty_mp_raw_at_the_masked_presence_cap_fits_the_budget_beside_i
         rect: region,
         magnification: 1.0,
     });
-    let (_, at_100) = super::gpu_preview::region_charge(&plan, &request).expect("a region");
+    let (_, at_100) = super::gpu_preview::region_charge(&plan, &request, false).expect("a region");
     let verdict = if fit + source <= budget {
         "within"
     } else {

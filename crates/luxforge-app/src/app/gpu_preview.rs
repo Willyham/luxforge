@@ -544,7 +544,7 @@ pub(crate) fn derived_now(
     version: u64,
 ) -> Result<DerivedNow, String> {
     let budget = luxforge_gpu::GPU_PREVIEW_BUDGET;
-    if let Some((requested, bound)) = over_budget(plan, request, budget) {
+    if let Some((requested, bound)) = over_budget(plan, request, budget, false) {
         return Err(format!(
             "budget-exceeded: {requested} B past the {bound} B the editor holds a boundary and its \
              slot to"
@@ -1337,13 +1337,12 @@ pub(crate) enum GpuAsk {
 /// the slot runs before its chain ([`light_charge`]). The surface adds only every link's words and
 /// blocks buffers once it is held. At Fit at the exact stage the frame is the whole output stage
 /// and the boundary the window it reads, or the whole boundary stage. `None` at a Fit proxy, which
-/// the display bounds bound.
-pub(crate) fn region_charge(plan: &CorePlan, request: &SourceBoundary) -> Option<(u64, u64)> {
-    slot_charge(plan, request, false)
-}
-
-/// [`region_charge`] of a slot that is, or is not, lean ([`luxforge_gpu::GpuPlan::lean`]).
-fn slot_charge(plan: &CorePlan, request: &SourceBoundary, lean: bool) -> Option<(u64, u64)> {
+/// the display bounds bound. A `lean` slot ([`luxforge_gpu::GpuPlan::lean`]) takes its lean chain.
+pub(crate) fn region_charge(
+    plan: &CorePlan,
+    request: &SourceBoundary,
+    lean: bool,
+) -> Option<(u64, u64)> {
     let whole = |width, height| Region {
         x0: 0,
         y0: 0,
@@ -1401,19 +1400,15 @@ pub(crate) fn light_charge(plan: &CorePlan, format: luxforge_core::BoundaryForma
 
 /// A region's boundary, or one at the exact stage at Fit, that would pass the bound on a
 /// boundary, or whose slot `budget`, is never derived: the figure, and the bound or budget it
-/// passes. `None` within both, and at a Fit proxy, which the display bounds bound.
-fn over_budget(plan: &CorePlan, request: &SourceBoundary, budget: u64) -> Option<(u64, u64)> {
-    over_budget_of(plan, request, budget, false)
-}
-
-/// [`over_budget`] for a slot that is, or is not, lean ([`luxforge_gpu::GpuPlan::lean`]).
-fn over_budget_of(
+/// passes. `None` within both, and at a Fit proxy, which the display bounds bound. The slot is
+/// `lean` or not ([`luxforge_gpu::GpuPlan::lean`]).
+fn over_budget(
     plan: &CorePlan,
     request: &SourceBoundary,
     budget: u64,
     lean: bool,
 ) -> Option<(u64, u64)> {
-    let (boundary, slot) = slot_charge(plan, request, lean)?;
+    let (boundary, slot) = region_charge(plan, request, lean)?;
     if boundary > luxforge_core::BOUNDARY_MAX_BYTES {
         Some((boundary, luxforge_core::BOUNDARY_MAX_BYTES))
     } else {
@@ -1779,7 +1774,7 @@ impl GpuPreviews {
     #[cfg(test)]
     pub(crate) fn region_charge(&self) -> Option<(u64, u64)> {
         let (plan, request) = self.planned()?;
-        region_charge(plan, request)
+        region_charge(plan, request, false)
     }
 
     /// The latest tick's plan, in the shape it is drawn in, and the boundary it asks for.
@@ -1839,7 +1834,7 @@ impl Editor {
                 .map_or(0, |source| source.gpu.bytes()),
         );
         let over_budget =
-            |plan: &CorePlan, request: &SourceBoundary| over_budget(plan, request, budget);
+            |plan: &CorePlan, request: &SourceBoundary| over_budget(plan, request, budget, false);
         let report = self.surface_report();
         let mut released = None;
         let mut derived_now = None;
@@ -2426,11 +2421,15 @@ impl Editor {
     /// ([`luxforge_gpu::GpuPlan::lean`]): its slot, holding every link for a later tick to draw
     /// around, would pass what the budget leaves it beside the source.
     fn gpu_lean(&self, plan: &CorePlan, request: &SourceBoundary) -> bool {
+        request.key.region().is_some()
+            && over_budget(plan, request, self.gpu_room(), false).is_some()
+    }
+
+    /// What the budget leaves a slot beside the source the surface holds.
+    fn gpu_room(&self) -> u64 {
         let source = self.gpu.source.as_ref();
-        let room = self
-            .gpu_budget()
-            .saturating_sub(source.map_or(0, |source| source.gpu.bytes()));
-        request.key.region().is_some() && over_budget(plan, request, room).is_some()
+        self.gpu_budget()
+            .saturating_sub(source.map_or(0, |source| source.gpu.bytes()))
     }
 
     /// The committed stack's view plan `plan` held at rest over the boundary `request` names: the
@@ -2450,7 +2449,7 @@ impl Editor {
                 // Held once and never drawn around a change, the resting stack's slot may be lean
                 // where a drag's cannot: only one that is over the budget even so is refused.
                 if let Some((requested, bound)) =
-                    over_budget_of(&plan, &request, self.gpu_budget(), lean)
+                    over_budget(&plan, &request, self.gpu_room(), lean)
                 {
                     self.event("gpu_boundary", || {
                         json!({"held": false, "resident": true, "why": "budget-exceeded",
