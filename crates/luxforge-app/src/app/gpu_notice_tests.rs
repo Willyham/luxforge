@@ -123,6 +123,7 @@ fn gpu_preview_the_notice_says_a_lasting_reason_and_clears_when_the_settle_ends(
     // The drag starts from the boundary the photograph's job derived, and the surface finds its
     // slot over the budget.
     editor.gpu.surface = Some(SurfaceReport {
+        pass: None,
         ready_boundary: None,
         fallback: Some(SurfaceFallback::BudgetExceeded {
             requested: 2,
@@ -170,6 +171,7 @@ fn gpu_preview_the_notice_says_nothing_while_the_source_or_the_plan_comes() {
     assert_eq!(editor.gpu.ticks(), (0, 1, 0), "a CPU tick");
     assert_says(&editor, "surface-pending", None);
     editor.gpu.surface = Some(SurfaceReport {
+        pass: None,
         ready_boundary: None,
         fallback: Some(SurfaceFallback::SourceUploading {
             uploaded: 1,
@@ -453,6 +455,7 @@ fn gpu_preview_the_notice_says_compiling_once_it_has_lasted_half_a_second() {
     // A tick that finds another reason ends the run too.
     editor.gpu.backdate_compiling(Duration::from_millis(600));
     editor.gpu.surface = Some(SurfaceReport {
+        pass: None,
         ready_boundary: Some(version),
         fallback: Some(SurfaceFallback::SourceUploading {
             uploaded: 1,

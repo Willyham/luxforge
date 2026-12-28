@@ -782,6 +782,7 @@ fn tick_without_a_plan(editor: &mut Editor) {
 fn a_tick_the_surface_cannot_draw_yet_shows_the_picture_at_rest_under_it() {
     let (mut editor, catalog, rest) = presented_at_rest("stand-in-under");
     editor.gpu.surface = Some(SurfaceReport {
+        pass: None,
         ready_boundary: None,
         fallback: Some(luxforge_gpu::GpuFallback::SourceUploading {
             uploaded: 0,

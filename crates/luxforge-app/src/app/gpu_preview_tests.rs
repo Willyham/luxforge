@@ -1637,6 +1637,7 @@ fn gpu_preview_a_tick_during_the_sources_upload_names_it() {
     let catalog = catalog("uploading");
     let (mut editor, _, _) = real_photo(&catalog);
     editor.gpu.surface = Some(SurfaceReport {
+        pass: None,
         ready_boundary: None,
         fallback: Some(SurfaceFallback::SourceUploading {
             uploaded: 1,
@@ -1691,6 +1692,7 @@ fn gpu_preview_a_tick_the_budget_refuses_while_a_slot_retires_keeps_its_boundary
     let _ = slide(&mut editor, ACTION, FIELD, 0.1);
     let version = editor.gpu.held_version().unwrap();
     let refused = SurfaceReport {
+        pass: None,
         ready_boundary: None,
         fallback: Some(SurfaceFallback::BudgetExceeded {
             requested: 600 << 20,
@@ -1889,7 +1891,7 @@ fn gpu_preview_a_drag_that_falls_behind_is_drawn_coarser_until_it_ends() {
     use crate::app::gpu_preview::{BEHIND_REASON, GpuAsk};
     let catalog = catalog("behind");
     let (mut editor, _, _) = real_photo(&catalog);
-    let _ = editor.update(Message::View(ViewMessage::WindowResized(700.0, 500.0)));
+    let _ = editor.update(Message::View(ViewMessage::Resized(700.0, 500.0)));
     let took = |editor: &mut Editor, pass: u64, us: u64| {
         surface_ready(editor);
         editor.gpu.surface.as_mut().unwrap().pass = Some((pass, us));
