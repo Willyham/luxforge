@@ -450,7 +450,7 @@ pub(crate) struct StatusBarModel {
     /// and the reason lasts ([`CpuReason::notice`]). The muted phrase after `render`, with its
     /// tooltip. `None` while a GPU frame is on screen, and when the gesture's settle ends.
     pub(crate) fallback: Option<Fallback>,
-    /// The displayed entry's stale frozen patches ([`stale_notice`]): `1 patch stale`, with a
+    /// The displayed entry's stale frozen patches ([`stale_notice`]): `1 patch out of date`, with a
     /// tooltip naming each and why. `None` when none is stale.
     pub(crate) stale: Option<Fallback>,
     /// The zoom mode, its effective percentage and the display scale: `Fit · 18% · 2×`.
@@ -458,7 +458,7 @@ pub(crate) struct StatusBarModel {
 }
 
 /// What the status bar says while the displayed entry holds stale frozen patches
-/// (`docs/design/corrections.md`, "Input identity"): `2 patches stale`, and on hover each patch by
+/// (`docs/design/corrections.md`, "Input identity"): `2 patches out of date`, and on hover each patch by
 /// name with what changed since it was generated, that it still renders and that export asks
 /// before including it. The rows of `recipe.describe`'s repair layer, the same an agent reads.
 pub(crate) fn stale_notice(recipe: Option<&luxforge_core::RecipeDescription>) -> Option<Fallback> {
@@ -471,8 +471,8 @@ pub(crate) fn stale_notice(recipe: Option<&luxforge_core::RecipeDescription>) ->
         return None;
     }
     let phrase = match stale.len() {
-        1 => "1 patch stale".to_owned(),
-        count => format!("{count} patches stale"),
+        1 => "1 patch out of date".to_owned(),
+        count => format!("{count} patches out of date"),
     };
     let mut lines: Vec<String> = stale
         .iter()
@@ -490,7 +490,7 @@ pub(crate) fn stale_notice(recipe: Option<&luxforge_core::RecipeDescription>) ->
         })
         .collect();
     lines.push(
-        "A stale patch still renders as it was accepted; export asks before including it.".into(),
+        "It still looks as it did when you accepted it. Export asks before including it.".into(),
     );
     Some(Fallback {
         phrase,
@@ -539,6 +539,10 @@ pub(crate) fn view_text(zoom: &Zoom, effective: Option<f32>, scale: f32) -> Stri
 /// `status` as a person reads it: without the stable error code a refusal leads with, which is for
 /// programs. Copy keeps the whole text.
 pub(crate) fn plain(status: &str) -> String {
+    // The refusal names the effect and the layers by id, which only a program can use.
+    if status.contains("unavailable effect ") {
+        return "This photo has an edit whose module is turned off".to_owned();
+    }
     let coded = status.split_once(": ").filter(|(code, detail)| {
         !detail.is_empty() && luxforge_core::ErrorKind::from_code(code).is_some()
     });
@@ -1057,18 +1061,18 @@ mod stale_tests {
             {"operation": "correction-3", "name": "Patch 3", "reasons": ["earlier-correction"]}
         ]))))
         .expect("a notice");
-        assert_eq!(one.phrase, "1 patch stale");
+        assert_eq!(one.phrase, "1 patch out of date");
         assert_eq!(
             one.tooltip,
             "Patch 3: a correction below it changed since it was generated.\n\
-             A stale patch still renders as it was accepted; export asks before including it."
+             It still looks as it did when you accepted it. Export asks before including it."
         );
         let two = stale_notice(Some(&recipe(json!([
             {"operation": "correction-3", "name": "Patch 3", "reasons": ["development"]},
             {"operation": "correction-5", "name": "Patch 5", "reasons": ["source", "dimensions"]}
         ]))))
         .expect("a notice");
-        assert_eq!(two.phrase, "2 patches stale");
+        assert_eq!(two.phrase, "2 patches out of date");
         assert!(two.tooltip.starts_with(
             "Patch 3: the RAW development changed since it was generated.\n\
              Patch 5: the original changed, the photo's dimensions changed since it was generated."

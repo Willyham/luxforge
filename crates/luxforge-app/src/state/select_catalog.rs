@@ -1526,7 +1526,7 @@ fn stale_skip_text(stale: &[luxforge_core::StaleCorrection]) -> String {
             format!("{}: {}", patch.name, changed.join(", "))
         })
         .collect();
-    format!("stale \u{b7} {}", patches.join("; "))
+    format!("out of date \u{b7} {}", patches.join("; "))
 }
 
 /// Why a photograph was left out: the owner's words, with its code when they do not say it.

@@ -243,8 +243,11 @@ impl HistogramModel {
             HistogramStatus::Ready | HistogramStatus::Updating => None,
             HistogramStatus::Pending => None,
             HistogramStatus::Unavailable => Some(match &self.reason {
-                Some(reason) => format!("Unavailable: {reason}"),
-                None => "Unavailable".into(),
+                // An effect with no provider is named by id, which the canvas's own notice explains.
+                Some(reason) if !reason.contains("unavailable effect") => {
+                    format!("Unavailable: {reason}")
+                }
+                _ => "Unavailable".into(),
             }),
         }
     }

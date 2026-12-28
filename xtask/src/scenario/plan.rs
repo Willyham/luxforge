@@ -1345,8 +1345,8 @@ mod tests {
                 "range eyedropper",
             ),
             (
-                Step::opened("a").notice("Preview is stale"),
-                "Preview is stale",
+                Step::opened("a").notice("Preview is out of date"),
+                "Preview is out of date",
             ),
             (Step::opened("a").no_notices(), "Changed elsewhere"),
             (

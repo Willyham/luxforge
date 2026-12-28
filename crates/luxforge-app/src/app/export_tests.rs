@@ -995,14 +995,14 @@ fn a_stale_refusal_is_held_until_export_anyway_acknowledges_exactly_what_it_name
         assert!(editor.export.run.is_none());
         assert_eq!(
             editor.status.text,
-            "Not exported yet: 2 frozen patches are stale in stale.jpg; Export anyway or Cancel"
+            "Not exported yet: 2 generated patches are out of date in stale.jpg. Choose Export anyway or Cancel"
         );
         let notice = editor
             .workspace
             .canvas
             .notices
             .iter()
-            .find(|notice| notice.title == "2 stale patches in this export")
+            .find(|notice| notice.title == "2 out-of-date patches in this export")
             .expect("the held export's notice")
             .clone();
         assert_eq!(

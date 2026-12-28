@@ -497,7 +497,7 @@ pub fn unavailable_second(_: &[PathBuf]) -> Plan {
     Plan::new(vec![
         Step::opened("reopened")
             .refused("incompatible")
-            .notice("Preview is stale"),
+            .notice("Preview is out of date"),
     ])
 }
 

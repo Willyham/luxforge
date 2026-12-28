@@ -37,7 +37,7 @@ Phase 2 boards are drawn only to show that phase 1 leaves room for them. Every e
 - A photo with a non-neutral layer from an off module shows that module's band at its place in the order. Its title is in secondary text, with the accent dot and the hint "Off · edit kept" in grey: the picture is whole. It starts collapsed.
 - Expanded, it says that the edit is kept and renders and exports. It lists the values read-only from the `recipe.describe` row, then **Enable Vignette** (`module.enable`, for every photo), with no controls or reset.
 - History, undo, redo and restore are unaffected, and a neutral layer brings no band back.
-- Board C · 2 fixes the band states. *Off* is grey. *Unavailable* (delivered), *Not installed* and *Didn't load* are red and come with the Preview is stale notice.
+- Board C · 2 fixes the band states. *Off* is grey. *Unavailable* (delivered), *Not installed* and *Didn't load* are red and come with the Preview is out of date notice.
 
 ## Board D: the mode strip's ⋯ menu (phase 1)
 
@@ -61,7 +61,7 @@ Phase 2 boards are drawn only to show that phase 1 leaves room for them. Every e
 - **From folder.** **Load from folder…** (`module.folder.load {path}`) appears only in developer mode. The row shows the path; changes load at the next launch, since a reload is a relaunch. **Remove** sends `module.folder.remove {module}`.
 - **Update.** Choosing a newer package file with the same id opens the review sheet as **Replace … with …?**. If the manifest says the new version can't read the formats existing edits use, the sheet says so in red. **Replace anyway** is then red and not the default, and the photos keep their edits. There are no automatic updates and no store of earlier versions.
 - **Uninstall…** says the photos that use the module keep their edits but can't be previewed with them or exported, without counting them. Other catalogs aren't checked. `module.uninstall {module}` takes effect on relaunch.
-- **After uninstalling.** The Preview is stale notice names the module and offers Install module…. Its band reads *Not installed*, and Export is refused with the reason in the status bar.
+- **After uninstalling.** The Preview is out of date notice names the module and offers Install module…. Its band reads *Not installed*, and Export is refused with the reason in the status bar.
 
 ## Programmatic equivalents
 

@@ -82,7 +82,7 @@ pub(crate) fn linked_modules(developer: bool) -> Vec<Arc<dyn ToolModule>> {
 }
 
 /// The reason a module named by `--disable-module` reports.
-const DISABLED_REASON: &str = "disabled by --disable-module";
+const DISABLED_REASON: &str = "turned off when Luxforge started (--disable-module)";
 
 /// What a run serves, as the desktop's and `luxforge-json`'s command lines name it: their
 /// `--disable-module`, `--developer` and `--proof-endpoint` mean the same, because both assemble

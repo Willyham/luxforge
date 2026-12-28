@@ -1366,7 +1366,7 @@ fn a_pick_refuses_a_missing_component_and_a_component_of_another_kind() {
 }
 
 /// A model selection is labelled by the class it selected, and that a model selected it: picking an
-/// object reads `Add object (model)`, a subtracted one `Add subtract object (model)`.
+/// object reads `Add object`, a subtracted one `Add subtract object`.
 #[test]
 fn a_model_selection_is_labelled_by_its_class() {
     let selection = |mode: Option<&str>| {
@@ -1396,7 +1396,7 @@ fn a_model_selection_is_labelled_by_its_class() {
         selection(None),
     )
     .unwrap();
-    assert_eq!(created.label, "Add object (model)");
+    assert_eq!(created.label, "Add object");
     let target = MaskTarget {
         mask: Some(created.recipe.masks[0].id.clone()),
         ..MaskTarget::default()
@@ -1408,5 +1408,5 @@ fn a_model_selection_is_labelled_by_its_class() {
         selection(Some("subtract")),
     )
     .unwrap();
-    assert_eq!(added.label, "Add subtract object (model)");
+    assert_eq!(added.label, "Add subtract object");
 }

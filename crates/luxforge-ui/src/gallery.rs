@@ -468,7 +468,7 @@ pub fn gallery() -> Vec<Element<'static, ()>> {
     states.push(notice_card(
         &NoticeCardModel {
             icon: Icon::Clipping,
-            title: "Preview is stale".into(),
+            title: "Preview is out of date".into(),
             body: "Lens profile is unavailable: no provider is installed.".into(),
             tone: Tone::Neutral,
         },

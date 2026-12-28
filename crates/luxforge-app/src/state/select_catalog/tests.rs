@@ -1552,7 +1552,7 @@ fn catalog_batch_export_report_offers_export_anyway_for_exactly_its_stale_photog
         left_out[1],
         (
             "L1000001.DNG".to_owned(),
-            "stale \u{b7} Patch 3: a correction below it changed; Patch 5: the RAW development \
+            "out of date \u{b7} Patch 3: a correction below it changed; Patch 5: the RAW development \
              changed"
                 .to_owned()
         )

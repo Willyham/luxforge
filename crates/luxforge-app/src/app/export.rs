@@ -1349,11 +1349,11 @@ fn size_text(bytes: u64) -> String {
 /// What the status bar says while an export waits for its stale patches to be acknowledged.
 pub(crate) fn stale_text(file: &str, count: usize) -> String {
     let patches = if count == 1 {
-        "1 frozen patch is".to_owned()
+        "1 generated patch is".to_owned()
     } else {
-        format!("{count} frozen patches are")
+        format!("{count} generated patches are")
     };
-    format!("Not exported yet: {patches} stale in {file}; Export anyway or Cancel")
+    format!("Not exported yet: {patches} out of date in {file}. Choose Export anyway or Cancel")
 }
 
 /// What the status bar says when the destination already exists.

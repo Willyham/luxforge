@@ -862,9 +862,9 @@ pub(crate) fn stale_export_notice(stale: &[luxforge_core::StaleCorrection]) -> N
         tone: NoticeTone::Warning,
         icon: NoticeIcon::Triangle,
         title: if stale.len() == 1 {
-            "1 stale patch in this export".into()
+            "1 out-of-date patch in this export".into()
         } else {
-            format!("{} stale patches in this export", stale.len())
+            format!("{} out-of-date patches in this export", stale.len())
         },
         body: lines.join("\n"),
         actions: vec![
@@ -892,7 +892,7 @@ fn render_notice(
         return Some(Notice {
             tone: NoticeTone::Neutral,
             icon: NoticeIcon::Triangle,
-            title: "Preview is stale".into(),
+            title: "Preview is out of date".into(),
             body,
             actions: if external {
                 vec![("Install module\u{2026}".into(), NoticeAction::InstallModule)]

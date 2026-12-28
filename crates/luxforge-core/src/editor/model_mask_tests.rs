@@ -429,7 +429,7 @@ fn a_missing_corrupt_unknown_or_foreign_raster_fails_by_name() {
     assert_eq!(
         refused.detail,
         format!(
-            "artifact {foreign} of component Model 1 is a tint artifact, not a mask-alpha raster"
+            "artifact {foreign} of component Object 1 is a tint artifact, not a mask-alpha raster"
         )
     );
     assert_eq!(service.state(&asset).unwrap().revision, 0);

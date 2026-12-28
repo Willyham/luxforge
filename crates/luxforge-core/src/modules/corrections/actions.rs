@@ -269,7 +269,7 @@ fn accept(
     if !reasons.is_empty() {
         let names: Vec<&str> = reasons.iter().map(|reason| reason.as_str()).collect();
         return Err(Error::conflict(format!(
-            "the candidate was generated against another input: {}",
+            "the photo has changed since this was generated ({}); generate it again",
             reasons
                 .iter()
                 .map(|reason| reason.sentence())

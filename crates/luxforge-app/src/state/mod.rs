@@ -3031,7 +3031,7 @@ mod tests {
 
         scene.render_error = Some(luxforge_core::Error::unavailable_effect(&effect, &["l1"]));
         let notice = &scene.derive().canvas.notices[0];
-        assert_eq!(notice.title, "Preview is stale");
+        assert_eq!(notice.title, "Preview is out of date");
         assert_eq!(
             notice.body, "Crop is unavailable: disabled by --disable-module",
             "the notice names the module and the reason, not the effect identity"
@@ -3098,7 +3098,7 @@ mod tests {
                 .with_data(serde_json::json!({ "effect_id": effect })),
         );
         let notice = &scene.derive().canvas.notices[0];
-        assert_eq!(notice.title, "Preview is stale");
+        assert_eq!(notice.title, "Preview is out of date");
         assert_eq!(
             notice.body,
             "Crop is unavailable: disabled by --disable-module"
@@ -5119,7 +5119,7 @@ fields = ["amount"]
             &["l1"],
         ));
         let notice = &scene.derive().canvas.notices[0];
-        assert_eq!(notice.title, "Preview is stale");
+        assert_eq!(notice.title, "Preview is out of date");
         assert!(
             notice
                 .body

@@ -101,7 +101,7 @@ pub const GALLERY_PAGES: &[(&str, &[&str])] = &[
         &[
             "Original not found · error notice",
             "Changed elsewhere · warning notice",
-            "Preview is stale · neutral notice",
+            "Preview is out of date · neutral notice",
             "Not in the lens database · warning inline notice",
             "JPEG assumption · neutral inline notice",
             "Crop · floating bar",

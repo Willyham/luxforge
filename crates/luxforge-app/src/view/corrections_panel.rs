@@ -438,10 +438,7 @@ fn remove_group<'a>(model: &'a RemoveModel, images: RemoveImages<'a>) -> Element
         }
     }
     if let Some(notice) = &model.notice {
-        group = group.push(inline_notice(
-            Tone::Error,
-            format!("{} \u{b7} {}", notice.text, notice.code),
-        ));
+        group = group.push(inline_notice(Tone::Error, notice.text.clone()));
     }
     // Generate, or Cancel with the progress while one runs.
     match &model.running {
@@ -593,7 +590,7 @@ fn object_lines(object: &ObjectModel, enabled: bool) -> Element<'_, Message> {
     for row_model in &object.rows {
         lines = lines.push(
             row![
-                text(format!("{} Object", row_model.number))
+                text(format!("Object {}", row_model.number))
                     .size(theme::SIZE_CONTROL)
                     .style(theme::ink(Token::TextLabel)),
                 Space::new().width(Length::Fill),
@@ -676,13 +673,11 @@ fn notice_view(notice: &CorrectionNotice) -> Element<'_, Message> {
         CorrectionNotice::NoSource { reason } => inline_notice(
             Tone::Warning,
             format!(
-                "No automatic source fits \u{b7} {} \u{b7} Cancel esc",
+                "No automatic source fits: {}",
                 crate::state::corrections::notice_detail(reason)
             ),
         ),
-        CorrectionNotice::Limit { text, code } => {
-            inline_notice(Tone::Error, format!("{text} \u{b7} {code}"))
-        }
+        CorrectionNotice::Limit { text, .. } => inline_notice(Tone::Error, text.clone()),
     }
 }
 

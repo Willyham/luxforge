@@ -7,7 +7,7 @@
 //! group. Chosen without the object finder, it starts `mask-object`'s setup, whose consent is the
 //! setup sheet; Download installs it. Chosen again it enters picking: both models load and the
 //! photograph is analysed once. A hover outlines the top-left quadrant and a click commits one
-//! `mask.create-model` entry, `Add object (model)`; picking stays armed. A loose U-shaped drag
+//! `mask.create-model` entry, `Add object`; picking stays armed. A loose U-shaped drag
 //! through the two top quadrants is answered Several: two numbered pins, none chosen yet; the second
 //! is chosen, and Use commits it into the same mask. Escape leaves picking. Add component › Object…
 //! adds the bottom-left quadrant. A second client's removal under the masks stales each model row
@@ -24,13 +24,13 @@ use luxforge_evidence::{
 };
 
 pub const SCENARIO: &str = "mask-object";
-pub const ABOUT: &str = "Masks › Object on the developer fake segmenter: Object… in the Select group once ai.analysis is on, its setup sheet and download, picking entered with both models loaded and one analysis, a hovered quadrant outlined, a click's one Add object (model) entry with picking still armed, a loose drag's numbered pins, a pin chosen and Use's one entry, Escape, Add component › Object…, a second client's removal staling each model row with its reason, Keep hiding a note and sending nothing, and Recompute's one mask.set-model entry";
+pub const ABOUT: &str = "Masks › Object on the developer fake segmenter: Object… in the Select group once ai.analysis is on, its setup sheet and download, picking entered with both models loaded and one analysis, a hovered quadrant outlined, a click's one Add object entry with picking still armed, a loose drag's numbered pins, a pin chosen and Use's one entry, Escape, Add component › Object…, a second client's removal staling each model row with its reason, Keep hiding a note and sending nothing, and Recompute's one mask.set-model entry";
 
 const AI: &str = "luxforge.ai";
 const MASK_MODE: &str = "mask";
 /// The setup Masks › Object needs.
 const SETUP: &str = "mask-object";
-const ADDED: &str = "Add object (model)";
+const ADDED: &str = "Add object";
 /// The clicked and hovered positions, in the top-left, top-right and bottom-left quadrants.
 const LEFT: [f64; 2] = [0.25, 0.25];
 const RIGHT: [f64; 2] = [0.75, 0.25];
@@ -75,12 +75,12 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         quiet("hovered", object(ObjectStep::Hover(Some(LEFT)))),
         entry("created", object(ObjectStep::Click(LEFT)), ADDED)
             .masks(1)
-            .component_names(&["Model 1"]),
+            .component_names(&["Object 1"]),
         quiet("pins", object(ObjectStep::Drag(U.to_vec()))),
         quiet("pin-chosen", object(ObjectStep::Pin(2))),
         entry("used", object(ObjectStep::Use), ADDED)
             .masks(1)
-            .component_names(&["Model 1", "Model 2"]),
+            .component_names(&["Object 1", "Object 2"]),
         quiet("done", object(ObjectStep::Escape)),
         quiet(
             "add-entered",
@@ -89,7 +89,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         quiet("add-hovered", object(ObjectStep::Hover(Some(LOWER)))),
         entry("add-clicked", object(ObjectStep::Click(LOWER)), ADDED)
             .masks(1)
-            .component_names(&["Model 1", "Model 2", "Model 3"]),
+            .component_names(&["Object 1", "Object 2", "Object 3"]),
         quiet("add-done", object(ObjectStep::Escape)),
         Step::new(
             "removed",
@@ -100,10 +100,13 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         )
         .commits(1)
         .mode(MASK_MODE),
-        quiet("kept", object(ObjectStep::Keep(Reference::name("Model 1")))),
+        quiet(
+            "kept",
+            object(ObjectStep::Keep(Reference::name("Object 1"))),
+        ),
         entry(
             "recomputed",
-            object(ObjectStep::Recompute(Reference::name("Model 2"))),
+            object(ObjectStep::Recompute(Reference::name("Object 2"))),
             "Update Model 2",
         ),
     ])
@@ -300,7 +303,7 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
                     .as_str()
                     .is_some_and(|part| part.starts_with("Object finder, version "))
                 && row["stale"].is_null(),
-            format!("Model row {index}: {row}"),
+            format!("Object row {index}: {row}"),
         )?;
     }
     // Add component › Object… adds into the open mask.
@@ -325,7 +328,7 @@ pub fn verify(run: &mut crate::scenario::Run, launches: &[Checked]) -> Result {
         let row = model(removed, index);
         ensure(
             row["stale"] == json!(stale) && row["reasons"] == json!(["repair-prefix"]),
-            format!("Model row {index} after the removal: {row}"),
+            format!("Object row {index} after the removal: {row}"),
         )?;
     }
     // Keep sends nothing and hides only that row's note.

@@ -1072,8 +1072,8 @@ fn plan_sample(
 }
 
 /// A component a geometry method adds, as its history label says it: its kind (`linear`), or for a
-/// model selection the class it selected and that a model selected it (`object (model)`), so a
-/// picked object's entry reads `Add object (model)` and a sky's `Add sky (model)`.
+/// model selection the class it selected (`object`), so a
+/// picked object's entry reads `Add object` and a sky's `Add sky`.
 fn spoken_geometry(kind: &str, parameters: &Map<String, Value>) -> String {
     crate::mask::model::spoken_selection(kind, parameters).unwrap_or_else(|| spoken(kind))
 }

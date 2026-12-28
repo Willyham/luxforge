@@ -8,7 +8,7 @@
 //! `task.select-object` and commits **one** entry through the panel's one mask-command path
 //! ([`Editor::mask_command`]): `mask.create-model` for New mask's first pick and `mask.add-model`,
 //! in the Add row's mode, for every later pick and for Add component, labelled
-//! `Add object (model)`. The request each sends is built by [`object_command`], which the row's
+//! `Add object`. The request each sends is built by [`object_command`], which the row's
 //! Copy as JSON request reads too.
 use super::{
     Editor,
