@@ -295,6 +295,22 @@ fn evidence_retries_a_readback_superseded_by_new_pixels() {
     finish(editor, catalog);
 }
 
+/// The renderer drops a drawn frame's text once an update rebuilds the widgets that laid it out, so
+/// a readback an update came before is retaken, and only so often.
+#[test]
+fn a_readback_an_update_came_before_is_retaken_a_bounded_number_of_times() {
+    let mut sync = CaptureSync {
+        updates: 7,
+        asked: Some(6),
+        ..CaptureSync::default()
+    };
+    assert!(!sync.overtaken(), "only the readback's own answer came");
+    sync.updates = 8;
+    assert!(sync.overtaken());
+    sync.retakes = MAX_RETAKES;
+    assert!(!sync.overtaken(), "a window that never rests is captured");
+}
+
 /// An overlay may change while a screenshot is in flight without changing the photograph. Its
 /// recorded state must not be published beside pixels from a newer clipping frame.
 #[test]
