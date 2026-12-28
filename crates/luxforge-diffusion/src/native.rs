@@ -435,7 +435,7 @@ impl Context {
         cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<Removed, String> {
         let pixels = request.width as usize * request.height as usize;
-        if pixels == 0 || request.width % 8 != 0 || request.height % 8 != 0 {
+        if pixels == 0 || !request.width.is_multiple_of(8) || !request.height.is_multiple_of(8) {
             return Err("a removal's sides are multiples of 8".into());
         }
         if request.rgb.len() != pixels * 3 || request.mask.len() != pixels {

@@ -24,13 +24,15 @@ pub(crate) struct CropPlan {
 }
 
 /// The square crop for a region's bounds in a stage: context of `max(MIN_CONTEXT, CONTEXT_SHARE ×
-/// longer side)`, squared to the grown longer side, centred on the region and slid inside the stage
+/// longer side)`, and as much of a larger `share` as the stage holds without padding, squared to the grown longer side, centred on the region and slid inside the stage
 /// where it fits; where it does not, it spans the axis and is padded past both edges by
 /// reflection, never stretched, so resizing it to the model's square keeps geometry undistorted.
 /// `bounds` is not empty.
-pub(crate) fn plan_crop(bounds: Region, stage: Stage) -> CropPlan {
+pub(crate) fn plan_crop(bounds: Region, stage: Stage, share: f64) -> CropPlan {
     let longer = bounds.width.max(bounds.height);
-    let context = MIN_CONTEXT.max((CONTEXT_SHARE * f64::from(longer)).round() as u32);
+    let least = MIN_CONTEXT.max((CONTEXT_SHARE * f64::from(longer)).round() as u32);
+    let held = stage.width.min(stage.height).saturating_sub(longer) / 2;
+    let context = least.max(((share * f64::from(longer)).round() as u32).min(held));
     let side = longer + 2 * context;
     let axis = |start: u32, len: u32, extent: u32| -> i64 {
         let (s, e) = (i64::from(side), i64::from(extent));

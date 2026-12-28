@@ -101,7 +101,7 @@ pub(crate) fn admit(request: &GenerateRequest<'_>, model: &str) -> Result<(), Er
         ))
         .with_data(serde_json::json!({"limit": "generation-side", "max_side": MAX_REMOVAL_SIDE})));
     }
-    if width % 64 != 0 || height % 64 != 0 {
+    if !width.is_multiple_of(64) || !height.is_multiple_of(64) {
         return Err(Error::validation(format!(
             "model {model} removes at sizes that are multiples of 64, not {width}x{height}"
         )));

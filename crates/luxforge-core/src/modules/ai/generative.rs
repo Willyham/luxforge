@@ -121,10 +121,12 @@ pub(crate) fn run(
         .iter()
         .map(|object| json!({"artifact": object.artifact, "prompt": object.prompt}))
         .collect();
-    let side = model.side_for(fill::crop::plan_crop(coverage.bounds(), stage).side);
+    let crop = fill::crop::plan_crop(coverage.bounds(), stage, model.context_share);
+    let side = model.side_for(crop.side);
     let prepared = Context::prepare(
         coverage,
         stage,
+        model.context_share,
         side as usize,
         MAX_MODULE_READ_PIXELS,
         &mut |region| reader.read(region).map(|read| read.linear),
