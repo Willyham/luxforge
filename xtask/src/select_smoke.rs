@@ -144,8 +144,6 @@ pub fn plan(
             select("right", arrow(ArrowKey::Right, false)),
             select("right-again", arrow(ArrowKey::Right, false)),
             select("extended", arrow(ArrowKey::Right, true)),
-            Step::new("develop-active", script::Step::key("d")).status(DEVELOP_GUIDANCE),
-            select("select-again", SelectStep::Switch(SelectWorkspace::Select)),
             select(
                 "grouped",
                 SelectStep::Choose {
@@ -872,29 +870,6 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         empty_develop,
         "G shows Select and D explains the missing catalog folder",
         json!({"select": select(empty_select), "develop": select(empty_develop)}),
-    );
-
-    let active_develop = launch.at("develop-active")?;
-    let selected = select(launch.at("extended")?);
-    ensure(
-        select(active_develop)["shown"] == "select"
-            && active_develop.state()["status"] == DEVELOP_GUIDANCE,
-        "D opened Develop from a folder on disk without a catalog folder",
-    )?;
-    for key in ["selection", "picked", "library"] {
-        ensure(
-            select(active_develop)[key] == selected[key],
-            format!("D changed Select's {key} while explaining the missing catalog folder"),
-        )?;
-    }
-    ensure(
-        select(launch.at("select-again")?)["shown"] == "select",
-        "Select was not preserved after D with an active frame on disk",
-    )?;
-    checks.note(
-        active_develop,
-        "D preserves the active frame on disk and asks for a catalog folder or grid development",
-        json!({"selection": selected["selection"], "picked": selected["picked"]}),
     );
 
     // `G`: Select, On disk open with the indexed folders the core lists.

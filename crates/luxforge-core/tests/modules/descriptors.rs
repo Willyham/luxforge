@@ -38,7 +38,7 @@ fn registry_availability_is_consistent_through_public_lookups() {
     assert_eq!(
         listed.availability,
         Availability::Unavailable {
-            reason: "disabled by --disable-module".into(),
+            reason: "turned off when Luxforge started (--disable-module)".into(),
         }
     );
     let module = registry.module(&disabled[0]).unwrap();
