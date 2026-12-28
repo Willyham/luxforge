@@ -384,8 +384,8 @@ fn a_pick_answers_about_the_current_entry_the_analysis_reads() {
 
 #[test]
 #[slow]
-fn the_query_worker_stops_whenever_its_models_are_released() {
-    let fixture = Fixture::new("analysis-worker");
+fn the_idle_unload_stops_the_query_worker() {
+    let fixture = Fixture::new("analysis-worker-idle");
     let [asset, _] = fixture.assets.clone();
     let mut host = fixture.host(true);
     host.runtime_idle = Duration::from_millis(150);
@@ -399,6 +399,25 @@ fn the_query_worker_stops_whenever_its_models_are_released() {
     owner.install(&FAKE_SEGMENTER_DECODER.file);
     owner.task(ANALYSE, json!({"asset_id": asset}));
     let point = json!({"asset_id": asset, "point": [[0.5, 0.5]]});
+    // The encoder and the decoder go idle at their own times. Whichever has just gone, a pick is
+    // answered, from the analysis the unload leaves; and the worker stops again each time.
+    for _ in 0..3 {
+        owner.pick(point.clone()).unwrap();
+        wait_for("the idle decoder to stop the worker", || {
+            Some(()).filter(|_| owner.status(AI_MODULE)["runtime"]["query_worker"] == false)
+        });
+    }
+    owner.stop();
+}
+
+#[test]
+#[slow]
+fn the_query_worker_stops_whenever_its_models_are_released() {
+    let fixture = Fixture::new("analysis-worker");
+    let [asset, _] = fixture.assets.clone();
+    let owner = segmenter_ready(&fixture);
+    owner.task(ANALYSE, json!({"asset_id": asset}));
+    let point = json!({"asset_id": asset, "point": [[0.5, 0.5]]});
     let worker = |owner: &Owner| owner.status(AI_MODULE)["runtime"]["query_worker"] == true;
     let held =
         |owner: &Owner| owner.status(AI_MODULE)["runtime"]["analysis_cache"]["held_bytes"].clone();
@@ -406,13 +425,7 @@ fn the_query_worker_stops_whenever_its_models_are_released() {
     owner.pick(point.clone()).unwrap();
     assert!(worker(&owner));
     assert_eq!(held(&owner), json!(4 << 20));
-    // The idle unload releases the decoder and stops the worker; the analysis stays.
-    wait_for("the idle decoder to stop the worker", || {
-        Some(()).filter(|_| !worker(&owner))
-    });
-    owner.pick(point.clone()).unwrap();
-    assert!(worker(&owner));
-    // So does the memory signal, from another thread.
+    // The memory signal, from another thread, stops it; the analysis stays.
     assert!(owner.handle.memory_signal() > 0);
     assert!(!worker(&owner));
     owner.pick(point.clone()).unwrap();

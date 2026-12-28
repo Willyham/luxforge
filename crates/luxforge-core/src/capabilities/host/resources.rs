@@ -15,6 +15,7 @@ use crate::{
             self as transfer, InstallJob, InstallSource, Requirements, ResourceFileRow,
             ResourceRow, ResourceState,
         },
+        runtime::Release,
     },
     jobs::{JobControl, JobKind, JobRecord, JobStatus, Jobs, NewJob, Work},
 };
@@ -499,7 +500,8 @@ impl CapabilityHost {
             // What the removed model computed can no longer be recomputed or answered as current,
             // and the query worker that served the module stops with it.
             self.analysis.forget_module(&descriptor.id);
-            self.queries.released(std::slice::from_ref(&descriptor.id));
+            self.queries
+                .released(std::slice::from_ref(&descriptor.id), Release::Asked);
         }
         let answer = |job: Option<&JobRecord>, state: ResourceState| {
             let mut value = json!({
