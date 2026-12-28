@@ -743,8 +743,19 @@ pub(crate) fn answer_commit(editor: &mut Editor, result: Result<Option<Refresh>,
 
 /// Run the open gesture's `draft.commit`, the one draft round trip that is an owner task, through
 /// the plain call its task runs, and hand the answer back as the runtime does. Returns whether a
-/// commit was in flight.
+/// commit was in flight. Its job carries the display bounds the desktop's own commit sends, so at
+/// Fit the committed stack's job is planned as it is in the editor; at 100% it carries none.
 pub(crate) fn run_commit(editor: &mut Editor) -> bool {
+    let drawn = editor.proxy_bounds();
+    run_commit_for(editor, drawn)
+}
+
+/// [`run_commit`], its committed stack's job asked to draw `drawn`: the desktop's own commit asks
+/// for [`Editor::drawn`], whose picture at rest at 100% and above is the view's region.
+pub(crate) fn run_commit_for(
+    editor: &mut Editor,
+    drawn: impl Into<crate::app::tasks::Drawn>,
+) -> bool {
     let Some(draft) = core_draft(editor).cloned() else {
         return false;
     };
@@ -756,15 +767,13 @@ pub(crate) fn run_commit(editor: &mut Editor) -> bool {
         .expect("an open gesture")
         .asset
         .clone();
-    // What the desktop's own commit asks to be drawn, so the committed stack's job is planned
-    // as it is in the editor.
     let result = crate::app::tasks::draft_commit_now(
         &editor.owner,
         editor.client,
         &draft.draft_id,
         asset,
         crate::app::tasks::mutation(draft.base_revision),
-        editor.drawn(),
+        drawn,
     );
     answer_commit(editor, result);
     true

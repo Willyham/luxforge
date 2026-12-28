@@ -28,7 +28,7 @@ use super::{
     gpu_preview::SurfaceReport,
     gpu_qualification::headless,
     message::{preview::PreviewMessage, sync::SyncMessage},
-    testing::{attach_log, events, finish, let_go, logged, real_photo, run_commit, slide},
+    testing::{attach_log, events, finish, let_go, logged, real_photo, run_commit_for, slide},
     *,
 };
 use luxforge_core::{
@@ -1048,7 +1048,8 @@ fn gpu_window_a_still_region_past_the_budget_is_drawn_lean() {
         editor.gpu.budget = Some(budget);
         let _ = slide(&mut editor, "set-basic", "exposure", value);
         let _ = let_go(&mut editor, "set-basic", "exposure");
-        assert!(run_commit(&mut editor));
+        let drawn = editor.drawn();
+        assert!(run_commit_for(&mut editor, drawn));
         deliver_until(&mut editor, "the stack's plan", |editor| {
             !editor.gpu.has_drag() && editor.gpu_rest_plan().is_some()
         });
