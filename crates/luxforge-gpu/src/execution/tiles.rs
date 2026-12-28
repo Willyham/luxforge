@@ -140,7 +140,7 @@ pub const TILE_PIPELINE_CACHE: usize = 65;
 
 /// How many lights a tile runner keeps, the least recently computed let go first: a stream's or a
 /// call's plan reads at most one for each estimating layer, and every tile of it reads the same.
-pub const TILE_LIGHTS: usize = 8;
+pub const TILE_LIGHTS: usize = 64;
 
 /// How many repair steps' solved planes a tile runner keeps, the least recently read let go first:
 /// a plan holds at most one repair layer, and a stage's codes and linear values plan it with planes

@@ -384,7 +384,7 @@ pub const LIGHT_CACHE: usize = 64;
 ///   [`LIGHT_CACHE`] are held.
 /// - **Restored.** A light link whose plane does not hold its key, but the cache does, copies the
 ///   kept texel into its plane and records the key: no light pass is encoded.
-/// - **Bounds.** At most [`LIGHT_CACHE`] one-texel textures, 128 bytes, each charged to the
+/// - **Bounds.** At most [`LIGHT_CACHE`] one-texel textures, 1 KiB, each charged to the
 ///   GPU-preview budget as scratch before it is created; one the budget refuses is not kept. They
 ///   retire with the source they were computed from ([`Executor::retire_kept_lights`]),
 ///   whose version every key holds.
