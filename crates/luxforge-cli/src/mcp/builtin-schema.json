@@ -13658,6 +13658,7 @@
           "name": "model",
           "notes": "the installed generative model to fill with",
           "options": [
+            "generative-osor-sdxl",
             "generative-klein-4b"
           ],
           "precision": null,
@@ -18430,6 +18431,25 @@
       "canvas": null,
       "capabilities": [
         {
+          "id": "download-osor",
+          "kind": "download-artifact",
+          "purpose": "Set up AI editing: this downloads the model that removes objects and fills in parts of a photo. It runs on this computer, so your photos stay on it",
+          "resource": "generative-osor-sdxl"
+        },
+        {
+          "backends": [
+            "metal",
+            "diffusion-cpu"
+          ],
+          "id": "run-osor",
+          "kind": "local-runtime",
+          "model": "generator",
+          "precision": "mixed",
+          "purpose": "Generate fills with OSOR one-step object removal (SDXL)",
+          "resident_bytes": 5368709120,
+          "resource": "generative-osor-sdxl"
+        },
+        {
           "id": "download-klein",
           "kind": "download-artifact",
           "purpose": "Set up AI editing: this downloads the model that removes objects and fills in parts of a photo. It runs on this computer, so your photos stay on it",
@@ -18619,6 +18639,42 @@
       "reset": null,
       "resources": [
         {
+          "bytes": 1964642464,
+          "files": [
+            {
+              "bytes": 334641162,
+              "name": "vae.safetensors",
+              "sha256": "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1",
+              "url": "https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/207b116dae70ace3637169f1ddd2434b91b3a8cd/sdxl_vae.safetensors"
+            },
+            {
+              "bytes": 635979,
+              "name": "single-step-conditioning.lfsdcond",
+              "sha256": "70a4b0562091971bf880e3ba04101263155c7be9401aa69f5559f5d08e85d2af",
+              "url": "https://github.com/Willyham/luxforge/releases/download/models-removal-1/osor-sdxl-conditioning-70a4b056.lfsdcond"
+            }
+          ],
+          "format": "gguf",
+          "id": "generative-osor-sdxl",
+          "license": "CreativeML OpenRAIL++-M",
+          "min_memory_bytes": 17179869184,
+          "provenance": "OSOR (Zhouqm-Git/osor, MIT code), its object removal LoRA merged by Luxforge into SDXL inpainting's UNet (diffusers/stable-diffusion-xl-1.0-inpainting-0.1@115134f3) and quantised to GGUF Q4_0; the fp16 SDXL VAE (madebyollin/sdxl-vae-fp16-fix@207b116d, MIT); the removal conditioning computed by Luxforge with SDXL's text encoders",
+          "redirect_origins": [
+            "https://us.aws.cdn.hf.co",
+            "https://eu.aws.cdn.hf.co",
+            "https://cas-bridge.xethub.hf.co",
+            "https://cdn-lfs.hf.co",
+            "https://release-assets.githubusercontent.com",
+            "https://objects.githubusercontent.com"
+          ],
+          "sha256": "d74ce86bd186f356e5028794134fb5c04b7e747354f733d9701924b9cba8a792",
+          "title": "OSOR one-step object removal (SDXL)",
+          "tradeoff": "Takes the object's shadow and reflection with it, in one step",
+          "url": "https://github.com/Willyham/luxforge/releases/download/models-removal-1/osor-sdxl-q4_0-d74ce86b.gguf",
+          "use_restriction": "Not for the harmful uses its licence lists, such as deceiving, harassing or exploiting people",
+          "version": "osor-sdxl-q4_0-d74ce86b-vae-235745af-cond-70a4b056"
+        },
+        {
           "bytes": 2460378560,
           "files": [
             {
@@ -18734,7 +18790,7 @@
             "promise": "Your photos stay on this computer.",
             "steps": [
               {
-                "body": "Brush across the object, its shadow and its reflection. Cover a little more than you think.",
+                "body": "Brush across the object, a little past its edge. Its shadow and reflection go with it.",
                 "picture": "paint-over",
                 "title": "Paint over it"
               },
@@ -18756,7 +18812,7 @@
               "name": "Generative fill",
               "purpose": "Fills the space where something was, to match the rest of the photo",
               "resources": [
-                "generative-klein-4b"
+                "generative-osor-sdxl"
               ]
             }
           ],
@@ -18800,7 +18856,7 @@
               "name": "Generative fill",
               "purpose": "Fills the space where something was, to match the rest of the photo",
               "resources": [
-                "generative-klein-4b"
+                "generative-osor-sdxl"
               ]
             }
           ],
@@ -18852,6 +18908,7 @@
               "name": "Replace",
               "purpose": "Reads what you describe, so Replace can fill with it",
               "resources": [
+                "generative-klein-4b",
                 "generative-klein-text-encoder"
               ]
             }
@@ -18931,6 +18988,7 @@
               "name": "model",
               "notes": "the installed generative model to fill with",
               "options": [
+                "generative-osor-sdxl",
                 "generative-klein-4b"
               ],
               "precision": null,
@@ -18978,6 +19036,7 @@
           "reads": "repair-input",
           "title": "Generative fill",
           "uses": [
+            "run-osor",
             "run-klein",
             "run-klein-replace"
           ]

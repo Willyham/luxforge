@@ -47,8 +47,8 @@ fn remove_introduction() -> Introduction {
         steps: vec![
             step(
                 "Paint over it",
-                "Brush across the object, its shadow and its reflection. Cover a little more than \
-                 you think.",
+                "Brush across the object, a little past its edge. Its shadow and reflection go \
+                 with it.",
                 IntroductionPicture::PaintOver,
             ),
             step(
@@ -254,7 +254,7 @@ mod tests {
     #[test]
     fn every_run_declares_remove_object_mask_object_and_replace_over_its_own_models() {
         let ordinary = served(false);
-        let fill = ("Generative fill", vec!["generative-klein-4b"]);
+        let fill = ("Generative fill", vec!["generative-osor-sdxl"]);
         let finder = (
             "Object finder",
             vec!["segmenter-l0-encoder", "segmenter-l0-decoder"],
@@ -267,12 +267,15 @@ mod tests {
                 (MASK_OBJECT, vec![finder]),
                 (
                     REPLACE,
-                    vec![("Replace", vec!["generative-klein-text-encoder"])]
+                    vec![(
+                        "Replace",
+                        vec!["generative-klein-4b", "generative-klein-text-encoder"]
+                    )]
                 ),
             ]
         );
-        // What each downloads when nothing is installed, in the design's units: 2.5 GB, 2.7 GB,
-        // 133 MB and 2.3 GB.
+        // What each downloads when nothing is installed, in the design's units: 2.1 GB, 2.3 GB,
+        // 133 MB and 4.9 GB.
         let bytes = |id: &str| -> f64 {
             let setup = ordinary.setup(id).unwrap();
             setup
@@ -281,10 +284,10 @@ mod tests {
                 .sum::<u64>() as f64
         };
         let gb = |bytes: f64| (bytes / f64::from(1u32 << 30) * 10.0).round() / 10.0;
-        assert_eq!(gb(bytes(REMOVE)), 2.5);
-        assert_eq!(gb(bytes(OBJECT)), 2.7);
+        assert_eq!(gb(bytes(REMOVE)), 2.1);
+        assert_eq!(gb(bytes(OBJECT)), 2.3);
         assert_eq!((bytes(MASK_OBJECT) / f64::from(1u32 << 20)).round(), 133.0);
-        assert_eq!(gb(bytes(REPLACE)), 2.3);
+        assert_eq!(gb(bytes(REPLACE)), 4.9);
 
         let developer = served(true);
         let fill = ("Generative fill", vec!["fake-generator"]);
@@ -344,7 +347,8 @@ mod tests {
             crate::capabilities::setups::introducing(&descriptor, resource)
                 .map(|setup| setup.id.as_str())
         };
-        assert_eq!(by("generative-klein-4b"), Some(REMOVE));
+        assert_eq!(by("generative-osor-sdxl"), Some(REMOVE));
+        assert_eq!(by("generative-klein-4b"), Some(REPLACE));
         assert_eq!(by("segmenter-l0-encoder"), Some(MASK_OBJECT));
         assert_eq!(by("generative-klein-text-encoder"), Some(REPLACE));
     }

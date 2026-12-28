@@ -25,6 +25,7 @@ use std::{fs, path::PathBuf};
 const AI: &str = "luxforge.ai";
 const GENERATOR: &str = "generative-klein-4b";
 const ENCODER: &str = "generative-klein-text-encoder";
+const REMOVER: &str = "generative-osor-sdxl";
 
 /// The editor build cannot retain inspection copies of prompts and conditioning tensors. The
 /// qualification probe builds its own shim with inspection enabled and keeps its save API.
@@ -109,6 +110,7 @@ fn the_layout_is_the_registered_descriptors() {
     };
     assert_eq!(names(GENERATOR), [VAE, REMOVAL_LORA, REMOVAL_CONDITIONING]);
     assert_eq!(names(ENCODER), [TOKENIZER]);
+    assert_eq!(names(REMOVER), [VAE, SINGLE_STEP_CONDITIONING]);
     let runtimes: Vec<_> = descriptor
         .capabilities
         .iter()

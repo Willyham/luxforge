@@ -856,11 +856,11 @@ fn a_cut_developer_download_keeps_its_staged_bytes_and_resumes_from_them() {
 }
 
 #[test]
-fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
+fn an_ordinary_run_offers_its_models_pinned_and_held_against_the_machine_floor() {
     use super::analysis::models::{L0_DECODER, L0_ENCODER};
     use super::models::{
         CONDITIONING_ASSET, CONDITIONING_RELEASE_TAG, CONDITIONING_URL, KLEIN_GENERATOR,
-        KLEIN_TEXT_ENCODER,
+        KLEIN_TEXT_ENCODER, OSOR_GENERATOR, REMOVER_RELEASE_TAG,
     };
     use crate::capabilities::descriptor::{CapabilityKind, machine_floor};
     let registry = ModuleRegistry::builtin();
@@ -874,6 +874,7 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
     assert_eq!(
         resources,
         [
+            OSOR_GENERATOR.resource,
             KLEIN_GENERATOR.resource,
             KLEIN_TEXT_ENCODER.resource,
             L0_ENCODER.file.resource,
@@ -892,17 +893,30 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
     assert!(descriptor.task("analyse-depth").is_none());
     assert_eq!(descriptor.queries[0].id, "pick-object");
     for resource in &descriptor.resources {
-        assert!(
-            resource.url.starts_with("https://huggingface.co/"),
-            "{}",
-            resource.url
-        );
-        assert!(
-            resource.url.contains("/resolve/"),
-            "pinned by revision: {}",
-            resource.url
-        );
-        assert_eq!(resource.license, "Apache-2.0");
+        // The remover is the project's own conversion, on its release, under its base model's
+        // licence, whose restriction the disclosure says; the rest are their publishers'.
+        if resource.id == OSOR_GENERATOR.resource {
+            let release = format!(
+                "https://github.com/Willyham/luxforge/releases/download/{REMOVER_RELEASE_TAG}/"
+            );
+            assert!(resource.url.starts_with(&release), "{}", resource.url);
+            assert!(resource.url.contains(&resource.sha256[..8]));
+            assert_eq!(resource.license, "CreativeML OpenRAIL++-M");
+            assert!(resource.use_restriction.is_some());
+        } else {
+            assert!(
+                resource.url.starts_with("https://huggingface.co/"),
+                "{}",
+                resource.url
+            );
+            assert!(
+                resource.url.contains("/resolve/"),
+                "pinned by revision: {}",
+                resource.url
+            );
+            assert_eq!(resource.license, "Apache-2.0");
+            assert!(resource.use_restriction.is_none());
+        }
         // An analysis model is offered only under its experiment, which a client reads from the
         // descriptor; a generative one always.
         let flag = resource
@@ -910,7 +924,6 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
             .starts_with("segmenter-")
             .then_some("ai.analysis");
         assert_eq!(resource.flag.as_deref(), flag, "{}", resource.id);
-        assert!(resource.use_restriction.is_none());
         assert!(resource.tradeoff.is_some());
         assert_eq!(resource.sha256.len(), 64);
         for file in &resource.files {
@@ -959,6 +972,13 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
         runtimes,
         [
             (
+                "run-osor",
+                OSOR_GENERATOR.resource,
+                5 * GIB,
+                vec!["metal".to_owned(), "diffusion-cpu".to_owned()],
+                vec![]
+            ),
+            (
                 "run-klein",
                 KLEIN_GENERATOR.resource,
                 5 * GIB,
@@ -988,7 +1008,11 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
             ),
         ]
     );
-    for (file, resident) in [(KLEIN_GENERATOR, 5 * GIB), (KLEIN_TEXT_ENCODER, 9 * GIB)] {
+    for (file, resident) in [
+        (OSOR_GENERATOR, 5 * GIB),
+        (KLEIN_GENERATOR, 5 * GIB),
+        (KLEIN_TEXT_ENCODER, 9 * GIB),
+    ] {
         let min = file.min_memory_bytes.unwrap();
         assert!(min >= machine_floor(resident), "{}", file.resource);
     }

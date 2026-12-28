@@ -456,6 +456,52 @@ pub(crate) const KLEIN_TEXT_ENCODER: ModelFile = ModelFile {
     redirect_origins: HUGGING_FACE_REDIRECTS,
 };
 
+/// The single-step remover's release: the project converts OSOR's published LoRA and SDXL
+/// inpainting's UNet to one Q4_0 GGUF and publishes it, with its recorded conditioning, on its
+/// GitHub releases under this tag.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const REMOVER_RELEASE_TAG: &str = "models-removal-1";
+
+/// OSOR-SDXL's resource: its Q4_0 UNet as its own file, with SDXL's VAE and the conditioning.
+pub(crate) const OSOR_GENERATOR: ModelFile = ModelFile {
+    resource: "generative-osor-sdxl",
+    title: "OSOR one-step object removal (SDXL)",
+    purpose: GENERATOR_PURPOSE,
+    version: "osor-sdxl-q4_0-d74ce86b-vae-235745af-cond-70a4b056",
+    bytes: &[],
+    published: Some(Published {
+        url: "https://github.com/Willyham/luxforge/releases/download/models-removal-1/osor-sdxl-q4_0-d74ce86b.gguf",
+        bytes: 1_964_642_464,
+    }),
+    sha256: "d74ce86bd186f356e5028794134fb5c04b7e747354f733d9701924b9cba8a792",
+    format: "gguf",
+    license: "CreativeML OpenRAIL++-M",
+    provenance: "OSOR (Zhouqm-Git/osor, MIT code), its object removal LoRA merged by Luxforge into SDXL inpainting's UNet (diffusers/stable-diffusion-xl-1.0-inpainting-0.1@115134f3) and quantised to GGUF Q4_0; the fp16 SDXL VAE (madebyollin/sdxl-vae-fp16-fix@207b116d, MIT); the removal conditioning computed by Luxforge with SDXL's text encoders",
+    download: "download-osor",
+    files: &[
+        FurtherFile {
+            name: "vae.safetensors",
+            url: "https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/207b116dae70ace3637169f1ddd2434b91b3a8cd/sdxl_vae.safetensors",
+            bytes: 334_641_162,
+            sha256: "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1",
+            format: "safetensors",
+        },
+        FurtherFile {
+            name: "single-step-conditioning.lfsdcond",
+            url: "https://github.com/Willyham/luxforge/releases/download/models-removal-1/osor-sdxl-conditioning-70a4b056.lfsdcond",
+            bytes: 635_979,
+            sha256: "70a4b0562091971bf880e3ba04101263155c7be9401aa69f5559f5d08e85d2af",
+            format: "lfsdcond-1",
+        },
+    ],
+    tradeoff: Some("Takes the object's shadow and reflection with it, in one step"),
+    use_restriction: Some(
+        "Not for the harmful uses its licence lists, such as deceiving, harassing or exploiting people",
+    ),
+    min_memory_bytes: Some(16 * GIB),
+    redirect_origins: KLEIN_REDIRECTS,
+};
+
 /// The backends `luxforge-diffusion` serves klein under: Metal on macOS, the CPU elsewhere.
 pub(crate) const DIFFUSION_BACKENDS: &[&str] = &["metal", "diffusion-cpu"];
 
@@ -480,8 +526,26 @@ pub(crate) const KLEIN: GenerativeModel = GenerativeModel {
     }),
 };
 
+/// The model Remove runs: one step at 768 or 1024 px, with enough of the scene around the region to
+/// tell the object's shadow from the ground's own.
+pub(crate) const OSOR: GenerativeModel = GenerativeModel {
+    id: "generative-osor-sdxl",
+    generator: OSOR_GENERATOR,
+    runtime: "run-osor",
+    resident_bytes: 5 * GIB,
+    backends: DIFFUSION_BACKENDS,
+    precision: Precision::Mixed,
+    side: 1024,
+    smaller_sides: &[768],
+    context_share: 1.75,
+    detail_pass: true,
+    steps: 1,
+    text_encoder: None,
+    prompt_runtime: None,
+};
+
 /// The models an ordinary run offers.
-pub(crate) const PRODUCT_MODELS: &[GenerativeModel] = &[KLEIN];
+pub(crate) const PRODUCT_MODELS: &[GenerativeModel] = &[OSOR, KLEIN];
 
 /// The models a developer run offers: the fake first, then the qualified model.
 pub(crate) const DEVELOPER_MODELS: &[GenerativeModel] = &[FAKE_MODEL, KLEIN];
