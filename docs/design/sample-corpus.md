@@ -81,12 +81,19 @@ Markesteijn takes SSE2 paths on x86-64 that are not bit-identical to the scalar
 code arm64 runs, so a few extreme out-of-gamut values differ while the mosaic,
 metadata and dimensions match. On the reference M4,
 `--strict-development` additionally compares both development buffers by hash.
+Bayer development is bit-identical on arm64 Linux and Apple silicon, so its references,
+which include the [rebuilt highlights](initial-raw.md), come from hosted arm64
+runs. X-Trans hashes come only from Apple silicon; those of 20 X-Trans sources
+with values near sensor white predate the rebuild and await a Mac run, so
+`--strict-development` reports them until then.
 Monochrome sources must reject changed white balance and repeat the same
 unity-gain grayscale development for their second reference. The field
 `mosaic_sha256` hashes canonical little-endian u16 samples: one channel for CFA
 or monochrome, interleaved RGB for linear sources. Candidate outcomes are `unqualified-decoded` or
 `unqualified-refused`; neither is a qualification pass. `--require-complete`
 fails while devices lack files or selected files remain candidates.
+
+Each failing source prints its problems to the log as well as the report.
 
 A weekly, manually dispatchable Linux CI job runs authentic adapter regression
 checks with bounded concurrency, disk use and a timeout. It retains small

@@ -360,6 +360,8 @@ def run_tests(args, data, samples, root, remote) -> int:
                     report["results"].append({"id": sample["id"], "device": sample["device"],
                                               "classification": status, "problems": problems})
                     report["failed"] += bool(problems)
+                    if problems:
+                        print(f"{sample['id']} ({sample['device']}): {'; '.join(dict.fromkeys(problems))}", flush=True)
                 print(f"chunk {number + 1}: {len(group)} sources, {report['failed']} failures so far", flush=True)
                 atomic_json(output / "summary.json", report)
             finally:

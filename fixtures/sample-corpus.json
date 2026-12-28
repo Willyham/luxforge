@@ -4614,16 +4614,16 @@
           "height": 4032,
           "finite": true,
           "min": 0.0,
-          "max": 1.1314098,
-          "sha256": "7cbefe00d912dab91660aec2c0d7d696830e718d42f703b276f4bdd0135276ac"
+          "max": 2.0963066,
+          "sha256": "61e5e5f9caf35dfc13a891e9e60349881bbd21ab5e8542d29b244fe7f517c143"
         },
         "perturbed_wb": {
           "width": 6032,
           "height": 4032,
           "finite": true,
           "min": 0.0,
-          "max": 1.1312524,
-          "sha256": "c26aa97a006d8d9ac5339f87c0b8d5fa90034cde86d580cd795774a97eb103f2"
+          "max": 2.1994464,
+          "sha256": "7ff83ffdc9908f905283a52cc97ac71285acfb757086ff02a9c16ea713ec4e6b"
         },
         "metadata": {
           "make": "Nikon",
@@ -4747,16 +4747,16 @@
           "height": 4040,
           "finite": true,
           "min": 0.00042276425,
-          "max": 1.2392315,
-          "sha256": "1f34ef7f3d105760d69eb92e2e3fddf26f322ddcda00d68655005142294548cc"
+          "max": 1.6320764,
+          "sha256": "4066a65b0282ef5f548945316fc6c8a832988ef73971d45c64c375c9a01e0385"
         },
         "perturbed_wb": {
           "width": 6064,
           "height": 4040,
           "finite": true,
           "min": 0.00044390245,
-          "max": 1.2168043,
-          "sha256": "72c038d5f69fc2e298fd26dc0fde09acc1993d60eb8f86713417a58b2bf4774b"
+          "max": 1.7135364,
+          "sha256": "d6478b6dc7f3ec4113b4319b73224076eba1f5f5b60eb42e776b5da40a199bf4"
         },
         "metadata": {
           "make": "Nikon",
@@ -5298,16 +5298,16 @@
           "height": 4032,
           "finite": true,
           "min": 0.0,
-          "max": 1.2976286,
-          "sha256": "db27c3a5c2fdd9d8d2789451e67eeef4c1328b7ccfff96915586e29ab66219fb"
+          "max": 1.8051178,
+          "sha256": "21863e3ccc8dad717b8fce3e7f314cde2ad5927a47dac059954d30906e2a21a9"
         },
         "perturbed_wb": {
           "width": 6040,
           "height": 4032,
           "finite": true,
           "min": 0.0,
-          "max": 1.2948444,
-          "sha256": "0ca2777f9f783b07cff6b27e8586c01fcfff4f9f0f4c165e6754ae1c41bef890"
+          "max": 1.7470791,
+          "sha256": "b4f4d5307864d91fdbd969d1f79efd413abf316753b4270135811f038cb47f6f"
         },
         "metadata": {
           "make": "Nikon",
@@ -5436,16 +5436,16 @@
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.1661903,
-          "sha256": "1fab5c519a37251a94a5c580de28824a3de122bbf3010c96399cce7073f73a07"
+          "max": 2.121094,
+          "sha256": "38557dbff0da1e1b0ec6cf4812fe856315798cc1a8079db3800604aea5431f57"
         },
         "perturbed_wb": {
           "width": 6064,
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.1650145,
-          "sha256": "c44a8cf563dbe56edfd24ab62a0763698737bae2a791568ad17504566af83a85"
+          "max": 2.0150392,
+          "sha256": "53afee42e9244fe1e1dd3b6f6a4f30bd33bea45a552957d92d40b1e15d92a86b"
         },
         "metadata": {
           "make": "Nikon",
@@ -5574,16 +5574,16 @@
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.1865933,
-          "sha256": "e16dd44dffb5cf4b8469664fb79983b1033a4c07239ec4f65605813a5f1ad08b"
+          "max": 2.1191409,
+          "sha256": "85be9892df313568c5bce72b41f64d13eb3e7adab71afa6f4bc1582acb598f8b"
         },
         "perturbed_wb": {
           "width": 6064,
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.1904135,
-          "sha256": "f504b62c7f77be337419490492939d66b7b29f8d341a27a72bc7ec97914bea37"
+          "max": 2.0131838,
+          "sha256": "f788e20f0adb4605a2f622bbd5c0234f5dbb15a90029f9ed5045da1b75426c9e"
         },
         "metadata": {
           "make": "Nikon",
@@ -5711,16 +5711,16 @@
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.1846087,
-          "sha256": "cb4d1cdb8d91b08652a3bdce793aeddd452bcf454928f7f2849ae14e020ff019"
+          "max": 2.1191406,
+          "sha256": "6c09b71ef2d79e074a33cd593b6a0b89465828590264b81fdf2681b86acd1917"
         },
         "perturbed_wb": {
           "width": 6064,
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.1883811,
-          "sha256": "d75a534917e78f334b6e76f22dc80a07771b3a545cc6fb177e92498942106a7b"
+          "max": 2.0131836,
+          "sha256": "9726a3e6c1ef68a47f16f426bbe0245e263a46efa6c97177a512f97d5e0b9351"
         },
         "metadata": {
           "make": "Nikon",
@@ -5848,16 +5848,16 @@
           "height": 5520,
           "finite": true,
           "min": 0.0,
-          "max": 1.7140583,
-          "sha256": "4a11fc7a1be313e8ce1279bf82895f08f480377faca01d48d08f51eb0f302841"
+          "max": 1.938276,
+          "sha256": "0efa9398b4244b5388742bb0653ed111510cb7e6f3cee68874b86bfe2bb2b9b2"
         },
         "perturbed_wb": {
           "width": 8288,
           "height": 5520,
           "finite": true,
           "min": 0.0,
-          "max": 1.6830937,
-          "sha256": "9692e5c2b54803b2ec94792474e5b694ed2ca7c41dce5327ba021027b3c092ef"
+          "max": 2.0199828,
+          "sha256": "18d91bd03d1454540f932d28f39cf3385f8b38cf5ebdb2b59b9ef5eff715f3c6"
         },
         "metadata": {
           "make": "Nikon",
@@ -5985,16 +5985,16 @@
           "height": 5520,
           "finite": true,
           "min": 0.0,
-          "max": 1.5371095,
-          "sha256": "066a56d04503864ff92ff829498f1f993545591406f7b8aee247ec154e43b103"
+          "max": 1.9587098,
+          "sha256": "7650c960e15b7876f072209c513c0c2db1cda2a8eb4b56bb8dce51c1cb56ef32"
         },
         "perturbed_wb": {
           "width": 8280,
           "height": 5520,
           "finite": true,
           "min": 0.0,
-          "max": 1.4889811,
-          "sha256": "0f046158e2f0fea64aa5c96e3d0d0d8ceb702d265379373875ecdac92c7f41f8"
+          "max": 2.0474918,
+          "sha256": "829acaceef35d02b45d196a74a9cb9fc34e5d6b2cab808c629935667dda14ed5"
         },
         "metadata": {
           "make": "Nikon",
@@ -6122,16 +6122,16 @@
           "height": 5520,
           "finite": true,
           "min": -0.00077896344,
-          "max": 1.8399376,
-          "sha256": "18407f865bcf19d66ecb51f502305a89221f3429702f6abb85a4b327631db480"
+          "max": 2.1530046,
+          "sha256": "6c0f3fe627a8a3011f8226fb06fbf86f1ef190ea7b9cfe67bd0437d9e2a642e2"
         },
         "perturbed_wb": {
           "width": 8280,
           "height": 5520,
           "finite": true,
           "min": -0.0008179116,
-          "max": 1.8513652,
-          "sha256": "bcff35d170a5444214ba77ab71da3705dde096ea7ef532df975fafce7186c8cc"
+          "max": 2.206926,
+          "sha256": "3d0624419a379043257bc1334191ee4b1da9e8da165e24585a010a90552a74ed"
         },
         "metadata": {
           "make": "Nikon",
@@ -6397,16 +6397,16 @@
           "height": 3728,
           "finite": true,
           "min": 0.0,
-          "max": 1.2345128,
-          "sha256": "c99e38efa1f15d1d199ba53e216df43266b69c308449f6fed0e27e4427f048c4"
+          "max": 1.9763619,
+          "sha256": "4583ea2eb68619c730b97ac9173c82d18121ecd792730e620be8d8af51b93e3b"
         },
         "perturbed_wb": {
           "width": 5600,
           "height": 3728,
           "finite": true,
           "min": 0.0,
-          "max": 1.2523023,
-          "sha256": "b03a4ad79ce11fffcedfb2c14e94da09edc90c969ad3e963e450a9987d10c8fa"
+          "max": 2.0725963,
+          "sha256": "92d9c8c2d5572ebbe2d99086e66198f1aa2c1377ada150a278716b086bcf0a0f"
         },
         "metadata": {
           "make": "Nikon",
@@ -6535,16 +6535,16 @@
           "height": 3728,
           "finite": true,
           "min": 0.0009781504,
-          "max": 1.2738314,
-          "sha256": "8542785764bb663303a9a5c25ccf787afb352eac28866de3a2b3c7161659713f"
+          "max": 2.1484377,
+          "sha256": "a96363d75dac3bd23f38b58e84ce231cdaffcbfcb2d558245ca2684112fe7fe7"
         },
         "perturbed_wb": {
           "width": 5600,
           "height": 3728,
           "finite": true,
           "min": 0.001027058,
-          "max": 1.3375229,
-          "sha256": "8fc6ad45e8dc95681feeca3a1988bc91ae817b302264eb96bc1f878be380e437"
+          "max": 2.2558594,
+          "sha256": "8759347e8bfc5d50db39d0ed6d8d398eafafc38f35e39bed1d9208ae13bdbe2a"
         },
         "metadata": {
           "make": "Nikon",
@@ -6673,16 +6673,16 @@
           "height": 3728,
           "finite": true,
           "min": -0.0007275492,
-          "max": 1.2783023,
-          "sha256": "2a2d18aff8551a42d02efc86b4148301d022f51fac457a3a01746dadf2e764fd"
+          "max": 2.376101,
+          "sha256": "2e399906e35f13a014ced5e0d9834d28800f52871e54fa9097b2faa3496641bc"
         },
         "perturbed_wb": {
           "width": 5600,
           "height": 3728,
           "finite": true,
           "min": -0.0007639266,
-          "max": 1.3059968,
-          "sha256": "7d0e4477cb88ecff908640dddac3edf4d052dd6ed439a4bd22fd0d3dcb0db8f1"
+          "max": 2.4909322,
+          "sha256": "c8540483eb70c4ac67c07c61047d63a6dc2ba034b9505d56157d387c5b381ca6"
         },
         "metadata": {
           "make": "Nikon",
@@ -6811,16 +6811,16 @@
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.4052551,
-          "sha256": "d8358eb5322ea426df0fcdb3a4593c573d9a53bbc1595a13fb02c52dec2912b6"
+          "max": 2.1936176,
+          "sha256": "cf90e6da86c56511b5de90064ca71ba090f0c67da3c7cd087cb52b9978a92a45"
         },
         "perturbed_wb": {
           "width": 6016,
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.4755177,
-          "sha256": "9f14394ecb3148f20d992f0be14b672ea8115ce033ef8f8848a0cf062a5991a1"
+          "max": 2.2978964,
+          "sha256": "b6d4d3567fe6f59baacd77d67016b0015c020311d2a970c3c902a0c754b68634"
         },
         "metadata": {
           "make": "Nikon",
@@ -6944,16 +6944,16 @@
           "height": 4040,
           "finite": true,
           "min": 0.0004952644,
-          "max": 1.7265626,
-          "sha256": "94f8a8dc09fabb58dd359ee1d94432a9b4d99fd364c4f27d6e31f49193c432fe"
+          "max": 1.8343898,
+          "sha256": "fdf74ead026300877e746775bc2117eaabaf6a0c4b07a81a0f9f86685eb0522b"
         },
         "perturbed_wb": {
           "width": 6064,
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.8128906,
-          "sha256": "03329b2dc80c18c5b85a509845c523064c65cb82ddd809b54180419819c808f5"
+          "max": 1.9178686,
+          "sha256": "2c843b8816c01d2d1ce6973b8201ae237feaeb91fed0574b7d08adc12772cc5e"
         },
         "metadata": {
           "make": "Nikon",
@@ -7227,8 +7227,8 @@
           "height": 3728,
           "finite": true,
           "min": 0.005843369,
-          "max": 1.0000153,
-          "sha256": "14cd219d9d23a55f8fde8084247ec6bdb58158f3f3f049e80eb045bf826ef37c"
+          "max": 1.000269,
+          "sha256": "a66bb987420e72119f1383341f3547ed9ddda020e244908225342eda29d332eb"
         },
         "metadata": {
           "make": "Nikon",
@@ -7357,16 +7357,16 @@
           "height": 3728,
           "finite": true,
           "min": -0.0075623733,
-          "max": 1.0153931,
-          "sha256": "b19e9ff3ed161d923a402de3ee94cf6f0254fc46dd0e85e07a57c389ca1da246"
+          "max": 1.6265512,
+          "sha256": "c7a216b2a86d57492931e4b9db7e16c69beb76e41b02724e19d534b7e7267ce7"
         },
         "perturbed_wb": {
           "width": 5600,
           "height": 3728,
           "finite": true,
           "min": -0.007940492,
-          "max": 1.0156459,
-          "sha256": "e57baa7be36493fd5c09e6def3769d333b7845978616e0b5d7038c0b0edf0681"
+          "max": 1.7078787,
+          "sha256": "808b4467ac51194c6b5ac3f56d39841d6f3d40696fd458bd6b144aef525ef71f"
         },
         "metadata": {
           "make": "Nikon",
@@ -7766,16 +7766,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0010968468,
-          "max": 1.0084531,
-          "sha256": "5e0933364c475c5493b85db03f3ef1fe9dc0541d66c3c777560464e910c8fdf2"
+          "max": 1.0384231,
+          "sha256": "efa82b1524ae7a2ae23a548132ca3a2c844090461f2c582de9bf274ba3ff84d1"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0012323235,
-          "max": 1.0209651,
-          "sha256": "489de4def573e9a48aeec7252ab6ea1995104da71468fd0cae64818052bc92f8"
+          "max": 1.0903442,
+          "sha256": "a58e697c074ba0a2fb6ab8dc6aa0003836c41cb94980a71ac0c237749ab78b35"
         },
         "metadata": {
           "make": "Sony",
@@ -7904,16 +7904,16 @@
           "height": 4688,
           "finite": true,
           "min": -0.0016647896,
-          "max": 1.0000153,
-          "sha256": "e341bf9c8d5e481c5a8e643464696178d4d34a4d12201d3796d70a5601b7c539"
+          "max": 1.0472066,
+          "sha256": "bd3e844df7b47d12b66b97c8b6dd60ecdfc5d19fc5b35aaa9db12ae0a3aa35b5"
         },
         "perturbed_wb": {
           "width": 7040,
           "height": 4688,
           "finite": true,
           "min": -0.00158155,
-          "max": 1.0000153,
-          "sha256": "654abfd3919621ee8a00f8896d7ed5c27d938ffdace360273ba2bec4288390ba"
+          "max": 1.0995669,
+          "sha256": "e9ee2c645f79309f67622311ef47c53e7fcd2543da78222aacbde7af54483d62"
         },
         "metadata": {
           "make": "Sony",
@@ -8042,16 +8042,16 @@
           "height": 5120,
           "finite": true,
           "min": -0.07463298,
-          "max": 1.0000153,
-          "sha256": "5ae741654bdaabf0a5953179a2054a0fe842d73aeb07b2f400acb50be8a1754b"
+          "max": 1.5043211,
+          "sha256": "953b7bb87a0f74ccb6a87575bf56f6ee0421a0af85b14e6af5a3bcd6b3399409"
         },
         "perturbed_wb": {
           "width": 7168,
           "height": 5120,
           "finite": true,
           "min": -0.078364626,
-          "max": 1.0000153,
-          "sha256": "2f9151563d38ee96fc8ba84f5397e440ba2ca5621a41449dfbd34ad40c6ca747"
+          "max": 1.579537,
+          "sha256": "4bac7467af1c277d4f2130a56043789eeefdc52ff6fd983617376055dc49b10b"
         },
         "metadata": {
           "make": "Sony",
@@ -8318,16 +8318,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.3671002,
-          "sha256": "7070e6926ed7e7f00ed008bdd1f594ac5d0dc1ff87c9c18cede912447b2abda5"
+          "max": 2.821833,
+          "sha256": "85c996eb1f3b0efad4072a1bc05abd8fb5fe5cb78e06de9bb1455c9374c66e9f"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.3828071,
-          "sha256": "07c0bb0a6509fe01f72448e39e47b248c46d384b8b033fe1a4e1ff2875360345"
+          "max": 2.9575408,
+          "sha256": "b79356a0dd59567b5ed67b37487efc08050b81217626ddf8cd5bf4f4278b136f"
         },
         "metadata": {
           "make": "Sony",
@@ -8456,16 +8456,16 @@
           "height": 4168,
           "finite": true,
           "min": -0.0017287822,
-          "max": 1.1590947,
-          "sha256": "9006ab46169e31502d5d53ee685783ee934099f3cbd5733407574cb9cca5e4f6"
+          "max": 1.8876389,
+          "sha256": "7d9b8f6b2fa1f8ff96daff70066c4096ef8f552ff1719088b35c27de4668aaa2"
         },
         "perturbed_wb": {
           "width": 6272,
           "height": 4168,
           "finite": true,
           "min": -0.0016423429,
-          "max": 1.176121,
-          "sha256": "a70cca582f917629590bf2c6f6e2a1809773733754a712e39fd71e2027757efe"
+          "max": 1.9820207,
+          "sha256": "a39397d6259035e85c965428d88f7dacafb39e84597bc21bc291e708df44999d"
         },
         "metadata": {
           "make": "Sony",
@@ -8594,16 +8594,16 @@
           "height": 4608,
           "finite": true,
           "min": -0.078980535,
-          "max": 1.1778798,
-          "sha256": "523ef78ea7ff6b2afe214540c6c82d9dfc56e2fa0b0fa644864baab04dd70805"
+          "max": 1.7593222,
+          "sha256": "bd5c3a7a015a71c1912a9dc90d0ecaaab70731352e2bef7077b9cc009f1d37b5"
         },
         "perturbed_wb": {
           "width": 6656,
           "height": 4608,
           "finite": true,
           "min": -0.08292956,
-          "max": 1.1978505,
-          "sha256": "4722ff7fcef958324be8b4a7d27a86b23364d388a3d9c369a6c97975e349771f"
+          "max": 1.8472883,
+          "sha256": "a7a9dfb72bfe845dfb318baabe5aec9a8ce64abe25de48d6111288071ad0215c"
         },
         "metadata": {
           "make": "Sony",
@@ -8732,16 +8732,16 @@
           "height": 4024,
           "finite": true,
           "min": -0.07296327,
-          "max": 1.6289905,
-          "sha256": "e1605403d2b242d0f95ab2477d4bbea5e23497cfc605906b9835f6e07bedd5ab"
+          "max": 2.1631043,
+          "sha256": "bdc759536fb405038f9a6166377f6bb30eeb4567a39310b6c5c66815914f91a0"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": -0.069315106,
-          "max": 1.5475409,
-          "sha256": "de3386e2c86687156a31ae76d10dd7ae25c56334111082dc36b25faa437de197"
+          "max": 2.0549493,
+          "sha256": "55b7a22f7a9988bf86ef79447a8f31079bad7ce69a807a621819174522cf87d5"
         },
         "metadata": {
           "make": "Sony",
@@ -8870,16 +8870,16 @@
           "height": 4024,
           "finite": true,
           "min": -0.056707203,
-          "max": 1.7778594,
-          "sha256": "1a61b808e69924ecfbc8f6c248a1c695340321edd2e4f9c665838aac2b593af7"
+          "max": 2.0293224,
+          "sha256": "6417f000aa072b92698ad4ebeeafbcff54f34a734b74939e47bf5d285e8a8eb9"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": -0.053871844,
-          "max": 1.6889664,
-          "sha256": "27a3e303e642120424c4f1e917ef58b5c697d9c0e61bb67c99d591d05ab5b25d"
+          "max": 2.1307883,
+          "sha256": "cff75787df2d07afb698e27af217eb789712a47647927b4f2fd01a3d489a2f06"
         },
         "metadata": {
           "make": "Sony",
@@ -9008,16 +9008,16 @@
           "height": 4024,
           "finite": true,
           "min": -0.057474162,
-          "max": 1.9428223,
-          "sha256": "b3f0b18027790feae3a526ac2ebcfa7b5ca4da1a9bcab1fcc91dcacc5396b6c9"
+          "max": 2.0267885,
+          "sha256": "72e06b09dd02bd3ce97b40e8505f89fc045c0e5fb31a234b1757708f000a2062"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": -0.054600455,
-          "max": 2.0399635,
-          "sha256": "d9e3de1b59be66e78f4776032f924e5903dc476a847ad759d56b6d42a0362a1f"
+          "max": 2.1281276,
+          "sha256": "efee74336dee3084622e2568423aee07388f000796c6d688904ae6345d76f2d8"
         },
         "metadata": {
           "make": "Sony",
@@ -9146,16 +9146,16 @@
           "height": 4024,
           "finite": true,
           "min": -0.05242266,
-          "max": 2.2851562,
-          "sha256": "de059f7bb1e590ce5b0037a0dfa8b5d89c847d1d532033167eaf5369a2448c03"
+          "max": 2.3518226,
+          "sha256": "b361cda56814d22e5bfcd642ddc3566ac2498585d619b46d6adf9397ed790d0d"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": -0.049801525,
-          "max": 2.3994143,
-          "sha256": "03fb847e660d682801b948d1c796bcdd9119e1af441f34f0c9de5220254d8d5a"
+          "max": 2.4676054,
+          "sha256": "c1263e58674c6a0ad2a04498200118109cb292fd62a1e4508b3c8cf96b8bcf7c"
         },
         "metadata": {
           "make": "Sony",
@@ -9284,16 +9284,16 @@
           "height": 4688,
           "finite": true,
           "min": -0.0021682384,
-          "max": 2.4121094,
-          "sha256": "2e3b869abff862b682ae0b85b52516708caf4639b6838ad4b6e02a1a79ff22a2"
+          "max": 2.4377046,
+          "sha256": "dd2a8ca12b8bc0d452e6c779ab4710a8b41beaebef1c82ab799a210a0faa2121"
         },
         "perturbed_wb": {
           "width": 7040,
           "height": 4688,
           "finite": true,
           "min": -0.0020598264,
-          "max": 2.532715,
-          "sha256": "87655cc02bbca82456d7b2694f3ea809a556c9ef5c8ba46703b6a7061f8e9b20"
+          "max": 2.5589314,
+          "sha256": "6ecb763d87838e9724397b5c819da66dc9605a68692bff74cfc4bc797df6ce4d"
         },
         "metadata": {
           "make": "Sony",
@@ -9422,16 +9422,16 @@
           "height": 5120,
           "finite": true,
           "min": -0.0763972,
-          "max": 2.3681643,
-          "sha256": "27008372449892f60abbe16ace5b6c39385a4cf8551a6437e109d6db397ddc21"
+          "max": 2.38216,
+          "sha256": "f0ad8f944b2f0c2b7b5016e4e27230bf4f9d0de2003ada65258ec4ee471a70f2"
         },
         "perturbed_wb": {
           "width": 7168,
           "height": 5120,
           "finite": true,
           "min": -0.08021706,
-          "max": 2.4865723,
-          "sha256": "7310923aeb5a42b3ca9ed1436e7e07a3ca0ba28feaaa2040a4243233a071c5e5"
+          "max": 2.5007358,
+          "sha256": "417ad7a3870df3c4ba3996256d689dd914222c591068eb888e20da862aa4f422"
         },
         "metadata": {
           "make": "Sony",
@@ -9560,16 +9560,16 @@
           "height": 4688,
           "finite": true,
           "min": -0.0017553637,
-          "max": 2.3369474,
-          "sha256": "3e5519994ea163e9da29920e79accb63fea40e267db8588b1abf238678f0ca62"
+          "max": 2.4134266,
+          "sha256": "77ee6e65f8593c6d43f11004ecc32fc3b66511b618542ed8559dbbd1c3650133"
         },
         "perturbed_wb": {
           "width": 7040,
           "height": 4688,
           "finite": true,
           "min": -0.0016675955,
-          "max": 2.4537947,
-          "sha256": "91b240580ae7f9613fd38cdcd48b18cdfa028d8c2cd3f76a572945788432d0bb"
+          "max": 2.5340028,
+          "sha256": "7725827ff32a5254b4c7cca26732654470320e78568e76b1d6646702a94679b4"
         },
         "metadata": {
           "make": "Sony",
@@ -9698,16 +9698,16 @@
           "height": 5320,
           "finite": true,
           "min": 0.0026030182,
-          "max": 1.2247182,
-          "sha256": "eb60d84d9ba72a4a32a9f33872ef90830aa9486cf16386bc03b3116624329e72"
+          "max": 2.5842066,
+          "sha256": "f91b8ba592f4f934f39956c62c2802e82052afe1146e2d58afde748ae518e471"
         },
         "perturbed_wb": {
           "width": 8000,
           "height": 5320,
           "finite": true,
           "min": 0.002733169,
-          "max": 1.2406417,
-          "sha256": "294ee117c3bf0293f4b055ef4db89b94695a56ec89834f79905413a4290ab4a4"
+          "max": 2.7134244,
+          "sha256": "fd3ce8f9b818f6ef4539bb0fe13eed2faaaed2c61b2a205b53612534945442f2"
         },
         "metadata": {
           "make": "Sony",
@@ -9969,16 +9969,16 @@
           "height": 6376,
           "finite": true,
           "min": -0.0048425095,
-          "max": 1.4014585,
-          "sha256": "d6aeaf546713e4fd50d8748dcba7ddbe07a8b034f701d286505a5a2a04a90c8c"
+          "max": 1.4952818,
+          "sha256": "df233478fce0074e083da31b8f9dbb097a24605cc5fb94bca840a93ff2d36512"
         },
         "perturbed_wb": {
           "width": 9600,
           "height": 6376,
           "finite": true,
           "min": -0.005084635,
-          "max": 1.3313855,
-          "sha256": "fb580f737ec84f5583fb3b05c0c05b4f373f80e0e8247ec27a7ef9140e4c508b"
+          "max": 1.4209474,
+          "sha256": "8907cb6a7fa736d06c838ebbfee21c54e6880cf155823119f8e627788be6adf7"
         },
         "metadata": {
           "make": "Sony",
@@ -10106,16 +10106,16 @@
           "height": 6376,
           "finite": true,
           "min": -0.0020309621,
-          "max": 1.2222085,
-          "sha256": "43347d641b0dfa55242cd0f53fd0b3389fbcde25f0416973b61bfb4c365195f7"
+          "max": 2.4794924,
+          "sha256": "10863d8b0c51988d697394a7eb73b477a8262db45ae84a4b9aa1e33b5d23eeba"
         },
         "perturbed_wb": {
           "width": 9600,
           "height": 6376,
           "finite": true,
           "min": -0.0021325103,
-          "max": 1.2200196,
-          "sha256": "e5697af59d8fa8ce6e9f32cbfc4172c33aa89d59d064c24d748cb0630314fe63"
+          "max": 2.603467,
+          "sha256": "4dc05ed9308a09236f02dda1e1fae70156a16d15f788a40fb81026b2057639f4"
         },
         "metadata": {
           "make": "Sony",
@@ -10243,16 +10243,16 @@
           "height": 6656,
           "finite": true,
           "min": -0.079894155,
-          "max": 1.2133203,
-          "sha256": "7c91d72f5c66f49d60f873fad9190e36e913fa7f42637f8a6d4e083158506a73"
+          "max": 2.4765627,
+          "sha256": "a6193faee0897b5374d454ea1e5ae489bed90895ade293205f457f63dd582d8e"
         },
         "perturbed_wb": {
           "width": 9728,
           "height": 6656,
           "finite": true,
           "min": -0.08388885,
-          "max": 1.2198023,
-          "sha256": "2e532c602b255a7345e0f58e59f5e417fbdb7d250378955e508f5ae1d42e2b8a"
+          "max": 2.6003904,
+          "sha256": "685b02d104137855992aa369c492cec3ccf3c72db7bfe50f66fdd444eb2780b3"
         },
         "metadata": {
           "make": "Sony",
@@ -10381,16 +10381,16 @@
           "height": 6376,
           "finite": true,
           "min": -0.0015604327,
-          "max": 1.2133601,
-          "sha256": "f49716be4481ec417259890faf75254448d2a0b461ac557b9939a3767eee29af"
+          "max": 2.4748461,
+          "sha256": "9b89549bb3568a4a113f8212bba8fc19b1e105bbefe9cabd9f0e7efb7d8a87b1"
         },
         "perturbed_wb": {
           "width": 9600,
           "height": 6376,
           "finite": true,
           "min": -0.0016384543,
-          "max": 1.2108068,
-          "sha256": "0c3a415b1f7f158b0f9e44a8b48eaa7fa9a38d4f1d556fc512a2aaa6c04e3752"
+          "max": 2.5985882,
+          "sha256": "7d4f8b232d59143a759ae1d91bc506bc516b5955292ad463c92eef0ccd548d32"
         },
         "metadata": {
           "make": "Sony",
@@ -10795,16 +10795,16 @@
           "height": 5784,
           "finite": true,
           "min": 0.0,
-          "max": 2.3681643,
-          "sha256": "fbc351a12f64e75f35efbd869ac1a64d390c604fb5263e7c8d7831825d14c4ed"
+          "max": 2.4814065,
+          "sha256": "01e8e44440710e70f28948ed77a957079e4872e24604685a5dace82de706ba1e"
         },
         "perturbed_wb": {
           "width": 8672,
           "height": 5784,
           "finite": true,
           "min": 0.0,
-          "max": 2.4865723,
-          "sha256": "06b76f8d9aea7d105aad6724c061a079f4a69f1a354d031ae077819955b3da43"
+          "max": 2.5973215,
+          "sha256": "4ce75eeade1be038d3137efcaaa755698093a9dfd60476b6c6ead149174ceede"
         },
         "metadata": {
           "make": "Sony",
@@ -10932,16 +10932,16 @@
           "height": 6376,
           "finite": true,
           "min": -0.000165396,
-          "max": 1.0000153,
-          "sha256": "a7091288f76914e9ffd0714f1fac39a8c211b97f3f5300e3f29db34014d143b4"
+          "max": 1.0438143,
+          "sha256": "fb8995ae6e936e97db3ba33e4a40456ba3d9951e5bd6ef83ba1f2c13a46b06eb"
         },
         "perturbed_wb": {
           "width": 9600,
           "height": 6376,
           "finite": true,
           "min": -0.0001736658,
-          "max": 1.0000153,
-          "sha256": "029c6af33bc6d2858effb82082939acc5610a7d0bbdb0a2387c82fb97881cf6f"
+          "max": 1.0960048,
+          "sha256": "f61c6cb1a9673e01a44cf347eb6665362ff52555d6ff5b66df61a30a7413d892"
         },
         "metadata": {
           "make": "Sony",
@@ -11069,16 +11069,16 @@
           "height": 4546,
           "finite": true,
           "min": -0.0013541938,
-          "max": 1.0456716,
-          "sha256": "9068b290269163b9d6030f03aa147c2229e88eee6296ead8a84c617f52bf58b2"
+          "max": 1.1851896,
+          "sha256": "2535f7ba86632e74d196fe909af0e024f1f0f611b008caca452a9a39a6396721"
         },
         "perturbed_wb": {
           "width": 6888,
           "height": 4546,
           "finite": true,
           "min": -0.0014219033,
-          "max": 1.0318574,
-          "sha256": "7e00aadbc39b97167ea328456d5b7e7f20685464499b2653e1682cbeab90c99c"
+          "max": 1.1259301,
+          "sha256": "b54e992898ae0e5b5620aa094aa7b534cfeca8eee3a791125c27ed2a74fa1b56"
         },
         "metadata": {
           "make": "Canon",
@@ -11207,16 +11207,16 @@
           "height": 5586,
           "finite": true,
           "min": -0.0017091228,
-          "max": 1.0133625,
-          "sha256": "735504c15e38f912ff3de070c8d8025b76009adc6d760eef6b6f8bb4213513fd"
+          "max": 1.3949292,
+          "sha256": "0bbdc2bef0fbd61a06bba750d097e267a5e628f984e87f7be9ee10c7d5b2b287"
         },
         "perturbed_wb": {
           "width": 8352,
           "height": 5586,
           "finite": true,
           "min": -0.0016236667,
-          "max": 1.0133399,
-          "sha256": "91c879d6083aad825add40ed294f39b9726d259a37f46814ec01c6e11f4188ab"
+          "max": 1.3251827,
+          "sha256": "f5d00059564fd0514d006ac5704cfcd0ad816a42abc108840bf78aa972b0efbc"
         },
         "metadata": {
           "make": "Canon",
@@ -11344,16 +11344,16 @@
           "height": 5586,
           "finite": true,
           "min": -0.0017621936,
-          "max": 1.0099612,
-          "sha256": "c08a566704969160357197c96cd89d170273d44a80eb452a68a18b9b494eb72a"
+          "max": 1.2175401,
+          "sha256": "9884567221de5f60408c99c097be0b67b0427e9824294e15d6a01b5bd6293353"
         },
         "perturbed_wb": {
           "width": 8352,
           "height": 5586,
           "finite": true,
           "min": -0.0016740838,
-          "max": 1.0101008,
-          "sha256": "0e2c46e7155fc62ad0c64f2a1d2703d826e5afd51836f49522f764b31fbaef77"
+          "max": 1.1566631,
+          "sha256": "774b1a7ba634606e03cd037ecdf7566b9301a3447e1968300a7a6bfc2339a576"
         },
         "metadata": {
           "make": "Canon",
@@ -11482,16 +11482,16 @@
           "height": 5586,
           "finite": true,
           "min": -0.0016057633,
-          "max": 1.0112652,
-          "sha256": "e7f580ef63e34ab5c0603b96306ebcf5b22a9f80a7fb02d49e11a74349b74d43"
+          "max": 1.1181166,
+          "sha256": "222693b963838cc1d64f2916308ec0202bab7f508b5268f2fb8f83346d2a4990"
         },
         "perturbed_wb": {
           "width": 8352,
           "height": 5586,
           "finite": true,
           "min": -0.0015254752,
-          "max": 1.0114261,
-          "sha256": "bcebae3081543b4b02d1b75b985037b5879bcaa1c36d6fea1f0fa23c7da47003"
+          "max": 1.0624722,
+          "sha256": "dfde4aa09797cdc38497abdb928f3a1b336ab0d9a02bd6c44d61c4570c8b54cd"
         },
         "metadata": {
           "make": "Canon",
@@ -11896,16 +11896,16 @@
           "height": 4120,
           "finite": true,
           "min": -0.0005409487,
-          "max": 1.07365,
-          "sha256": "c4cb6080b6898f2cafffa3360c6c22f44d99d9b0cbdf83a8623481cc0376961d"
+          "max": 2.1578047,
+          "sha256": "70161bd29e04691d7ed163ab3859353804e30575f426ba406621abe7cfa6bd32"
         },
         "perturbed_wb": {
           "width": 6188,
           "height": 4120,
           "finite": true,
           "min": -0.0005679961,
-          "max": 1.0688719,
-          "sha256": "7f256af8d0fd8e424a911f9e85e564884d52beb6dde42daec9f480d14d8476ad"
+          "max": 2.2655692,
+          "sha256": "c95bb60cde5014c6369afb7bb9d993205e75f9fb4ebe6394b04972b240d6b885"
         },
         "metadata": {
           "make": "Canon",
@@ -12035,7 +12035,7 @@
           "finite": true,
           "min": -0.00094278395,
           "max": 2.1376953,
-          "sha256": "9615fce9ac53f515c7cd2d060f4d7c9827a8cac17731874e4b783f4e6efade1b"
+          "sha256": "933d1d8e5fe9ea3a8e658e1cab8aeed524c37a73326ddfe2cb3369fb51caa0fa"
         },
         "perturbed_wb": {
           "width": 6188,
@@ -12043,7 +12043,7 @@
           "finite": true,
           "min": -0.0009899231,
           "max": 2.24458,
-          "sha256": "721aec68d8d67d24dc09cc9963f19103cca2c35d45c67b63fcab3a862dc8cfed"
+          "sha256": "f337467dcd4a2579e675e2a9fb72b196591c5000f8bbc7f1283a0ac98f2829f3"
         },
         "metadata": {
           "make": "Canon",
@@ -12172,16 +12172,16 @@
           "height": 4120,
           "finite": true,
           "min": -0.002963222,
-          "max": 1.0797303,
-          "sha256": "3acc8e93cf4a99aa23583ac0613f3f3de0d56625f24ab8198ec7fcc428aa6024"
+          "max": 2.1410143,
+          "sha256": "30f9e2f7664789bef7402e29d76afd9b74331ae959be470565df5f89c490a530"
         },
         "perturbed_wb": {
           "width": 6188,
           "height": 4120,
           "finite": true,
           "min": -0.0031113832,
-          "max": 1.1032923,
-          "sha256": "febb55892acc8856984801624b6b8694d063c75eb2af87072156f402a5abe005"
+          "max": 2.2480917,
+          "sha256": "221b194af7351b7c5b4ea6a338affdc1e95666aa70ec9473b5d6ae9b3a544192"
         },
         "metadata": {
           "make": "Canon",
@@ -12310,16 +12310,16 @@
           "height": 4732,
           "finite": true,
           "min": -0.0030062275,
-          "max": 1.149594,
-          "sha256": "f73bfa4f5a1aa0aaad63a5fad0b5ebc45065e19107fa72256b5dd6df5bb105ac"
+          "max": 1.6941434,
+          "sha256": "20d0f70baac9c7a0326ffe3f528aa217f43444f98144ebf943a8f90ae828b453"
         },
         "perturbed_wb": {
           "width": 7128,
           "height": 4732,
           "finite": true,
           "min": -0.0031565388,
-          "max": 1.151925,
-          "sha256": "c410e0d4feb01107fef2fcfea6a7758691a2c51104e8c89d700a0fb8a88c27b7"
+          "max": 1.7788506,
+          "sha256": "d9cbe7556c7cf1f8918e59211b86eea763717a60e3560f2724a1b7257fd07c5a"
         },
         "metadata": {
           "make": "Canon",
@@ -12586,16 +12586,16 @@
           "height": 4060,
           "finite": true,
           "min": -0.023311205,
-          "max": 1.0661439,
-          "sha256": "8e5962549f196e5d0284294c7f9a54a0004272ab85303b73293d3d01a65ddf80"
+          "max": 1.7894335,
+          "sha256": "65940961c2ae39445c2adc789ff3a9f9ceb5f2f4fd300f29241b76a10d00eb41"
         },
         "perturbed_wb": {
           "width": 6192,
           "height": 4060,
           "finite": true,
           "min": -0.024476765,
-          "max": 1.0417223,
-          "sha256": "31d0d1c36817b1fd530d6d843811c7ed55d39f73db33e911e3c4a6a563ca228d"
+          "max": 1.8789033,
+          "sha256": "97fd36fff351df7fe119358f425b96e072b72b9a942cc7cb2df9b167be1e64f4"
         },
         "metadata": {
           "make": "Canon",
@@ -12724,16 +12724,16 @@
           "height": 4060,
           "finite": true,
           "min": -0.10617873,
-          "max": 1.0724243,
-          "sha256": "863987a0eb864f411df8e8347d8e90e57a26297f26885474f28a04fa9c129129"
+          "max": 1.1894854,
+          "sha256": "13022ed12ede4a672c6b723a4a9071947189ff372be935163244b520feac23a3"
         },
         "perturbed_wb": {
           "width": 6192,
           "height": 4060,
           "finite": true,
           "min": -0.1008698,
-          "max": 1.0721877,
-          "sha256": "124b4425a6eccc95876ea48b16eb913e14b2c62584d0dad939356e1da8cd6825"
+          "max": 1.2474135,
+          "sha256": "611327831508da59cef979769d5f32ab6107ab253b8f3f3ab9a019cb14937a0d"
         },
         "metadata": {
           "make": "Canon",
@@ -12862,16 +12862,16 @@
           "height": 4224,
           "finite": true,
           "min": -0.003962859,
-          "max": 1.2122847,
-          "sha256": "5013c3db352055b23847119c0e2f6f03c3a2ea862ddc1ede133926500af9cd5c"
+          "max": 2.0872002,
+          "sha256": "cbd89c2d31f84284ae81ed6d3d4563ceaa57047b84a8691304a6fe5c1f6a7483"
         },
         "perturbed_wb": {
           "width": 6384,
           "height": 4224,
           "finite": true,
           "min": -0.0041610016,
-          "max": 1.1781158,
-          "sha256": "6a639419abc1ffc29a48079e72ff86385b715105c01f5588257b6ff6579873de"
+          "max": 1.9854507,
+          "sha256": "d4417d722cbebb6f42cccff1d4029e832daa77ce4084d3ed8beb3093441132d7"
         },
         "metadata": {
           "make": "Canon",
@@ -13138,16 +13138,16 @@
           "height": 4152,
           "finite": true,
           "min": -0.0022546223,
-          "max": 1.0836267,
-          "sha256": "77f76cffcaadd0383e0bd181f9712f0c0a67bff26f7f8475e439e73222ba3064"
+          "max": 1.7250594,
+          "sha256": "ce95d9752439b3d973aa75379fc631bd5392cf56fd52841f3b62b3c1542506f5"
         },
         "perturbed_wb": {
           "width": 6192,
           "height": 4152,
           "finite": true,
           "min": -0.002141891,
-          "max": 1.0990416,
-          "sha256": "e5a11bcccb13c2a178528a11ee6578bcc0406aeee83cd9ee1af7b9d349a03789"
+          "max": 1.8113123,
+          "sha256": "644c050b77cdf53b7882867e5bbcf21d3737cac8e7e0b1dd7540f1525cec1958"
         },
         "metadata": {
           "make": "Canon",
@@ -13276,16 +13276,16 @@
           "height": 5650,
           "finite": true,
           "min": -0.0147715,
-          "max": 1.0321264,
-          "sha256": "1e5c75184c325666078d1c372f25fac0ede0377e4151f52caf4590863073346f"
+          "max": 1.762861,
+          "sha256": "1f1b2abd1f7c7d0624f0a07e1cdd12aadd46956017723c47e88ac6f7cae9d56d"
         },
         "perturbed_wb": {
           "width": 8480,
           "height": 5650,
           "finite": true,
           "min": -0.015296158,
-          "max": 1.0336336,
-          "sha256": "199f546b7051450cee435d153c7fca181ea9ba16a292f47ed801b4cf7f240512"
+          "max": 1.6749105,
+          "sha256": "9f02d315cd90c81ad8d3f7151a82956dde7b1d094efaed3c1eb5919053f9ac6b"
         },
         "metadata": {
           "make": "Canon",
@@ -13413,16 +13413,16 @@
           "height": 5650,
           "finite": true,
           "min": -0.013882988,
-          "max": 1.039149,
-          "sha256": "a0a0d1455bfb0818b9b55916c0ac8f44d9f66533f71b1c373fcbd26999e6e3d8"
+          "max": 1.7665431,
+          "sha256": "20a2794dd41aaf1b4c630a336a025b89737daf60678bb0e4724efa8d70a8c39a"
         },
         "perturbed_wb": {
           "width": 8480,
           "height": 5650,
           "finite": true,
           "min": -0.013839382,
-          "max": 1.038382,
-          "sha256": "2a638cbe6a3c10f28c1847b77be839c4f1ea8a23e56f1bc088d95917b51c5e0e"
+          "max": 1.6784393,
+          "sha256": "5404374d13b08864cb08014afcd6894e29f1bd461fe722f51f5dc4d89a9f853b"
         },
         "metadata": {
           "make": "Canon",
@@ -13551,16 +13551,16 @@
           "height": 4544,
           "finite": true,
           "min": -0.0016102114,
-          "max": 1.2449039,
-          "sha256": "4f2936b688113d255cbf66f70be7cf299c5c54db89dc333bfccd8a6aac8db526"
+          "max": 1.9663091,
+          "sha256": "e0806558f302147f2ea9f11d85628cf9042850a1b36840bf6a5381406fcb5ee2"
         },
         "perturbed_wb": {
           "width": 6880,
           "height": 4544,
           "finite": true,
           "min": -0.001690722,
-          "max": 1.2740784,
-          "sha256": "3a422df2abb9107c52f46a9ca2a4a056eeb9619412d45eb8dba0516e5a66ecd7"
+          "max": 2.0646222,
+          "sha256": "0ed21ec73b40c6896b7ae256e73a4c1d8a6fa1768c33d2a5f5675034f97e8b37"
         },
         "metadata": {
           "make": "Canon",
@@ -13689,16 +13689,16 @@
           "height": 4544,
           "finite": true,
           "min": -0.0010002521,
-          "max": 1.2416501,
-          "sha256": "f0004f50766f763b73cd9d74be01f4bf64049079ab3120c0c1b683cf4b41d45a"
+          "max": 1.9894155,
+          "sha256": "e3fe16e8720e0df2ac2e3688b1fdee1f9fa52dc4dbc5e0522f9d2ebda3f27d3b"
         },
         "perturbed_wb": {
           "width": 6880,
           "height": 4544,
           "finite": true,
           "min": -0.0010502647,
-          "max": 1.2353833,
-          "sha256": "77b9395f9e569bffdb6b7426e8627fd3bb73e616f0120867c61ebe0177d8236a"
+          "max": 2.0888634,
+          "sha256": "f498912cb775279f6725f6ca5b27d808d780c229331228d4f449260a7396d160"
         },
         "metadata": {
           "make": "Canon",
@@ -13965,16 +13965,16 @@
           "height": 4056,
           "finite": true,
           "min": -0.0013075797,
-          "max": 1.4797314,
-          "sha256": "1a78c28c7214021d382a1d8799970b8f7a3784fcb6693fe95a46702a0c2229a8"
+          "max": 1.923366,
+          "sha256": "fa46dfa63d6e3120dae906ceafc9aefa15ab7d2ac29b56fb4abaca372607ba19"
         },
         "perturbed_wb": {
           "width": 6288,
           "height": 4056,
           "finite": true,
           "min": -0.0013729586,
-          "max": 1.4386511,
-          "sha256": "8aa4da69ed79f632778fab3d6818b6a72ef57bae80c43de2b65e84d973d29ae4"
+          "max": 1.973442,
+          "sha256": "779882441eff7cf4070529b3b03e8f1ab6b653f02a7b518708e94adaf263ed06"
         },
         "metadata": {
           "make": "Canon",
@@ -14103,16 +14103,16 @@
           "height": 3708,
           "finite": true,
           "min": -0.004383993,
-          "max": 1.1530886,
-          "sha256": "eb831a3a9cde06e515df08776144d9a24b4bba2e35f136e848d9a575da20bb5b"
+          "max": 1.5682235,
+          "sha256": "801ed569b145b4187a07289ce7f36b57a5ddd4f537999b130a256f759cd7c3b9"
         },
         "perturbed_wb": {
           "width": 5568,
           "height": 3708,
           "finite": true,
           "min": -0.004603192,
-          "max": 1.1539748,
-          "sha256": "72309e7208e08e7d352526bfbc4fdf413aded68a2a043bc52b2d01a8842ab2a1"
+          "max": 1.4898123,
+          "sha256": "30bcc1cebc39ad5caf5f32ebe55ffb7b8385c2507d390d1077269997ce18acc8"
         },
         "metadata": {
           "make": "Canon",
@@ -14241,16 +14241,16 @@
           "height": 4056,
           "finite": true,
           "min": -0.0014068505,
-          "max": 1.1010833,
-          "sha256": "8738f5e08286761354353949d9b8823636c1d76886bac22fd80949e18ed84cc6"
+          "max": 1.5621238,
+          "sha256": "597228905c58aa99b474b0e85d5d9183762b5e08802ef3eb6e62c047d5ae379a"
         },
         "perturbed_wb": {
           "width": 6288,
           "height": 4056,
           "finite": true,
           "min": -0.0013548697,
-          "max": 1.1058105,
-          "sha256": "4830b3214872348d6cc94283531dc55c8f2118e02282a2431ec89eaad30ccc13"
+          "max": 1.6341969,
+          "sha256": "0bba9fd23c90d74dce3840cc8a806b33bbaa387b291bff539e4b087ddb5deb73"
         },
         "metadata": {
           "make": "Canon",
@@ -14518,7 +14518,7 @@
           "finite": true,
           "min": -0.16807282,
           "max": 1.9515874,
-          "sha256": "dfd174d455f1a45296cb3284ee9ebc14f54651fee6e14fd16251facfc67d5af5",
+          "sha256": "df097f131246b1ec8addc979335bf0e167a429d97a89d2af5a5c643229fe39b3",
           "ranges": {
             "x86_64": {
               "min": -0.16503751,
@@ -14532,7 +14532,7 @@
           "finite": true,
           "min": -0.218148,
           "max": 2.0491667,
-          "sha256": "fe9e59aae25f739de73b53d9cb6a975110e4a1087e540377f64af94d8439fb01",
+          "sha256": "61951dd44fc4cc2c7bb7d54578645942370b9ee7b03ac42abe8d7d3147a9238b",
           "ranges": {
             "x86_64": {
               "min": -0.16675907,
@@ -16023,7 +16023,7 @@
           "finite": true,
           "min": -0.16265675,
           "max": 1.1914757,
-          "sha256": "cda4154225317578d46d2adcb21b0d64812c98e31c82c1d89d52235b6e48a502",
+          "sha256": "2a002d84eddc03a456e1c251892f308d58a6715ab05207daf27410e480cb49d7",
           "ranges": {
             "x86_64": {
               "min": -0.15197702,
@@ -16037,7 +16037,7 @@
           "finite": true,
           "min": -0.14767484,
           "max": 1.2393051,
-          "sha256": "8e4da049931c6d1a0507c07f8a3d0ffeaae168086dd1ef0839147e6a984ff72f",
+          "sha256": "31b97d7f665e2b598bfa653e76484191633de4cd687aa63865225c03fb491d75",
           "ranges": {
             "x86_64": {
               "min": -0.14570644,
@@ -17023,7 +17023,7 @@
           "finite": true,
           "min": -0.27805257,
           "max": 1.9664509,
-          "sha256": "cffd7ee6c528aa5c0b8217b10e450431a50a91bd2770ba7244fae8cd3a5bb5ed"
+          "sha256": "1dc0f7f6cf9d3d1edcd7a74d6c6d7c46902bb269dfc54ec32b03babcbba054b7"
         },
         "perturbed_wb": {
           "width": 6336,
@@ -17031,7 +17031,7 @@
           "finite": true,
           "min": -0.28434747,
           "max": 2.0323052,
-          "sha256": "073f253fd7fadc799e92dabec0daf2020c624eda3e458aacc64cac46d409b64e"
+          "sha256": "5717b7d2ade9b13530173187e22e84fc36545a83782e70cbacecd31343e56790"
         },
         "metadata": {
           "make": "Fujifilm",
@@ -17263,12 +17263,12 @@
           "height": 5196,
           "finite": true,
           "min": -0.14468187,
-          "max": 2.0841088,
+          "max": 2.1204886,
           "sha256": "61801167a2588c835b3de61e6252b9bb6c6299621703b826c780b2bbe51dddc1",
           "ranges": {
             "x86_64": {
               "min": -0.14439082,
-              "max": 2.0841088
+              "max": 2.1204915
             }
           }
         },
@@ -18559,16 +18559,16 @@
           "height": 6210,
           "finite": true,
           "min": -0.007949701,
-          "max": 2.011026,
-          "sha256": "d6541437f5184d3b7cfcd2dd485d92611d05a0977e74c929550a46d025cd5194"
+          "max": 2.0737276,
+          "sha256": "a5fa4c402907fd999db8bfcde01d88c28b8aa3cb18f563f757aa8c7821044aaa"
         },
         "perturbed_wb": {
           "width": 8472,
           "height": 6210,
           "finite": true,
           "min": -0.0075589186,
-          "max": 1.9104745,
-          "sha256": "2e68fdeb875772e5b6e44e747d0a044562debddc1ba1f825a389d08cca8ac8d3"
+          "max": 1.9751819,
+          "sha256": "4eae270694b3c21c4c0242e98d0eea1c833c43f49fd5f2c96bef27b8c94b74cb"
         },
         "metadata": {
           "make": "Fujifilm",
@@ -18702,7 +18702,7 @@
           "finite": true,
           "min": -0.14172423,
           "max": 1.9652966,
-          "sha256": "690aa48d9fe346d477de0ed6b7a41b36cc2b5370b966df856b787c5de8bd4e56",
+          "sha256": "823474f91912ea86d76b357a7d9ba4d29d6e2ebae24f9362af9d6d0064d62a08",
           "ranges": {
             "x86_64": {
               "min": -0.13759507,
@@ -18716,7 +18716,7 @@
           "finite": true,
           "min": -0.1373077,
           "max": 2.0586739,
-          "sha256": "aa5260a81303192529d3181fcb160fdc0d65de1f30c4e2cd90188d910c2c6e37",
+          "sha256": "70d1a644cd9ca4a0d4363fdf9d8aef5e57ff16f3e531fbca7dbac393b7c76562",
           "ranges": {
             "x86_64": {
               "min": -0.13375004,
@@ -19460,16 +19460,16 @@
           "height": 3912,
           "finite": true,
           "min": 0.0,
-          "max": 1.1560004,
-          "sha256": "35f27c35689766f31d628eef871c31e56329933b99e801aa42f2264930c8a459"
+          "max": 2.4147584,
+          "sha256": "b67625765f20478d8c6f7cc615501a43bf1f2591f82a1f330ccf1614482b016c"
         },
         "perturbed_wb": {
           "width": 5220,
           "height": 3912,
           "finite": true,
           "min": 0.0,
-          "max": 1.1965673,
-          "sha256": "575abd21244d383034aadaa6e43073f686b4c7d4a8e12aa5b2ba5fe6562e6056"
+          "max": 2.5354881,
+          "sha256": "e9b88e88d894bcfac5ab2885f64de1de33b152e6bfc12d518b1a53da2bf3b2e9"
         },
         "metadata": {
           "make": "OM Digital",
@@ -19598,16 +19598,16 @@
           "height": 3912,
           "finite": true,
           "min": 0.0,
-          "max": 2.249764,
-          "sha256": "655f2aef8f71c59da650e80218561ab7652f088392f0614e8e60fea7c5e83db1"
+          "max": 2.321985,
+          "sha256": "851574406baed52f9061e402bb8a5b51673e172e3183d2fbb16e3c07fdec1fc5"
         },
         "perturbed_wb": {
           "width": 5220,
           "height": 3912,
           "finite": true,
           "min": 0.0,
-          "max": 2.362252,
-          "sha256": "93ffdc9d88a4267e2618167d7bfc35ea7245d5d7025c0fd0aa661d08d7170f21"
+          "max": 2.4373488,
+          "sha256": "c5f7aed0fcc3dda983080e2844a353285f8e6e440b0c5460dc05d2654b8ed785"
         },
         "metadata": {
           "make": "OM Digital",
@@ -19736,16 +19736,16 @@
           "height": 3912,
           "finite": true,
           "min": -0.0004720052,
-          "max": 1.2062386,
-          "sha256": "80212bb482d1c824094e218d71ea0c0462460c8abf610883262b5c622621d2c2"
+          "max": 2.1950927,
+          "sha256": "514a995c793d5dc427aa6d2a10a052bcac8c39337898ce272b267fd7acc46b25"
         },
         "perturbed_wb": {
           "width": 5220,
           "height": 3912,
           "finite": true,
           "min": -0.00044840493,
-          "max": 1.219178,
-          "sha256": "45ae6fd9f367a82eb245878175b158b982fb7361ff893c54f8ebdc55104c06d9"
+          "max": 2.3048472,
+          "sha256": "ba6b17d2137caa65c6b1824e1ddded92b83e38f3c35bc0b9d1ca568a2e561872"
         },
         "metadata": {
           "make": "OM Digital",
@@ -19874,16 +19874,16 @@
           "height": 3912,
           "finite": true,
           "min": 0.00038864475,
-          "max": 1.0691516,
-          "sha256": "d0f4e458d534b7c4de2fbe4dbf569749a62b10255eaabeb4bf8b359c4eaaf0a3"
+          "max": 1.4388139,
+          "sha256": "88a61c7fb4a60170959c68e03532d16ce71c9c4c600a02eb7a655babd789ee1e"
         },
         "perturbed_wb": {
           "width": 5240,
           "height": 3912,
           "finite": true,
           "min": 0.00030920637,
-          "max": 1.0634205,
-          "sha256": "9dc34d269e6113ea31b7e9f8de2db5bbd411601bcfd62f47c3571a7e3840b387"
+          "max": 1.5107545,
+          "sha256": "61bc6be2effb60f59333c0883e37bc5cdd3b533fc6184e6e16d6908d9e30be85"
         },
         "metadata": {
           "make": "OM Digital",
@@ -20012,16 +20012,16 @@
           "height": 4224,
           "finite": true,
           "min": -0.009651327,
-          "max": 2.4577706,
-          "sha256": "f5b6ad6557e298a5c933dcc55ff7057b0708a492f08125f8639e607ee51d3419"
+          "max": 2.568304,
+          "sha256": "6c0463f02405a05cdbcae398f9247f7d21ddb352ca28e6e69da0845155e3e455"
         },
         "perturbed_wb": {
           "width": 6304,
           "height": 4224,
           "finite": true,
           "min": -0.010133893,
-          "max": 2.5806592,
-          "sha256": "31f57803e713a94ab81e370af1a26be51d33adde7d8a90e9332cf14a25a71e24"
+          "max": 2.6735709,
+          "sha256": "529082a665d65f967ed2d38583b895a13e60dae531cbe767fc6327f85ed00e2d"
         },
         "metadata": {
           "make": "Pentax",
@@ -20145,16 +20145,16 @@
           "height": 4950,
           "finite": true,
           "min": -0.00325641,
-          "max": 1.2001578,
-          "sha256": "0a7ea1b598a0bdd4684668c192c03af9cce6e32e7a47d4d0a46acc401afc3957"
+          "max": 2.1255238,
+          "sha256": "bab95c786da9e19e95206ab15280684ce50d2d70d25c1d834ffd21ab07319568"
         },
         "perturbed_wb": {
           "width": 7392,
           "height": 4950,
           "finite": true,
           "min": -0.0034192302,
-          "max": 1.1793306,
-          "sha256": "8e19fcfa6a258ca1abd6165df979c2435f43aed9d98a80feaccea3548bfb22ca"
+          "max": 2.2317998,
+          "sha256": "a7915462259a2ba776644049cf47790d1424b45c9c0d772511f48238eec1663b"
         },
         "metadata": {
           "make": "Pentax",
@@ -20301,16 +20301,16 @@
           "height": 4064,
           "finite": true,
           "min": -0.008318524,
-          "max": 1.0610496,
-          "sha256": "a4b9b0f00b222543770fa9ec1886c1fb177c5d2312f0521cc138feddf503b3dc"
+          "max": 2.1409981,
+          "sha256": "44f078d08cb05a1579d1946ff995cd2911c739b8b16ab4fe691fe050bdf702e3"
         },
         "perturbed_wb": {
           "width": 6080,
           "height": 4064,
           "finite": true,
           "min": -0.007994515,
-          "max": 1.0415208,
-          "sha256": "a5944732569604730f61a45c841e204b1cc9850b27f0c74c9781f17a425ee53a"
+          "max": 2.0875964,
+          "sha256": "13a7c5581b2a356dd7ca851d3e068472018ebe1d87c53b7e8c98be99f30933a0"
         },
         "metadata": {
           "make": "Pentax",
@@ -20434,16 +20434,16 @@
           "height": 4060,
           "finite": true,
           "min": -0.00513098,
-          "max": 1.0322747,
-          "sha256": "78ca2c9207a91a4961d7cf08fbf2d24d368a2fe35805295118d2c30142d0c2c9"
+          "max": 1.7704899,
+          "sha256": "77bfb0a33ba9499dddb6edf62b90d061cf97bbcc1c238f790369d25737ca3e4c"
         },
         "perturbed_wb": {
           "width": 6112,
           "height": 4060,
           "finite": true,
           "min": -0.005387529,
-          "max": 1.029821,
-          "sha256": "923df457fa5ab0f8013142ea4ca79fc85cd9393d7c2912f0bb61e50366ed02cd"
+          "max": 1.8590143,
+          "sha256": "079974199fb7dc4e0c392397f6eab84369cb2ef20b153cd954fa13d8fcd59eaf"
         },
         "metadata": {
           "make": "Pentax",
@@ -20590,16 +20590,16 @@
           "height": 4064,
           "finite": true,
           "min": -0.01043077,
-          "max": 1.3247893,
-          "sha256": "9848f8b29c66d768e58ae6c2d94f60881c5910a1355363466f1fa1fe4c4ef1ad"
+          "max": 2.6596832,
+          "sha256": "85eb349d0127f9a7c8701348455f3edb505330323bc56e35d3c4d32b4df390cb"
         },
         "perturbed_wb": {
           "width": 6112,
           "height": 4064,
           "finite": true,
           "min": -0.010952307,
-          "max": 1.3910286,
-          "sha256": "0a51dc1a81f229dd630dbef05007b3ffd6bf590298fa12691ae08f6fafe00cb7"
+          "max": 2.7926674,
+          "sha256": "759e855e300a3c8dfb7f2a6d0774974bd87328b0e74f965dba198fe38ba67d58"
         },
         "metadata": {
           "make": "Ricoh",
@@ -20746,16 +20746,16 @@
           "height": 4064,
           "finite": true,
           "min": -0.010583963,
-          "max": 1.0946153,
-          "sha256": "4ca4e88356e4497ddfe77f198fa869c576e391b52e436bae0d5bd7fd04fb2abd"
+          "max": 2.7013252,
+          "sha256": "85654c86f2af005410dca322f6401fa3c652a0a379f7e6594124acfdf8e7c24e"
         },
         "perturbed_wb": {
           "width": 6112,
           "height": 4064,
           "finite": true,
           "min": -0.011113161,
-          "max": 1.1469129,
-          "sha256": "b91c84ae0457575bbf13c6a34a6a2e149bfbaaefd00b1d4907a0a92c2060d1dd"
+          "max": 2.8362906,
+          "sha256": "65fbf15c949b1fb8ecd20cd2f2c45a97739653f0653c39f8cd781fadceec8e96"
         },
         "metadata": {
           "make": "Ricoh",
@@ -20902,16 +20902,16 @@
           "height": 5632,
           "finite": true,
           "min": -0.01198566,
-          "max": 2.0410159,
-          "sha256": "5c213f37c2870537ca747ee099ef92b5e7379e486bc7b6eb9aaafe813316e85d"
+          "max": 2.0838027,
+          "sha256": "f550d39a2c5b3d6b4622271162d3f64b66ce86e1c2ab2c055e5eafe4d590d22a"
         },
         "perturbed_wb": {
           "width": 8424,
           "height": 5632,
           "finite": true,
           "min": -0.012580002,
-          "max": 2.1430664,
-          "sha256": "31a9b4b32c7fe1aa4f8b1ee237831bb1635de5abb6d882093a3f647839867e6b"
+          "max": 2.1775143,
+          "sha256": "dfec24a03c411f421b48289bee10f70dc42d0b1d1fa8ed60216c43d99c1bc163"
         },
         "metadata": {
           "make": "Leica",
@@ -21073,16 +21073,16 @@
           "height": 5632,
           "finite": true,
           "min": 0.0,
-          "max": 1.8095703,
-          "sha256": "d216994ef0345e13356a9506ecfacf96326fa87b2c554b326890f09f50b26c8a"
+          "max": 1.8989335,
+          "sha256": "c429ff5f4a85b69988e23074d68782954a9ef41272a4845707124821210cf563"
         },
         "perturbed_wb": {
           "width": 8424,
           "height": 5632,
           "finite": true,
           "min": 0.0,
-          "max": 1.9000487,
-          "sha256": "3e9165a17e5e5d802bf0f6537dec401261f2fb4c1ab5689d1537855cbb4fd198"
+          "max": 1.9836829,
+          "sha256": "5a81a723c60f638d1ac78f9a097d9799a0b5934843c96d494f46c5c2597e5359"
         },
         "metadata": {
           "make": "Leica",
@@ -21244,16 +21244,16 @@
           "height": 5208,
           "finite": true,
           "min": 0.0,
-          "max": 1.2237126,
-          "sha256": "4f31c40671a704b38781a07fc142f2448c11cbf63e9c813215422c1f55bc8f65"
+          "max": 1.6809641,
+          "sha256": "ded482e8fd903b1de453b3f48fe2c6c17090cf3ac76500c6e4d1e63a8885b5b5"
         },
         "perturbed_wb": {
           "width": 7872,
           "height": 5208,
           "finite": true,
           "min": 0.0,
-          "max": 1.2284133,
-          "sha256": "11dc69b04ef3a8a1340e7dc56dbd4b12401235de8973edd72423ae5fb13fae0c"
+          "max": 1.5969158,
+          "sha256": "897f579c1c8370d42b4c8286978cce9327c4a1085a104ade3675fc744ea3760f"
         },
         "metadata": {
           "make": "Leica",
@@ -21397,16 +21397,16 @@
           "height": 3992,
           "finite": true,
           "min": 0.0,
-          "max": 1.926375,
-          "sha256": "f021fe8349fb84f502cfec9e6f2671db494d9dab2398d60bd0b107f324499e67"
+          "max": 2.2881382,
+          "sha256": "4f03578beb558e9c9fc91cfde3d70f31f466fd2d08d8e9a82f7d90469c98041d"
         },
         "perturbed_wb": {
           "width": 5984,
           "height": 3992,
           "finite": true,
           "min": 0.0,
-          "max": 2.0226934,
-          "sha256": "3bf23397185af0cea90774b132409ea50d55a10e97d424e898e23b153f89538a"
+          "max": 2.399591,
+          "sha256": "f78fdca388b1aa96a52b276500684c2a135f748c6d5302cf118214e02e5527c1"
         },
         "metadata": {
           "make": "Leica",
@@ -21550,16 +21550,16 @@
           "height": 4016,
           "finite": true,
           "min": -0.08212256,
-          "max": 2.5507812,
-          "sha256": "ac69c7f2b010b1ead4ba4c14df15576f9df58798ab67dc9c1cf975dfd0611be9"
+          "max": 2.9749956,
+          "sha256": "801516c1a25f4e5b07a0135d25ca9f09684ddb4a83db5ce772bb3b7ab9f740b0"
         },
         "perturbed_wb": {
           "width": 6120,
           "height": 4016,
           "finite": true,
           "min": -0.08622868,
-          "max": 2.6783202,
-          "sha256": "055fd453738243a00bb822fa5ac35e63e547ba080b9db848dfa0296344b98039"
+          "max": 3.1051874,
+          "sha256": "c82fe6189aefd1d52d04191b026ec1b16d3fd40faa793ca4c7199c23845d8af3"
         },
         "metadata": {
           "make": "Leica",
@@ -22060,16 +22060,16 @@
           "height": 3648,
           "finite": true,
           "min": 0.010504492,
-          "max": 1.4154806,
-          "sha256": "329def0425c9706839879a3a85079bc26f5a11e5adbd7c801912f19353097035"
+          "max": 3.1199405,
+          "sha256": "07897e862eb9b585458c518b36cb10897cc32282e91f66edb3d82d463478a068"
         },
         "perturbed_wb": {
           "width": 5472,
           "height": 3648,
           "finite": true,
           "min": 0.011637573,
-          "max": 1.4267228,
-          "sha256": "c9895c97a600c89708f140022f9bbc5675db802d5363d95f58c5cfc67f2bf496"
+          "max": 3.2857296,
+          "sha256": "1b94525848ec15721f81b8602bd6fd3acd428f9e1bedbef3e56ddfe6dc4dd535"
         },
         "metadata": {
           "make": "DJI",
@@ -22231,16 +22231,16 @@
           "height": 3000,
           "finite": true,
           "min": 0.0,
-          "max": 1.5424569,
-          "sha256": "5be183b2ef97a1b590f948ff09c1ce18f64b1283a19884c3b71fa463b4639eb6"
+          "max": 3.211037,
+          "sha256": "0716c03e46620f418a6cd8a76fe92fdca153df9178f18c501af0fc719f42df14"
         },
         "perturbed_wb": {
           "width": 4000,
           "height": 3000,
           "finite": true,
           "min": 0.0,
-          "max": 1.55005,
-          "sha256": "32eb49ef5f9c6b1db9526fcc54b0c9474623fb17245ccb6b343c41c21ba10922"
+          "max": 3.3682144,
+          "sha256": "9ace40bcf1a37ea96670a01e2778eae6f6d6ab9abeabe70583df89073b6767d1"
         },
         "metadata": {
           "make": "DJI",
@@ -22402,16 +22402,16 @@
           "height": 4024,
           "finite": true,
           "min": -0.0035486307,
-          "max": 2.931169,
-          "sha256": "eaf64009e6def471e1aa2eb73fd42908b1c68455fd6dad7552f91eda33a3efee"
+          "max": 3.1340153,
+          "sha256": "b723bad0ba60a0f50887e85baec992dc59c8592f1f3810855a6ff4e322d45d23"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": -0.003726062,
-          "max": 3.0777273,
-          "sha256": "bee21d80bead510eaa201e53cb6ccdb090f8a4eabfb1ae95223096fef316b840"
+          "max": 3.2907045,
+          "sha256": "406aca408a42c11a6fb1a31203b3459683b65187f5cd0baf02fefaba4c40957b"
         },
         "metadata": {
           "make": "Sony",
@@ -23046,16 +23046,16 @@
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.8632814,
-          "sha256": "fb6e0c89531cb107341aaa5fe0a0b2832488aa23bd58090b9d3ad323ceb448c3"
+          "max": 1.950186,
+          "sha256": "c54866db3cebcbb131f4daac6ad79ca7634c2f9633a46adab1bd0b33355ba3b0"
         },
         "perturbed_wb": {
           "width": 6064,
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.9564453,
-          "sha256": "3f34738e3edb9cb9a3e892aa0380f8b5df0b44a3bdf8a227c61e2e4c22783e92"
+          "max": 2.028551,
+          "sha256": "22b63cc3bf411407dd533207a2b1f3c36affe86d24a18d88cebea0d0bd7584b3"
         },
         "metadata": {
           "make": "Nikon",
@@ -23183,17 +23183,17 @@
           "width": 5600,
           "height": 3728,
           "finite": true,
-          "min": 5.719153e-05,
-          "max": 1.237166,
-          "sha256": "b042043c612c4a20b43dc7b038b68e57601b6a71c0346c1029928406e5609fae"
+          "min": 8.703156e-05,
+          "max": 2.208668,
+          "sha256": "caef7a7ad50571c3edf052a337cfac1b7456d79356e2ab5c7e52129b306127c8"
         },
         "perturbed_wb": {
           "width": 5600,
           "height": 3728,
           "finite": true,
           "min": 0.00022373318,
-          "max": 1.2373077,
-          "sha256": "8a5085498346100f57d9652c39c83e9bb2f338dbc54359f273684efe33be88e5"
+          "max": 2.3038962,
+          "sha256": "27bf79cde3aefa6d039df0a9bd4d948632d298c6daaff322352cff796a7efeee"
         },
         "metadata": {
           "make": "Nikon",
@@ -23322,16 +23322,16 @@
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.3625758,
-          "sha256": "83b9a28e3acd0248ac8544bc6422fe77a714beb4ccb945426ce435a672cbbb84"
+          "max": 1.4160156,
+          "sha256": "cad3a5a6783a71387e9bbe278176eddc4b553fa8df53ccfc2f5507800add45b1"
         },
         "perturbed_wb": {
           "width": 6064,
           "height": 4040,
           "finite": true,
           "min": 0.0,
-          "max": 1.3929137,
-          "sha256": "fe26b36b2c6f2da129234e60546ff935868a180c696d837cd76ebff54c245422"
+          "max": 1.4842727,
+          "sha256": "dd6e59982805eee5cd3a8251865395e6e619cec74359742273d7f158417f30bb"
         },
         "metadata": {
           "make": "Nikon",
@@ -23468,8 +23468,8 @@
           "height": 4732,
           "finite": true,
           "min": -0.0035225472,
-          "max": 1.0061011,
-          "sha256": "44339d06f8f1a453b866599326cc8e16fe4cd2e2edd8af819c09b408a54a2f42"
+          "max": 1.0158484,
+          "sha256": "03250280fc5275d98e0ba3689dc13bd89bec82e3d79c77f2c88b40ba61e53fc6"
         },
         "metadata": {
           "make": "Canon",
@@ -23598,16 +23598,16 @@
           "height": 4732,
           "finite": true,
           "min": -0.005762094,
-          "max": 1.0947193,
-          "sha256": "e973c8a955eb54e7722de93dd7f5d478ebf6a659b40b68ed2617eb2e411707f5"
+          "max": 2.1006157,
+          "sha256": "1d32b1ce594b6b7d6f74061c9573359202ab613c87a605b8609929a50547ace1"
         },
         "perturbed_wb": {
           "width": 7128,
           "height": 4732,
           "finite": true,
           "min": -0.0060501983,
-          "max": 1.1188222,
-          "sha256": "321d9e6978b2bbd88b86d127bd28201df59d35ac06f156b27cfa5e8c9ccfdd32"
+          "max": 2.2020361,
+          "sha256": "bec5e500ea839850bf97fa478a106d693de77f97e4ee68ac1ee4b796c1f1d0df"
         },
         "metadata": {
           "make": "Canon",
@@ -23736,16 +23736,16 @@
           "height": 3950,
           "finite": true,
           "min": -0.026577745,
-          "max": 1.3936757,
-          "sha256": "718c0fe2128a60e1fc8ab5a06f942f948d06e1bc1ebd33b9222684f7a2a961b4"
+          "max": 2.2011602,
+          "sha256": "68375f4f2f14cde9dd3de78bebd96cb9b4194a1b5851ba874c7a3fa18e1cb252"
         },
         "perturbed_wb": {
           "width": 5920,
           "height": 3950,
           "finite": true,
           "min": -0.025248855,
-          "max": 1.4633595,
-          "sha256": "4e22115b75be1c39d532f3cb8b0cdd33d952c5f4100274b6a6bca7d16d39550d"
+          "max": 2.0952387,
+          "sha256": "b3856015a77e28116a6fb56f71f687418ccd5ba8594cb7bf69e14b7d727b8819"
         },
         "metadata": {
           "make": "Canon",
@@ -23874,16 +23874,16 @@
           "height": 3708,
           "finite": true,
           "min": -0.0044228993,
-          "max": 1.1984965,
-          "sha256": "82ded4402dcdc89247d36c224df9d8a52cae404ffd09dfb99626a37ffa4e457d"
+          "max": 1.9328943,
+          "sha256": "b55ea497578ca57e9f24e2e66a950777d241cf9c57058f3ce3c44a74f77eec8e"
         },
         "perturbed_wb": {
           "width": 5568,
           "height": 3708,
           "finite": true,
           "min": -0.0046440437,
-          "max": 1.1708472,
-          "sha256": "121c56ccf519a05f016e70a59359feb6f0c7f38ed02bbd79101afa8390d9ffe7"
+          "max": 2.0260572,
+          "sha256": "cfe08d34855cc82c86622fd1072b8c55218e6e7fa3a945ff26a4deae3e421c67"
         },
         "metadata": {
           "make": "Canon",
@@ -24012,15 +24012,15 @@
           "finite": true,
           "min": -0.0019340923,
           "max": 1.0033613,
-          "sha256": "ae985279d4c592cc8d45b686b0249a6f7ac31ffab2d5916fc580428d510645b9"
+          "sha256": "186d3ea3d26eada35807371cb67fd3a9cddf41c2686202ae58135455405f9cca"
         },
         "perturbed_wb": {
           "width": 5568,
           "height": 3708,
           "finite": true,
           "min": -0.0019526891,
-          "max": 1.0469979,
-          "sha256": "7d5d84426102cc1287bbfc95144ed401f0bc17534c557cf8c27cb894cff952db"
+          "max": 1.0514245,
+          "sha256": "ad691b3f60b7cf5d6a252f6cf9135edff98515184321897a8380e41e6a06f2df"
         },
         "metadata": {
           "make": "Canon",
@@ -24149,7 +24149,7 @@
           "finite": true,
           "min": -0.1502297,
           "max": 2.153696,
-          "sha256": "ba202bad5d83fc75786818a9b1a437da17fcaf36d5479ce2dafe1b38eab8fb78"
+          "sha256": "3a2927f3204ba1919528e0fa112177c250b0fb650ad7afda754c851741317e9f"
         },
         "perturbed_wb": {
           "width": 5344,
@@ -24157,7 +24157,7 @@
           "finite": true,
           "min": -0.1502297,
           "max": 2.046011,
-          "sha256": "7715f24457fdfd32fafc6c37cae1eaf48c2d6a190ce8f5020ffd9e9a4711b177"
+          "sha256": "7441a6ed4bab6e972fc46989fcef834f03a2e2e008102b365993bbb4c199fd44"
         },
         "metadata": {
           "make": "Canon",
@@ -24433,16 +24433,16 @@
           "height": 3516,
           "finite": true,
           "min": -0.08268946,
-          "max": 1.8492253,
-          "sha256": "7da33dbb1501dbe67ea59c679fea0bb939170d17d6eae9680a39ab6e88bd58fd"
+          "max": 2.0909953,
+          "sha256": "af2c54a7c5c25d916150dd4f686ad4d4d0f1d2fb12202b6b0cd628d6ff336b34"
         },
         "perturbed_wb": {
           "width": 5360,
           "height": 3516,
           "finite": true,
           "min": -0.07855498,
-          "max": 1.7567639,
-          "sha256": "2730a5ea3a7864832d87e9de6f9fc95236ea45fbb36efef9aefd6355fd5d8974"
+          "max": 2.1864948,
+          "sha256": "5384c67f775c1d2542404f35bf68d9f4b3ca1242695de2354e7c4395b830f4e2"
         },
         "metadata": {
           "make": "Canon",
@@ -24570,16 +24570,16 @@
           "height": 3708,
           "finite": true,
           "min": -0.003464022,
-          "max": 1.1660641,
-          "sha256": "f6518114dc0c5bd25a01aa3823302360810c9ca7d1d2f8256e91f28742690461"
+          "max": 1.99509,
+          "sha256": "c187391d154e880f20eb0614d0af571f22a4bbf2f178f63741fb262a58d576bc"
         },
         "perturbed_wb": {
           "width": 5568,
           "height": 3708,
           "finite": true,
           "min": -0.0036372226,
-          "max": 1.1803277,
-          "sha256": "31336b6a351e738b5717c379841616a3a970693230af25f585a2c7795626b9ab"
+          "max": 2.0939646,
+          "sha256": "a8c5f66489e37d7ed1e4534ae24d7b4a58c5975c4afc4b09239587a878d0771c"
         },
         "metadata": {
           "make": "Canon",
@@ -24707,16 +24707,16 @@
           "height": 3708,
           "finite": true,
           "min": -0.005613595,
-          "max": 1.5384552,
-          "sha256": "abae665cb9c9db2e483813739e8eb3e17f4561e7649754146fa79d9191f18c9a"
+          "max": 1.9926642,
+          "sha256": "dcd4924c79f3828f62b527d1727d3999ecf430ca557ce331981b7bce740ed6c4"
         },
         "perturbed_wb": {
           "width": 5568,
           "height": 3708,
           "finite": true,
           "min": -0.005894274,
-          "max": 1.6153779,
-          "sha256": "2b29fdf91d01dd9b8f40801d63a74a045b9eaaff5f809bff21633aa7d8167e4f"
+          "max": 2.0859413,
+          "sha256": "de42d59f526fa5efdafe26db7d024f587ebab871c0dbe923baf43eabe8d5c03e"
         },
         "metadata": {
           "make": "Canon",
@@ -24844,16 +24844,16 @@
           "height": 4760,
           "finite": true,
           "min": 0.02322201,
-          "max": 1.0433476,
-          "sha256": "63414a947b63b9d54232f6e6f7bc6851f336d1e4cef4dc1ac3bb212b3d92bda7"
+          "max": 1.4409556,
+          "sha256": "b0f62fc92b060b366f5e31d8ed0fea6bb809300d4db06b7500afc91c58743914"
         },
         "perturbed_wb": {
           "width": 7144,
           "height": 4760,
           "finite": true,
           "min": 0.02322327,
-          "max": 1.045228,
-          "sha256": "d299db8b2b38841bd973119e05b2f3b6877e06da8c5f535b3cf6039bb158ae0d"
+          "max": 1.5130035,
+          "sha256": "2573872fb4e1e6e3eeda38c16c2858490285a2dd834dbfba96781c751b6a92bf"
         },
         "metadata": {
           "make": "Canon",
@@ -24981,16 +24981,16 @@
           "height": 4760,
           "finite": true,
           "min": 0.023417333,
-          "max": 1.0375289,
-          "sha256": "d0f7fb42f71184b6df52992dd4f6728de611615c6abbbd3696fa57360b7d99ce"
+          "max": 1.4376224,
+          "sha256": "9b7c7c2fb23ba4f29f171dc020919cc502fbad974798288854becd202c737229"
         },
         "perturbed_wb": {
           "width": 7144,
           "height": 4760,
           "finite": true,
           "min": 0.023417333,
-          "max": 1.0434879,
-          "sha256": "381ec361f388496caacadebc33a69add2d1013faeb2ef413669fa9a31e0eda4b"
+          "max": 1.5095035,
+          "sha256": "c88da20dd3e53fe2c06c6117a97a6ecc574eb3089fd1cdc2c35c4fd400edc3e4"
         },
         "metadata": {
           "make": "Canon",
@@ -25118,16 +25118,16 @@
           "height": 4056,
           "finite": true,
           "min": -0.012006487,
-          "max": 1.0151272,
-          "sha256": "0a3c9d67a64424dccbecc4fc610788a2d91e0fb4f9f80c69749a9cacf1d21db4"
+          "max": 1.4233509,
+          "sha256": "4c709841f45001f186ade7574ffec30e066632b2a00369257529e32515e2e2b6"
         },
         "perturbed_wb": {
           "width": 6288,
           "height": 4056,
           "finite": true,
           "min": -0.012606811,
-          "max": 1.0129596,
-          "sha256": "727e362af4827fe49644efffe47e67bd2f197d973fe19209310021b1131c8c50"
+          "max": 1.4945182,
+          "sha256": "d1a5ea807634a83398bc05f824ac53f6e22d2664915007fd3ccd47cfc90fa432"
         },
         "metadata": {
           "make": "Canon",
@@ -25255,16 +25255,16 @@
           "height": 4056,
           "finite": true,
           "min": -0.008852078,
-          "max": 1.0181005,
-          "sha256": "de867d567cac5ffc84a2b7229a9d386e59e531e47d03771c1d793cad2a126cd5"
+          "max": 1.430506,
+          "sha256": "7d52eb8acf1663f949e687468bf2127e9837034d7872e58c06e401c823c1a4a3"
         },
         "perturbed_wb": {
           "width": 6288,
           "height": 4056,
           "finite": true,
           "min": -0.008686065,
-          "max": 1.0158684,
-          "sha256": "42c3c97aa7e014bab95f77d8bea470dbfaa6b57071cc5a51a36d224ab403ec89"
+          "max": 1.5020312,
+          "sha256": "d77e799cee27a318da60662d37fe1fd8c7d65df0eb1850c53a113e7975a9ac7e"
         },
         "metadata": {
           "make": "Canon",
@@ -25393,7 +25393,7 @@
           "finite": true,
           "min": -0.20386595,
           "max": 2.0429142,
-          "sha256": "3e0fb7d4eea7c2f7ac0b497911c5eb90813e6604181764f8737eda5b739b9c29"
+          "sha256": "4034eb6d048b345ce271105b31229d72a76c8f5dd35c7e6ac582d4f5189cf2cc"
         },
         "perturbed_wb": {
           "width": 5280,
@@ -25401,7 +25401,7 @@
           "finite": true,
           "min": -0.19367264,
           "max": 2.1450596,
-          "sha256": "bd43ce620a9282469b599df009e6d4e9eb42d17f379157d90f445ce05eb34dbe"
+          "sha256": "8acae4b289366f1fd1fe680eacede2a0baac9053159ac091a691569790eb93df"
         },
         "metadata": {
           "make": "Canon",
@@ -25803,16 +25803,16 @@
           "height": 4056,
           "finite": true,
           "min": -0.019373212,
-          "max": 1.096192,
-          "sha256": "6a4be57cb493d1614760c0b0b180b0365457a2dc565869a447a882841b98b7ec"
+          "max": 1.9374814,
+          "sha256": "43e15aa156942a62e0d89c86c8d0a9f411288f2d1f3b71d97af9644db9d23bb5"
         },
         "perturbed_wb": {
           "width": 6288,
           "height": 4056,
           "finite": true,
           "min": -0.020341873,
-          "max": 1.0941734,
-          "sha256": "7aab7e4afb4b6898a14d091bdefcea5e97b4437f20b6d6017c08625d1d68ec9b"
+          "max": 2.0343385,
+          "sha256": "ad43b14e84130ec8f3e53568b659d74ccd8b92c34c3215e521bb37f480d99c38"
         },
         "metadata": {
           "make": "Canon",
@@ -26351,16 +26351,16 @@
           "height": 4060,
           "finite": true,
           "min": -0.0011277968,
-          "max": 1.0242456,
-          "sha256": "cb3609bfd08a0cba5092c5ea61cb68d847bb418d313a8514cda93f120baa37c9"
+          "max": 1.389784,
+          "sha256": "f6e8db7af19d06ee463b2b30357a81d2d778b398b2a5a2724d5771dec0624538"
         },
         "perturbed_wb": {
           "width": 6192,
           "height": 4060,
           "finite": true,
           "min": -0.0011841865,
-          "max": 1.0232011,
-          "sha256": "b8035fc11fe4b12a334733327f0629d406b11f65cf734ea1974c55963a285bd6"
+          "max": 1.4592732,
+          "sha256": "0af4ebccba0e79e8da75941305b59ace14c6654262ea98f53eaa965f0612c70e"
         },
         "metadata": {
           "make": "Canon",
@@ -26488,16 +26488,16 @@
           "height": 3710,
           "finite": true,
           "min": -0.0035193039,
-          "max": 1.1351936,
-          "sha256": "5d8daef01b383a7851f63db496d0482d4eb162d92080735a30963f202c46bcb0"
+          "max": 1.9011278,
+          "sha256": "a1181492dcb6fc97eb5c28f033d03ce5e6916e19c3c356a2e9a750b1e30428d9"
         },
         "perturbed_wb": {
           "width": 5632,
           "height": 3710,
           "finite": true,
           "min": -0.0036952689,
-          "max": 1.1764965,
-          "sha256": "b316d311d7a91253be7594885c9a0bb00999f482d34e1f961b4af792f1ef85ca"
+          "max": 1.9961842,
+          "sha256": "52088fe0647aeba48ba812e3cf45960c2e29a2a0226ad5e1fa87c9efdb50fe7e"
         },
         "metadata": {
           "make": "Canon",
@@ -26762,16 +26762,16 @@
           "height": 4051,
           "finite": true,
           "min": -0.017172405,
-          "max": 1.1507905,
-          "sha256": "874928d5f37d83de748dd95c6fa8c5395ba7bc81dd2194762963aa4cb8434bdd"
+          "max": 2.1495922,
+          "sha256": "4e8dc6ca7020f2609db4173c92ef0d6679c41f12f1d4953b0b6b2c30940f7313"
         },
         "perturbed_wb": {
           "width": 6096,
           "height": 4051,
           "finite": true,
           "min": -0.018031023,
-          "max": 1.1508185,
-          "sha256": "731b04ed166503c734d868ebd95435efbe4ea9ea81de18e2a5dd6fffb5e8ae89"
+          "max": 2.257022,
+          "sha256": "fffaccb9b7b2ec8d490481c94edab0ad4723303fa945ffdf48f5b5be38f0f186"
         },
         "metadata": {
           "make": "Canon",
@@ -26900,7 +26900,7 @@
           "finite": true,
           "min": -0.0066062515,
           "max": 1.7609994,
-          "sha256": "3e7bbdade61ab8a9e3df58544811cee9ae2cbfc91f5abe66e21463d4b9594891"
+          "sha256": "0a8aaf8d619977ef912430528f1de05ba74b49231ae9c3a6073e56e7b1176aa8"
         },
         "perturbed_wb": {
           "width": 5344,
@@ -26908,7 +26908,7 @@
           "finite": true,
           "min": -0.006936564,
           "max": 1.6729494,
-          "sha256": "11bc7ea3834944cb36fbdb2a1f09ed8b0f940172295b4ad8ae0b4515feea70a6"
+          "sha256": "56475dd59d38e4494ce51a2c46d696617113aa1490e6f2acf58cce54eccc5af9"
         },
         "metadata": {
           "make": "Canon",
@@ -27173,16 +27173,16 @@
           "height": 4732,
           "finite": true,
           "min": -0.0039762817,
-          "max": 1.0136535,
-          "sha256": "08a986eddaf3bdc7d6199a073b17631e756286f842c080358379dc888e1ed354"
+          "max": 1.1750845,
+          "sha256": "cccd2fc8a0cc34d5ca417d9aab0a100ec4ca269e2f3050fdd0902c475c00e7b6"
         },
         "perturbed_wb": {
           "width": 7128,
           "height": 4732,
           "finite": true,
           "min": -0.0039762817,
-          "max": 1.0000153,
-          "sha256": "63661726d4ba8191dc27be7b4fb6da1a0a4e060ae6ccf39c87849349383dfa79"
+          "max": 1.1163303,
+          "sha256": "fdaa9747ab18dadb118bd1ce1e94f65ea0887fcacb309505849a0510fba16709"
         },
         "metadata": {
           "make": "Canon",
@@ -27447,16 +27447,16 @@
           "height": 4056,
           "finite": true,
           "min": -0.03555614,
-          "max": 1.038366,
-          "sha256": "adc5105ac6a21e0410a69fef01af7c52acfe0e2f81cc43682d3347d9b5f834a4"
+          "max": 1.236779,
+          "sha256": "39bc228dea1b6c9952406ed633b46b32425e825e944bfe65abe4bb231cb74e9b"
         },
         "perturbed_wb": {
           "width": 6288,
           "height": 4056,
           "finite": true,
           "min": -0.033778332,
-          "max": 1.06565,
-          "sha256": "0aa0c874261af07651893aeb9000c261af74eba149ea5ff52ec75d6de69b2542"
+          "max": 1.1775914,
+          "sha256": "d18dd949c15c6167c96684052bdcff4f1a8fd3306da8eed26e109f79f6afc537"
         },
         "metadata": {
           "make": "Canon",
@@ -27858,16 +27858,16 @@
           "height": 4056,
           "finite": true,
           "min": -0.005822992,
-          "max": 1.3550183,
-          "sha256": "dc69b111328cb42f5e23ba9a262b72312d5b728a716e6da6e2896ede985f701f"
+          "max": 1.7677376,
+          "sha256": "32db68908cd7483c0e48ed9551e04f9e0b3c6359ad672e658fe2dc71b71d924c"
         },
         "perturbed_wb": {
           "width": 6096,
           "height": 4056,
           "finite": true,
           "min": -0.006114141,
-          "max": 1.3202733,
-          "sha256": "4b307de29dafe4ccf77222b8375ddf7bb10d6d8fdd99f214bef1b26f2c992dca"
+          "max": 1.8561245,
+          "sha256": "1b379f3b93a90b948f17e903bf02b4f62f9870e4981424c1da4243aa46f8783a"
         },
         "metadata": {
           "make": "Canon",
@@ -27995,16 +27995,16 @@
           "height": 4056,
           "finite": true,
           "min": -0.0075330944,
-          "max": 1.0043743,
-          "sha256": "55145fea3ef9b38aec08388eb38383e7559e05e6291a3ad9ac0214ea0f586881"
+          "max": 1.1136211,
+          "sha256": "1b8d72fae00713b9eba92fd116725d5d02de798caa86e3f18784406690a3a12c"
         },
         "perturbed_wb": {
           "width": 6096,
           "height": 4056,
           "finite": true,
           "min": -0.00790975,
-          "max": 1.0045608,
-          "sha256": "7915368cc26e452c339beebf2fe96088fe7a2a79d88308a34e3ef9191d9fc292"
+          "max": 1.1186405,
+          "sha256": "a649cbc627c81be4fa3cb1b9af5dd158429dd98c50bd89aadd155d1e1b8eeaed"
         },
         "metadata": {
           "make": "Canon",
@@ -28133,7 +28133,7 @@
           "finite": true,
           "min": -0.22327693,
           "max": 1.7042996,
-          "sha256": "76399fee02ec1e6c4288b24009588d043f93b1766fa14316f62eee5b5926126c"
+          "sha256": "55e63df497ad72e1e43dd8386a9dd611bf899d94d4ef55c1979194f95b2a5c2d"
         },
         "perturbed_wb": {
           "width": 5344,
@@ -28141,7 +28141,7 @@
           "finite": true,
           "min": -0.21211307,
           "max": 1.6190846,
-          "sha256": "0a7fee117dc2cf3ebe376c85b35ee67261dab609d21a220ce2d52b8ec6ef1bcd"
+          "sha256": "8086816e120e0781de9d90e5f53528069e5e2e3f1decdf7aeceb8e755f6f2c1e"
         },
         "metadata": {
           "make": "Canon",
@@ -28270,7 +28270,7 @@
           "finite": true,
           "min": -0.3128971,
           "max": 2.597482,
-          "sha256": "b47e59478c8e366a1c3a7d57ab37d6131ca0332decfcebc713721687925734c2"
+          "sha256": "e55a0806e2eabebd62014d99d128ccbf5f6a748c78262a75f609596d65b0ecfb"
         },
         "perturbed_wb": {
           "width": 5280,
@@ -28278,7 +28278,7 @@
           "finite": true,
           "min": -0.32854193,
           "max": 2.727356,
-          "sha256": "b483d56de7587865e07601fb333f6cbe653ce990017ab43e2b345549ba3fdd99"
+          "sha256": "c3698d425d7db7c62d014f6389f88848d4fd9506d4c18e89c720ae206fcb4c47"
         },
         "metadata": {
           "make": "Canon",
@@ -28407,7 +28407,7 @@
           "finite": true,
           "min": -0.22281031,
           "max": 2.0726712,
-          "sha256": "dd135054bfabcecb0b1a5c341cb7a60ae9570549543bf8b7c1c2bb832c12b75f"
+          "sha256": "e191922528c22838ee8dc3a1a7872abef57f8fd1c100adf8050dbd6beda6ae23"
         },
         "perturbed_wb": {
           "width": 5344,
@@ -28415,7 +28415,7 @@
           "finite": true,
           "min": -0.2116698,
           "max": 1.9690374,
-          "sha256": "5501d53966635da2a180f1459a67040d92ea76d9171a6c6c6a8d572e5e484d4a"
+          "sha256": "224ae56d4add977ac8e9bd97292e359f91e5130de97f8bdef3d0cfc7e111ca6c"
         },
         "metadata": {
           "make": "Canon",
@@ -28543,16 +28543,16 @@
           "height": 4016,
           "finite": true,
           "min": -0.0046138447,
-          "max": 1.1615273,
-          "sha256": "801533e8ecb41eb1a73d06a078e8424eec31cb7617b7d37d12fe8d8c9b9fa484"
+          "max": 1.5082633,
+          "sha256": "edfabc404fa28dce6721180ceb89740ec97c1c24e9d50b33ab7247a1da0141c4"
         },
         "perturbed_wb": {
           "width": 6016,
           "height": 4016,
           "finite": true,
           "min": -0.0043831524,
-          "max": 1.1617419,
-          "sha256": "2d644f9b70714bcc6c19ef0559d916f0e2d16bdcc53a6ce31aa32e02d1b55efb"
+          "max": 1.5836765,
+          "sha256": "d92152ea5fa0b4e9fe977837b795755980a279f4affbd73135172b9fc3f6cad2"
         },
         "metadata": {
           "make": "Nikon",
@@ -28807,16 +28807,16 @@
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.1540128,
-          "sha256": "3f6cd0bd300f6bd5d2c489ca488bf1593df00b15fd356db81ef525fcffc82572"
+          "max": 2.3203125,
+          "sha256": "442b5bbfd19a4cf94dfd6a698f061279858d5119ebb646a01770101de94d57ef"
         },
         "perturbed_wb": {
           "width": 6016,
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.1507658,
-          "sha256": "7bb99277506fb5a33dcdd8372ac3557aa10a27382bf66ad64afc7e46ef40112f"
+          "max": 2.436328,
+          "sha256": "1acf5a40c056a33a4ae03589bd9e0c284ee4212c132e519c3bea7c283cb0a9ef"
         },
         "metadata": {
           "make": "Nikon",
@@ -29341,7 +29341,7 @@
           "finite": true,
           "min": -0.00051984313,
           "max": 1.1504129,
-          "sha256": "df24f2787c05cb9443d42a2c55c0244b2aae3b42ad1a30a512860d22841534ff"
+          "sha256": "f4e6b37b78af3beb98c97fadd16e476c4a6b0aa39d6abc48683a058daf86f572"
         },
         "perturbed_wb": {
           "width": 6016,
@@ -29349,7 +29349,7 @@
           "finite": true,
           "min": -0.0005458353,
           "max": 1.2079337,
-          "sha256": "04a55507749d8e65c1626ec13c3d59864b6092eb79d670810cac47e5e738661e"
+          "sha256": "7201de80fe77a4f20b03da199e3c019a51e4d593127b1b41f4303c9ef9ee73cd"
         },
         "metadata": {
           "make": "Nikon",
@@ -29477,16 +29477,16 @@
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.2951342,
-          "sha256": "234ad733e521dd6bc95e3ff2378e79faf816eba5d98d7a38f1218d4b8e5be2b9"
+          "max": 2.0668802,
+          "sha256": "290df89a89aec745cb13d6ba5e83142c863f48a45793f5ee26ab6338ca6798e5"
         },
         "perturbed_wb": {
           "width": 6016,
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.2583869,
-          "sha256": "eb5df4f5c760f217edda16e97de4115248a68090fd3cd44ddbd750244b24d28b"
+          "max": 2.1618013,
+          "sha256": "e1c5fb967cc8cc271fade6a45320ecda1b217da571bee2d4f83d1330a4978103"
         },
         "metadata": {
           "make": "Nikon",
@@ -29609,16 +29609,16 @@
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.4827542,
-          "sha256": "70d11a1d14dc0bb2bcbf4a2a07638300e756e5efed4e0ca8aa834bfdd71fa3c8"
+          "max": 2.090376,
+          "sha256": "c73b62f52964a9dbb2a3f3dec3d68699e0d61ac65171f02fe92c53da49f7857d"
         },
         "perturbed_wb": {
           "width": 6016,
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.4883039,
-          "sha256": "a7dfb021f26a6cd4248ec4d8544bac6d5b86f05aec308bde075afc1358807cf8"
+          "max": 2.1931777,
+          "sha256": "7c72386bfbc37ba94c40d295fd760ecdbb9acbcd5ea1edf0cc4ca5cfe80f71e0"
         },
         "metadata": {
           "make": "Nikon",
@@ -30005,16 +30005,16 @@
           "height": 4028,
           "finite": true,
           "min": 0.0,
-          "max": 1.7834108,
-          "sha256": "fe97801b6798f90c70ab00540b7d9110cf919dab661c2eb4f5adc522dc2b433f"
+          "max": 2.628085,
+          "sha256": "6c2bde6638a5effefe90a269d11bad808dca1d80763101efc77206f38619dc05"
         },
         "perturbed_wb": {
           "width": 6080,
           "height": 4028,
           "finite": true,
           "min": 0.0,
-          "max": 1.7858417,
-          "sha256": "290d0d05529ab06ccbf3f831de96a7e096d16891b1e6fd8925c9bdadee4723d2"
+          "max": 2.71494,
+          "sha256": "108c6bfc922c6f702fdb0d6900c22de8002933fa333211385263d9a48ff57593"
         },
         "metadata": {
           "make": "Nikon",
@@ -30137,16 +30137,16 @@
           "height": 4028,
           "finite": true,
           "min": 0.0,
-          "max": 1.6673603,
-          "sha256": "a3dee99bab5d42435a8d6eeffd6486a849f86790d7f23c8ba9b9167ef3cb97dc"
+          "max": 2.4671073,
+          "sha256": "d95b72d55f21ee8cb0d778d11d5b769b54986a9dd354d7e8e3ec870feb9beb59"
         },
         "perturbed_wb": {
           "width": 6080,
           "height": 4028,
           "finite": true,
           "min": 0.0,
-          "max": 1.69893,
-          "sha256": "95ff9c4e59c55bef4ad7f9127270b72cd328e87f4e227afd15962c811317d69c"
+          "max": 2.5553174,
+          "sha256": "6232eeae839240a196cfd43f339a69083b941d9c6eefc7d189e4eeb414d5658d"
         },
         "metadata": {
           "make": "Nikon",
@@ -30401,16 +30401,16 @@
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.2186368,
-          "sha256": "3d398b78a19da50f41896c0cec3f8cd79b7f6b89ead5eca25b5fdc69edaa770b"
+          "max": 1.8024131,
+          "sha256": "2b80b4263ed3e3eba47095651f894ccebf23fe641817d08a83b835daa0c5ffad"
         },
         "perturbed_wb": {
           "width": 6016,
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.2138118,
-          "sha256": "da2adb731ebf90b34aef099c96ad0ae2b1631ce177d465f48e837e8ee01e616c"
+          "max": 1.7163124,
+          "sha256": "dd54f99af1312b91610e2b97fdd58d419b130c534ddcba22555274a2fcb35a56"
         },
         "metadata": {
           "make": "Nikon",
@@ -30533,16 +30533,16 @@
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.2058661,
-          "sha256": "288528323c4c4c7bb04e7d9e55b87538214b8578da5fbd3f05ef9769e088c45f"
+          "max": 1.8063369,
+          "sha256": "9b293ba96e03864034300eeaa22fe6576a275f864b84fce242ad9020c8bec820"
         },
         "perturbed_wb": {
           "width": 6016,
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 1.1869148,
-          "sha256": "8a0f12873b44ef3821a0c1436a2a8c2ebf221fa8e439310a1e5dec1ff2e4051a"
+          "max": 1.7192366,
+          "sha256": "39506ff17b8428e41f480866b6996b0286689ee4308842039d35589b2bc1f3bf"
         },
         "metadata": {
           "make": "Nikon",
@@ -30665,16 +30665,16 @@
           "height": 3470,
           "finite": true,
           "min": 0.0,
-          "max": 1.1136228,
-          "sha256": "2919d1c6eb978ece51f86558848d3b3ec9f9f0d22315f4bed402702b4369cdcc"
+          "max": 1.8203125,
+          "sha256": "e73374c75e0ff2a4e4d1c4c62851c3981c80e9e97526b2c2bb906bdc987a2e76"
         },
         "perturbed_wb": {
           "width": 4624,
           "height": 3470,
           "finite": true,
           "min": 0.0,
-          "max": 1.1071897,
-          "sha256": "fe2810304c4213682b2490b090b0ee21ac2b20b1a4d898b3715ad15bb6129922"
+          "max": 1.7292968,
+          "sha256": "458029b94ecf402929f2ad856d2537a4e641b62da39c12d2ffd287a984dee30c"
         },
         "metadata": {
           "make": "Nikon",
@@ -30798,7 +30798,7 @@
           "finite": true,
           "min": 0.0,
           "max": 2.1758397,
-          "sha256": "8dff9f783eca6cbf13b0da558ee9f4fa79ef6299b8cd7775b9ec26f7ce477b1e"
+          "sha256": "b141c554b08c9b36e7c4bbe9c3a61a1a2f6361d29aa59490a66251e450b748f6"
         },
         "perturbed_wb": {
           "width": 6080,
@@ -30806,7 +30806,7 @@
           "finite": true,
           "min": 0.0,
           "max": 2.0670474,
-          "sha256": "70fa48586603f3a421e40c2db9be2573556b0c40b38731c01d7580dd8e42f0b2"
+          "sha256": "60d78cbd91a531037421cdd23ebb83e4fb171758a0c51d657025b599d6211502"
         },
         "metadata": {
           "make": "Nikon",
@@ -30930,7 +30930,7 @@
           "finite": true,
           "min": 0.0,
           "max": 2.1763237,
-          "sha256": "9ccb3b9b56a93f88dfe93bbd7c9b59e3ed5f4393cc1c88bff21c51a7c2fd2afb"
+          "sha256": "44f962ca921e6899d6070a675a953629c8d632a9564aa97575655f7b6401df26"
         },
         "perturbed_wb": {
           "width": 6080,
@@ -30938,7 +30938,7 @@
           "finite": true,
           "min": 0.0,
           "max": 2.0675073,
-          "sha256": "2309f6e179de3a5410a6ba1a920b7a81ea243db2c7fcd813ecbf673c907675c0"
+          "sha256": "74e4a584b21924d74d00fca4b31f65c31d5984f36e02582a6a7a2cd7ee2fdf84"
         },
         "metadata": {
           "make": "Nikon",
@@ -31061,16 +31061,16 @@
           "height": 3470,
           "finite": true,
           "min": 0.00017805646,
-          "max": 1.1281383,
-          "sha256": "433c23b933792479993b0ff7f517eb25b832bef4c034593e034fcbe7d8e5ad85"
+          "max": 1.7325525,
+          "sha256": "c151a5c739975ffe0d5798d5daab257a89f670c673b96ebe2620a923c7a18894"
         },
         "perturbed_wb": {
           "width": 4624,
           "height": 3470,
           "finite": true,
           "min": 1.3846184e-05,
-          "max": 1.1281924,
-          "sha256": "1edb740a0dcf3ae6d6ccc5c8da89e7abafa2237caea576bf8b8039bdf27bf8ef"
+          "max": 1.8128517,
+          "sha256": "8fd48835a6178a15aa648b36c8b22a4217c2f62ee27525d94379967b31492bbe"
         },
         "metadata": {
           "make": "Nikon",
@@ -31193,16 +31193,16 @@
           "height": 3292,
           "finite": true,
           "min": 0.0,
-          "max": 2.0234373,
-          "sha256": "88f072ceab598b6f94224e7ced4f2eb8d0024abfca8a3d315dab28a0a1986b4c"
+          "max": 2.0291705,
+          "sha256": "81c53a9fa63b72910e47d8cc925002b8e926f4daba062254d5b9338a4afb4c30"
         },
         "perturbed_wb": {
           "width": 4992,
           "height": 3292,
           "finite": true,
           "min": 0.0,
-          "max": 2.124609,
-          "sha256": "cda4dedc47a05ea9a8ee6977d788dac91cb3a038d615376e6ef9a3bf38926b27"
+          "max": 2.1303406,
+          "sha256": "87d1b191eee106d9f7b633c7bc786ea4859a504a6eb9c85f3dbfa54d8f13406e"
         },
         "metadata": {
           "make": "Nikon",
@@ -31325,16 +31325,16 @@
           "height": 3292,
           "finite": true,
           "min": 0.0,
-          "max": 2.0429688,
-          "sha256": "8cdc0520d1b32d5b6719dafc5abd9b626c3505198764da8ea0dd3410b558c17e"
+          "max": 2.0523214,
+          "sha256": "f3da3872bb066712a454752a81c7493ad24df53cff8cf4a62b51a54ad900fcd4"
         },
         "perturbed_wb": {
           "width": 4992,
           "height": 3292,
           "finite": true,
           "min": 0.0,
-          "max": 2.1451168,
-          "sha256": "60702f4b6196d91cc6d42b9a5734a734f7ba4919e1112f114c725f6f84aaec33"
+          "max": 2.1545815,
+          "sha256": "e1492e325ba8e863d1da6c90827725dd55cb9c446b069c6efe78e6cfeaef84e6"
         },
         "metadata": {
           "make": "Nikon",
@@ -31457,16 +31457,16 @@
           "height": 4924,
           "finite": true,
           "min": 6.0148104e-05,
-          "max": 2.1912725,
-          "sha256": "f97e0ec34c4ed00bdd5e92fbcd06d969b32541c78b4884d028b40607072d5319"
+          "max": 2.2205193,
+          "sha256": "0b66d115d42eb32e4506ae6d6ab6a51c64429a31083eb8ad310b1a11f120e4e2"
         },
         "perturbed_wb": {
           "width": 7424,
           "height": 4924,
           "finite": true,
           "min": 6.0154813e-05,
-          "max": 2.300836,
-          "sha256": "1d52ccb51ffad01bb0abf2d9d74c56ef2f820b75c53042054cbd2e410297483b"
+          "max": 2.3314984,
+          "sha256": "9c5dadadba310131800bccebde976c4b63e20c040d1f2b3ec7dbb9d973cf91ca"
         },
         "metadata": {
           "make": "Nikon",
@@ -31589,16 +31589,16 @@
           "height": 4924,
           "finite": true,
           "min": 6.0148104e-05,
-          "max": 2.1914062,
-          "sha256": "8c8bfaea03f681237f01e9eea71a49f0eb4b138acc2cbbea2926b5ebba723cc3"
+          "max": 2.213032,
+          "sha256": "972c1b3c91ea234fdabb9847a82a6abfbbb144e8493a018ebecf099435a38b42"
         },
         "perturbed_wb": {
           "width": 7424,
           "height": 4924,
           "finite": true,
           "min": 6.0154813e-05,
-          "max": 2.3009765,
-          "sha256": "90882788f9fc07096c6f6be33b252ae3a54320ec7d86cb56f449cd5f27dc0494"
+          "max": 2.3235729,
+          "sha256": "71b4e0fc492327aa4214decf4c9635281404d0a0d205d5b4c486f592f1a77b28"
         },
         "metadata": {
           "make": "Nikon",
@@ -31721,16 +31721,16 @@
           "height": 4020,
           "finite": true,
           "min": 0.00027149473,
-          "max": 1.1543899,
-          "sha256": "0ac3b2380f95323edf0af90650f748bf69a99e40a7bd78e11621e4ff31c67e46"
+          "max": 2.3113308,
+          "sha256": "db8ccd93f4d6bde358b876a41842dc5d47ac6bfc6cf034f53093dc9d2ac284e0"
         },
         "perturbed_wb": {
           "width": 6036,
           "height": 4020,
           "finite": true,
           "min": 0.0001796601,
-          "max": 1.1584191,
-          "sha256": "b02ae174043ca0e52d61ba248000837248287b4f21ad32216b08c82ea2233735"
+          "max": 2.4246206,
+          "sha256": "95929f2c85ce20961aa096744d2b126b71b9a98ef6e4c96cdb824ebe5a9942cd"
         },
         "metadata": {
           "make": "Nikon",
@@ -31853,16 +31853,16 @@
           "height": 4020,
           "finite": true,
           "min": 0.0004149496,
-          "max": 1.3082203,
-          "sha256": "d9a71713a37acf75e8679e2ebd40caf9d186757ad2dd4574c3f483958c0e385e"
+          "max": 2.2742584,
+          "sha256": "a21c752cc20fda942d986c550452aacd7153d68223148abb97e488b0dc752667"
         },
         "perturbed_wb": {
           "width": 6036,
           "height": 4020,
           "finite": true,
           "min": 0.00039420213,
-          "max": 1.3117707,
-          "sha256": "8c9b33e8cb8ab732e0fbe354704ad27a83911389c44ff0addc9aff18b9778a28"
+          "max": 2.388623,
+          "sha256": "d4e38735f66e1ac27f2fdd724a3129452e2c832627073d2a4c98a974ac44e851"
         },
         "metadata": {
           "make": "Nikon",
@@ -31985,16 +31985,16 @@
           "height": 2844,
           "finite": true,
           "min": 0.0,
-          "max": 1.1856068,
-          "sha256": "8c929819fa94cb1a503c8bfa119f3285e0f573d5da3e8a86da2f647ae896decd"
+          "max": 1.8190273,
+          "sha256": "1615bdce8bd44973ecade122959cde0cd1231501279f661eff473a605c1ad6d3"
         },
         "perturbed_wb": {
           "width": 4288,
           "height": 2844,
           "finite": true,
           "min": 0.0,
-          "max": 1.1945568,
-          "sha256": "e2071fb50a2f968f7f2d8f6ffc5940951b53795b2e6f34514e750bec0bd3ac74"
+          "max": 1.9094594,
+          "sha256": "5db505243e644199118aae527b6b3382ebb328ceaa2134a500f4e614c9328c4c"
         },
         "metadata": {
           "make": "Nikon",
@@ -32117,16 +32117,16 @@
           "height": 2844,
           "finite": true,
           "min": 0.0,
-          "max": 1.1662357,
-          "sha256": "93281c68e5339ae563afd7546f6a1b72158e80b71c1e7e9bb154365d20328438"
+          "max": 1.8212429,
+          "sha256": "2dc882a70e5013a01e0a8c72b8b3f7937cad4ab9c9042b3627e2660aa958f5f6"
         },
         "perturbed_wb": {
           "width": 4288,
           "height": 2844,
           "finite": true,
           "min": 0.0,
-          "max": 1.1737723,
-          "sha256": "67c098f2e790ab1df539b76e162d8e576066d8da02b5b2347207def951329828"
+          "max": 1.9112343,
+          "sha256": "90c15fb1326aac80749d00d60742586a8f9cc0328a780cd0bbcc177a5e6dca28"
         },
         "metadata": {
           "make": "Nikon",
@@ -32249,16 +32249,16 @@
           "height": 3280,
           "finite": true,
           "min": 0.0,
-          "max": 1.5195314,
-          "sha256": "046a75358c70d2ecbbe11eff12e3a282d57217236735ba09c92b62e4078355d7"
+          "max": 1.5370992,
+          "sha256": "4c1cc1689058c2553c228417d791079caf45c62f5a8b1de1a461fc36cfc73572"
         },
         "perturbed_wb": {
           "width": 4992,
           "height": 3280,
           "finite": true,
           "min": 0.0,
-          "max": 1.4435546,
-          "sha256": "4624cd95207b1c54819898e98af48110fed057ac63d5d3a148ae1b39e4ea5036"
+          "max": 1.4609936,
+          "sha256": "186863fe2503588c3ebf5985dc396ce4dd496570e4707d47c3d9b1ae05a11c37"
         },
         "metadata": {
           "make": "Nikon",
@@ -32381,16 +32381,16 @@
           "height": 3280,
           "finite": true,
           "min": 0.0,
-          "max": 1.2809961,
-          "sha256": "50767fec9ba4da580c773d29959ef78367f86602615776f0565de47b6d19c0c5"
+          "max": 1.5302448,
+          "sha256": "7184fe0c2ba230e74903399a5941a69dbdf5ea111db437f14847515ea115c9a8"
         },
         "perturbed_wb": {
           "width": 4992,
           "height": 3280,
           "finite": true,
           "min": 0.0,
-          "max": 1.2169464,
-          "sha256": "15616f6801e9db34f13c6ab48077f4d895245c3c3c02cfa67aac0675005ed23c"
+          "max": 1.4983573,
+          "sha256": "eab08a9252b121be175f024d4f2cc3138e5977c1f706423de1e32a04ecb17062"
         },
         "metadata": {
           "make": "Nikon",
@@ -32645,16 +32645,16 @@
           "height": 5784,
           "finite": true,
           "min": 0.0,
-          "max": 1.1368179,
-          "sha256": "5a3caf96b287b2eb6d5850d66072a7d7e05ef37e98a6bc2d088b78ae86e4fbfe"
+          "max": 1.2034988,
+          "sha256": "c62a65a96d6668d12cc670658bc5a845d2ec9f8d1f8576007748a426976a83ad"
         },
         "perturbed_wb": {
           "width": 8672,
           "height": 5784,
           "finite": true,
           "min": 0.0,
-          "max": 1.147618,
-          "sha256": "cbaa95dea8c0d5fc9f75e299f31f276091300a9f708b999fc535ffd51b04c96c"
+          "max": 1.2455202,
+          "sha256": "8ab9a5c5c71f458c2c243025945bbe1de9416d1a3fe1d06601a7fb29521163b1"
         },
         "metadata": {
           "make": "Sony",
@@ -32782,16 +32782,16 @@
           "height": 6144,
           "finite": true,
           "min": -0.07334132,
-          "max": 1.1894416,
-          "sha256": "a32623215428a46139c2bfeb0003b84183780f50e59a1abe780bfdfbbc285368"
+          "max": 1.208433,
+          "sha256": "f38486b33da639c69b142371e463bad8f63c9fe44facdb83ed2858316745e24d"
         },
         "perturbed_wb": {
           "width": 8704,
           "height": 6144,
           "finite": true,
           "min": -0.07700838,
-          "max": 1.2030631,
-          "sha256": "1a843c3aa31260ffe6eeb62fbe7542b58d340cee218499889f37c799a9f08ade"
+          "max": 1.2444597,
+          "sha256": "a5f8a043f46bf0d49633843fc4b73464c7816d67217f3c46cefca4c2265249b0"
         },
         "metadata": {
           "make": "Sony",
@@ -32919,16 +32919,16 @@
           "height": 4020,
           "finite": true,
           "min": -0.0006364793,
-          "max": 1.4420457,
-          "sha256": "eaea79525f252034c5a22be9e890f24dcf47ae33016d3d146fd7ca296fd0bcf1"
+          "max": 2.1444075,
+          "sha256": "50ad8b5cf056b29901992f0feabd06564346313f23137b029cabb042d1f074aa"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4020,
           "finite": true,
           "min": -0.0006046553,
-          "max": 1.4754543,
-          "sha256": "a55ef13a707553e4c594d856e7093f07e71ca5b721a8403bd7ce8ceee1097b26"
+          "max": 2.2511742,
+          "sha256": "8f24e0a829e0e5a97152cf98f3dc16a9245476f2b18e01ec8125ed3ca0de50ae"
         },
         "metadata": {
           "make": "Sony",
@@ -33056,16 +33056,16 @@
           "height": 4020,
           "finite": true,
           "min": -0.000848639,
-          "max": 1.2540649,
-          "sha256": "b729d0b62ac683b18cddfbe035e01ddd113ae4fb1ffae1ee3546eb99f1b1fae8"
+          "max": 2.18181,
+          "sha256": "f389ff657343836c5432b2b5f727a7592f318879abb8f7d67c178ed1c1afb4c5"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4020,
           "finite": true,
           "min": -0.0008493343,
-          "max": 1.2518189,
-          "sha256": "4ca4b5b821101f022b07a2578f97e1f91b9b51e6316b45a77b6d1bcb198119c6"
+          "max": 2.2917192,
+          "sha256": "6b672f3a4350a6f0ed9d1302e45beb725a396e572eaa77505b4801fe776e0862"
         },
         "metadata": {
           "make": "Sony",
@@ -33325,16 +33325,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.3706383,
-          "sha256": "a852fb0aa96a8ee3596e7fe8465b63a29e3ac2b77fe714f6838fb6c1314d2e3e"
+          "max": 2.408486,
+          "sha256": "a3ada596a4918f4924b292e12dc57ff272827eeba211e7a3bbc496c61ca9b063"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.3995755,
-          "sha256": "c81522ac7a4db6d1907826b08207fbe070e68946963a3ad4c14da87a17c64f95"
+          "max": 2.5289102,
+          "sha256": "e16fdf500bbd44b70b9b000b421f4ad8d733a88b96528ddd4797a5fbc22916a2"
         },
         "metadata": {
           "make": "Sony",
@@ -33457,16 +33457,16 @@
           "height": 3672,
           "finite": true,
           "min": 0.0,
-          "max": 1.3456705,
-          "sha256": "fcdb10d0b4145fd29bc7949545e26727a2f61b5e0785d5828cc646984f9fb9a9"
+          "max": 1.9478397,
+          "sha256": "b3d2cf9d140efca6b70310725989abb8041d6cca08fbb64c2b485fb9da712718"
         },
         "perturbed_wb": {
           "width": 5504,
           "height": 3672,
           "finite": true,
           "min": 0.0,
-          "max": 1.3407276,
-          "sha256": "4919de1b7ca011bda974da13c93378ab69244b1dd62221ab14d4f6c7edbebd9d"
+          "max": 2.0452318,
+          "sha256": "d374dfa6972d1f9e960437133f4381db0928168148fd63c411ffefb9aefca311"
         },
         "metadata": {
           "make": "Sony",
@@ -33594,16 +33594,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0009406898,
-          "max": 1.0607398,
-          "sha256": "4f5c86f3f6c492fdccafdf927096e777366943f5971489376206b1d57865e148"
+          "max": 2.2457402,
+          "sha256": "b1038b046e6ee84522858751c102644cea57f552ea935a7e8109d6d9c9094960"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0009877242,
-          "max": 1.1108606,
-          "sha256": "0afa0463078749cd39ed9a007f24abf2207e0506c0abe870ce0c57bcae9122d7"
+          "max": 2.3580272,
+          "sha256": "c654256aa20f23ca78c44b350e7b94dc316eca50eaf97bba0c73829e296a1d74"
         },
         "metadata": {
           "make": "Sony",
@@ -33731,16 +33731,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0024302055,
-          "max": 1.3645626,
-          "sha256": "38021ffeefe53facb8a39e76350e5af7e89b50f2e852c0193f07475eb52f126e"
+          "max": 2.442964,
+          "sha256": "24dc467d6803bf29bb750735e07497990e9068b0488fa7c4208183f4fd97e235"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0023348876,
-          "max": 1.3331513,
-          "sha256": "1c102cee74d7bfc8895281ca53783ac58943874ccba84e8c942b0b90231066e1"
+          "max": 2.5651124,
+          "sha256": "d353c0ae4b4d41cc83a3dff1fc54a2118c6dd51aea039230c1e23918a105cc36"
         },
         "metadata": {
           "make": "Sony",
@@ -33869,7 +33869,7 @@
           "finite": true,
           "min": 0.0013175416,
           "max": 0.997618,
-          "sha256": "823395eaa772325eebd6f3cf4a004aa82f951f7d76f8772b53898a7cdd04684b"
+          "sha256": "612f3d6dd289234b1bb8eb4a731802f8637b5d16f1387bac90c35f4290a4516f"
         },
         "perturbed_wb": {
           "width": 5504,
@@ -33877,7 +33877,7 @@
           "finite": true,
           "min": 0.0013834186,
           "max": 0.98523045,
-          "sha256": "17b323f03ab080f02ac0bb90a6c27652ff626faba674b66a38a34532c91e7f0b"
+          "sha256": "a45d4c4beacc679138c647b87d63ec321cb2e32be791497103f774ee68e2d931"
         },
         "metadata": {
           "make": "Sony",
@@ -34000,16 +34000,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.2092576,
-          "sha256": "00d9ac7e6b6231e5b621f62cd6bda950e6e0d9258170057403b4ab4b5058268c"
+          "max": 2.6364815,
+          "sha256": "0b0c50c175418bd1e681910e41dd682d1df0c8a4920182b56769bbd0f8a56b48"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.2196162,
-          "sha256": "1ba8ebc3d574251b5634730644b0f1b9d6622728c9b03be73d44d94b3ed1bb8e"
+          "max": 2.7683053,
+          "sha256": "61afbabbabdd3fc4e3b64facd5b7c7240d8aa576f2613b998e05009c3fd2f412"
         },
         "metadata": {
           "make": "Sony",
@@ -34132,16 +34132,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.3172754,
-          "sha256": "9bc125c5c9c66152591e77680a6051b4b65bdab239eb16b9102c77a606c65223"
+          "max": 2.6523123,
+          "sha256": "4ea9b13415bb8b26b412291e58114a67994c383c671badfe37b9af3ebcf44215"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.3504772,
-          "sha256": "5e6fb6caeb7a6bffc5b8e13a57d2d507b8a7f936851311d32fc121200c305b47"
+          "max": 2.7849276,
+          "sha256": "46842fb91baea6844227d4361fa3db144ee1c4057eee15b3eb360a6efd04f88e"
         },
         "metadata": {
           "make": "Sony",
@@ -34264,16 +34264,16 @@
           "height": 3672,
           "finite": true,
           "min": -0.002962532,
-          "max": 2.225748,
-          "sha256": "fa3bcc596f2a9f25b915608b6af8187646653adc6d39491b726a17d510cbd5ba"
+          "max": 2.3283288,
+          "sha256": "462ed60a24ababf7c4144f799dec53f7cbab6bd6cc0c400a6ec5a3758d9c9dd5"
         },
         "perturbed_wb": {
           "width": 5504,
           "height": 3672,
           "finite": true,
           "min": -0.0028144051,
-          "max": 2.3370354,
-          "sha256": "dc5dadc54003ff5295748eb9b2d3efe62d712b6e262b941d920dab7025ead0ac"
+          "max": 2.438776,
+          "sha256": "c157f6b3b5d78d866eb98927bd590dbd6da67b9d5def025b6229df86b6c3f1e4"
         },
         "metadata": {
           "make": "Sony",
@@ -34401,16 +34401,16 @@
           "height": 3672,
           "finite": true,
           "min": 0.0,
-          "max": 1.1554617,
-          "sha256": "da2acb04b318f7f8308f50d5f40d15aedb9f18a66abe013627b4b2f21fdcad23"
+          "max": 2.05955,
+          "sha256": "78a36d1701545e54793d7e6f0c52004eab8d6a3c07ff22e04febc56152b38f0c"
         },
         "perturbed_wb": {
           "width": 5504,
           "height": 3672,
           "finite": true,
           "min": 0.0,
-          "max": 1.1049117,
-          "sha256": "e8402d375b23980ea2a7b82b2a9917f4a6bce72462f78ed9db8d74b2b3ba381d"
+          "max": 2.1625273,
+          "sha256": "d97e219212e7f5ad0ae35ed3a06efe93da2ac34e3b73a410314c0d056824d59b"
         },
         "metadata": {
           "make": "Sony",
@@ -34533,16 +34533,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0006350025,
-          "max": 1.3054596,
-          "sha256": "6302c1d23ef1d4588e2fb715f6a3ceb7d819e6f153552e7643b4bd22b034ace4"
+          "max": 1.6135415,
+          "sha256": "f57b9883703e9a2d4796dcd2f1e77d13029b5efac3d7dbd6c7b06477cf8486f1"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.00066675263,
-          "max": 1.3301204,
-          "sha256": "489c63d0280aafe59fbbee94e82cae0b765507b2f2df0c316c6747e6d285aa91"
+          "max": 1.6942184,
+          "sha256": "d616a865f4840eddee40e3bec008f4d06c48e76d7143b5d65ea9152e191da463"
         },
         "metadata": {
           "make": "Sony",
@@ -34665,16 +34665,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.1205746,
-          "sha256": "fad3f3f65657c9335086a0e1b15cf32efe2e04f5d0c16a73ea3ccce729b363d2"
+          "max": 2.7133684,
+          "sha256": "deb4482e97653e562c659416c41ec19c0db8229cb36fc13fdaa60d8475bd0098"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.1372066,
-          "sha256": "4043e405c7f867f1b7902e84c979710d65c6bf7a7b9d734230a9be998b9f285f"
+          "max": 2.8423827,
+          "sha256": "d87abd724fb6364d37f07f18fe1fff9724e0275f2c661e213197f0604a79c253"
         },
         "metadata": {
           "make": "Sony",
@@ -34797,16 +34797,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.0777348,
-          "sha256": "ffb4d133c7f25008fa06e4181ab5df53dd17e9ece56cfa580ad4f057b72ea4da"
+          "max": 2.5225549,
+          "sha256": "12521fbe3fa5a6244f90222d54fabf2bc02a395d47360c2c66c810536597cba3"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.0823727,
-          "sha256": "56b06a30de77d6ff3e8ca56d1521cd6edebc20d2a4ee242238e450878a13f6e8"
+          "max": 2.6482587,
+          "sha256": "ad2691229b4adc2bc7601f6180474507c5af69d79a35da33096b8ddca3197baf"
         },
         "metadata": {
           "make": "Sony",
@@ -34929,16 +34929,16 @@
           "height": 3672,
           "finite": true,
           "min": 0.0,
-          "max": 1.0988387,
-          "sha256": "08f43ee4f6932ff1b86b6266e500c22f209f883dddde7a396694ef3e8058fbad"
+          "max": 1.1165262,
+          "sha256": "a47e60d5e272152422dd22f02fea7475aa5a0a5611b2944f27f92acc6dca2bbf"
         },
         "perturbed_wb": {
           "width": 5504,
           "height": 3672,
           "finite": true,
           "min": 0.0,
-          "max": 1.0438968,
-          "sha256": "cdb7460fdb8a6b438e9895199626a23a8c8eb484599bc7729d1cecdd52cc2931"
+          "max": 1.0606999,
+          "sha256": "829f9631aa05ca1f9a55952adfc1835d6715c118c2d57778964f6ae8ba5c8eb7"
         },
         "metadata": {
           "make": "Sony",
@@ -35061,16 +35061,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.4001523,
-          "sha256": "5a13650f2fd6a49985d12e2564a255d845ac175680140dec18bdd8948f9de6c1"
+          "max": 2.7109375,
+          "sha256": "b9bfe0994b119dd3bcc143aef1b68fd6328500e83722c84bf59a71aac0ae02a5"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.4235681,
-          "sha256": "bef0c518741a349476f9e04057ab41fbae5cd76ef0e3270d32c1ed693cf9b6a2"
+          "max": 2.8464842,
+          "sha256": "01eb31888eb112ea997aaf01c661a2fe05f7bb931e2f8ed5f1fcd4899e087372"
         },
         "metadata": {
           "make": "Sony",
@@ -35198,16 +35198,16 @@
           "height": 3672,
           "finite": true,
           "min": -0.0017450256,
-          "max": 1.0981861,
-          "sha256": "b79f2ea3be74e74883b9958ef43a3f0990f73ea5990f7651fc88856071d250a2"
+          "max": 1.253172,
+          "sha256": "d08fc198e07eea71f2e75bbba024bcf6b19eb92810604fd6d5d1f78ff7704045"
         },
         "perturbed_wb": {
           "width": 5504,
           "height": 3672,
           "finite": true,
           "min": -0.0018322768,
-          "max": 1.0985689,
-          "sha256": "e8bc415a0fa32f4a7a2f6a3e3569aa8728f6018bdc16da2172681911e05d97df"
+          "max": 1.1905135,
+          "sha256": "3f33b3ef9c17cb7ba907973ea1d3df23602ab16c9396dfb6ed6d65df33dce3d1"
         },
         "metadata": {
           "make": "Sony",
@@ -35336,7 +35336,7 @@
           "finite": true,
           "min": -0.002908376,
           "max": 1.0493298,
-          "sha256": "b639eabf9c90a921bc8df49fed509890b8b97801a852ebd30ae807ac999bf7da"
+          "sha256": "d4784c4370b6f4f2bce2bcfb5a67dbe285dbaddc98e79c1913dd0698c067ecf6"
         },
         "perturbed_wb": {
           "width": 5504,
@@ -35344,7 +35344,7 @@
           "finite": true,
           "min": -0.0030537948,
           "max": 1.0549523,
-          "sha256": "ffbb236bf7a53d47c7c4a2dcc9826ffd974f1ced59c3795b4f519c306e7fc67b"
+          "sha256": "7d6391730ecd257e980492fc2a97b209cdd2bc480c3adc914b7aae463eeb6aa2"
         },
         "metadata": {
           "make": "Sony",
@@ -35472,16 +35472,16 @@
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.2436839,
-          "sha256": "c0c5cd523bc55b0d1bdbb884906f244ff4ed0282b598d804b8cbfc15df1afa88"
+          "max": 2.6934445,
+          "sha256": "b9b879fd1e94a444c6e769713d2f217ed014c6336fc14afd9fda8319a072329d"
         },
         "perturbed_wb": {
           "width": 6048,
           "height": 4024,
           "finite": true,
           "min": 0.0,
-          "max": 1.2538865,
-          "sha256": "f4db4292f69faab5fd164899905bc3d31cf99a402f4da94ad33b6cc2811b91e1"
+          "max": 2.8281167,
+          "sha256": "fd9f19fa20ad91ec3cfffd0a6073d67bdae3a161a75e89061dbd2e140711faf2"
         },
         "metadata": {
           "make": "Sony",
@@ -35736,16 +35736,16 @@
           "height": 3672,
           "finite": true,
           "min": -0.0012353206,
-          "max": 1.0876496,
-          "sha256": "dc8a8c01df9da9848f30d91d81a842ef2d72aec1b8f2151eeba4d7dca63402e7"
+          "max": 1.8758342,
+          "sha256": "290320b5360083660286f1f63620c9f2505392e1f0a89ee1305556582c1c7290"
         },
         "perturbed_wb": {
           "width": 5504,
           "height": 3672,
           "finite": true,
           "min": -0.0012970865,
-          "max": 1.0891018,
-          "sha256": "37d9d00572edf915ca371d7af4a5592e470fe4188d0f4ce8cc28a2b5af40728b"
+          "max": 1.9696258,
+          "sha256": "4f893313590fb3fcae04dc21a081b9b2518af1713ea873b1a2f57130042be4b9"
         },
         "metadata": {
           "make": "Sony",
@@ -35868,16 +35868,16 @@
           "height": 3672,
           "finite": true,
           "min": -0.00064774114,
-          "max": 1.3699316,
-          "sha256": "09c74d08cd7d944d0a6446d9d2b1f8e5ddfee05c7afed432c572ea92c6160e84"
+          "max": 2.521656,
+          "sha256": "3c83387708473c1c35820a360d676e9d2a4f1fb6c894141ca316316e86db4f58"
         },
         "perturbed_wb": {
           "width": 5504,
           "height": 3672,
           "finite": true,
           "min": -0.00068012817,
-          "max": 1.3985512,
-          "sha256": "1925bc64326945abb3740f2163ea4989e37010875019f91483b528145ba470e8"
+          "max": 2.647739,
+          "sha256": "54be6cd5d62ebb9058541ecab23b24b38a9293f05f03c7b91b228d39a9cc7b09"
         },
         "metadata": {
           "make": "Sony",
@@ -36000,16 +36000,16 @@
           "height": 2848,
           "finite": true,
           "min": 0.0,
-          "max": 1.1089987,
-          "sha256": "19188eb8406c79b4d1bd07e2e4fc340ad9404c2b14449bab0d2c8642b823bf0e"
+          "max": 2.0151486,
+          "sha256": "c4fdf8eb125ab630718edd22e0649637f84d5a3c8e52d085988696bf5d773b35"
         },
         "perturbed_wb": {
           "width": 4288,
           "height": 2848,
           "finite": true,
           "min": 0.0,
-          "max": 1.1074964,
-          "sha256": "ea187ce9b15c1ad178009c971396fb3a934350b96f21d4b90060a54e80333f50"
+          "max": 2.1159058,
+          "sha256": "e06605509cf186f59fcf1cf927c1ed77b2848b952e6a62bade46f71d40f53f65"
         },
         "metadata": {
           "make": "Sony",
@@ -36132,16 +36132,16 @@
           "height": 2848,
           "finite": true,
           "min": 0.0,
-          "max": 1.1654341,
-          "sha256": "267ca2358c29f31828ce4af77683e2019f47e959309e04d1248e4887be0fa297"
+          "max": 1.966465,
+          "sha256": "4a902fd39847e20e70f09606d76c90e3a1febd221154febcc72e5085dffbb9be"
         },
         "perturbed_wb": {
           "width": 4288,
           "height": 2848,
           "finite": true,
           "min": 0.0,
-          "max": 1.1801485,
-          "sha256": "313816b8aa7f346349f127ad9a98d452331923038a8ee245304211c4cd85a8a8"
+          "max": 2.064788,
+          "sha256": "ead0db608da1ae67ea27b14d16ddb9e7091183857d1033779e8ee30faf15f932"
         },
         "metadata": {
           "make": "Sony",
@@ -36264,16 +36264,16 @@
           "height": 4920,
           "finite": true,
           "min": -0.077950254,
-          "max": 2.4241002,
-          "sha256": "d55d0038b608c2f693561fd0f67f01ddba4c0666f716fc669278d64fc3a9f528"
+          "max": 2.4257812,
+          "sha256": "05766f5d1a5438be3b0d6b56dbdfbd809e97b2b5fa9079e2ac8ad5df11ebbd06"
         },
         "perturbed_wb": {
           "width": 7392,
           "height": 4920,
           "finite": true,
           "min": -0.081847765,
-          "max": 2.545305,
-          "sha256": "798ab8dec0e523d44ffe5e337e6b914b5f65b342a2adde59466fa10cce3a5d7a"
+          "max": 2.5470703,
+          "sha256": "84aca8d9c10285643bd22682029ffafd73d990c3f723e38ead05fa482f7d9fe0"
         },
         "metadata": {
           "make": "Sony",
@@ -36533,16 +36533,16 @@
           "height": 4688,
           "finite": true,
           "min": 0.0004437191,
-          "max": 1.0806675,
-          "sha256": "26edea7082d2d9a662cb62dcd0091ffe598ed24e76e3995a873081fde18140e2"
+          "max": 2.8180997,
+          "sha256": "1d3e389df1129695cde5971bb27ee3cfe479273930ea1acaae85a18583bc490f"
         },
         "perturbed_wb": {
           "width": 7040,
           "height": 4688,
           "finite": true,
           "min": 0.000465905,
-          "max": 1.0765488,
-          "sha256": "91a202197d2189a11a0c7746775207752768f36f4a7c25e83d6e6bb6efebdd83"
+          "max": 2.9588764,
+          "sha256": "328b4835f9282fc6f7f518fd7a874818175ad48ebfe615daa156123d0eb090c0"
         },
         "metadata": {
           "make": "Sony",
@@ -37925,7 +37925,7 @@
           "finite": true,
           "min": -0.18512902,
           "max": 1.8642386,
-          "sha256": "ed5d0c57933347a2ec42c354c30b6ea8a49732ce9837334160fec7c554a0dc1d",
+          "sha256": "e31302c796c7e1f5b1e4da6dcf2bb108423ae6831f0706b401f3b915ce93a42c",
           "ranges": {
             "x86_64": {
               "min": -0.1854911,
@@ -37939,7 +37939,7 @@
           "finite": true,
           "min": -0.25050884,
           "max": 1.9226823,
-          "sha256": "818bba04d4505a912346843ad1a825c51fbad58e20f58145e129711c3525b683",
+          "sha256": "85ad975c7457e1f6361560a9bf05584cee443f258d47a58ddc1083c14c8bfd6a",
           "ranges": {
             "x86_64": {
               "min": -0.18254638,
@@ -39167,7 +39167,7 @@
           "finite": true,
           "min": -0.15872407,
           "max": 1.9105957,
-          "sha256": "c801746df62d239f3c4edbb5c8fabb9574054d7b9fd76b84168d4bb0800d2eb7",
+          "sha256": "e9515fef23e21e0142666059c4b5f23bf48a8371134067709f00ff470dd58c7c",
           "ranges": {
             "x86_64": {
               "min": -0.17103742,
@@ -39181,7 +39181,7 @@
           "finite": true,
           "min": -0.16344687,
           "max": 2.0061252,
-          "sha256": "24a4c803ac410fc78cbd28c645a511daac2296f411d3a1bf25d28618ee27bdd5"
+          "sha256": "ed8b08cb00549b3592f2cc36e70a2b91b5a8f0da3186b12adea05efcb2ddd33d"
         },
         "metadata": {
           "make": "Fujifilm",
@@ -40949,16 +40949,16 @@
           "height": 8754,
           "finite": true,
           "min": -0.0071290536,
-          "max": 1.4098815,
-          "sha256": "c38c8b5dc2197a2bc45478e6f219341355ffb914bf0e27f64346661c75774c20"
+          "max": 1.8792533,
+          "sha256": "40cc4a8e3540b19fd8cf30691ec44f4c000f962648191f7656a4b8e7a285bdfc"
         },
         "perturbed_wb": {
           "width": 11808,
           "height": 8754,
           "finite": true,
           "min": -0.0073355227,
-          "max": 1.4479862,
-          "sha256": "fdaa907ca4c9633e80be615253573c39eafb11c1effdd4100a000d19472b266c"
+          "max": 1.9159058,
+          "sha256": "076e2e0810151625447911065597865b0488764b6b288cebfca3e4087c9afb49"
         },
         "metadata": {
           "make": "Fujifilm",
@@ -41093,16 +41093,16 @@
           "height": 8754,
           "finite": true,
           "min": -0.0071290536,
-          "max": 1.2702419,
-          "sha256": "839ea9ae65b1615711626c5e0463745347930b4f43c8c3cdba79696e24e27ea5"
+          "max": 1.8171011,
+          "sha256": "499c02010ef24479bee6a7e83eb2498b149acaa51c534f6c0227004ed4ce27fc"
         },
         "perturbed_wb": {
           "width": 11808,
           "height": 8754,
           "finite": true,
           "min": -0.0073355227,
-          "max": 1.2710389,
-          "sha256": "afe0aa90c9a641c99b18fba82b064c990a9a189308c11001211fa28bd9e63aef"
+          "max": 1.8705297,
+          "sha256": "2b3986713d1785089fd2ed47c792cd4f5e6aae5763aba95987b0e1de8fd278cb"
         },
         "metadata": {
           "make": "Fujifilm",
@@ -41525,16 +41525,16 @@
           "height": 6210,
           "finite": true,
           "min": -0.007053208,
-          "max": 1.4212298,
-          "sha256": "e939297744fe104e76266ed9ddc8f0f4b7e4cdbd3586e98af5ad491709d43f0c"
+          "max": 1.7644957,
+          "sha256": "f96aa8c72992df6c33ffae4694f0afc03f94fd4a24ddff777180a02489a90c78"
         },
         "perturbed_wb": {
           "width": 9216,
           "height": 6210,
           "finite": true,
           "min": -0.0073343827,
-          "max": 1.4177637,
-          "sha256": "4abd6f96d8b2f31ea5980d3eae0ca661751874dc7efbba1c48a8ac15e8c3b920"
+          "max": 1.8412687,
+          "sha256": "c3455c099a3551709de0d6fd2417fc70f5ad9f8deaa432a79969a60dbb218ce1"
         },
         "metadata": {
           "make": "Fujifilm",
@@ -41667,16 +41667,16 @@
           "height": 6210,
           "finite": true,
           "min": -0.007053208,
-          "max": 1.3221936,
-          "sha256": "d39779ee4d6070a6a51310e8d495117b6c377ca7fdd9e19b1962fdc81df4a5d1"
+          "max": 1.7644957,
+          "sha256": "b2ef959a821794cbe94615e6edae8ba3d17721cd4b26f39f645526a7e42eb565"
         },
         "perturbed_wb": {
           "width": 9216,
           "height": 6210,
           "finite": true,
           "min": -0.0073343827,
-          "max": 1.3342584,
-          "sha256": "13f49836ddc7a1b936f238fd206d4a74dbcbbb5e6e3565c38b9ceb395f249768"
+          "max": 1.8412687,
+          "sha256": "f45dd030544d3e3cb246e41e9828fb271f0975d7cba59aeee55e42381401c25f"
         },
         "metadata": {
           "make": "Fujifilm",
@@ -41809,16 +41809,16 @@
           "height": 6210,
           "finite": true,
           "min": -0.0070668245,
-          "max": 1.3045144,
-          "sha256": "1d7b4547aab4aa8b9e8bb25463dff4e255470367362ad5ea8fc223bd7756d5f4"
+          "max": 1.8894033,
+          "sha256": "bb2cd31f2a976f620273070790007f0b8ea9537d4af2a7f5de86016118d6e244"
         },
         "perturbed_wb": {
           "width": 9216,
           "height": 6210,
           "finite": true,
           "min": -0.0070627388,
-          "max": 1.3055053,
-          "sha256": "6e4bbf81a610ce2e84d3f19155f56b060209874ea60308dc1524aff8b2e4aa96"
+          "max": 1.8130124,
+          "sha256": "0296e47c8e19aa78ffc0b172fb583df4472d094f455e70d906c6d76f527340d4"
         },
         "metadata": {
           "make": "Fujifilm",
@@ -41951,16 +41951,16 @@
           "height": 6210,
           "finite": true,
           "min": -0.0070668245,
-          "max": 1.3352308,
-          "sha256": "48b4f6feacc44ddabf3fdd0acece234082e2578a4ed70e796a69f9770b5b259d"
+          "max": 1.827553,
+          "sha256": "ea77edfd7f9d27d8d14b35635de13f88dc424842e1873b6bab3b97ad598dd46b"
         },
         "perturbed_wb": {
           "width": 9216,
           "height": 6210,
           "finite": true,
           "min": -0.0070627388,
-          "max": 1.3149906,
-          "sha256": "15f8ec8d4cefba64a2298ad3dc531b6bec70d8639e18c84386319666ae8e513c"
+          "max": 1.8372043,
+          "sha256": "e61eb0ebd4d35e30fb8621faa4951e0c0a34ace705f128954257c0c8cc70a15b"
         },
         "metadata": {
           "make": "Fujifilm",
@@ -42849,16 +42849,16 @@
           "height": 3912,
           "finite": true,
           "min": -0.0009641044,
-          "max": 1.0000153,
-          "sha256": "a794f1d9d03362621ca97eabab9cef7fc6735cf413cc3b99eaf9f79ba246cc61"
+          "max": 1.1872314,
+          "sha256": "026e3e5620914014c8da317782d67f52b98c7885a3ff33c924464f08e0001245"
         },
         "perturbed_wb": {
           "width": 5240,
           "height": 3912,
           "finite": true,
           "min": -0.0009158991,
-          "max": 1.0002718,
-          "sha256": "008e7876f173a0c0c1bbde3b12dd07e7691dba00fb96c99133acfc7a13e5ca82"
+          "max": 1.2465931,
+          "sha256": "106fb79702a70f6de73981a8b036b2174fdd3ea7a8be4b626f145b7daeba9fe3"
         },
         "metadata": {
           "make": "OM Digital",
@@ -42986,16 +42986,16 @@
           "height": 4950,
           "finite": true,
           "min": -0.0023697452,
-          "max": 1.0501354,
-          "sha256": "89cb9f84fa42b4c9f25d421460406263112f4afaa819db3f06de8f4c125b95c6"
+          "max": 1.0869486,
+          "sha256": "029a5cd158f3e15747fd870e5b9347d7235732c2fb2d2f3b41c5a10b47f33ed2"
         },
         "perturbed_wb": {
           "width": 7392,
           "height": 4950,
           "finite": true,
           "min": -0.0024882325,
-          "max": 1.0322678,
-          "sha256": "7ad1a814534b1dd8d7ac745dbe892b45a3a02e03a01dac150b84c9bf6f1b6a7f"
+          "max": 1.1406287,
+          "sha256": "f1311b189c960a81d6c4e33bf71d79974db7064ced27a9e9876526282adb4c79"
         },
         "metadata": {
           "make": "Pentax",
@@ -43118,16 +43118,16 @@
           "height": 3300,
           "finite": true,
           "min": 0.0,
-          "max": 1.0658264,
-          "sha256": "286fa0642dff2b5e07175a05eeb7bd3888fad100890f6fbd964b2e577f5c94da"
+          "max": 2.4296875,
+          "sha256": "0745434ba44d27a89f3b41883c936c183c0efd9e855f63c0779f1a482f2bd7ae"
         },
         "perturbed_wb": {
           "width": 4960,
           "height": 3300,
           "finite": true,
           "min": 0.0,
-          "max": 1.0652195,
-          "sha256": "9b3ecfde7244f226c3e07a67373a8e21f64da6fbd51a951d515ea15cb41ff7cc"
+          "max": 2.5511718,
+          "sha256": "5341cb723c55b19edfea739599fd9b1d76bfacb43e860d2aad5d17cad2e0d535"
         },
         "metadata": {
           "make": "Pentax",
@@ -43276,16 +43276,16 @@
           "height": 3284,
           "finite": true,
           "min": -0.01090382,
-          "max": 2.5836768,
-          "sha256": "de7346997d42c21debfd65a57843b63079778ba4b748830d20b3b11f2a6e2d0f"
+          "max": 2.6910763,
+          "sha256": "b446154430a2eb68d3bd47627f8448f8ca8086d7f262750603deca133a8da69a"
         },
         "perturbed_wb": {
           "width": 4992,
           "height": 3284,
           "finite": true,
           "min": -0.01090382,
-          "max": 2.454493,
-          "sha256": "18ccbd5b83f4aaa40b0180dd569a65e0b14ab0567ecb31a8e6e3eab8f98b7785"
+          "max": 2.578505,
+          "sha256": "00284b7bbe974d39639b8a0b5474519e3e729b92f31920634d8f4587e1f3b9a8"
         },
         "metadata": {
           "make": "Pentax",
@@ -43593,16 +43593,16 @@
           "height": 3300,
           "finite": true,
           "min": 0.0,
-          "max": 2.3344412,
-          "sha256": "4c0da69cd66696912e8272a7a6454dcef5031d03ce9680cd9cccd21f278b3020"
+          "max": 2.5648463,
+          "sha256": "821df7ea97980911e5ce0c72b08e834e86359e9fe8a3db50572ee322ffaed374"
         },
         "perturbed_wb": {
           "width": 4960,
           "height": 3300,
           "finite": true,
           "min": 0.0,
-          "max": 2.4511633,
-          "sha256": "ef13b6f436d3ee921f60c77bc6cf3fdcbef030b4940332071b538f268b5111a0"
+          "max": 2.6864827,
+          "sha256": "af5a679af110266d5560279821c9d1ad2e3bc7546ed4765b735082e891dc03e6"
         },
         "metadata": {
           "make": "Pentax",
@@ -43751,16 +43751,16 @@
           "height": 3000,
           "finite": true,
           "min": 0.0,
-          "max": 2.4382062,
-          "sha256": "87708ef2e89a5463303600d0ad66899429650b51d2bfd558a832c7702ce26835"
+          "max": 2.735906,
+          "sha256": "e05ed87aba61bea6c183ff2e5c7d0ee70cb0516b65ad804002d1a9ceb0323024"
         },
         "perturbed_wb": {
           "width": 4064,
           "height": 3000,
           "finite": true,
           "min": 0.0,
-          "max": 2.3162959,
-          "sha256": "bd3be542c6e232bb21e8478306ec5f4137642d49f71df2e915fee00049033996"
+          "max": 2.6088831,
+          "sha256": "8ef3125f89e24ee781e79ae02bd27b4dffebc308e983bd57dc99cb1cc4281e39"
         },
         "metadata": {
           "make": "Pentax",
@@ -43909,16 +43909,16 @@
           "height": 3136,
           "finite": true,
           "min": 0.0,
-          "max": 3.340125,
-          "sha256": "95fa7f3393557ebd04d96a80fed0308d1f692de8c1ad7b86e390aeda509640ef"
+          "max": 3.6503406,
+          "sha256": "62418f6b6e6af8f3da379bc167719b110fd3e66b500976f427631e0e133c7c2b"
         },
         "perturbed_wb": {
           "width": 4736,
           "height": 3136,
           "finite": true,
           "min": 0.0,
-          "max": 3.1731186,
-          "sha256": "f9d03ab68a12806b7aebe2b676e1d15f7390c978d533ef16a15709bbfd51d54b"
+          "max": 3.483441,
+          "sha256": "812525c1cc3586398171ae5cba0ef0f2e34a000b3fd324c0db383c4a4a046cc6"
         },
         "metadata": {
           "make": "Pentax",
@@ -44068,16 +44068,16 @@
           "height": 3284,
           "finite": true,
           "min": -0.013335814,
-          "max": 2.695835,
-          "sha256": "eb0d46a0cf6b0e7724818d3d93a789efb187db15fe1747de50a98fce8242780a"
+          "max": 2.753641,
+          "sha256": "97284c09f6c82006f2dc48718721b0e11edc4b52388a01f34112d5ec25b29d5d"
         },
         "perturbed_wb": {
           "width": 4992,
           "height": 3284,
           "finite": true,
           "min": -0.012669023,
-          "max": 2.5610433,
-          "sha256": "abebab6df0ed47cfaede7c5ecd2d58a0d3108a90a104ff05514debc9c9f19ce4"
+          "max": 2.6331363,
+          "sha256": "8d5b2572b2400d6be21da3f1892e493371f18a5502650b8a8eb775eb487bf504"
         },
         "metadata": {
           "make": "Pentax",
@@ -44227,16 +44227,16 @@
           "height": 3284,
           "finite": true,
           "min": -0.0074250004,
-          "max": 2.0824153,
-          "sha256": "75390b9f76daff4bcb440e7c6462822380eeab273be4d0eff857c5a197cd0208"
+          "max": 2.5905252,
+          "sha256": "e28c9776a1229e8467ee8c7f7dd32690495476d82f8bc408837884532b25169f"
         },
         "perturbed_wb": {
           "width": 4992,
           "height": 3284,
           "finite": true,
           "min": -0.00779625,
-          "max": 1.9782947,
-          "sha256": "d1916f5ae16a7461e17abc482f6ee403f19dfed06535cace0c428c4c902034e7"
+          "max": 2.4826581,
+          "sha256": "8084c5220791a68aa2def7d1b43f772d78d82804a3228b114d10a6d7d405f7a6"
         },
         "metadata": {
           "make": "Pentax",
@@ -44529,16 +44529,16 @@
           "height": 4032,
           "finite": true,
           "min": -0.00013454969,
-          "max": 1.0808831,
-          "sha256": "68f340cb87e207ce3c3804d1778e247720bff549a6c00439dc7a772b685667fd"
+          "max": 1.552338,
+          "sha256": "da3ab1892175637cbcc724fc6afae6bc0aea4780ec7667dae3b8be83ab719041"
         },
         "perturbed_wb": {
           "width": 6080,
           "height": 4032,
           "finite": true,
           "min": -0.00014127715,
-          "max": 1.078754,
-          "sha256": "705b872e5b2e3eb2c5cec775cb65a301e6bf0cc416e53dc44d648eb8e81c27aa"
+          "max": 1.4747211,
+          "sha256": "2d328dc91c5772f044c48d8891696d8194247f76cfc2da3611293b499d522fd1"
         },
         "metadata": {
           "make": "Pentax",
@@ -44687,16 +44687,16 @@
           "height": 4016,
           "finite": true,
           "min": -0.06133829,
-          "max": 1.9554918,
-          "sha256": "206cbf680c2066105f9ef4aa6876cdd289273ee6d95a03913dfa486be84060cb"
+          "max": 2.5466936,
+          "sha256": "59cba12f0950ea31bd3e2b5aa01c8cc94356b60409c89ad2adea6d48f7941143"
         },
         "perturbed_wb": {
           "width": 6120,
           "height": 4016,
           "finite": true,
           "min": -0.0644052,
-          "max": 1.9964355,
-          "sha256": "23ff8d9c7d412a69de3b15ee1cea031574f9b277178ce22c03ccabb5fbaa5220"
+          "max": 2.6268783,
+          "sha256": "efdd3c8ba9f4fdae8859aa9c063ee69d2f38861724a5e736b350dc255ee66516"
         },
         "metadata": {
           "make": "Leica",
@@ -44860,16 +44860,16 @@
           "height": 4016,
           "finite": true,
           "min": -0.07264823,
-          "max": 2.2519531,
-          "sha256": "319991270ec5725132f26d85a391a3e2832180e311336e1b619fdd59c4932290"
+          "max": 3.1255312,
+          "sha256": "99f94ba59e091dac73cbe68f45d716749179adc6e2b312c336ac2827beab150b"
         },
         "perturbed_wb": {
           "width": 6120,
           "height": 4016,
           "finite": true,
-          "min": -0.07628063,
-          "max": 2.3645506,
-          "sha256": "5d75a0de79fd8dff42b97d4cb54fb11d9173be2c70db12a8628c931ed6577849"
+          "min": -0.07684017,
+          "max": 3.2386377,
+          "sha256": "169ab586b5d0a92b6e22ddfeaf3e754d75c333eba9b3e57a1db6640fa30d1c4e"
         },
         "metadata": {
           "make": "Leica",
@@ -45178,16 +45178,16 @@
           "height": 4000,
           "finite": true,
           "min": 0.0,
-          "max": 1.5266796,
-          "sha256": "016a9de91ab40b8a624988a4673e035e49d16d334c31042a196288026db12678"
+          "max": 2.294326,
+          "sha256": "a1045fa5df21ce6c57fdc6a294a0f3b6cb3c3c7e4532b62c9e0e541c1ce70903"
         },
         "perturbed_wb": {
           "width": 5984,
           "height": 4000,
           "finite": true,
           "min": 0.0,
-          "max": 1.6030136,
-          "sha256": "b7fc91838612ef50a416444a76833ddebdaa1b6c074a3402d032c925617ea31f"
+          "max": 2.4069424,
+          "sha256": "c8c68f46a79cde0bafcfbe1490716d51964806cca50ae0796f540cc727c3be9b"
         },
         "metadata": {
           "make": "Leica",
@@ -45333,16 +45333,16 @@
           "height": 4000,
           "finite": true,
           "min": 0.0,
-          "max": 1.5864062,
-          "sha256": "6c2ee10beafd4dfadacc3af2873437a37f91b24252527a07e51f601543e802bf"
+          "max": 2.3045013,
+          "sha256": "22fa2a71e4095f3f386f275e55a3aad38d8f668468649a72663e7506dec3a433"
         },
         "perturbed_wb": {
           "width": 5984,
           "height": 4000,
           "finite": true,
           "min": 0.0,
-          "max": 1.6657265,
-          "sha256": "27910e0fc8425df8705eead1bfe1cc2717c21762d2f3cf250b7ca795dcd192ef"
+          "max": 2.4181392,
+          "sha256": "6d1f2f09be8c3862ee072d5c7df23a2af7ca18de24c99b2befbaed60999b4fe9"
         },
         "metadata": {
           "make": "Leica",
@@ -45488,16 +45488,16 @@
           "height": 3664,
           "finite": true,
           "min": 0.0,
-          "max": 2.3449357,
-          "sha256": "0bfd4b817b18a810bbbc8bb84d2bf602e5966a86be4884da9161737dbbd5a3b4"
+          "max": 2.3815136,
+          "sha256": "742a7aff96b856535be9185a9add6760d44ea046d41072a14b327d304c1b5a30"
         },
         "perturbed_wb": {
           "width": 3696,
           "height": 3664,
           "finite": true,
           "min": 0.0,
-          "max": 2.4621828,
-          "sha256": "958c885f749970b00a093cc0afaf5fec89082b77ea8b830465ea67c76e067f4b"
+          "max": 2.5006397,
+          "sha256": "492597dfd6ff59766d79fc708447969a0293a78b1b581f656208bcba6285356d"
         },
         "metadata": {
           "make": "Leica",
@@ -45625,16 +45625,16 @@
           "height": 3664,
           "finite": true,
           "min": -0.035922084,
-          "max": 2.3208995,
-          "sha256": "f5a774cc4cc367aaf081025a6246f90af5c8b4b006d6f15bb233e3a49c24867b"
+          "max": 2.3678546,
+          "sha256": "5dfcd70c5463079bb2a59487a0a5da576a73798dcbe41fd63f3711ec7847e4c4"
         },
         "perturbed_wb": {
           "width": 5488,
           "height": 3664,
           "finite": true,
           "min": -0.035922084,
-          "max": 2.4369442,
-          "sha256": "a77ab59e4a6957eeac98693489959b8f5559b7ff65623bc45ac34e7e2e5db929"
+          "max": 2.4844496,
+          "sha256": "29085d2b85a2ab1f1f1ab2c2c0991dd77f0ecb096cfcc88a605befd0e6482066"
         },
         "metadata": {
           "make": "Leica",
@@ -45762,16 +45762,16 @@
           "height": 3280,
           "finite": true,
           "min": 0.0,
-          "max": 1.2229913,
-          "sha256": "d8891941845577a00b833d23d84816641a9104383c1a7209ee5b617bb943c7d9"
+          "max": 2.887103,
+          "sha256": "efc5eb0c6b40faa0d400da709df0d621e60d91beaecbc98ee00a3b0c046e228e"
         },
         "perturbed_wb": {
           "width": 4960,
           "height": 3280,
           "finite": true,
           "min": 0.0,
-          "max": 1.2210633,
-          "sha256": "147c3d7a9c903872478161c5cfe6335d4c6b5a4277f69aff9d32f8a71ece8760"
+          "max": 3.0314581,
+          "sha256": "2504a78b9eb2eddb2eeb834a2a9292723fcef9e244894341e614691c7c36a0e7"
         },
         "metadata": {
           "make": "Ricoh",
@@ -45925,16 +45925,16 @@
           "height": 2924,
           "finite": true,
           "min": -0.0011553982,
-          "max": 1.0707246,
-          "sha256": "23a8b81be1219fe347db3f782a8f66f686d79438bf95db7a45f849e3095b5631"
+          "max": 2.0098567,
+          "sha256": "ed023ee877737435c92f549fcdbdffef99627d1f7e91e2d735106d348fb66fc9"
         },
         "perturbed_wb": {
           "width": 3882,
           "height": 2924,
           "finite": true,
           "min": -0.0010976284,
-          "max": 1.0398587,
-          "sha256": "0c2fbda2d75bac47339f2af54d89c24c72cb7f070b527f1fa5aa321404d5df0c"
+          "max": 1.9093639,
+          "sha256": "5fae9c9f266ebd1431263a3bada35e9fa34dabf47bdbfdadb08bdaa2157da10f"
         },
         "metadata": {
           "make": "Google",
@@ -46120,16 +46120,16 @@
           "height": 6144,
           "finite": true,
           "min": 0.0,
-          "max": 1.0674205,
-          "sha256": "47daf012f721d38a1e218c8e78664a9b764cd520ec5c84867969334d98aac241"
+          "max": 1.9712713,
+          "sha256": "212abd257ada33223eda32f48ec218dfd3d24b7c55b72a520e24fdc6bad44480"
         },
         "perturbed_wb": {
           "width": 8160,
           "height": 6144,
           "finite": true,
           "min": 0.0,
-          "max": 1.0796447,
-          "sha256": "a6c5d2b676a1c2864654b2c29531e9a94eefd7a0a3bef1df2760ec8ad76faf66"
+          "max": 2.0698347,
+          "sha256": "fedf58789d5e4160ad3286ce918ce2c322a468eda479e21c01e454362fead068"
         },
         "metadata": {
           "make": "Google",
@@ -46817,7 +46817,7 @@
           "finite": true,
           "min": 0.0,
           "max": 1.051252,
-          "sha256": "365fc2825782b0305386b97b1b4022eee5437eedb2c35fc2b81881cc5c26cbb6"
+          "sha256": "b93cd10f632b7fd6f4574a2e6d1dc5a81fb760fca76c6d1c587100e2b2c4bf6d"
         },
         "perturbed_wb": {
           "width": 8160,
@@ -46825,7 +46825,7 @@
           "finite": true,
           "min": 0.0,
           "max": 1.0872177,
-          "sha256": "63d4e052afc82fb1685188ae6de176f9397c004cb14117ea9f5540b1a16725c2"
+          "sha256": "a3551c36209d75d5820441b43a28982deb43ef2d4fb089aa6ebdc4d654f413f3"
         },
         "metadata": {
           "make": "Samsung",
@@ -46984,7 +46984,7 @@
           "finite": true,
           "min": 0.0023546237,
           "max": 1.021951,
-          "sha256": "94e4ccffdffcfc1ba8baec9a5893e960be4a0c930886b30ac1482d952adf1948"
+          "sha256": "ff14427dca5dc383c58070805fdfb8ed751c4a380df977dc70720793fed17fa5"
         },
         "perturbed_wb": {
           "width": 4000,
@@ -46992,7 +46992,7 @@
           "finite": true,
           "min": 0.002472355,
           "max": 1.0680574,
-          "sha256": "9ce445890822e94b77af16dad35d04bcaebc986a25f7cc6a39a7204e684cad4a"
+          "sha256": "e7137041fa64f7ab57d3416f7e8272c9229d1416d417885929fd719b084e85d4"
         },
         "metadata": {
           "make": "Samsung",
@@ -47151,7 +47151,7 @@
           "finite": true,
           "min": 0.0,
           "max": 1.0344572,
-          "sha256": "397e9edfdf45a391fcbc29655fff4596dd119c694436f47334ac4fa96790278c"
+          "sha256": "c5cf48137387fcbf031af69ed3f9ca4921904e034d45071182ff95628bf55528"
         },
         "perturbed_wb": {
           "width": 8160,
@@ -47159,7 +47159,7 @@
           "finite": true,
           "min": 0.0,
           "max": 1.08618,
-          "sha256": "5d5fd99e14015efeb4c4cd8b5c49bcaf2ff19a0cd65c666b07e05856e9c898f1"
+          "sha256": "22bcdf60da7336128ccd663faab15baf504f931c97d3079f53ed47cbc658b56d"
         },
         "metadata": {
           "make": "Samsung",
@@ -47318,7 +47318,7 @@
           "finite": true,
           "min": 0.0,
           "max": 1.0,
-          "sha256": "13e196c25a95fe86e396a6576677420d203d3ee6b4c7ba1bb6719465044c24ef"
+          "sha256": "20d2d0b85c8b9e3fc6801787ee26905fd67a783998f7f1625050a017edb68cf2"
         },
         "perturbed_wb": {
           "width": 3648,
@@ -47326,7 +47326,7 @@
           "finite": true,
           "min": 0.0,
           "max": 1.0497406,
-          "sha256": "d30bc98cf1575bd95202ffed68cf3510d5a232f954033a1821b5e09d9f2cafc2"
+          "sha256": "fbf57f1256a9a353b5425772db1709386ecc561cd61a96567b92cfa98ec1b6f1"
         },
         "metadata": {
           "make": "Samsung",
@@ -47651,16 +47651,16 @@
           "height": 4008,
           "finite": true,
           "min": 0.0,
-          "max": 1.3346967,
-          "sha256": "f86502438fa1a80aa18050844d8b9060f9ac290260f6573358d6f0d66052284b"
+          "max": 2.0718696,
+          "sha256": "8bbae8cfa2513036dc91d7bfa8db76dcb3476f1c6befda43f06be67cf26806a9"
         },
         "perturbed_wb": {
           "width": 6008,
           "height": 4008,
           "finite": true,
           "min": 0.0,
-          "max": 1.3386798,
-          "sha256": "9ad3e8a78116e992cc16bc8d21cd6750227e323710d2430ebf74540a4a409ac4"
+          "max": 2.175536,
+          "sha256": "a992e7396668ab7acb1bee3336cec8879dad69e752f8d58b4fd6df412ac9f6e5"
         },
         "metadata": {
           "make": "Panasonic",
@@ -47789,16 +47789,16 @@
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 2.0022805,
-          "sha256": "81e4376c5c8903579aeedd94f66ef7ef59b209e7dbd8a17f56a4a02f81d7c8e8"
+          "max": 2.0046306,
+          "sha256": "45745b04a08c082a0f756719747fc37c58bb36663f7bb216e4f8eada4901b44e"
         },
         "perturbed_wb": {
           "width": 6072,
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 2.1023948,
-          "sha256": "f8a297506afb622485c9004db0623749011e2044a3a4c3bce21de09158868aa5"
+          "max": 2.1046655,
+          "sha256": "2ecd0d4afe5e620770305c3a9f04f7a23c38975c7a51c5da66552a9e0184c314"
         },
         "metadata": {
           "make": "Panasonic",
@@ -48065,16 +48065,16 @@
           "height": 4352,
           "finite": true,
           "min": 0.0,
-          "max": 1.0177035,
-          "sha256": "d471d34c5ef731ba8f4e41330ff19d814a4df22b899b3483282d9a106f8b0987"
+          "max": 1.2632738,
+          "sha256": "f9e78c50050f08d82f7e2f19303153fef3a037a09de847d9ac14023dd0cfeb91"
         },
         "perturbed_wb": {
           "width": 5792,
           "height": 4352,
           "finite": true,
           "min": 0.0,
-          "max": 1.0169555,
-          "sha256": "1db748846a32fc2e6134bf3400a4751cfcaeddd76e8b71e7f5737ede76106865"
+          "max": 1.3264375,
+          "sha256": "084a1cb0ec2e18ac57e4193f86e700b5e1031cfd3901f115b19fe1fb735d2ed7"
         },
         "metadata": {
           "make": "Panasonic",
@@ -48203,16 +48203,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.08127312,
-          "max": 1.1353956,
-          "sha256": "ee27538fb94c345ce1d6b1919678eb6b218255f4d13bc93555d7b0ed71916ae4"
+          "max": 2.2683342,
+          "sha256": "cd64bd29247754cf6b42e0952c8f4d6ea8489181805e52f9b8b73a09bc50f84f"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.08533679,
-          "max": 1.1365129,
-          "sha256": "97da4d9b39399e2dc1f1d3ed23fb6f1e2f99eb7ff11b4ae30c1fc38d701a1774"
+          "max": 2.380355,
+          "sha256": "a40b24268a89dda1bc9f87060ab2f13635152254fc5484fbcf3d334a84dc07db"
         },
         "metadata": {
           "make": "Panasonic",
@@ -48340,16 +48340,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.08127312,
-          "max": 1.1187114,
-          "sha256": "f282d732a1c78314df4ab0558687454a14185d0a251be64c81b8d88bc361cae9"
+          "max": 2.2572665,
+          "sha256": "0a983a49b2b0b22779928021d4cb9ea26c4af47873cbeed267fe350d4acbd033"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.08533679,
-          "max": 1.1226058,
-          "sha256": "371ef646529ce2fec49878f9767b1f7bbdd53c42dd461532a777e7112313ba7e"
+          "max": 2.3701513,
+          "sha256": "7cabb2a2e24c79f55699fc2e30289af8d8642ad0a2bf771dd4b1f5e63161dfc1"
         },
         "metadata": {
           "make": "Panasonic",
@@ -48477,16 +48477,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.07519531,
-          "max": 1.1597638,
-          "sha256": "e0d7fe4e9abfc08b0577db3749cd110b07d857ee1d66f37a9619b68aa5702f76"
+          "max": 2.2816062,
+          "sha256": "53ecd9a1661dd967d5d4bf438f0732039be5a1bd0c99bf10f44db636900d71fd"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.07895508,
-          "max": 1.1630567,
-          "sha256": "dd096cd010e113bfe5100fc2296c6f0d2d3bb62e941f6ca8a69c4ae259ba7048"
+          "max": 2.249034,
+          "sha256": "791b8897471c63a8308c39b63622513071574c7144bc72c8dfb75a03f7a4e56a"
         },
         "metadata": {
           "make": "Panasonic",
@@ -48615,16 +48615,16 @@
           "height": 4352,
           "finite": true,
           "min": -0.0031979359,
-          "max": 1.3841683,
-          "sha256": "5989ffd7a3c69c13473f315f7b89727beaf34d50a6b71a10b6ece83ede733235"
+          "max": 2.703194,
+          "sha256": "ab0b87f7290914c5a64606d84b5c9ae4dcf0da29e19914d57c6754ad838f4e2e"
         },
         "perturbed_wb": {
           "width": 5792,
           "height": 4352,
           "finite": true,
           "min": -0.0033578323,
-          "max": 1.3903017,
-          "sha256": "05cc64f2ff353f1639488d93d58cc99af8e6523fd48cfea6566eda1e69e96e3c"
+          "max": 2.8383536,
+          "sha256": "75201e51520d8899fe8964023d84eb869f56e6c959ce0ad8d9e23b81dc332138"
         },
         "metadata": {
           "make": "Panasonic",
@@ -48753,16 +48753,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.0011982727,
-          "max": 2.3671877,
-          "sha256": "3ee3059d256557eacb8011e8f0ba9fa7aab7cb0c786a6043772b5e29d550e150"
+          "max": 2.37086,
+          "sha256": "b44224e62dd2dcb4b77d81ba0df88bcbd91ee135c5e77a2079b3120e4a0b293a"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.0012581863,
-          "max": 2.485547,
-          "sha256": "2ff46fef561614b227ea6619c77bb6a2de918fdf910f63c2955563f841745535"
+          "max": 2.489093,
+          "sha256": "6a7dfd3c601223abf1ff6bbccff246a9a15ceff777b40f331e519bd48260c500"
         },
         "metadata": {
           "make": "Panasonic",
@@ -48891,16 +48891,16 @@
           "height": 3912,
           "finite": true,
           "min": -0.040301982,
-          "max": 2.7460938,
-          "sha256": "1717a058a3021d0cf6fe634d6755f4bd0655c3e2739fc494ba7355a1ed114a30"
+          "max": 2.7723272,
+          "sha256": "55a23ffb874f03ee24ba428cbb919a63d2ace630ff42f1986082a0d26defd5d0"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3912,
           "finite": true,
           "min": -0.038286883,
-          "max": 2.608789,
-          "sha256": "1be460ce4ca697196a49a2a6e079ba26b85debb0cb50f1a3016d46630a5e2590"
+          "max": 2.6335788,
+          "sha256": "8e54ddd4a8545efe69a44ab89ee18bb34b8c431052014b87eba6dd0963bc879f"
         },
         "metadata": {
           "make": "Panasonic",
@@ -49028,16 +49028,16 @@
           "height": 3904,
           "finite": true,
           "min": 0.0,
-          "max": 2.3203127,
-          "sha256": "17ecfe4edb70ce937735439b5ba9f9c0159130f885c606a4930641adf3d688b7"
+          "max": 2.3216817,
+          "sha256": "185f2704eca904c3418bd133754274a5f50f488ed96bdbdbfbc67e682e3c2fab"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": 0.0,
-          "max": 2.436328,
-          "sha256": "e0f64ec4fee18134fb7fd1103d0b9d72f733086ca85082544b4bf71ec4604ac9"
+          "max": 2.4376526,
+          "sha256": "842e0db0bd2dd13552a7654639478841b9c82129ec38bb5c10f92bc428af2e21"
         },
         "metadata": {
           "make": "Panasonic",
@@ -49165,16 +49165,16 @@
           "height": 3016,
           "finite": true,
           "min": -0.079577,
-          "max": 2.6054509,
-          "sha256": "c48f4ff75d470030579d52afad5ce4f45b8316e01c66be53919375bb17a3f774"
+          "max": 3.0595455,
+          "sha256": "d9eef3b0b11f73f10206a1f2591658602ff2a546944206de6650db7cd705e540"
         },
         "perturbed_wb": {
           "width": 4144,
           "height": 3016,
           "finite": true,
           "min": -0.08355584,
-          "max": 2.7357233,
-          "sha256": "1c9b78313c05ceee0ae8bdb4ef5b9c1078eda8706b644c5eb8a890c056a7709d"
+          "max": 3.1720803,
+          "sha256": "95722046ded95b87708773f996cad463c78f64618e6c803ad9ada502d8ac7137"
         },
         "metadata": {
           "make": "Panasonic",
@@ -49302,16 +49302,16 @@
           "height": 3016,
           "finite": true,
           "min": -0.08028372,
-          "max": 2.6285899,
-          "sha256": "1a01f4fab86cdaebc16241a05d7756d4e00fd6acdf8e51cdd35c56331f7a3fb7"
+          "max": 2.9045403,
+          "sha256": "084e392b864c39d0feffc87ee284f5ce9126c586af0736a945be95fcf3581022"
         },
         "perturbed_wb": {
           "width": 4144,
           "height": 3016,
           "finite": true,
           "min": -0.0842979,
-          "max": 2.7600193,
-          "sha256": "41de453cf78fef21cdd3b49cff1a3b9a303874b119039fd5402534ea1be2d6f6"
+          "max": 3.0157511,
+          "sha256": "7eb97ad6aa7403741b64330ccf88ef74ae4b3667e70231ebfe62637ce389757e"
         },
         "metadata": {
           "make": "Panasonic",
@@ -49713,16 +49713,16 @@
           "height": 8008,
           "finite": true,
           "min": 0.0,
-          "max": 1.0629551,
-          "sha256": "a4cb6013a008e2bc2812ce9c58c37024fdc8923a41257e75afd2ed6edaad4f59"
+          "max": 1.9102563,
+          "sha256": "4fc15881b209079bab75c683f934f355c6144f9a43f5a6b7cf18accaf5285972"
         },
         "perturbed_wb": {
           "width": 12008,
           "height": 8008,
           "finite": true,
           "min": 0.0,
-          "max": 1.0689012,
-          "sha256": "407683e478534bd6833174ca68f5ea6a161261415bc518d5575ff9869951b1cd"
+          "max": 2.0057688,
+          "sha256": "431e5fca12f7f7f5b13d3327d0e142d77e4dc179e3139241a159f1f7f871860e"
         },
         "metadata": {
           "make": "Panasonic",
@@ -49850,16 +49850,16 @@
           "height": 3688,
           "finite": true,
           "min": -0.066652305,
-          "max": 2.4356256,
-          "sha256": "c81534da38996c226168c3329cdccb0eb1f911bb288b85d38f1861c9718c948d"
+          "max": 2.655022,
+          "sha256": "fcfbef1634a614e186c97831eb681caf298e78ac539bd4d00ea854d02e727425"
         },
         "perturbed_wb": {
           "width": 5040,
           "height": 3688,
           "finite": true,
           "min": -0.06331969,
-          "max": 2.3138442,
-          "sha256": "67560b4bb370d9d7d6f4e872803fc34e73cd5775d241766c195f002a8d71b8e0"
+          "max": 2.5581236,
+          "sha256": "28c2a009939d3c72f576036cb24e0a4af4c18618e0260a207e050d697c7bf6a7"
         },
         "metadata": {
           "make": "Panasonic",
@@ -49987,16 +49987,16 @@
           "height": 3688,
           "finite": true,
           "min": -0.06539806,
-          "max": 2.4319608,
-          "sha256": "5146e2073b9b77efbe60d4b9080a53f1f86b7f6126dcd961d6fb788efc80fc8e"
+          "max": 2.736996,
+          "sha256": "bf3533a070c3f74dafa26cf1ee4d3e267495b9e2b7ac2d4290b2d49cdd063ddd"
         },
         "perturbed_wb": {
           "width": 5040,
           "height": 3688,
           "finite": true,
           "min": -0.06212815,
-          "max": 2.3103626,
-          "sha256": "a820f45c166ca34246d84298a99104052dba5d39d3a0e7cc8c72b88e3d6e0ffd"
+          "max": 2.6466517,
+          "sha256": "fd9f8e05b417dc7440a508cda10912391ff1317200c1168de56aad0c0b556c57"
         },
         "metadata": {
           "make": "Panasonic",
@@ -50398,16 +50398,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.066201605,
-          "max": 1.3525355,
-          "sha256": "104355c562bb50c70cd0cbabd77d3f84ec7f2476694563f57ae49eaf39685617"
+          "max": 1.8521676,
+          "sha256": "aea51eaf457d4e0675e0e2c6dfcb02f829b24f6031bba8c89b87cc258406acf1"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.06289152,
-          "max": 1.3876206,
-          "sha256": "acfa5eb2de7218b1c5b0dec751193496c13f28ea3ff521577e5a55e0dd0423b2"
+          "max": 1.9447759,
+          "sha256": "3c6a6c27c8812c1aba5c49a54082dd535c31a7dc84cb9e56516cf4fd88cfee72"
         },
         "metadata": {
           "make": "Panasonic",
@@ -50535,16 +50535,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.078022204,
-          "max": 1.4023548,
-          "sha256": "c10e4296386de6a757fdb4c3f4f7f76520382a783353b00ce110d702cf81033d"
+          "max": 2.176524,
+          "sha256": "71f39eb604b9b97eed171f5ce750652b38ca0cd66d7d8382ac816eff0ddcdc8f"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.08192331,
-          "max": 1.4177333,
-          "sha256": "b9e6199339ba21e634f7f598659bc3c6195eb0c0a666ecd52bb577f2a7492602"
+          "max": 2.2841668,
+          "sha256": "bdf0e40f510cd50a2828f40b8157cf88756a456c6fa4f2edab226ce1e5026ca2"
         },
         "metadata": {
           "make": "Panasonic",
@@ -50672,16 +50672,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.03644647,
-          "max": 1.164992,
-          "sha256": "0c6c6bea9e0e7babb809ca0ddfdc8fe7f1d90e51e85875594c628ae9b3f3793a"
+          "max": 1.7460136,
+          "sha256": "7ba7a7e0a094d83d5a5147272778aa3b7a4585cfe0fc1d2f2b8ecc9faa57788e"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.03644647,
-          "max": 1.1610714,
-          "sha256": "cbe0339cbdf57d312626abb7f19e867b09e56ba188022513ed135a5f7b106a8e"
+          "max": 1.658713,
+          "sha256": "7dd06393fa339961e87bbb80bbba0e0309f1ded6017cbb47d895ea9f196a03cc"
         },
         "metadata": {
           "make": "Panasonic",
@@ -50809,16 +50809,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.03618421,
-          "max": 1.1885159,
-          "sha256": "b074b592883840af4c05f7a2887c5c5a2585b4f5663f711bbc5752be69966f38"
+          "max": 1.958255,
+          "sha256": "c3bb2795fa9ab80c4bed89617adf57db472ec8fbf6db18349b87dc79d2982cd9"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.03618421,
-          "max": 1.1833204,
-          "sha256": "50fa17877526b58012666d7ce422eae4f960df234779623f442e383536c71db2"
+          "max": 2.0561676,
+          "sha256": "7cfd15d8cebaa6c3a2892918511a4bc038eb310a9b9fd31740342c85bd553437"
         },
         "metadata": {
           "make": "Panasonic",
@@ -50946,16 +50946,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.0012262658,
-          "max": 2.422488,
-          "sha256": "5bef33cd801a4cb32424555f793362722eb3e6b7b59886f7986135988013a6b3"
+          "max": 2.4288886,
+          "sha256": "4d3b37b701fdf57d659d04fa7fab6db58740d2e53db719d737b6a932ee0855d2"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.0012875791,
-          "max": 2.5436125,
-          "sha256": "51e7aa3f955685c7d0b3307e2af85eb6555320ceb730b40beef086161e1f637f"
+          "max": 2.549774,
+          "sha256": "adaee2eb85a2d316c9d5385c1a6529a74fcc8651d575d88768b2e270f7a3ee38"
         },
         "metadata": {
           "make": "Panasonic",
@@ -51083,16 +51083,16 @@
           "height": 3904,
           "finite": true,
           "min": -0.00061708863,
-          "max": 2.4381168,
-          "sha256": "163d3fab778879cb0a608d9fc2f9e0cb3e1c60e04e0db3d4b302420d4fc5eade"
+          "max": 2.4444866,
+          "sha256": "51dfced2c7fddb9f84593ea7e8191c9f346a4746f1a6bcbbdac203afadd5b3b6"
         },
         "perturbed_wb": {
           "width": 5264,
           "height": 3904,
           "finite": true,
           "min": -0.000647943,
-          "max": 2.5600226,
-          "sha256": "ca17f9d23b0563b8538b687f1b269e85222981340a6288db42607455fe12dce2"
+          "max": 2.5661492,
+          "sha256": "6a2d3e0fdc2bc06b9ece0c9b6a09664c7ccf0bd8968e73a941b28f89a5cae484"
         },
         "metadata": {
           "make": "Panasonic",
@@ -51220,16 +51220,16 @@
           "height": 2776,
           "finite": true,
           "min": 0.0,
-          "max": 2.6953127,
-          "sha256": "da081076353df56ff58fb61596aca0e54ce9f7bc862460c2b75eee2e361035bc"
+          "max": 2.7523277,
+          "sha256": "8b00c111caf8f39087cb9f3bf7b0f9bb623f6505c476a6ebd50d7338390e4520"
         },
         "perturbed_wb": {
           "width": 3744,
           "height": 2776,
           "finite": true,
           "min": 0.0,
-          "max": 2.830078,
-          "sha256": "eb8918bd78361e390a98ec59fa92ff1b2ccc09c9b4215139f794878377b8b0b7"
+          "max": 2.8835518,
+          "sha256": "1685107888b07970ba64031efcc04d0f05b800389403757cb24391da00ce7992"
         },
         "metadata": {
           "make": "Panasonic",
@@ -51357,16 +51357,16 @@
           "height": 2576,
           "finite": true,
           "min": 0.0,
-          "max": 2.6914062,
-          "sha256": "eb1d6f9e4375c0276ae4b1f4b9ee2a661235341e82203913a13f1dea35f93631"
+          "max": 2.7381065,
+          "sha256": "ee1004cdeed9409bf915cabbee52b7ba1a89831c0c1a27190129010585579237"
         },
         "perturbed_wb": {
           "width": 3888,
           "height": 2576,
           "finite": true,
           "min": 0.0,
-          "max": 2.8259764,
-          "sha256": "f498de0cfab651a1da24ac972966c008822b3e16c11c11b8ab13297446d3a23c"
+          "max": 2.8724923,
+          "sha256": "688803edc461bc939726d437591c98185440aa4e9d70dc8d06d832960b452b60"
         },
         "metadata": {
           "make": "Panasonic",
@@ -51494,16 +51494,16 @@
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 2.1080768,
-          "sha256": "77b264c2cc0df55f97d2074617f646306b075e6fdf7b28847272ee985026aa7e"
+          "max": 2.1088083,
+          "sha256": "750eea84fe3c17da20a644f9ddc1955dbfe6d766e91fbdbbd05ce519fd9a3c7f"
         },
         "perturbed_wb": {
           "width": 6072,
           "height": 4016,
           "finite": true,
           "min": 0.0,
-          "max": 2.2134805,
-          "sha256": "af7cdd23c50693647766e04e83c3a866a674095f911ee03c52391d1561d4d862"
+          "max": 2.2141948,
+          "sha256": "bf4ab756d20988ac0401270ad7f389484fe4723dd9a98a8ccd1d77667e0ecb2a"
         },
         "metadata": {
           "make": "Panasonic",
@@ -51631,16 +51631,16 @@
           "height": 4016,
           "finite": true,
           "min": 0.0036159141,
-          "max": 2.017954,
-          "sha256": "b62bdc632ea7600dbedf50df6a094c09968451e3b60367e68db6e99db6d1d39d"
+          "max": 2.018109,
+          "sha256": "9f4199147eee5ffb5afca0b274cb74de3d0cc21e7bab2304e93c2eaccfde2e9e"
         },
         "perturbed_wb": {
           "width": 6072,
           "height": 4016,
           "finite": true,
           "min": 0.0038210175,
-          "max": 2.118852,
-          "sha256": "5793b5b292f6dfa67b579241d3c5e7906b7ca38b38c2bf79a1c38c9a24208370"
+          "max": 2.119001,
+          "sha256": "fbc943d5569ef63022bb39a3854767fee4d64b7e06b7b406bcdc9dc3aff0f4f8"
         },
         "metadata": {
           "make": "Panasonic",
@@ -51768,16 +51768,16 @@
           "height": 5632,
           "finite": true,
           "min": -0.061151378,
-          "max": 2.9628031,
-          "sha256": "cab3af8820575c2f2810600ecccc4822cfed04a043a595958633eccba3ea29dd"
+          "max": 3.2018266,
+          "sha256": "6b27f7fcbdc5bb75782e148a2a1e72c328130e5d0ef5a47e26334a5c3b0b4e93"
         },
         "perturbed_wb": {
           "width": 8448,
           "height": 5632,
           "finite": true,
           "min": -0.06420894,
-          "max": 3.110943,
-          "sha256": "75c994fd1596ba3630437f52119b03dc81c1c5eb9a1f4c2a6152d79a7b0b2f19"
+          "max": 3.3619177,
+          "sha256": "309b1f7e2400a7b7ce3b9c84097e69e14184030ca9117d4d02a4c50b5ff3d0e2"
         },
         "metadata": {
           "make": "Panasonic",
@@ -51905,16 +51905,16 @@
           "height": 4008,
           "finite": true,
           "min": 0.0,
-          "max": 1.0805882,
-          "sha256": "8136e473c030b9cebfcda566c187c2e41238eed89fe5d4188e363051433b84b3"
+          "max": 1.4685271,
+          "sha256": "34e91fb9a19e8263ae58566f14e9e0e199f4c4397b0ecd10202332fba99c095e"
         },
         "perturbed_wb": {
           "width": 6008,
           "height": 4008,
           "finite": true,
           "min": 0.0,
-          "max": 1.0798379,
-          "sha256": "7efb92b7a319c94ecee373e60f1ac7dadbaff673968837553f022f08e102c776"
+          "max": 1.3951007,
+          "sha256": "a959f2a84b78e3d700beaba8df50bc33c024d5825481b36523d9db733ae4f207"
         },
         "metadata": {
           "make": "Panasonic",
@@ -52042,16 +52042,16 @@
           "height": 4008,
           "finite": true,
           "min": 0.0,
-          "max": 1.534575,
-          "sha256": "2714e24522372a20b7d50d14b4b56b7c44e701e79c8d68a17f97af5286dae362"
+          "max": 2.0805838,
+          "sha256": "ae26c08a5e10365ba9fc87e9f399b3e834357c5462bfa683a7f5fdbd3a649dbd"
         },
         "perturbed_wb": {
           "width": 6008,
           "height": 4008,
           "finite": true,
           "min": 0.0,
-          "max": 1.6113037,
-          "sha256": "37230c6d8b389d7822e05067bdf625c4b95d7ea2e29f20f72e30bf7a15f9caed"
+          "max": 2.1819863,
+          "sha256": "969b51bea97c4c4ace874e5df4ef5e033c32a0d1285c7d603d59e9b8907f8bef"
         },
         "metadata": {
           "make": "Panasonic",
@@ -52179,16 +52179,16 @@
           "height": 5432,
           "finite": true,
           "min": 0.0008303283,
-          "max": 1.1192355,
-          "sha256": "94e383a4a3e5036445142bbd1e60f529d0b166ffed41bdc76f180cbf49a8372d"
+          "max": 1.2901918,
+          "sha256": "1e352c50960ce0f2a88dc53194670cb675d15f5ab1dec78863a7a5ffa05c7f69"
         },
         "perturbed_wb": {
           "width": 8152,
           "height": 5432,
           "finite": true,
           "min": 0.0002333483,
-          "max": 1.1137928,
-          "sha256": "9450fe53b44f041e5cea956b5ce6e5b746fce152b56620ef83081cf09817f7b6"
+          "max": 1.3547014,
+          "sha256": "e372df356bb1d85e7eed983cdec8e828c79517f1716d77764fc66fe1e254abd6"
         },
         "metadata": {
           "make": "Panasonic",
@@ -52316,16 +52316,16 @@
           "height": 5432,
           "finite": true,
           "min": 0.0,
-          "max": 1.6731246,
-          "sha256": "5e585f35ddefced11a46f51e38422ae1d8cd63ae5769ca38ff8bd674dbafcf36"
+          "max": 2.1872268,
+          "sha256": "07f0b17eb1290f5c1bd748d385629426137d74fdf658b41018d477c343f66ef1"
         },
         "perturbed_wb": {
           "width": 8152,
           "height": 5432,
           "finite": true,
           "min": 0.0,
-          "max": 1.5894681,
-          "sha256": "279b88e07c8304c59329e50d5e598b173670be8fe64995ba1a17baf2335def1f"
+          "max": 2.2975643,
+          "sha256": "8b391888a8a12c3f1305bcf3e042bf3eebc28ec9b1c0791d5dfdcfe9da3e0f1e"
         },
         "metadata": {
           "make": "Panasonic",
@@ -52453,16 +52453,16 @@
           "height": 3568,
           "finite": true,
           "min": -0.03618421,
-          "max": 1.0942569,
-          "sha256": "2eb189e58ca3f4d35ebe7543bc6424d7c7a95e7ae08fa09a0af9fb514781393c"
+          "max": 1.4844224,
+          "sha256": "c7cbe34c5a325bb4ef6309a9fa384bafc401a62b5ef3e36309e9d1ebca03f44d"
         },
         "perturbed_wb": {
           "width": 4816,
           "height": 3568,
           "finite": true,
           "min": -0.03618421,
-          "max": 1.0896008,
-          "sha256": "739a10ba235a9787643e2532adf92ad670998327476fdaa22f2397bd43aae96d"
+          "max": 1.4102013,
+          "sha256": "ae8ba5f6de73c9dab7d61a9bd685a94c4e611beb872e6cd14d426a4e67e8571f"
         },
         "metadata": {
           "make": "Panasonic",
@@ -52590,16 +52590,16 @@
           "height": 3568,
           "finite": true,
           "min": -0.09068908,
-          "max": 2.9555821,
-          "sha256": "c93c34387610e597046e7d52114830f244e8435fb1d10cabac5d2063287b8332"
+          "max": 3.4214084,
+          "sha256": "a31f07a2acc6fd9453439d9e56d31a8dea4df92f4ab57b4031a02bf44c5ad161"
         },
         "perturbed_wb": {
           "width": 3696,
           "height": 3568,
           "finite": true,
           "min": -0.09522352,
-          "max": 3.1033611,
-          "sha256": "5455650b42e51120b8d35eb54f12ee4c1613c729fd6895691def6b6f9e433bcf"
+          "max": 3.547769,
+          "sha256": "bbfd102e8123521b6c5c6e8bf262a5ecc3f8c53e1ca8b6902facb53dbe9a11b1"
         },
         "metadata": {
           "make": "Panasonic",
@@ -52865,16 +52865,16 @@
           "height": 3912,
           "finite": true,
           "min": -0.015368853,
-          "max": 1.1918699,
-          "sha256": "88bf0c7ad43d87f056ec0fc8fad004f3f8c80df779c631ce8a1daf52e7142b40"
+          "max": 2.3730838,
+          "sha256": "4e666fb5a70acce867b4928f8deeda4fedddbf87bd5f6dda321939e9457e81e9"
         },
         "perturbed_wb": {
           "width": 5240,
           "height": 3912,
           "finite": true,
           "min": -0.016137294,
-          "max": 1.1912224,
-          "sha256": "8cdf6a6df2002fbd03b21e73fe380f04445ee63deaad85c934631854d09d3b98"
+          "max": 2.4824667,
+          "sha256": "6bb4975df0a819ac9b0fdcaf5e5b85fd24d9a11be1157d6d369fa67fce9ba453"
         },
         "metadata": {
           "make": "Olympus",
@@ -53003,16 +53003,16 @@
           "height": 3904,
           "finite": true,
           "min": 0.0009520162,
-          "max": 1.1737227,
-          "sha256": "53ff2c3dfb2ad074da3cb53bb49df4ffade7b004ca1bb85c8cc8e28b0091cc30"
+          "max": 1.7538748,
+          "sha256": "7ed9e2b49da6f6d6421c15e7a6fadb993171d50098a6bdceef5100a0918452e1"
         },
         "perturbed_wb": {
           "width": 5200,
           "height": 3904,
           "finite": true,
           "min": 3.117557e-05,
-          "max": 1.1704521,
-          "sha256": "66d6c8de01c0b1ada395350a7f3c8dfeac81103ce16fb41ac8961326879b16f5"
+          "max": 1.8415684,
+          "sha256": "99839104825f13e660bfe09e9fe6994c1614f9ac93306b84f70bbf9cdabaf256"
         },
         "metadata": {
           "make": "Olympus",
@@ -53279,7 +53279,7 @@
           "finite": true,
           "min": 0.001469509,
           "max": 2.1875,
-          "sha256": "3991a77aa1d31f9b26b7763459b1e874c63871d83eceff0f1b67fc6e2b72a4b7"
+          "sha256": "f56f5626aee6f1ac6c36db886a2b99177e39e4ec63ba4ac045caf030ede0cd7f"
         },
         "perturbed_wb": {
           "width": 10400,
@@ -53287,7 +53287,7 @@
           "finite": true,
           "min": 0.0015544705,
           "max": 2.078125,
-          "sha256": "2d8aa344ff2ce9fb7593fb4a4e895fd55d1592f2f05859f33d540e40c440efb5"
+          "sha256": "ada80bff0ead310a7119b2dd5ac5d1fa7f4fb65332928b91f54de155821f1890"
         },
         "metadata": {
           "make": "Olympus",
@@ -53415,16 +53415,16 @@
           "height": 3016,
           "finite": true,
           "min": -0.06196465,
-          "max": 1.1131468,
-          "sha256": "df9b5400d58cb589ce4fa57bb39d2764a62e401d5fd55bd1233b2dbdb48c34ff"
+          "max": 1.8750001,
+          "sha256": "2ede725b55ec8808f8f1846218fb490bcbf6cbe12ca13dfc0085b931edec5673"
         },
         "perturbed_wb": {
           "width": 4040,
           "height": 3016,
           "finite": true,
           "min": -0.06052957,
-          "max": 1.1188555,
-          "sha256": "e75310873e9c6eb8ff0e3509347dbf45a402e2d635fcd7b447848432771cbe1c"
+          "max": 1.96875,
+          "sha256": "e966a9bf5ad5c4e0f3c974211943c8f2dec3c9b5e7a7a2b9eecd7c7d63012f62"
         },
         "metadata": {
           "make": "Olympus",
@@ -53826,16 +53826,16 @@
           "height": 3472,
           "finite": true,
           "min": 0.0010218788,
-          "max": 1.0794564,
-          "sha256": "b9d6f86a91db38ab7db53594f3bf34144a780c271eecce72e48ce3207441f0da"
+          "max": 1.409375,
+          "sha256": "8abd926c6404c315f13a4b1c16f97a4ca05bca13118848c7afbd5348585928c1"
         },
         "perturbed_wb": {
           "width": 4640,
           "height": 3472,
           "finite": true,
           "min": 0.0007501047,
-          "max": 1.0842596,
-          "sha256": "7e33d8d1a7b9fd2eebe863cda8ee4954f8b57be054ee30b65868d5077f784a4e"
+          "max": 1.4798436,
+          "sha256": "eba08c47b4d83f33bde4e341fe1bd727de93ea98743c91b5e5e59092424fcb74"
         },
         "metadata": {
           "make": "Olympus",
@@ -53963,16 +53963,16 @@
           "height": 3472,
           "finite": true,
           "min": 0.0013822217,
-          "max": 1.0749934,
-          "sha256": "14a27e685188427ec5b9689337efd2e09345cf0db228efe24d31b5d7bd7cea2a"
+          "max": 1.1847907,
+          "sha256": "c7d66991923d0ec491a5a14f04dec5ff2750f9143e7b5facfd05f7285de52ad1"
         },
         "perturbed_wb": {
           "width": 4640,
           "height": 3472,
           "finite": true,
           "min": 0.0014531931,
-          "max": 1.0978427,
-          "sha256": "29a8f3c055cef0fcdc8cdd03cb1295746738a3d6607c2ec7d33a7646b0f9bd7e"
+          "max": 1.2440301,
+          "sha256": "eae03a3b63ce4c38bbca765715634424c44181d67202364208fb71c9177bcb21"
         },
         "metadata": {
           "make": "Olympus",
@@ -54108,8 +54108,8 @@
           "height": 7796,
           "finite": true,
           "min": 0.0010279712,
-          "max": 1.0204155,
-          "sha256": "d998c45024a559cccd913700ebf29c814d3b5fe308191747fd451974194cd60a"
+          "max": 1.0555327,
+          "sha256": "e35fdeb61a7c613e0ecb857c5bf4b4aae2689d9ab4cb2c5e0eefd9d03159c955"
         },
         "metadata": {
           "make": "Olympus",
@@ -54237,16 +54237,16 @@
           "height": 3472,
           "finite": true,
           "min": 0.0,
-          "max": 1.1837,
-          "sha256": "21706c1955f9ccf83a67c6642def48b85a0076d118cdf3ce73e3375c5e974c38"
+          "max": 1.3944691,
+          "sha256": "2018c9d07f82b90a72dcf73798c287fe8794bd25c6569cedee7970897c65b006"
         },
         "perturbed_wb": {
           "width": 4640,
           "height": 3472,
           "finite": true,
           "min": 0.0,
-          "max": 1.1868167,
-          "sha256": "ff39b590f5c992d1e7c92d974b46d6aef45638007d1581563c3828acf4fbb2ac"
+          "max": 1.3866161,
+          "sha256": "33e96f65b2547567620289ec5dcacdcc2ab0aa3166b98995534df3e91cbe43ee"
         },
         "metadata": {
           "make": "Olympus",
@@ -54511,16 +54511,16 @@
           "height": 3472,
           "finite": true,
           "min": 0.00046125462,
-          "max": 1.3461978,
-          "sha256": "d654053f6c8be308a593fddecd1c45c0f883b236c35cf729339205ab33d967cf"
+          "max": 1.9920968,
+          "sha256": "cbd97ce17b611e6b4c030179875c4060ce3a2f0dddadefd164a8420b44aae65a"
         },
         "perturbed_wb": {
           "width": 4640,
           "height": 3472,
           "finite": true,
           "min": 0.00043819187,
-          "max": 1.3338983,
-          "sha256": "7166947acd06c06bb37f7e83228cfd4e77647c8c186246d76e0ea3015873568b"
+          "max": 1.9977567,
+          "sha256": "79c5ef99f4627e4b89e24d5ba8db5b3b296fde13c4e40a996e2a1929b67ba0ff"
         },
         "metadata": {
           "make": "Olympus",
@@ -54922,16 +54922,16 @@
           "height": 3472,
           "finite": true,
           "min": 0.00052883365,
-          "max": 1.150172,
-          "sha256": "439f27fc2f8a04d7e7ed19349df2ede8f396f012b1f61363679c11acd2aa6ef4"
+          "max": 1.2485762,
+          "sha256": "590a4435571cfc0e028c4fe2d8461391086f1ff8d9c8259487ea45fc3a4c8f8a"
         },
         "perturbed_wb": {
           "width": 4640,
           "height": 3472,
           "finite": true,
           "min": 0.0005552753,
-          "max": 1.1840384,
-          "sha256": "63ec11294127e113b74bd19141d94cff6ce0fd19fa63817630b021fadb630435"
+          "max": 1.311005,
+          "sha256": "6ef6c4e730563a83bc8b886284b88fdf01dad5eef88b09510b902c0fd8d6e3d4"
         },
         "metadata": {
           "make": "Olympus",
@@ -55059,16 +55059,16 @@
           "height": 3472,
           "finite": true,
           "min": -0.00051256176,
-          "max": 1.1188389,
-          "sha256": "387dc045ece761cf186a2e9377b326c5b0b3e7738032e8c48e846ee610a4f322"
+          "max": 1.3254849,
+          "sha256": "133fca3035b1d640afb4b40a7166e9859492cf96ffbdff2d2e88ec8650ee81b4"
         },
         "perturbed_wb": {
           "width": 4640,
           "height": 3472,
           "finite": true,
           "min": -0.00053818984,
-          "max": 1.134689,
-          "sha256": "d11636c4b7a2fdd8a3200acfaff1a286f0a0dcacd7719a5e2cfc82d1e9941eb1"
+          "max": 1.3917589,
+          "sha256": "9e21785c9c6724c0c9a00fdc47e5afefb36d5bd044256e246ccc70851d9b7ed2"
         },
         "metadata": {
           "make": "Olympus",
@@ -55196,16 +55196,16 @@
           "height": 3472,
           "finite": true,
           "min": 0.00049425603,
-          "max": 2.0031078,
-          "sha256": "a9e7658ab9c3aa0bac55770a2b426e6e47833f84f8209ee477f01bf79d75a337"
+          "max": 2.0072894,
+          "sha256": "97417909b434b47f6364971434a7bb11c35835324c49acb26c4fe619332af300"
         },
         "perturbed_wb": {
           "width": 4640,
           "height": 3472,
           "finite": true,
           "min": 0.0004695432,
-          "max": 2.1032631,
-          "sha256": "ad9eec2e906d2395e523ac877e1dd8ec241b64995a8d1f140e01edb88c049834"
+          "max": 2.1076539,
+          "sha256": "3c8f0c49dfe6355d2dda775d6223f4c57ffb2207f2019df3a6214ee88d6dc4ac"
         },
         "metadata": {
           "make": "Olympus",
@@ -55333,16 +55333,16 @@
           "height": 3016,
           "finite": true,
           "min": -0.05037119,
-          "max": 1.7890625,
-          "sha256": "a7fe0e0c6285832f53d37d0d67c07c5ecf64a58708e503cf78c9dbe108e8e807"
+          "max": 1.839614,
+          "sha256": "aa8b47f096ee75fdf161fe187b8abd4df3a514285215dcdceb662e0cefd532bd"
         },
         "perturbed_wb": {
           "width": 4040,
           "height": 3016,
           "finite": true,
           "min": -0.05288975,
-          "max": 1.8128905,
-          "sha256": "750d35d85eadcc16d3780da4f98a7c60ae3abc42b846a2d449dc7fadf156bb76"
+          "max": 1.837077,
+          "sha256": "cbadcca8058ca2ec2a7b242cff952f13a5a2f1cbebf773c36c03dac1ebd2145b"
         },
         "metadata": {
           "make": "Olympus",
@@ -55470,16 +55470,16 @@
           "height": 4336,
           "finite": true,
           "min": -0.0036558462,
-          "max": 1.4532616,
-          "sha256": "b701d35fa046d2696fcf32f76206b0c3ee907debe95651da3857b6ff7b663c36"
+          "max": 1.8321007,
+          "sha256": "0ef4ca7e365b74eb1078ee63e48523bcb5578ec2d92af3d969db58d2e7da31e5"
         },
         "perturbed_wb": {
           "width": 6496,
           "height": 4336,
           "finite": true,
           "min": -0.0038386383,
-          "max": 1.4400543,
-          "sha256": "6eca95e25f393466bcb588269ec5f64a235484127c86f6414914a8bdef920aa8"
+          "max": 1.8908203,
+          "sha256": "65fe4a6292f24c4d454ae284893adefc2c43826a7df195e07fa927c8ad0f20db"
         },
         "metadata": {
           "make": "Samsung",
@@ -55602,16 +55602,16 @@
           "height": 4336,
           "finite": true,
           "min": 0.0007768275,
-          "max": 1.3332378,
-          "sha256": "7096eaeb7d4cec90a1534e7ca6f4956b134692df7377f010e104ecdcd4c639e1"
+          "max": 1.8946134,
+          "sha256": "865fa36c1812382571f02c7ee0c2c08c0a53cd6cce8118e77f23af24d82ff633"
         },
         "perturbed_wb": {
           "width": 6496,
           "height": 4336,
           "finite": true,
           "min": 0.00073798606,
-          "max": 1.3375107,
-          "sha256": "6f5db355f0e46cfe4a650c2e936073f2165c64ec5247bc96aa9ae1c643a2ed5e"
+          "max": 1.9782732,
+          "sha256": "d7da478acaa713f91d83320d5cf014faa2f124e9c672bd979614d346d8465bad"
         },
         "metadata": {
           "make": "Samsung",
@@ -55734,16 +55734,16 @@
           "height": 4336,
           "finite": true,
           "min": 0.002158388,
-          "max": 1.3038567,
-          "sha256": "3c316f2a48b16a40c90abb3519d1f5744763431b9fc8e77dd9b52062247e8116"
+          "max": 1.8450073,
+          "sha256": "b94afaded86fae6bb2fed971907a2f516d215919fcd0d170b64db3afa616e7d4"
         },
         "perturbed_wb": {
           "width": 6496,
           "height": 4336,
           "finite": true,
           "min": 0.0022663076,
-          "max": 1.3083736,
-          "sha256": "96f1da65f772f99133b7e27356d4a21b578bf09c42607c0c14d03bc3f729c637"
+          "max": 1.9242929,
+          "sha256": "2aa61b02181bf5ffcea6dc3b340eeea7e2c6a83da2d151a4ceca718bf63928b4"
         },
         "metadata": {
           "make": "Samsung",
@@ -55866,16 +55866,16 @@
           "height": 3714,
           "finite": true,
           "min": 0.0,
-          "max": 2.5078123,
-          "sha256": "c625a8819bb658b807f277deba28d2ddb411577f00d3924302f5f183fdef693b"
+          "max": 2.770497,
+          "sha256": "2639cba3e8cb13da76f9a7935b3f7aa539ffcedfe8ffdb190ffe0e2202cb8068"
         },
         "perturbed_wb": {
           "width": 5546,
           "height": 3714,
           "finite": true,
           "min": 0.0,
-          "max": 2.633203,
-          "sha256": "57ec16472ffdd42721ae7e59499c249cda28328a101da6b06c0fdbb6ff813e73"
+          "max": 2.884114,
+          "sha256": "80e6b0fd29e283d94d133d488ee0813cc3cd8b0b30ca24510e7c600befb56c9a"
         },
         "metadata": {
           "make": "Samsung",
@@ -55998,16 +55998,16 @@
           "height": 3714,
           "finite": true,
           "min": 0.0,
-          "max": 2.441182,
-          "sha256": "84547874db66f81d22ff9667bde95a88502cbf082660134f1955516f97e803cd"
+          "max": 2.815116,
+          "sha256": "70850bdf6271e9254fc60585d89ee765e5393566c7afb2192812afbe2fbd4ffa"
         },
         "perturbed_wb": {
           "width": 5546,
           "height": 3714,
           "finite": true,
           "min": 0.0,
-          "max": 2.5632408,
-          "sha256": "01731a24fe1d437761ce3e22fa198a9c33b4dcbb2c65fef70b407b0dd95a9116"
+          "max": 2.9378533,
+          "sha256": "2da445a3bd509094c8136f039886fc2290553cb175cb5393675d6cf6e3ce78ae"
         },
         "metadata": {
           "make": "Samsung",
@@ -56130,16 +56130,16 @@
           "height": 3720,
           "finite": true,
           "min": 0.0,
-          "max": 2.5703123,
-          "sha256": "c9c652dbec18cc60f7c3ea763f24b420b67bfcb692cacc769e5b8dc84a22e2b6"
+          "max": 2.967596,
+          "sha256": "85791983b09dece82edd4f45cd577429d32267b0074c17ab5673b9a0824148b8"
         },
         "perturbed_wb": {
           "width": 5632,
           "height": 3720,
           "finite": true,
           "min": 0.0,
-          "max": 2.698828,
-          "sha256": "e419fce7e46d785093e627d637d0e95496cbd4820f082856bef58c4b825ca909"
+          "max": 3.0967877,
+          "sha256": "9c9a098f7b672504145742ff20bc83bc58ea2378837daeac353c4164e97e4a61"
         },
         "metadata": {
           "make": "Samsung",
@@ -56262,16 +56262,16 @@
           "height": 3720,
           "finite": true,
           "min": 0.0,
-          "max": 2.5585938,
-          "sha256": "fffe352a4d7586d6a6580dfe6fcd9c7453898967544d3cc5cf7902bc1b448f89"
+          "max": 2.995973,
+          "sha256": "74524debeb31c1d9e694dfe77061e2357e4532e11c25f9f6be5691a2c059b312"
         },
         "perturbed_wb": {
           "width": 5632,
           "height": 3720,
           "finite": true,
           "min": 0.0,
-          "max": 2.686523,
-          "sha256": "3207ddc943376a85860853c00e13bd35b7ff6ed171892417ab752b148c8d99ee"
+          "max": 3.1249323,
+          "sha256": "1a84ecee0c0089bdf7d72d5dbe0b1e3162640effeb6c7f14797b3796fdc34a93"
         },
         "metadata": {
           "make": "Samsung",
@@ -56395,7 +56395,7 @@
           "finite": true,
           "min": 0.0,
           "max": 8.3224535,
-          "sha256": "841fa57a5d3c7d75bc495c4aaae951d767723aec7569dffecadb299a9919ab70"
+          "sha256": "cd6f6430a63d32d2198b1e8bcc9c24f0aa63f126bf83fc372518be1c53eebb99"
         },
         "perturbed_wb": {
           "width": 3688,
@@ -56403,7 +56403,7 @@
           "finite": true,
           "min": 0.0,
           "max": 8.247455,
-          "sha256": "9392c2dc857e031f5a1b51e37beea74e2a21072ae2c44fcdd1c1970ceb271f01"
+          "sha256": "1e4fb75194d3668605d09c8ce856c8a4433280d157cb88e617facc08b8b47f60"
         },
         "metadata": {
           "make": "Samsung",
