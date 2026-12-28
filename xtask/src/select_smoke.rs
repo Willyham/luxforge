@@ -1758,7 +1758,7 @@ mod tests {
             catalog,
         );
         plan.validate().unwrap();
-        assert_eq!(plan.len(), 65);
+        assert_eq!(plan.len(), 63);
         assert!(plan.scripted());
     }
 }

@@ -404,7 +404,7 @@ pub(crate) struct CaptureSync {
 }
 
 /// The most readbacks of one capture that are retaken because an update came between.
-const MAX_RETAKES: u8 = 2;
+pub(crate) const MAX_RETAKES: u8 = 2;
 
 /// What the canvas a frame is drawn in depends on besides the window: which side panels are open
 /// and whether Develop's filmstrip sits under the canvas.
@@ -434,7 +434,7 @@ impl CaptureSync {
     /// Whether an update handled since the readback was requested, other than its own answer,
     /// changed what the window lays out, by the parts of the state a sheet, a dialog or the status
     /// bar comes and goes with.
-    fn overtaken(&self, now: impl FnOnce() -> Value) -> bool {
+    pub(crate) fn overtaken(&self, now: impl FnOnce() -> Value) -> bool {
         self.retakes < MAX_RETAKES
             && self.asked.is_some_and(|asked| self.updates > asked + 1)
             && self.state.as_ref().is_some_and(|(asked_of, ..)| {

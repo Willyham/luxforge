@@ -1,5 +1,6 @@
 //! Evidence capture waits for the frame its state describes, and an event is built only for a log.
 use super::{
+    evidence::{CaptureSync, MAX_RETAKES},
     message::sync::SyncMessage,
     testing::{boot, boot_with, finish},
     *,
