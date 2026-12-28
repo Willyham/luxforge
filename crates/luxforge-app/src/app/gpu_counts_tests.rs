@@ -104,6 +104,51 @@ fn a_zoom_to_100_over_a_stack_the_gpu_presented_keeps_its_plan_until_the_region(
     finish(editor, catalog);
 }
 
+/// A job planned at Fit that arrives once the zoom is back at a percentage carries no region for
+/// the GPU to present, so the reference is asked for the frame; the region is planned again at
+/// once, and the GPU presents it in that render's place.
+#[test]
+fn a_job_planned_at_fit_that_a_zoom_overtook_is_planned_again_for_its_region() {
+    let (mut editor, catalog) = opened_on_the_gpu("zoom-overtakes");
+    commit(&mut editor, 0.4);
+    deliver_until(&mut editor, "the committed stack presented", |editor| {
+        editor.presentation.gpu_presented == Some(editor.presentation.presented_content)
+            && editor.gpu_rest_plan().is_some()
+    });
+    let planned = |editor: &Editor| {
+        let asset = &editor.document.state.as_ref().expect("open").asset;
+        crate::app::tasks::current_preview(
+            &editor.owner,
+            editor.client,
+            asset.id.clone(),
+            editor.displayed_entry(),
+            editor.drawn(),
+        )
+        .map(Box::new)
+    };
+    let at_fit = planned(&editor);
+    editor.session.preview.view.zoom = luxforge_core::Zoom::Percent { value: 400.0 };
+    let _ = editor.preview_update(PreviewMessage::Loaded(at_fit));
+    assert!(editor.gpu_rest_plan().is_none(), "no region was planned");
+    let _ = editor.reconcile_view();
+    assert!(editor.view_plan.in_flight, "the region is planned at once");
+
+    let region = planned(&editor);
+    let _ = editor.preview_update(PreviewMessage::ViewLoaded {
+        epoch: editor.view_plan.epoch,
+        result: region,
+    });
+    assert_eq!(
+        editor.presentation.gpu_presented,
+        Some(editor.presentation.presented_content),
+        "the GPU presents the region"
+    );
+    assert!(!editor.view_plan.dirty, "and it is planned once");
+    let (plan, _) = editor.gpu_rest_plan().expect("the region's plan");
+    assert!(plan.region.is_some());
+    finish(editor, catalog);
+}
+
 /// An open's reference frame on screen at Fit unreduced — its reduction made stale by the display
 /// scale's arrival — is not reduced again for the window's bounds where the GPU can present the
 /// stack: the GPU presents it, as over a reduced frame. So a zoom to 200% hands over no retained
