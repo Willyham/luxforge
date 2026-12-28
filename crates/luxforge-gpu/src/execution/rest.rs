@@ -1120,6 +1120,16 @@ impl Executor {
             if self.stages_wait(rest) {
                 return;
             }
+            // A view waiting for a light these sweeps compute leaves the picture before it on
+            // screen: all but that one's output is the room they need.
+            if surface.lights_wanted
+                && self.stages_lack(rest)
+                && let Some(slot) = surface.gpu.as_mut().filter(|slot| slot.trimmable())
+                && self.trim(slot, device).is_ok()
+            {
+                self.figures.wake();
+                return;
+            }
             match self.allocate_rest(device, queue, rest) {
                 Ok(mut slot) => {
                     if let Err(error) = reduction(self, device, &mut surface.histogram) {
@@ -1216,15 +1226,20 @@ impl Executor {
     /// Whether the budget cannot hold the stage textures `rest` is drawn in now, and may once what is
     /// retiring has retired.
     fn stages_wait(&self, rest: &GpuRest) -> bool {
-        let Some(stages) = rest.stages.as_ref().filter(|stages| stages.valid()) else {
-            return false;
-        };
         // Read before what is in use: a retirement returns its charge before it counts as ended.
         let retiring = self
             .figures
             .retirement_pending
             .load(std::sync::atomic::Ordering::Acquire)
             > 0;
+        retiring && self.stages_lack(rest)
+    }
+
+    /// Whether the budget cannot hold the stage textures `rest` is drawn in now.
+    fn stages_lack(&self, rest: &GpuRest) -> bool {
+        let Some(stages) = rest.stages.as_ref().filter(|stages| stages.valid()) else {
+            return false;
+        };
         let (width, height) = stages.stage;
         let bytes = u64::from(width)
             * u64::from(height)
@@ -1235,7 +1250,7 @@ impl Executor {
             .as_ref()
             .map_or(0, |kept| kept.holder.bytes());
         let preview = &self.figures.preview;
-        retiring && preview.in_use().saturating_add(bytes) > preview.budget().saturating_add(kept)
+        preview.in_use().saturating_add(bytes) > preview.budget().saturating_add(kept)
     }
 
     /// The tiles `slot` draws this frame, each reduced to the view and counted, and after its last

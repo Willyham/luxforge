@@ -1700,6 +1700,11 @@ impl GpuSlot {
         self.shape.lean && self.evaluated.is_none()
     }
 
+    /// Whether the slot holds more than its output and boundary, for [`Executor::trim`] to let go.
+    pub(crate) fn trimmable(&self) -> bool {
+        !self.chain.is_empty() || self.spatial.is_some()
+    }
+
     /// Whether the slot holds boundary `version` whole in a texture a slot of `shape` would hold
     /// it in: the same size and format, whatever the output and the tail.
     fn holds(&self, shape: Shape, version: u64) -> bool {
@@ -3615,15 +3620,17 @@ impl Executor {
             self.figures.preview.passes.fetch_add(1, Ordering::Relaxed);
         }
         if shape.lean && change.is_some() {
-            self.trim_lean(slot, device)?;
+            self.trim(slot, device)?;
         }
         Ok(plan.boundary.version)
     }
 
-    /// Let go of everything a lean slot drew its picture with, once it is drawn: any other plan is
-    /// drawn whole again, so its links, planes and scratch textures would only hold the budget from
-    /// what comes next, the counts of the whole stage above all. The output and the boundary stay.
-    fn trim_lean(&self, slot: &mut GpuSlot, device: &wgpu::Device) -> Result<(), GpuFallback> {
+    /// Let go of everything a slot drew its picture with. A lean slot's, once it is drawn: any other
+    /// plan is drawn whole again, so its links, planes and scratch textures would only hold the
+    /// budget from what comes next, the counts of the whole stage above all. Any slot's whose next
+    /// picture waits for sweeps the budget cannot hold beside it. The output and the boundary stay,
+    /// and the next plan is fitted and drawn whole.
+    fn trim(&self, slot: &mut GpuSlot, device: &wgpu::Device) -> Result<(), GpuFallback> {
         for link in std::mem::take(&mut slot.chain) {
             let bytes = link.bytes();
             self.retire_preview(Held::Link(Box::new(link)), bytes);
@@ -3637,6 +3644,11 @@ impl Executor {
             last: &[],
         };
         self.fit_pool(slot, device, &none, (slot.shape.boundary, (0, 0), true))?;
+        if !slot.shape.lean {
+            slot.evaluated = None;
+            slot.evaluated_serial = None;
+            slot.input_key = None;
+        }
         // Bound to the boundary again: the bindings hold the last link's intermediate otherwise.
         slot.bindings = self.program_bindings(
             device,

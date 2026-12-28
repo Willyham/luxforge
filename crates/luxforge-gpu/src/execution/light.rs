@@ -1185,7 +1185,7 @@ impl Executor {
             // that compute the light need.
             if let Some(slot) = surface.gpu.as_mut().filter(|slot| slot.part_drawn()) {
                 slot.drawing = None;
-                self.trim_lean(slot, device)?;
+                self.trim(slot, device)?;
             }
             return Err(GpuFallback::LightPending);
         }
