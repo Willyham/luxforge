@@ -95,7 +95,7 @@ struct Class {
 /// the session's renderer before the photo surface has checked its GPU stage), and the two the
 /// table does not name (`unchanged` and `unplannable`). The last is the picture at rest's while its programs compile, said at rest
 /// alone.
-const CLASSES: [Class; 7] = [
+const CLASSES: [Class; 8] = [
     Class {
         codes: &["no-adapter", "device-lost"],
         phrase: "Reference renderer",
@@ -117,6 +117,13 @@ const CLASSES: [Class; 7] = [
         tooltip: "This many layers at this zoom need more than the GPU preview holds, so the drag \
                   is drawn on the GPU at the detail Fit shows, scaled to the view, and is sharp \
                   again when you let go.",
+        say: Say::Lasting,
+    },
+    Class {
+        codes: &["pace-reduced"],
+        phrase: "Softer while dragging",
+        tooltip: "This photo has more edits than the GPU can redraw at full detail as you drag, \
+                  so the drag is drawn softer to keep up, and is sharp again when you let go.",
         say: Say::Lasting,
     },
     Class {
@@ -712,7 +719,7 @@ mod tests {
     /// of its codes the drag recorded.
     #[test]
     fn each_class_of_reason_says_its_phrase_and_tooltip() {
-        let classes: [(&[&str], &str, &str); 3] = [
+        let classes: [(&[&str], &str, &str); 4] = [
             (
                 &["budget-exceeded", "texture-limit", "buffer-limit"],
                 "GPU memory full",
@@ -726,6 +733,12 @@ mod tests {
                 "This many layers at this zoom need more than the GPU preview holds, so the drag \
                  is drawn on the GPU at the detail Fit shows, scaled to the view, and is sharp \
                  again when you let go.",
+            ),
+            (
+                &["pace-reduced"],
+                "Softer while dragging",
+                "This photo has more edits than the GPU can redraw at full detail as you drag, \
+                 so the drag is drawn softer to keep up, and is sharp again when you let go.",
             ),
             (
                 &["pipeline-failed"],

@@ -45,6 +45,7 @@ pub(super) fn surface_ready(editor: &mut Editor) {
         fallback: None,
         drawn: None,
         evaluated: None,
+        pass: None,
     });
 }
 
@@ -250,6 +251,7 @@ fn gpu_preview_a_tick_the_surface_cannot_draw_takes_the_cpu_path() {
             fallback: Some(fallback),
             drawn: None,
             evaluated: None,
+            pass: None,
         });
         let log = attach_log(&mut editor);
         let _ = slide(&mut editor, ACTION, FIELD, value);
@@ -1635,6 +1637,7 @@ fn gpu_preview_a_tick_during_the_sources_upload_names_it() {
     let catalog = catalog("uploading");
     let (mut editor, _, _) = real_photo(&catalog);
     editor.gpu.surface = Some(SurfaceReport {
+        pass: None,
         ready_boundary: None,
         fallback: Some(SurfaceFallback::SourceUploading {
             uploaded: 1,
@@ -1689,6 +1692,7 @@ fn gpu_preview_a_tick_the_budget_refuses_while_a_slot_retires_keeps_its_boundary
     let _ = slide(&mut editor, ACTION, FIELD, 0.1);
     let version = editor.gpu.held_version().unwrap();
     let refused = SurfaceReport {
+        pass: None,
         ready_boundary: None,
         fallback: Some(SurfaceFallback::BudgetExceeded {
             requested: 600 << 20,
@@ -1759,6 +1763,7 @@ fn gpu_preview_a_pause_in_a_drag_the_gpu_draws_settles_nothing() {
         fallback: None,
         drawn: Some((version, draft.draft_revision)),
         evaluated: None,
+        pass: None,
     });
     assert!(editor.gpu_shows_revision(draft.draft_revision));
     // A pause: the desktop wakes, and nothing is asked for.
@@ -1876,4 +1881,66 @@ fn gpu_preview_a_lens_warps_grid_is_computed_once_off_the_interface_thread() {
         "the warp's tail, drawn through the grid"
     );
     finish(editor, catalog);
+}
+
+/// A Fit drag whose passes the GPU takes too long over is drawn at half the view's size from its
+/// next tick until it ends, with the notice saying so and its other work still at the view's; the
+/// next drag starts at the view's size again, and one that keeps up never leaves it.
+#[test]
+fn gpu_preview_a_drag_that_falls_behind_is_drawn_coarser_until_it_ends() {
+    use crate::app::gpu_preview::{BEHIND_REASON, GpuAsk};
+    let catalog = catalog("behind");
+    let (mut editor, _, _) = real_photo(&catalog);
+    let _ = editor.update(Message::View(ViewMessage::Resized(700.0, 500.0)));
+    let took = |editor: &mut Editor, pass: u64, us: u64| {
+        surface_ready(editor);
+        editor.gpu.surface.as_mut().unwrap().pass = Some((pass, us));
+    };
+    // The whole frame's size: a proxy's, or the photograph's own.
+    let planned = |editor: &Editor| {
+        let (_, boundary) = editor.gpu.planned().expect("a plan");
+        let plan = boundary.key.plan();
+        plan.map_or((480, 320), |plan| (plan.width, plan.height))
+    };
+    let _ = slide(&mut editor, ACTION, FIELD, 0.1);
+    for (pass, value) in [(1, 0.2), (2, 0.3), (3, 0.35)] {
+        took(&mut editor, pass, 15_000);
+        let _ = slide(&mut editor, ACTION, FIELD, value);
+    }
+    assert_eq!(editor.gpu_tick_ask(), GpuAsk::Fit, "a drag that keeps up");
+    let whole = planned(&editor);
+    took(&mut editor, 4, 400_000);
+    let _ = slide(&mut editor, ACTION, FIELD, 0.4);
+    let _ = slide(&mut editor, ACTION, FIELD, 0.45);
+    let bounds = editor.proxy_bounds().expect("the view's bounds");
+    let GpuAsk::Coarser(coarser) = editor.gpu_tick_ask() else {
+        panic!("a drag that has fallen behind asks for coarser bounds");
+    };
+    assert_eq!(
+        (coarser.width, coarser.height),
+        (bounds.width / 2, bounds.height / 2)
+    );
+    let small = planned(&editor);
+    assert!(
+        small.0 < whole.0 && small.1 < whole.1,
+        "{small:?} of {whole:?}"
+    );
+    // Quick again, and still coarser: a drag changes its sharpness once.
+    took(&mut editor, 5, 4_000);
+    let _ = slide(&mut editor, ACTION, FIELD, 0.5);
+    assert_eq!(editor.gpu_plan_fallback().as_deref(), Some(BEHIND_REASON));
+    took(&mut editor, 6, 4_000);
+    let _ = slide(&mut editor, ACTION, FIELD, 0.55);
+    assert!(matches!(editor.gpu_tick_ask(), GpuAsk::Coarser(_)));
+    let _ = let_go(&mut editor, ACTION, FIELD);
+    assert!(run_commit(&mut editor));
+    deliver_until(&mut editor, "the committed frame", |editor| {
+        !editor.gpu.has_drag()
+    });
+    let _ = slide(&mut editor, ACTION, FIELD, 0.2);
+    assert_eq!(
+        editor.gpu_tick_ask(),
+        GpuAsk::Fit,
+        "the next drag starts sharp"
+    );
 }

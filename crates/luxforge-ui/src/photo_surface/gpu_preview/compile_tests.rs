@@ -31,6 +31,7 @@ fn plan_of(boundary: &GpuBoundary, program: GpuProgram) -> GpuPlan {
         steps: vec![GpuStep::colour(program)],
         region: None,
         lights: Vec::new(),
+        lean: false,
     }
 }
 

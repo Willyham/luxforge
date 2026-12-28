@@ -135,6 +135,7 @@ fn plan_of(boundary: GpuBoundary, steps: Vec<GpuStep>) -> GpuPlan {
         steps,
         region: None,
         lights: Vec::new(),
+        lean: false,
     }
 }
 
@@ -268,6 +269,7 @@ fn a_masked_steps_words_are_its_mask_then_its_programs() {
         steps: vec![GpuStep::colour(scale(0.5)), step],
         region: None,
         lights: Vec::new(),
+        lean: false,
     };
     let (mut words, mut blocks) = (Vec::new(), Vec::new());
     pack(&chain, &mut words, &mut blocks);

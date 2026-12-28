@@ -47,6 +47,7 @@ fn cut_plan(source: &GpuSource, origin: (u32, u32), size: (u32, u32), version: u
             full_stage: source.stage(),
         }),
         lights: Vec::new(),
+        lean: false,
     }
 }
 

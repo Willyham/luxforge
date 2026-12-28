@@ -91,6 +91,8 @@ pub(crate) struct SurfaceReport {
     pub(crate) drawn: Option<(u64, u64)>,
     /// The serial of the plan whose values the surface's slot holds ([`luxforge_gpu::GpuChange`]).
     pub(crate) evaluated: Option<u64>,
+    /// The newest pass the GPU finished for it, and what it took on its own, in microseconds.
+    pub(crate) pass: Option<(u64, u64)>,
 }
 
 impl SurfaceReport {
@@ -106,6 +108,7 @@ impl SurfaceReport {
                 })
                 .flatten(),
             evaluated: diagnostics.gpu_evaluated_serial,
+            pass: diagnostics.gpu_preview_pass,
         }
     }
 }
@@ -541,12 +544,22 @@ pub(crate) fn derived_now(
     version: u64,
 ) -> Result<DerivedNow, String> {
     let budget = luxforge_gpu::GPU_PREVIEW_BUDGET;
-    if let Some((requested, bound)) = over_budget(plan, request, budget) {
+    if let Some((requested, bound)) = over_budget(plan, request, budget, false) {
         return Err(format!(
             "budget-exceeded: {requested} B past the {bound} B the editor holds a boundary and its \
              slot to"
         ));
     }
+    derived_past_budget(gpu, request, version)
+}
+
+/// [`derived_now`] held to no budget: a still picture's, whose slot may be lean.
+#[cfg(test)]
+pub(crate) fn derived_past_budget(
+    gpu: &GpuSource,
+    request: &SourceBoundary,
+    version: u64,
+) -> Result<DerivedNow, String> {
     let grid = GridKey::of(request)
         .map(|key| grid_of(&key))
         .transpose()?
@@ -1029,6 +1042,56 @@ struct Compiling {
     lasted: Duration,
 }
 
+/// How many times shorter a side a drag that cannot keep up is drawn at, at Fit and below 100%
+/// ([`Pace`]). 1 draws every drag at the view's own size, whatever it takes.
+const COARSER: u32 = 2;
+
+/// What one pass of a drag takes before it falls behind: two of these running, or one of
+/// [`FAR_BEHIND`], draw the rest of the drag coarser. A drag at 25 frames a second or better stays
+/// at the view's size.
+const BEHIND: Duration = Duration::from_millis(40);
+const FAR_BEHIND: Duration = Duration::from_millis(120);
+
+/// Whether the open drag keeps up, from what each pass the GPU finished for it took on its own.
+/// Once it does not, the drag's later ticks are planned at the view's bounds [`COARSER`] times
+/// shorter a side, scaled to the view, until it ends: it never goes back, so a drag changes
+/// sharpness at most once, and the release draws the picture at rest at full size as always.
+#[derive(Clone, Copy, Debug, Default)]
+struct Pace {
+    /// The newest pass looked at.
+    seen: Option<u64>,
+    /// The drag's first pass has been seen. It draws the whole stack whatever the drag changes, so
+    /// it says nothing of the ticks after it.
+    begun: bool,
+    /// Passes running that took [`BEHIND`] or longer.
+    slow: u32,
+    behind: bool,
+}
+
+impl Pace {
+    /// A drag that starts where the surface last reported `pass`, another picture's.
+    fn after(pass: Option<(u64, u64)>) -> Self {
+        Self {
+            seen: pass.map(|(pass, _)| pass),
+            ..Self::default()
+        }
+    }
+
+    /// Take up what the surface reports of the newest pass, if it is new.
+    fn look(&mut self, pass: Option<(u64, u64)>) {
+        let Some((pass, took)) = pass.filter(|(pass, _)| self.seen != Some(*pass)) else {
+            return;
+        };
+        self.seen = Some(pass);
+        if !std::mem::replace(&mut self.begun, true) {
+            return;
+        }
+        let took = Duration::from_micros(took);
+        self.slow = if took >= BEHIND { self.slow + 1 } else { 0 };
+        self.behind |= self.slow >= 2 || took >= FAR_BEHIND;
+    }
+}
+
 /// The open draft's GPU preview.
 struct Drag {
     draft: DraftId,
@@ -1059,6 +1122,10 @@ struct Drag {
     /// The percentage zoom at which this drag's region went past the budget, from when it is drawn
     /// at the reduced stage of the view's area while it stays at that zoom ([`SOFTER`]).
     softer: Option<f32>,
+    /// Whether the drag keeps up at the view's size.
+    pace: Pace,
+    /// The latest tick was planned at the coarser bounds a drag that falls behind takes.
+    coarser: bool,
     /// At a percentage zoom, the shape the latest tick's restoration or spatial layer is planned
     /// in when its owner planned both: `gpu`, every unit, or `cpu`, the units its values need,
     /// when only that one fits the budget. `None` when there was no choice.
@@ -1089,6 +1156,8 @@ impl Drag {
             zoom: None,
             over_budget: None,
             softer: None,
+            pace: Pace::default(),
+            coarser: false,
             shape: None,
             ended: None,
             gpu_ticks: 0,
@@ -1142,6 +1211,9 @@ struct AtRest {
     origin: (u32, u32),
     grid: Option<gpu_plan::WarpGrid>,
     region: Option<luxforge_core::Region>,
+    /// Its slot would pass the budget holding every link, so it is drawn lean
+    /// ([`luxforge_gpu::GpuPlan::lean`]).
+    lean: bool,
     /// The clipping overlay's classes its marks show.
     clip: Option<[bool; 2]>,
     handed: Handed,
@@ -1256,6 +1328,8 @@ pub(crate) enum GpuAsk {
     /// A whole frame at the job's display bounds: at Fit, and at a percentage zoom below 100%,
     /// whose bounds are the displayed size of the whole stage, the proxy the CPU path draws there.
     Fit,
+    /// A drag's whole frame at these bounds, coarser than the job's: one that has fallen behind.
+    Coarser(luxforge_core::ProxyBounds),
     /// At a percentage zoom of 100% or more: this region of the output stage at full scale, drawn
     /// at this many physical pixels an output pixel, with its draft planned at the reduced stage
     /// of the view's area too where the region's own figures pass these bytes
@@ -1273,8 +1347,12 @@ pub(crate) enum GpuAsk {
 /// the slot runs before its chain ([`light_charge`]). The surface adds only every link's words and
 /// blocks buffers once it is held. At Fit at the exact stage the frame is the whole output stage
 /// and the boundary the window it reads, or the whole boundary stage. `None` at a Fit proxy, which
-/// the display bounds bound.
-pub(crate) fn region_charge(plan: &CorePlan, request: &SourceBoundary) -> Option<(u64, u64)> {
+/// the display bounds bound. A `lean` slot ([`luxforge_gpu::GpuPlan::lean`]) takes its lean chain.
+pub(crate) fn region_charge(
+    plan: &CorePlan,
+    request: &SourceBoundary,
+    lean: bool,
+) -> Option<(u64, u64)> {
     let whole = |width, height| Region {
         x0: 0,
         y0: 0,
@@ -1303,7 +1381,9 @@ pub(crate) fn region_charge(plan: &CorePlan, request: &SourceBoundary) -> Option
     );
     Some((
         boundary,
-        textures + chain_charge(plan, window, request.format) + light_charge(plan, request.format),
+        textures
+            + chain_charge_of(plan, window, request.format, lean)
+            + light_charge(plan, request.format),
     ))
 }
 
@@ -1330,9 +1410,15 @@ pub(crate) fn light_charge(plan: &CorePlan, format: luxforge_core::BoundaryForma
 
 /// A region's boundary, or one at the exact stage at Fit, that would pass the bound on a
 /// boundary, or whose slot `budget`, is never derived: the figure, and the bound or budget it
-/// passes. `None` within both, and at a Fit proxy, which the display bounds bound.
-fn over_budget(plan: &CorePlan, request: &SourceBoundary, budget: u64) -> Option<(u64, u64)> {
-    let (boundary, slot) = region_charge(plan, request)?;
+/// passes. `None` within both, and at a Fit proxy, which the display bounds bound. The slot is
+/// `lean` or not ([`luxforge_gpu::GpuPlan::lean`]).
+fn over_budget(
+    plan: &CorePlan,
+    request: &SourceBoundary,
+    budget: u64,
+    lean: bool,
+) -> Option<(u64, u64)> {
+    let (boundary, slot) = region_charge(plan, request, lean)?;
     if boundary > luxforge_core::BOUNDARY_MAX_BYTES {
         Some((boundary, luxforge_core::BOUNDARY_MAX_BYTES))
     } else {
@@ -1371,6 +1457,10 @@ pub(crate) fn reduced_charge(plan: &CorePlan, request: &SourceBoundary) -> u64 {
 /// status bar's notice says, though the GPU draws every tick.
 pub(crate) const SOFTER: &str = "budget-reduced";
 
+/// What a drag's frame drawn coarser than the view is called, once the drag falls behind
+/// ([`Pace`]): as [`SOFTER`], the drag's reason while the GPU draws every tick.
+pub(crate) const BEHIND_REASON: &str = "pace-reduced";
+
 /// The bytes a boundary over `window` in `format` takes, and so does each of a chain's
 /// intermediates over it, which take the boundary's size and format.
 fn boundary_bytes(window: Region, format: luxforge_core::BoundaryFormat) -> u64 {
@@ -1388,12 +1478,23 @@ pub(super) fn chain_charge(
     window: Region,
     format: luxforge_core::BoundaryFormat,
 ) -> u64 {
+    chain_charge_of(plan, window, format, false)
+}
+
+/// [`chain_charge`] of a slot that is, or is not, lean ([`luxforge_gpu::GpuPlan::lean`]).
+fn chain_charge_of(
+    plan: &CorePlan,
+    window: Region,
+    format: luxforge_core::BoundaryFormat,
+    lean: bool,
+) -> u64 {
     match gpu_plan::plan_steps(plan) {
-        Ok(steps) => luxforge_gpu::chain_charge(
+        Ok(steps) => luxforge_gpu::chain_charge_of(
             &steps,
             (window.width, window.height),
             (window.x0, window.y0),
             format,
+            lean,
         )
         .total(),
         Err(_) => unconverted_chain_charge(plan, window, format),
@@ -1631,6 +1732,9 @@ impl GpuPreviews {
                 // At 100% and above, the zoom at which the drag went to its reduced stage, the
                 // softer frame, past the budget.
                 "softer": drag.softer,
+                // Whether the latest tick was planned coarser than the view, the drag having
+                // fallen behind.
+                "coarser": drag.coarser,
                 "boundaries_derived": drag.derived,
                 "reason": drag.reason,
                 "ended": drag.ended.is_some(),
@@ -1680,7 +1784,7 @@ impl GpuPreviews {
     #[cfg(test)]
     pub(crate) fn region_charge(&self) -> Option<(u64, u64)> {
         let (plan, request) = self.planned()?;
-        region_charge(plan, request)
+        region_charge(plan, request, false)
     }
 
     /// The latest tick's plan, in the shape it is drawn in, and the boundary it asks for.
@@ -1740,7 +1844,7 @@ impl Editor {
                 .map_or(0, |source| source.gpu.bytes()),
         );
         let over_budget =
-            |plan: &CorePlan, request: &SourceBoundary| over_budget(plan, request, budget);
+            |plan: &CorePlan, request: &SourceBoundary| over_budget(plan, request, budget, false);
         let report = self.surface_report();
         let mut released = None;
         let mut derived_now = None;
@@ -1756,6 +1860,7 @@ impl Editor {
                 // A new draft starts from the boundary held between drafts, which the surface's
                 // slot still holds: its first tick is drawn on the GPU when its key is the same.
                 let mut drag = Drag::new(set.draft_id.clone());
+                drag.pace = Pace::after(report.pass);
                 if let Some(resident) = resident.take() {
                     drag.held = Some(resident.held);
                     drag.standby = resident.plan;
@@ -1763,6 +1868,9 @@ impl Editor {
                 slot.insert(drag)
             }
         };
+        if drag.surface.is_some() {
+            drag.pace.look(report.pass);
+        }
         // A tick with no plan draws nothing of its own; the boundary stays held, behind the CPU
         // frame, for the next tick or draft that plans from it. Only the gate's refusal lets it go:
         // a GPU stage that cannot draw at all — a lost device, an
@@ -1910,6 +2018,9 @@ impl Editor {
                                     && report.fallback.is_none()
                                 {
                                     drag.drew();
+                                    if drag.coarser {
+                                        drag.reason = Some(BEHIND_REASON.into());
+                                    }
                                     if placed.is_some() {
                                         // Drawn on the GPU at the reduced stage: the notice says
                                         // the frame is softer than the picture at rest.
@@ -2309,10 +2420,26 @@ impl Editor {
         {
             let (boundary, origin, grid) = (held.boundary.clone(), held.origin, held.grid.clone());
             let region = held.key.region();
-            self.gpu_at_rest_over(&plan, boundary, origin, grid, region);
+            let lean = self.gpu_lean(&plan, &request);
+            self.gpu_at_rest_over(&plan, boundary, origin, grid, region, lean);
             return;
         }
         self.gpu_rest_view(*plan, request);
+    }
+
+    /// Whether the committed stack's plan over the region `request` names is drawn lean at rest
+    /// ([`luxforge_gpu::GpuPlan::lean`]): its slot, holding every link for a later tick to draw
+    /// around, would pass what the budget leaves it beside the source.
+    fn gpu_lean(&self, plan: &CorePlan, request: &SourceBoundary) -> bool {
+        request.key.region().is_some()
+            && over_budget(plan, request, self.gpu_room(), false).is_some()
+    }
+
+    /// What the budget leaves a slot beside the source the surface holds.
+    fn gpu_room(&self) -> u64 {
+        let source = self.gpu.source.as_ref();
+        self.gpu_budget()
+            .saturating_sub(source.map_or(0, |source| source.gpu.bytes()))
     }
 
     /// The committed stack's view plan `plan` held at rest over the boundary `request` names: the
@@ -2321,6 +2448,7 @@ impl Editor {
     /// ([`Self::gpu_window_read`]).
     fn gpu_rest_view(&mut self, plan: CorePlan, request: SourceBoundary) {
         self.gpu.window_rest = None;
+        let lean = self.gpu_lean(&plan, &request);
         let held = match self
             .gpu
             .resident
@@ -2328,8 +2456,11 @@ impl Editor {
         {
             Some(resident) => resident.held,
             None => {
-                // A boundary a drag would not derive is not derived for the resting stack either.
-                if let Some((requested, bound)) = over_budget(&plan, &request, self.gpu_budget()) {
+                // Held once and never drawn around a change, the resting stack's slot may be lean
+                // where a drag's cannot: only one that is over the budget even so is refused.
+                if let Some((requested, bound)) =
+                    over_budget(&plan, &request, self.gpu_room(), lean)
+                {
                     self.event("gpu_boundary", || {
                         json!({"held": false, "resident": true, "why": "budget-exceeded",
                             "requested": requested, "budget": bound})
@@ -2371,7 +2502,8 @@ impl Editor {
             held.key.region(),
         )
         .ok()
-        .map(|converted| {
+        .map(|mut converted| {
+            converted.lean = lean;
             self.gpu.stamps.hand(
                 super::gpu_settle::marked(converted, &plan, clip),
                 0,
@@ -2381,7 +2513,7 @@ impl Editor {
         });
         let (boundary, origin, grid) = (held.boundary.clone(), held.origin, held.grid.clone());
         let region = held.key.region();
-        self.gpu_at_rest_over(&plan, boundary, origin, grid, region);
+        self.gpu_at_rest_over(&plan, boundary, origin, grid, region, lean);
         let asset = self
             .document
             .state
@@ -2405,14 +2537,16 @@ impl Editor {
         origin: (u32, u32),
         grid: Option<gpu_plan::WarpGrid>,
         region: Option<luxforge_core::Region>,
+        lean: bool,
     ) {
         let clip = super::gpu_settle::clip_flags(&self.session.workspace);
         let evaluated = self.surface_report().evaluated;
-        let Ok(converted) =
+        let Ok(mut converted) =
             gpu_plan::surface_plan_over(plan, boundary.clone(), origin, grid.as_ref(), region)
         else {
             return;
         };
+        converted.lean = lean;
         let handed = self.gpu.stamps.hand(
             super::gpu_settle::marked(converted, plan, clip),
             0,
@@ -2426,11 +2560,12 @@ impl Editor {
             origin,
             grid,
             region,
+            lean,
             clip,
             handed,
         });
         self.event("gpu_at_rest", || {
-            json!({"boundary": version, "region": region.map(|rect| [rect.x0, rect.y0,
+            json!({"boundary": version, "lean": lean, "region": region.map(|rect| [rect.x0, rect.y0,
                 rect.x0 + rect.width, rect.y0 + rect.height])})
         });
     }
@@ -2452,9 +2587,10 @@ impl Editor {
             origin,
             grid,
             region,
+            lean,
             ..
         } = at_rest;
-        self.gpu_at_rest_over(&core, boundary, origin, grid, region);
+        self.gpu_at_rest_over(&core, boundary, origin, grid, region, lean);
     }
 
     /// Whether the photograph is the committed stack at rest, which the GPU draws in place of its
@@ -3301,6 +3437,46 @@ impl Editor {
         )
     }
 
+    /// [`Self::gpu_ask`] for the open gesture's next tick: coarser than the view at Fit and below
+    /// 100% once its drag has fallen behind.
+    pub(crate) fn gpu_tick_ask(&mut self) -> GpuAsk {
+        let ask = self.gpu_ask();
+        let coarser = (ask == GpuAsk::Fit)
+            .then(|| self.coarser_bounds())
+            .flatten();
+        if let Some(drag) = &mut self.gpu.drag {
+            if coarser.is_some() && !drag.coarser {
+                let detail = json!({"draft_id": drag.draft.as_str(), "times": COARSER});
+                drag.coarser = true;
+                self.event("gpu_preview_coarser", || detail);
+            } else {
+                drag.coarser = coarser.is_some();
+            }
+        }
+        coarser.map_or(ask, GpuAsk::Coarser)
+    }
+
+    /// Whether the open drag's latest tick was planned coarser than the view, so its job's bounds
+    /// are not the view's.
+    pub(crate) fn gpu_tick_coarser(&self) -> bool {
+        self.gpu.drag.as_ref().is_some_and(|drag| drag.coarser)
+    }
+
+    /// The bounds the open drag's next tick is planned at once it has fallen behind: the view's,
+    /// [`COARSER`] times shorter a side.
+    fn coarser_bounds(&self) -> Option<luxforge_core::ProxyBounds> {
+        let drag = self.gpu.drag.as_ref()?;
+        let open = self.session.draft.as_ref()?;
+        if COARSER < 2 || !drag.pace.behind || drag.ended.is_some() || drag.draft != open.draft_id {
+            return None;
+        }
+        let bounds = self.proxy_bounds()?;
+        Some(luxforge_core::ProxyBounds {
+            width: (bounds.width / COARSER).max(1),
+            height: (bounds.height / COARSER).max(1),
+        })
+    }
+
     /// What a region's own figures pass before the owner plans its draft at the reduced stage of
     /// the view's area too: the core's figure, or a test's.
     fn gpu_reduce_after(&self) -> u64 {
@@ -3576,6 +3752,30 @@ mod tests {
     use luxforge_core::{
         BASIC_EFFECT, GpuAnswer, GpuPlanRequest, Layer, ModuleRegistry, Recipe, Stage,
     };
+
+    /// A drag is behind after two slow passes running or one very slow one, whatever its first
+    /// pass took; a pass reported again is not a second one, and a quick one ends the run.
+    #[test]
+    fn a_drag_falls_behind_on_what_its_own_later_passes_took() {
+        let looked = |after: Option<(u64, u64)>, passes: &[(u64, u64)]| {
+            let mut pace = Pace::after(after);
+            for pass in passes {
+                pace.look(Some(*pass));
+            }
+            pace.behind
+        };
+        let slow = BEHIND.as_micros() as u64;
+        let far = FAR_BEHIND.as_micros() as u64;
+        assert!(!looked(Some((4, far)), &[(4, far), (5, far)]), "its first");
+        assert!(!looked(None, &[(1, far), (2, slow), (2, slow)]), "one slow");
+        assert!(!looked(None, &[(1, 9), (2, slow), (3, 9), (4, slow)]));
+        assert!(looked(None, &[(1, 9), (2, slow), (3, slow)]));
+        assert!(looked(None, &[(1, 9), (2, far)]));
+        assert!(
+            looked(None, &[(1, 9), (2, far), (3, 9), (4, 9)]),
+            "for good"
+        );
+    }
 
     /// A plan's change is measured from an earlier one only in the same context: over another
     /// boundary, or with other clipping marks, it changes anywhere, however its operations compare.

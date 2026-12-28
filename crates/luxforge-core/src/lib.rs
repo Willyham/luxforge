@@ -205,7 +205,7 @@ pub use render::gpu::{
     REPAIR_LEVEL_BYTES, REPAIR_PASSES_MAX, REST_BACKDROP_BOUNDS, REST_SHARE_MAX, REST_TILE_SIDES,
     REST_TILE_WORK, RestReduction, RestTile, RestTiles, STREAM_BAND_BYTES, STREAM_TILE_SIDES,
     SWEEP_SPLIT_REACH, SWEEP_STAGE_TEXTURES, SourceBoundary, StreamPlan, TilePlan, anchored,
-    band_sides, gpu_fit_plan, gpu_lights, gpu_plan, plan_read, plan_stream,
+    band_sides, gpu_fit_plan, gpu_lights, gpu_plan, lean_slot_bytes, plan_read, plan_stream,
     plan_stream_light_sweeps, plan_stream_sweeps, plan_stream_sweeps_at, rest_light_bytes,
     rest_slot_bytes,
 };

@@ -307,6 +307,7 @@ fn gpu_grain_hash_matches_the_frozen_vectors_exactly() {
         })],
         region: None,
         lights: Vec::new(),
+        lean: false,
     };
     let output = qualifier.evaluate(&plan).expect("a probe readback");
     let mut missed = Vec::new();

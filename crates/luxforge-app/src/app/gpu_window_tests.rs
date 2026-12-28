@@ -28,7 +28,7 @@ use super::{
     gpu_preview::SurfaceReport,
     gpu_qualification::headless,
     message::{preview::PreviewMessage, sync::SyncMessage},
-    testing::{attach_log, events, finish, logged, real_photo, slide},
+    testing::{attach_log, events, finish, let_go, logged, real_photo, run_commit, slide},
     *,
 };
 use luxforge_core::{
@@ -839,6 +839,7 @@ fn gpu_window_a_raw_straightened_crop_drag_at_fit_draws_on_the_gpu() {
                 fallback: None,
                 drawn: None,
                 evaluated: None,
+                pass: None,
             });
             let log = attach_log(&mut editor);
             let _ = slide(&mut editor, "set-basic", "exposure", 0.3);
@@ -980,11 +981,80 @@ fn gpu_window_a_chained_masked_plan_is_held_to_the_slots_own_charge() {
         );
         assert!(desktop <= slot, "{at}: {desktop} B of {slot} B");
         assert_eq!(desktop + buffers, slot, "{at}");
+        // Drawn lean, as a still picture past the budget is: two intermediates for the five links
+        // and no plane kept, the desktop's figure, the core's and the slot's alike, and the same
+        // pixels.
+        let mut lean = plan.clone();
+        lean.lean = true;
+        let lean_slot = qualifier.charged_bytes(&lean).expect("a lean charge");
+        let lean_chain = luxforge_gpu::chain_charge_of(
+            &plan.steps,
+            size,
+            (origin[0], origin[1]),
+            plan.boundary.format(),
+            true,
+        );
+        assert_eq!(slot - lean_slot, chain.total() - lean_chain.total(), "{at}");
+        assert_eq!(
+            chain.total() - lean_chain.total(),
+            {
+                let output = plan.region.map_or(size, |region| region.size());
+                let region = plan.region.is_some();
+                luxforge_core::rest_slot_bytes(core, window, request.format, output, region)
+                    - luxforge_core::lean_slot_bytes(core, window, request.format, output, region)
+            },
+            "{at}: the core's figure"
+        );
+        assert!(
+            lean_chain.total() * 3 < chain.total() * 2,
+            "{at}: lean {} B of {} B",
+            lean_chain.total(),
+            chain.total()
+        );
+        let source = editor.gpu.source().expect("the held source").clone();
+        let mut surface = qualifier.surface();
+        let full = surface.draw(&source, plan).expect("drawn");
+        let drawn = surface.draw(&source, &lean).expect("drawn lean");
+        assert_eq!(full.size, drawn.size, "{at}");
+        assert!(full.codes == drawn.codes, "{at}: the same codes");
         let _ = editor.update(Message::Draft(
             crate::app::message::draft::DraftMessage::Cancel,
         ));
         finish(editor, catalog);
     }
+}
+
+/// A stack whose region would pass the budget holding every link is still drawn by the GPU at rest
+/// at 100%, lean, where the reference would otherwise take seconds over it: after a drag's release
+/// and with no drag at all. Within the budget it is held whole.
+#[test]
+#[slow]
+fn gpu_window_a_still_region_past_the_budget_is_drawn_lean() {
+    let catalog = catalog("lean");
+    let photograph = written("lean", 3000, 2000);
+    let (mut editor, asset, agent) = crate::app::testing::real_photo_at(&catalog, &photograph);
+    masked_chain(&mut editor, &asset, agent);
+    at_100(&mut editor);
+    editor.gpu.surface = Some(SurfaceReport::default());
+    let _ = slide(&mut editor, "set-basic", "exposure", 0.4);
+    let (_, region) = editor.gpu.region_charge().expect("a region plan");
+    let source = editor.gpu.source().map_or(0, |source| source.bytes());
+    // Each release's committed stack is drawn at rest by its own plan of the region.
+    let mut released = |value: f64, budget: u64| {
+        editor.gpu.budget = Some(budget);
+        let _ = slide(&mut editor, "set-basic", "exposure", value);
+        let _ = let_go(&mut editor, "set-basic", "exposure");
+        assert!(run_commit(&mut editor));
+        deliver_until(&mut editor, "the stack's plan", |editor| {
+            !editor.gpu.has_drag() && editor.gpu_rest_plan().is_some()
+        });
+        let (plan, _) = editor.gpu_rest_plan().expect("a plan at rest");
+        assert!(plan.region.is_some(), "the region, at full scale");
+        plan.lean
+    };
+    assert!(!released(0.5, source + region), "within the budget");
+    assert!(released(0.6, source + region - 1), "past it");
+    finish(editor, catalog);
 }
 
 /// The budget a chained masked plan's boundary is held to before it is derived reads the pooled
@@ -1954,7 +2024,7 @@ fn gpu_window_a_sixty_mp_raw_at_the_masked_presence_cap_fits_the_budget_beside_i
         rect: region,
         magnification: 1.0,
     });
-    let (_, at_100) = super::gpu_preview::region_charge(&plan, &request).expect("a region");
+    let (_, at_100) = super::gpu_preview::region_charge(&plan, &request, false).expect("a region");
     let verdict = if fit + source <= budget {
         "within"
     } else {

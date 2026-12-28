@@ -86,6 +86,7 @@ fn plan(
         steps: groups.iter().map(|gpu| step(gpu, false)).collect(),
         region: None,
         lights: Vec::new(),
+        lean: false,
     }
 }
 

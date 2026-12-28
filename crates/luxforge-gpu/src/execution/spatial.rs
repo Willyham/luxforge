@@ -1697,6 +1697,18 @@ impl PlanesKey {
     /// The layout of `steps`' spatial steps over a boundary of `size` texels whose texel `(0, 0)`
     /// is stage pixel `origin`, or `None` for steps without one.
     pub fn of(steps: &[GpuStep], size: (u32, u32), origin: (u32, u32)) -> Option<Self> {
+        Self::sharing(steps, size, origin, false)
+    }
+
+    /// [`PlanesKey::of`] for a slot that holds one evaluation and is never drawn again around a
+    /// change ([`super::GpuPlan::lean`]): every plane an apply reads is the pool's too, but for a
+    /// read set, which is copied and drawn into.
+    pub fn sharing(
+        steps: &[GpuStep],
+        size: (u32, u32),
+        origin: (u32, u32),
+        lean: bool,
+    ) -> Option<Self> {
         let mut planes = Vec::new();
         let mut locations = Vec::new();
         let mut kept = Vec::new();
@@ -1722,7 +1734,8 @@ impl PlanesKey {
                         PlaneSize::Light(k) => PlaneRole::Light(k),
                         PlaneSize::Extent(extent) => {
                             let class = Class::new(plane.format, extent);
-                            if plane.kept || read(number) {
+                            let own = plane.kept || read(number);
+                            if own && !(lean && reads != Some(number)) {
                                 kept.push(*plane);
                                 filled.push(reads == Some(number));
                                 PlaneRole::Kept(class)
@@ -1835,9 +1848,19 @@ impl PoolKey {
         size: (u32, u32),
         origin: (u32, u32),
     ) -> Self {
+        Self::sharing(links, size, origin, false)
+    }
+
+    /// [`PoolKey::of`] over links laid out by [`PlanesKey::sharing`].
+    pub fn sharing<'a>(
+        links: impl IntoIterator<Item = &'a [GpuStep]>,
+        size: (u32, u32),
+        origin: (u32, u32),
+        lean: bool,
+    ) -> Self {
         let mut layout = PoolLayout::default();
         for steps in links {
-            if let Some(key) = PlanesKey::of(steps, size, origin) {
+            if let Some(key) = PlanesKey::sharing(steps, size, origin, lean) {
                 layout.include(&key.layout);
             }
         }

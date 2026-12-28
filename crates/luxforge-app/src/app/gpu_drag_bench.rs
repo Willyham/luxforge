@@ -37,7 +37,7 @@
 //! `LUXFORGE_DRAG_BENCH_OUTPUT=NEW_DIR cargo test --release --locked -p luxforge-app --bin luxforge
 //! app::gpu_drag_bench::drag_tick_benchmark -- --ignored --exact --nocapture`
 use super::gpu_plan::surface_plan_over;
-use super::gpu_preview::{derived_now, gpu_source_of, rest_now};
+use super::gpu_preview::{derived_now, derived_past_budget, gpu_source_of, rest_now};
 use super::gpu_qualification::{CorpusSource, Opened, fit_bounds, headless};
 use super::gpu_tiles::GpuTiles;
 use luxforge_core::{
@@ -231,6 +231,14 @@ fn heavy_steps(crowded: bool) -> Value {
     Value::Array(steps)
 }
 
+/// `steps` with the frame straightened after them, so every output pixel is resampled.
+fn straightened(mut steps: Value) -> Value {
+    let crop = json!({"angle": 2.0, "x": 0.05, "y": 0.05, "width": 0.9, "height": 0.9});
+    let steps_of = steps.as_array_mut().expect("steps");
+    steps_of.push(api("edit.crop", crop));
+    steps
+}
+
 /// The heavy edits' drags: the global and masked sliders a person moves last, a radial moved, a
 /// mask painted and a blemish healed.
 fn heavy_stacks() -> Vec<Stack> {
@@ -263,6 +271,18 @@ fn heavy_stacks() -> Vec<Stack> {
             slider("exposure", 0.0, 1.0),
             true,
         ),
+        Stack {
+            steps: straightened(heavy_steps(false)),
+            ..stack(
+                "heavy-straight",
+                "(e) Heavy edit straightened by 2 degrees, a global Exposure drag",
+                false,
+                "set-basic",
+                None,
+                slider("exposure", 0.0, 1.0),
+                true,
+            )
+        },
         stack(
             "heavy-detail",
             "(e) Heavy edit, a global Detail drag",
@@ -461,6 +481,8 @@ fn stacks() -> Vec<Stack> {
 #[derive(Clone, Copy)]
 enum View {
     Fit,
+    /// Fit as a drag that has fallen behind draws it, at half the view's size.
+    Coarser,
     Full,
 }
 
@@ -468,6 +490,7 @@ impl View {
     fn id(self) -> &'static str {
         match self {
             Self::Fit => "fit",
+            Self::Coarser => "fit-coarser",
             Self::Full => "100%",
         }
     }
@@ -599,18 +622,24 @@ fn ticks(
     stage: (u32, u32),
     view: View,
     count: usize,
+    pictures: Option<&Path>,
 ) -> Result<Value, String> {
     let region = match view {
-        View::Fit => None,
+        View::Fit | View::Coarser => None,
         View::Full => Some(full_view(stage).ok_or("no visible region at 100%")?),
     };
+    let mut bounds = fit_bounds();
+    if matches!(view, View::Coarser) {
+        bounds.width /= 2;
+        bounds.height /= 2;
+    }
     let draft = begin(opened, stack, recipe)?;
     let planned = (|| {
         let mut plans = Vec::with_capacity(count + 1);
         let mut plan_ms = Vec::with_capacity(count + 1);
         for fields in stack.drag.fields(count + 1) {
             let started = Instant::now();
-            let preview = tick_plan(opened, &draft, &fields, (fit_bounds(), region))?;
+            let preview = tick_plan(opened, &draft, &fields, (bounds, region))?;
             plan_ms.push(ms(started.elapsed()));
             match preview {
                 GpuPreview {
@@ -686,6 +715,15 @@ fn ticks(
     let fresh = surface
         .draw(gpu, last)
         .map_err(|fallback| format!("the fresh draw fell back: {fallback:?}"))?;
+    if let Some(pictures) = pictures {
+        let rgb: Vec<u8> = fresh
+            .codes
+            .iter()
+            .flat_map(|c| [c[0], c[1], c[2]])
+            .collect();
+        let name = format!("{}-{}", stack.id, view.id().trim_end_matches('%'));
+        super::gpu_qualification::write_png(pictures, &name, fresh.size, &rgb)?;
+    }
     let tick_ms: Vec<f64> = ticked.times.into_iter().map(ms).collect();
     Ok(json!({
         "status": "measured",
@@ -697,6 +735,57 @@ fn ticks(
         "ticks": summary(&tick_ms),
         "last_tick_off_a_fresh_draw": furthest(&ticked.last, &fresh.codes),
         "planning": summary(&plan_ms[1..]),
+    }))
+}
+
+/// The committed stack's still picture of its 100% view, drawn whole from nothing: holding every
+/// link where the budget beside the source has room, lean where it does not. An untimed draw, which
+/// compiles, then `runs` timed.
+fn still_full(
+    qualifier: &luxforge_gpu::qualification::Qualifier,
+    surface: &mut luxforge_gpu::headless::HeadlessSurface,
+    evaluation: &luxforge_core::Evaluation,
+    gpu: &luxforge_gpu::GpuSource,
+    stage: (u32, u32),
+    runs: usize,
+) -> Result<Value, String> {
+    let rect = full_view(stage).ok_or("no visible region at 100%")?;
+    let view = GpuView::Region {
+        rect,
+        magnification: 1.0,
+    };
+    let rest = luxforge_core::qualification::rest_plan(evaluation, view)
+        .map_err(|error| error.to_string())?;
+    let (GpuAnswer::Plan(plan), Some(request)) = (rest.view.answer, rest.view.boundary) else {
+        return Err("no plan at 100%".to_owned());
+    };
+    let (boundary, origin, grid) = derived_past_budget(gpu, &request, 1)?;
+    let mut handed =
+        surface_plan_over(&plan, boundary, origin, grid.as_ref(), request.key.region())
+            .map_err(|unrunnable| format!("{}: not runnable", unrunnable.code()))?;
+    let charge = |plan: &GpuPlan| {
+        qualifier
+            .charged_bytes(plan)
+            .map_err(|reason| format!("{reason:?}"))
+    };
+    let held = charge(&handed)?;
+    handed.lean = held > luxforge_gpu::GPU_PREVIEW_BUDGET.saturating_sub(gpu.bytes());
+    let charged = charge(&handed)?;
+    let mut draw = || {
+        let started = Instant::now();
+        surface
+            .draw(gpu, &handed)
+            .map(|_| ms(started.elapsed()))
+            .map_err(|fallback| format!("the still picture at 100%: {fallback:?}"))
+    };
+    draw()?;
+    let drawn = (0..runs).map(|_| draw()).collect::<Result<Vec<_>, _>>()?;
+    Ok(json!({
+        "status": "measured",
+        "lean": handed.lean,
+        "held_bytes": held,
+        "charged_bytes": charged,
+        "drawn": summary(&drawn),
     }))
 }
 
@@ -873,7 +962,7 @@ fn measure(
     let gap = |error: String| json!({"status": "gap", "reason": error});
     let mut surface = qualifier.surface();
     let mut views = serde_json::Map::new();
-    for view in [View::Fit, View::Full] {
+    for view in [View::Fit, View::Coarser, View::Full] {
         let measured = ticks(
             qualifier,
             &mut surface,
@@ -884,6 +973,7 @@ fn measure(
             stage,
             view,
             ticks_per_view,
+            stack.still.then_some(output),
         )
         .unwrap_or_else(gap);
         eprintln!(
@@ -907,7 +997,10 @@ fn measure(
         views.insert(view.id().to_owned(), measured);
     }
     let shared = || json!({"status": "shared"});
-    let (at_rest, exported, reference) = if stack.still {
+    let (still, at_rest, exported, reference) = if stack.still {
+        let still =
+            still_full(qualifier, &mut surface, &evaluation, &gpu, stage, 3).unwrap_or_else(gap);
+        eprintln!("{} still at 100%: {still}", stack.id);
         let at_rest = rest(&mut surface, &evaluation, &gpu, 3).unwrap_or_else(gap);
         eprintln!(
             "{} at rest: {}, {}",
@@ -936,9 +1029,9 @@ fn measure(
         let reference =
             reference_ticks(&opened, stack, &recipe, reference_per_stack).unwrap_or_else(gap);
         eprintln!("{} reference: {}", stack.id, brief(&reference["frames"]));
-        (at_rest, exported, reference)
+        (still, at_rest, exported, reference)
     } else {
-        (shared(), shared(), shared())
+        (shared(), shared(), shared(), shared())
     };
     Ok(json!({
         "id": stack.id,
@@ -947,6 +1040,7 @@ fn measure(
         "dragged": {"action": stack.action, "mask": stack.mask, "moves": stack.drag.name()},
         "stage": [stage.0, stage.1],
         "views": views,
+        "still_100": still,
         "at_rest_fit": at_rest,
         "export": exported,
         "reference": reference,

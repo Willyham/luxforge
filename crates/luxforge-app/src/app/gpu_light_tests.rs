@@ -371,6 +371,7 @@ fn over_held_stage(
             steps: colour,
             region: None,
             lights: Vec::new(),
+            lean: false,
         })
         .expect("the colour run");
     let len = values.len();

@@ -8,7 +8,9 @@
 //! - **Tiles a frame.** A surface handed a picture at rest ([`GpuRest`]) draws its tiles in their
 //!   order, the planner's, each slot shape's tiles together, one a frame and more while their
 //!   estimated work stays within [`REST_FRAME_WORK`], through a slot of its own, the chain a gesture's frame runs, each tile a fresh evaluation of
-//!   its own boundary, its pool's records forgotten, whatever else the frame draws: the desktop
+//!   its own boundary, its pool's records forgotten — but a repair step's solved planes, which no
+//!   window decides, so a stack's spots are solved once and not for every tile
+//!   ([`Executor::keep_repairs`], as the tile runner keeps them) — whatever else the frame draws: the desktop
 //!   hands a picture at rest only while no
 //!   draft is open, so the frames a tile shares are at most a released gesture's last. The widget
 //!   asks for the next frame while tiles remain, and for nothing after the last, so an idle editor
@@ -1140,7 +1142,8 @@ impl Executor {
                 break;
             }
             // A fresh evaluation of the tile's own boundary: nothing the slot holds of another
-            // tile is reused.
+            // tile is reused, but a repair step's solved planes, which no window decides.
+            self.keep_repairs(&mut slot.tile, &plan);
             if let Some(tile) = slot.tile.gpu.as_mut() {
                 tile.forget_evaluation();
             }
@@ -1673,7 +1676,10 @@ impl Executor {
             reducer: None,
             next: 0,
             fallback: None,
-            tile: Box::new(self.new_surface()),
+            tile: Box::new(State {
+                repairs: Some(Vec::new()),
+                ..self.new_surface()
+            }),
             reduce,
             bytes,
             overview: None,
@@ -1911,6 +1917,7 @@ mod tests {
             steps,
             region: None,
             lights: Vec::new(),
+            lean: false,
         };
         let colour = GpuStep::colour(crate::GpuProgram::new("lf_resttest", ""));
         let spatial = || {

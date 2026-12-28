@@ -151,6 +151,7 @@ fn spatial_plan(boundary: &GpuBoundary) -> GpuPlan {
         ],
         region: None,
         lights: Vec::new(),
+        lean: false,
     }
 }
 
@@ -380,6 +381,7 @@ fn an_identity_applys_planes_are_written_only_once_it_is_not() {
             steps: vec![GpuStep::Spatial(Box::new(spatial))],
             region: None,
             lights: Vec::new(),
+            lean: false,
         }
     };
     let key = PlanesKey::of(&ticks(RADIUS, true).steps, (SIDE, SIDE), (0, 0)).expect("planes");
@@ -805,6 +807,7 @@ fn pass_pipelines_depend_on_their_kernel_and_shape_alone() {
             steps,
             region: None,
             lights: Vec::new(),
+            lean: false,
         }
     };
     let created = |pipeline: &PhotoPipeline| {
@@ -888,6 +891,7 @@ fn a_change_to_an_apply_alone_runs_no_pass() {
             ],
             region: None,
             lights: Vec::new(),
+            lean: false,
         }
     };
     let dispatched = |pipeline: &PhotoPipeline| {
@@ -1080,6 +1084,7 @@ fn chained_plan(boundary: &GpuBoundary, chained: Chained) -> GpuPlan {
         ],
         region: None,
         lights: Vec::new(),
+        lean: false,
     }
 }
 
@@ -1373,6 +1378,7 @@ fn the_pools_generation_rebinds_a_link_once_a_texture_goes() {
             ],
             region: None,
             lights: Vec::new(),
+            lean: false,
         }
     };
     let first_link = |pipeline: &PhotoPipeline| {
@@ -1501,6 +1507,7 @@ fn long_chain(boundary: &GpuBoundary, ends: &[GpuProgram], radius: u32) -> GpuPl
             .collect(),
         region: None,
         lights: Vec::new(),
+        lean: false,
     }
 }
 
