@@ -1014,12 +1014,18 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         ),
     )?;
     // Stacking: the second Clone sampled the first Clone's repair, gold, not the blue beneath it.
+    // The pin keeps its size on screen, so at a display scale of 1 only a smaller patch is clear of it.
     let stacked = launch1.at("stacked")?;
+    let half = if stacked["scale"].as_f64().unwrap_or(1.0) < 1.5 {
+        1
+    } else {
+        PATCH_HALF
+    };
     near(
         &mut checks,
         stacked,
         "the stacked Clone",
-        rgb(stacked, STACKED)?,
+        stacked.rgb_at(STACKED, half)?,
         GOLD,
     )?;
     // History before the first Clone shows the blue it replaced.

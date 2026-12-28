@@ -81,7 +81,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         // what it imported.
         Step::new("xmp", script::Step::preset_import(XMP))
             .commits(0)
-            .status_starts("Imported \u{201c}Soft Film\u{201d}: "),
+            .status_starts("Imported \u{201c}Soft Film\u{201d} without "),
         Step::new("document", script::Step::preset_import(DOCUMENT)).commits(0),
         Step::new(
             "hover",

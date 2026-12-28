@@ -74,6 +74,10 @@ pub(crate) const CROP_FIT_PADDING: Padding = Padding {
     ..FIT_PADDING
 };
 
+/// How far past the stage the crop canvas reaches at Fit, on every side: a frame on the stage's
+/// edge has whole handles, and a press just outside it still takes one.
+const CROP_REACH: f32 = 8.0;
+
 /// The area a photograph is fitted into at Fit inside a canvas region, as `[left, top, right,
 /// bottom]` physical pixels: `canvas` (the region [`crate::layout::canvas_rect`] reports) less
 /// [`FIT_PADDING`] at `scale`. Evidence records it so a scenario that checks Fit placement follows
@@ -171,7 +175,12 @@ fn photo_area<'a>(model: &'a CanvasModel, surfaces: Surfaces<'a>) -> Element<'a,
     let area: Element<'a, Message> = match model.zoom {
         ZoomView::Fit => container(content)
             .padding(if cropping {
-                CROP_FIT_PADDING
+                Padding {
+                    top: CROP_FIT_PADDING.top - CROP_REACH,
+                    right: CROP_FIT_PADDING.right - CROP_REACH,
+                    bottom: CROP_FIT_PADDING.bottom - CROP_REACH,
+                    left: CROP_FIT_PADDING.left - CROP_REACH,
+                }
             } else {
                 FIT_PADDING
             })
@@ -1448,14 +1457,12 @@ fn crop_surface<'a>(
         ])
     };
     match model.zoom {
-        ZoomView::Fit => responsive(
-            move |available| match CanvasView::fit(box_size, available) {
-                Some(view) => parts(view, Length::Fill, Length::Fill).into(),
-                None => container(text("The surface is too small to draw the crop").size(12))
-                    .center(Length::Fill)
-                    .into(),
-            },
-        )
+        ZoomView::Fit => responsive(move |available| match crop_fit(box_size, available) {
+            Some(view) => parts(view, Length::Fill, Length::Fill).into(),
+            None => container(text("The surface is too small to draw the crop").size(12))
+                .center(Length::Fill)
+                .into(),
+        })
         .into(),
         ZoomView::Percent(value) => {
             let Some(view) = CanvasView::percent(value, model.scale_factor) else {
@@ -1472,6 +1479,19 @@ fn crop_surface<'a>(
             })
         }
     }
+}
+
+/// Fit for a crop box inside a canvas that reaches [`CROP_REACH`] past the stage's room on every
+/// side.
+fn crop_fit(box_size: (f64, f64), canvas: Size) -> Option<CanvasView> {
+    let room = Size::new(
+        canvas.width - 2.0 * CROP_REACH,
+        canvas.height - 2.0 * CROP_REACH,
+    );
+    let mut view = CanvasView::fit(box_size, room)?;
+    view.origin.x += CROP_REACH;
+    view.origin.y += CROP_REACH;
+    Some(view)
 }
 
 /// The one scrollable the photo surface uses, so a Space drag can scroll it while drafting.
@@ -1921,6 +1941,15 @@ mod tests {
         assert_eq!(
             (CROP_FIT_PADDING.left, CROP_FIT_PADDING.bottom),
             (FIT_PADDING.left, FIT_PADDING.bottom)
+        );
+        // A frame on the stage's edge still has room for the whole of its handles.
+        let canvas = Size::new(400.0, 300.0);
+        let view = crop_fit((600.0, 100.0), canvas).expect("a view");
+        let frame = view.canvas_rect(0.0, 0.0, 600.0, 100.0);
+        const { assert!(CROP_REACH >= theme::CROP_CORNER / 2.0) };
+        assert_eq!(
+            (frame.x, frame.width),
+            (CROP_REACH, 400.0 - 2.0 * CROP_REACH)
         );
     }
 

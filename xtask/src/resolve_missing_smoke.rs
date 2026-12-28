@@ -674,7 +674,13 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         })
     };
     ensure(
-        reason(WINTER)? == "volume-offline"
+        reason(WINTER)?
+            == if cfg!(target_os = "macos") {
+                "volume-offline"
+            } else {
+                // The folder that stands in for the disk image is no volume of its own.
+                "folder-gone"
+            }
             && reason(KONSTANZ)? == "folder-gone"
             && reason(DUMP)? == "folder-gone",
         "The groups' reasons are not the reorganization's",
