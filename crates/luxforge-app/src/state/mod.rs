@@ -1608,7 +1608,7 @@ mod tests {
             assert_eq!((angle.spec.step, angle.spec.fine_step), (0.5, 0.05));
             assert!(!angle.dragging, "the rail rests while idle");
             assert!(model.readout.is_empty() && !model.can_apply);
-            assert_eq!(model.presets.len(), 7, "every declared ratio is a chip");
+            assert_eq!(model.presets.len(), 8, "every declared ratio is a chip");
         }
 
         // A committed 16:9 crop reads as 16:9 with the lock closed, and a draft opened on it seeds
@@ -1775,7 +1775,7 @@ mod tests {
         let workspace = scene.derive();
         let frame = crop_model(&workspace, &crop.id);
         assert!(frame.drafting && !frame.conflicted && frame.can_apply);
-        assert_eq!(frame.presets.len(), 7, "the ratios are generated");
+        assert_eq!(frame.presets.len(), 8, "the ratios are generated");
         assert!(workspace.canvas.notices.is_empty());
 
         // The app's one refusal says why Apply cannot run; the section reads it as it is.

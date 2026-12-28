@@ -781,7 +781,7 @@ pub fn verify_draft(_: &mut Run, launches: &[Checked]) -> Result {
         .as_array()
         .ok_or("The crop bar records no ratio shortcuts")?;
     ensure(
-        ratios.len() == 7 && ratios[0]["label"] == "Free" && ratios[0]["selected"] == true,
+        ratios.len() == 8 && ratios[0]["label"] == "Free" && ratios[0]["selected"] == true,
         "The floating bar does not show the declared ratio shortcuts and selection",
     )?;
     // Two corner gestures reach the rectangle exactly in Free mode.

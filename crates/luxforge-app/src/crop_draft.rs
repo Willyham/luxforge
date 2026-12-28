@@ -1024,12 +1024,13 @@ mod tests {
         assert_eq!(presets[2].kind, CropAspect::Ratio(1.0));
         assert_eq!(presets[3].kind, CropAspect::Ratio(1.5));
         assert_eq!(presets[4].kind, CropAspect::Ratio(4.0 / 3.0));
-        assert_eq!(presets[5].kind, CropAspect::Ratio(16.0 / 9.0));
-        assert_eq!(presets[6].kind, CropAspect::Custom);
+        assert_eq!(presets[5].kind, CropAspect::Ratio(1.25));
+        assert_eq!(presets[6].kind, CropAspect::Ratio(16.0 / 9.0));
+        assert_eq!(presets[7].kind, CropAspect::Custom);
         assert_eq!(presets[0].label(), "Free");
         assert_eq!(presets[3].label(), "3:2");
         // An option the core does not name is dropped, never guessed at.
-        assert!(aspect_presets(&["wide".to_string(), "0:3".into(), "5:4".into()]).is_empty());
+        assert!(aspect_presets(&["wide".to_string(), "0:3".into(), "7:5".into()]).is_empty());
     }
 
     #[test]
