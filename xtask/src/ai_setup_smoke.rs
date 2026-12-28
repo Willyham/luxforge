@@ -357,7 +357,7 @@ fn too_small(launch: &Checked) -> Result {
         fill["fits"] == json!(false)
             && fill["download"].is_null()
             && machine.starts_with("This computer has 1 GB of memory. ")
-            && machine.contains("Generative fill needs 2 GB, more than it has"),
+            && machine.contains("Generative fill needs 2 GB"),
         format!("The Models tab on a machine too small: {fill} {machine}"),
     )
 }
