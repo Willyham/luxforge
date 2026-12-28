@@ -756,7 +756,7 @@ pub(crate) fn run_commit(editor: &mut Editor) -> bool {
         .expect("an open gesture")
         .asset
         .clone();
-    // The display bounds the desktop's own commit sends, so the committed stack's job is planned
+    // What the desktop's own commit asks to be drawn, so the committed stack's job is planned
     // as it is in the editor.
     let result = crate::app::tasks::draft_commit_now(
         &editor.owner,
@@ -764,7 +764,7 @@ pub(crate) fn run_commit(editor: &mut Editor) -> bool {
         &draft.draft_id,
         asset,
         crate::app::tasks::mutation(draft.base_revision),
-        editor.proxy_bounds(),
+        editor.drawn(),
     );
     answer_commit(editor, result);
     true
