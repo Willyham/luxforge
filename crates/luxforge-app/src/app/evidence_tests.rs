@@ -1,5 +1,6 @@
 //! Evidence capture waits for the frame its state describes, and an event is built only for a log.
 use super::{
+    evidence::{CaptureSync, MAX_RETAKES},
     message::sync::SyncMessage,
     testing::{boot, boot_with, finish},
     *,
@@ -293,6 +294,34 @@ fn evidence_retries_a_readback_superseded_by_new_pixels() {
         "no capture event was published"
     );
     finish(editor, catalog);
+}
+
+/// The renderer drops a drawn frame's text once an update rebuilds the widgets that laid it out, so
+/// a readback is retaken when what the window shows changed before it, and only so often.
+#[test]
+fn a_readback_the_window_changed_before_is_retaken_a_bounded_number_of_times() {
+    let mut sync = CaptureSync {
+        updates: 8,
+        asked: Some(6),
+        state: Some((json!({"status": "Reading"}), 1, 1, None)),
+        ..CaptureSync::default()
+    };
+    assert!(sync.overtaken(|| json!({"status": "Read"})));
+    assert!(
+        !sync.overtaken(|| json!({"status": "Reading", "performance": 1})),
+        "nothing the window lays out changed"
+    );
+    sync.updates = 7;
+    assert!(
+        !sync.overtaken(|| json!({"status": "Read"})),
+        "only the readback's own answer came"
+    );
+    sync.updates = 8;
+    sync.retakes = MAX_RETAKES;
+    assert!(
+        !sync.overtaken(|| json!({"status": "Read"})),
+        "a window that never rests is captured"
+    );
 }
 
 /// An overlay may change while a screenshot is in flight without changing the photograph. Its

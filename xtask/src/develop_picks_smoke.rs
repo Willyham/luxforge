@@ -57,7 +57,7 @@ pub const SCENARIO: &str = "develop-picks";
 pub const NOTE: &str = "The run first generates real JPEGs with `cargo xtask generate-catalog \
     --images 120 --seed 1`, copies the generated card's first Nikon Z 8 folder onto a disk image \
     labelled NIKON Z 8, made with `hdiutil` and attached inside the run with `-noautoopen` as a \
-    removable volume, as a card is (a scratch folder elsewhere than macOS), and makes `generated/catalog.sqlite` with a catalog folder, \
+    removable volume, as a card is (so it runs on macOS alone), and makes `generated/catalog.sqlite` with a catalog folder, \
     Portfolio picks, and an indexed folder holding copies of two of the card's first three files; \
     it asks the core for the answers the frames are checked against over a pristine copy, with \
     `generated/originals` as its originals folder (`develop-picks-expected.json`), and launches the \

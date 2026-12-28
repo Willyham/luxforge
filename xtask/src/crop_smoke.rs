@@ -156,16 +156,12 @@ pub fn plan(_: &[PathBuf]) -> Plan {
 /// ratio; Cancel returns to the idle section with nothing committed.
 ///
 /// The opened photograph's folder is Develop's, so its filmstrip shows under the canvas once that
-/// folder is read. On the canvas it leaves at this window the stage's top edge at Fit sits under
-/// the draft bar's ratio row, which covers the neutral draft's top handle (the deviation
-/// `docs/design/develop-workspace.md` records), so the strip is collapsed once it is read, before
-/// any draft.
+/// folder is read, before any draft. The stage keeps clear of the draft bar on the canvas it leaves.
 pub fn draft_plan(_: &[PathBuf]) -> Plan {
     let develop = |name: &str, step: DevelopStep| uncommitted(name, script::Step::Develop(step));
     Plan::new(vec![
         Step::opened("opened"),
         develop("folder-read", DevelopStep::Settle),
-        develop("strip-collapsed", DevelopStep::Strip),
         uncommitted(
             "basic-collapsed",
             script::Step::section(BASIC_MODULE, false),
@@ -361,8 +357,11 @@ fn shows_draft(frame: &Frame) -> Result<Value> {
         scale_x.is_finite() && scale_x > 0.4 && scale_y > 0.4,
         format!("The drawn crop is {drawn_width}x{drawn_height} for a {rect:?} rectangle"),
     )?;
+    // The frame's inset is a pixel or two whatever the rectangle's size, so a small one is allowed
+    // that much rather than the ratio's own margin.
+    let margin = (3.0 / drawn_width.min(drawn_height)).max(0.04);
     ensure(
-        (scale_x / scale_y - 1.0).abs() <= 0.04,
+        (scale_x / scale_y - 1.0).abs() <= margin,
         format!(
             "The drawn crop's ratio {:.4} is not the draft's {:.4}",
             drawn_width / drawn_height,
@@ -370,6 +369,13 @@ fn shows_draft(frame: &Frame) -> Result<Value> {
         ),
     )?;
     let (mid_x, mid_y) = ((left + right) / 2, (top + bottom) / 2);
+    // An edge handle is 5 logical pixels thick, and its rows at a display scale of 1 can each fall
+    // across two physical ones.
+    let half = if frame["scale"].as_f64().unwrap_or(1.0) < 1.5 {
+        1
+    } else {
+        2
+    };
     let mut found = Vec::new();
     for (name, point) in [
         ("top-left", (left, top)),
@@ -382,7 +388,7 @@ fn shows_draft(frame: &Frame) -> Result<Value> {
         ("bottom-right", (right, bottom)),
     ] {
         ensure(
-            handle_at(image, (i64::from(point.0), i64::from(point.1)), 6, 2),
+            handle_at(image, (i64::from(point.0), i64::from(point.1)), 6, half),
             format!("No overlay handle at the {name} of the crop rectangle"),
         )?;
         found.push(name);

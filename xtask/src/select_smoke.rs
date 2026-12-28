@@ -27,7 +27,7 @@
 //! Develop tab opening Develop on the catalog folder viewed last, renamed and nested since, with its
 //! photographs in the filmstrip, Select's view kept. Between the agent's pick and that folder,
 //! long-running work:
-//! a first look at a folder of 16,000 one-byte `.jpg` files the run writes beside `generated/`
+//! a first look at a folder of 48,000 one-byte `.jpg` files the run writes beside `generated/`
 //! (`first-look/`), captured while the index lane still reads it with the view's progress sheet;
 //! Continue in background, captured with the sheet gone and the job in the status bar and the
 //! Performance section; and Cancel on its Performance row, captured once the job has ended
@@ -70,7 +70,7 @@ pub const NOTE: &str = "The run first generates its catalog and index into `gene
     `pick.plan`, `pick.develop`, as the actor `setup`) and makes the library preset `Warm` \
     (`preset.create`), asks the core for the \
     answers the frames are checked against over a pristine copy (`select-expected.json`), writes \
-    16,000 one-byte `.jpg` files into `first-look/` for the first look it cancels, copies six of the \
+    48,000 one-byte `.jpg` files into `first-look/` for the first look it cancels, copies six of the \
     generated JPEGs of `2026-09-14 Lake` into `add-folder/`, the folder it adds to the indexed \
     folders, makes the empty folder `batch-export/` the batch export writes into, and launches \
     the editor over that catalog with `--catalog`.";
@@ -96,7 +96,7 @@ const FIRST_LOOK: &str = "first-look";
 /// Its files, in folders of [`FIRST_LOOK_FOLDER`]: enough that the index lane takes several seconds
 /// to list and read them on the owner's M4, so the sheet, Continue in background and Cancel are
 /// each captured while the job runs.
-const FIRST_LOOK_FILES: u32 = 16_000;
+const FIRST_LOOK_FILES: u32 = 48_000;
 const FIRST_LOOK_FOLDER: u32 = 250;
 /// The scratch folder the run adds to the indexed folders, written into its output directory, and
 /// the generated folder of JPEGs it copies [`ADD_FOLDER_FILES`] of.
@@ -918,8 +918,13 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     // panel.
     let viewed = launch.at("viewed")?;
     let block = select(viewed);
+    // The recorded state names the kind of source and leaves its path out.
+    let mut source = expected["viewed"]["source"].clone();
+    if let Some(source) = source.as_object_mut() {
+        source.remove("path");
+    }
     ensure(
-        block["source"] == expected["viewed"]["source"],
+        block["source"] == source,
         format!("The view is of {}, not {FOLDER}", block["source"]),
     )?;
     let first = view_is(viewed, "viewed", &expected["first"])?;
@@ -934,7 +939,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     let line = format!(
         "Camera previews \u{b7} {} in view \u{b7} {picked} picked",
-        expected["first"]["count"]
+        thousands(expected["first"]["count"].as_u64().unwrap_or(0))
     );
     ensure(
         block["status_line"] == line.as_str(),
@@ -1753,7 +1758,7 @@ mod tests {
             catalog,
         );
         plan.validate().unwrap();
-        assert_eq!(plan.len(), 65);
+        assert_eq!(plan.len(), 63);
         assert!(plan.scripted());
     }
 }
