@@ -14,6 +14,7 @@ use luxforge_core::{
     },
 };
 use serde_json::json;
+#[cfg(luxforge_sdcpp)]
 use std::sync::Mutex;
 
 /// fal's LoRA is trained on this instruction with the object outlined in red; its encoding is the
@@ -28,12 +29,36 @@ pub const MAX_SIDE: u32 = 1024;
 const LORA_MULTIPLIER: f32 = 1.0;
 
 /// One generation at a time in a process: upstream's progress callback and the GPU are shared.
+#[cfg(luxforge_sdcpp)]
 static GENERATING: Mutex<()> = Mutex::new(());
 
 /// The GPU time one slice of a generation that shares the GPU aims at
 /// ([`GenerateRequest::share_gpu`]): about half a frame at 60 Hz, so the editor's frames reach the
 /// GPU at least once a frame while a fill runs.
 pub const GPU_SLICE: std::time::Duration = std::time::Duration::from_millis(8);
+
+/// The process's one generation, held while it runs: its graphs sliced for one that shares the GPU
+/// ([`GPU_SLICE`]), whole otherwise, and whole again as it ends, however it ends.
+#[cfg(luxforge_sdcpp)]
+pub(crate) struct OneGeneration {
+    _held: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(luxforge_sdcpp)]
+pub(crate) fn one_at_a_time(share_gpu: bool) -> OneGeneration {
+    let held = GENERATING
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    crate::native::set_gpu_slice(share_gpu.then_some(GPU_SLICE));
+    OneGeneration { _held: held }
+}
+
+#[cfg(luxforge_sdcpp)]
+impl Drop for OneGeneration {
+    fn drop(&mut self) {
+        crate::native::set_gpu_slice(None);
+    }
+}
 
 /// Replace's whole prompt for what the person typed.
 pub fn replace_prompt(prompt: &str) -> String {
@@ -281,19 +306,7 @@ impl Generator for KleinGenerator {
                 ),
             };
             let steps = request.steps;
-            let _one = GENERATING
-                .lock()
-                .unwrap_or_else(|poison| poison.into_inner());
-            // Sliced for a request that shares the GPU, whole graphs otherwise; reset as the
-            // generation ends, however it ends, while the lock is still held.
-            native::set_gpu_slice(request.share_gpu.then_some(GPU_SLICE));
-            struct WholeGraphs;
-            impl Drop for WholeGraphs {
-                fn drop(&mut self) {
-                    native::set_gpu_slice(None);
-                }
-            }
-            let _whole = WholeGraphs;
+            let _one = one_at_a_time(request.share_gpu);
             cancel.check()?;
             let mut context = self
                 .context
@@ -323,6 +336,8 @@ impl Generator for KleinGenerator {
                     strength: 1.0,
                     seed: request.seed as i64,
                     sample_method: None,
+                    token_margin: None,
+                    reuse_reference: false,
                 },
                 &mut report,
                 &cancelled,
@@ -335,6 +350,7 @@ impl Generator for KleinGenerator {
                 width: request.width,
                 height: request.height,
                 image: rgb.iter().map(|&v| f32::from(v) / 255.0).collect(),
+                changed: None,
                 provenance: self.provenance(request),
             };
             generated.check(request)?;

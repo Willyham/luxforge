@@ -546,6 +546,8 @@ impl Inpaint for Klein {
             strength: 1.0,
             seed: self.seed as i64,
             sample_method: None,
+            token_margin: None,
+            reuse_reference: false,
         });
         sd::set_progress(None);
         self.step_ms = steps.lock().unwrap().clone();

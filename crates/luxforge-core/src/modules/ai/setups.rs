@@ -1,7 +1,7 @@
 //! The setups `luxforge.ai` declares: what each of its tools needs, grouped into the parts a person
 //! knows them by, with the words its setup sheet says (`docs/design/ai-tools-workspace.md`,
-//! "Setting up"). A run declares them over the first generative model it offers and its
-//! segmenter: the qualified models in an ordinary run, the developer fakes in a developer run.
+//! "Setting up"). A run declares Remove over the first generative model it offers, Replace over the
+//! first that reads a prompt, and the picking setups over its segmenter: the qualified models in an ordinary run, the developer fakes in a developer run.
 //!
 //! | Setup | Parts |
 //! | --- | --- |
@@ -142,9 +142,11 @@ fn replace_introduction() -> Introduction {
     }
 }
 
-/// The setups a run declares over `models` and `analysis`: `remove` and `replace` over the first
-/// generative model it offers, `object` and `mask-object` over its segmenter too. A run without
-/// a segmenter declares neither picking setup, and a model without a text encoder no `replace`.
+/// The setups a run declares over `models` and `analysis`: `remove` over the first generative model
+/// it offers, `object` and `mask-object` over its segmenter too, and `replace` over the first model
+/// with a text encoder, with that model's own files when Remove does not install them. A run
+/// without a segmenter declares neither picking setup, and one without a text encoder no
+/// `replace`.
 pub(crate) fn declared(
     models: &[GenerativeModel],
     analysis: &AnalysisModels,
@@ -185,7 +187,11 @@ pub(crate) fn declared(
             parts: vec![finder],
         });
     }
-    if let Some(encoder) = model.text_encoder {
+    if let Some((replacer, encoder)) = models
+        .iter()
+        .find_map(|model| Some((model, model.text_encoder?)))
+    {
+        let own = (replacer.id != model.id).then_some(replacer.generator.resource);
         setups.push(SetupDescriptor {
             id: REPLACE.into(),
             title: "Replace".into(),
@@ -193,7 +199,11 @@ pub(crate) fn declared(
             parts: vec![SetupPart {
                 name: REPLACE_PART.into(),
                 purpose: "Reads what you describe, so Replace can fill with it".into(),
-                resources: vec![encoder.resource.into()],
+                resources: own
+                    .into_iter()
+                    .chain([encoder.resource])
+                    .map(Into::into)
+                    .collect(),
             }],
         });
     }

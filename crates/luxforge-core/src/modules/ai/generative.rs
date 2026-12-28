@@ -74,6 +74,17 @@ fn region(
         .region(stage, &rasters, &|| context.checkpoint())
 }
 
+/// What a candidate whose patch covers `bounds` is reserved at.
+fn shape(bounds: crate::modules::Region) -> CandidateShape {
+    let (preview_width, preview_height) = fill::preview_size(bounds.width, bounds.height);
+    CandidateShape {
+        width: bounds.width,
+        height: bounds.height,
+        preview_width,
+        preview_height,
+    }
+}
+
 /// Run one request: `{tier, model, candidates, seeds, next_seed, rect, prompt}` once every
 /// candidate is published. `objects` are the selections its `object-artifacts` name, resolved
 /// against the photograph as it is now. Its generations share the GPU, running their GPU work in
@@ -121,7 +132,6 @@ pub(crate) fn run(
     )?;
     drop(reader);
     let bounds = prepared.coverage.bounds();
-    let (preview_width, preview_height) = fill::preview_size(bounds.width, bounds.height);
 
     context.progress(Some(0.0), "loading the model");
     let generator = context.generator(model.runtime_for(prompt))?;
@@ -138,12 +148,7 @@ pub(crate) fn run(
             &format!("candidate {number} of {count}"),
         );
         // Admitted before anything of it is made.
-        let reservation = context.reserve_candidate(CandidateShape {
-            width: bounds.width,
-            height: bounds.height,
-            preview_width,
-            preview_height,
-        })?;
+        let mut reservation = context.reserve_candidate(shape(prepared.coverage.bounds()))?;
         let generation = GenerateRequest {
             width: side,
             height: side,
@@ -168,8 +173,39 @@ pub(crate) fn run(
             context.cancel(),
         )?;
         context.checkpoint()?;
+        // What the model took away past the region, as far as one candidate holds it: past that the
+        // patch keeps to the region.
+        let widened = match &generated.changed {
+            Some(changed) => {
+                let mut reader = context.stage_reader()?;
+                prepared.widened(
+                    changed,
+                    MAX_MODULE_READ_PIXELS,
+                    &mut |region| reader.read(region).map(|read| read.linear),
+                    &|| context.checkpoint(),
+                )?
+            }
+            None => None,
+        };
+        let filled = match &widened {
+            Some(widened) if widened.coverage.bounds() == bounds => widened,
+            Some(widened) => {
+                drop(reservation);
+                match context.reserve_candidate(shape(widened.coverage.bounds())) {
+                    Ok(larger) => {
+                        reservation = larger;
+                        widened
+                    }
+                    Err(_) => {
+                        reservation = context.reserve_candidate(shape(bounds))?;
+                        &prepared
+                    }
+                }
+            }
+            None => &prepared,
+        };
         // A Replace composites over the region's own edge, without the seam correction.
-        let finished = prepared.finish_with(&generated.image, seed, !prompt)?;
+        let finished = filled.finish_with(&generated.image, seed, !prompt)?;
         let mut provenance = generated.provenance.fields();
         provenance.insert("tier".into(), json!(GENERATIVE_TIER));
         provenance.insert("encoding".into(), json!(fill::encode::ENCODING));

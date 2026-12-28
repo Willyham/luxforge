@@ -74,6 +74,7 @@ const HOOK_REPLACEMENT: &str =
 const IGNORE_ANCHOR: &str = "    model_manager->set_common_ignore_tensors(ignore_tensors);\n";
 const IGNORE_REPLACEMENT: &str = "    if (luxforge_text_encoder_absent()) {
         ignore_tensors.insert(\"text_encoders.\");
+        ignore_tensors.insert(\"cond_stage_model.\");
     }
     model_manager->set_common_ignore_tensors(ignore_tensors);\n";
 
@@ -102,6 +103,116 @@ const SLICE_DISPATCH: &str = r##"
         }
     }
 "##;
+
+/// The third local change, to the FLUX transformer, in seven places: the shim can have a masked edit
+/// denoise only the picture tokens near its hole and compute its reference's keys and values once
+/// (`luxforge_flux_tokens.h`, THIRD_PARTY.md, "Local change"). With no run set the graphs are
+/// upstream's.
+const FLUX_PATCHES: &[(&str, &str)] = &[
+    (
+        "#include \"model_loader.h\"\n\n#define FLUX_GRAPH_SIZE 10240\n",
+        "#include \"model_loader.h\"\n#include \"luxforge_flux_tokens.h\"\n\n#define FLUX_GRAPH_SIZE 10240\n",
+    ),
+    (
+        "            auto attn         = Rope::attention(ctx, q, k, v, pe, mask);  // [N, n_txt_token + n_img_token, n_head*d_head]\n",
+        "            auto attn         = luxforge_flux_attention(ctx, \"double.\" + std::to_string(idx), q, k, v, pe, mask);\n",
+    ),
+    (
+        "            auto attn = Rope::attention(ctx, q, k, v, pe, mask);  // [N, n_token, hidden_size]\n",
+        "            auto attn = luxforge_flux_attention(ctx, \"single.\" + std::to_string(idx), q, k, v, pe, mask);\n",
+    ),
+    (
+        "            if (ref_latents.size() > 0) {
+                for (ggml_tensor* ref : ref_latents) {
+                    ref = DiT::pad_and_patchify(ctx, ref, patch_size, patch_size);
+                    img = ggml_concat(ctx->ggml_ctx, img, ref, 1);
+                }
+            }
+
+            auto out = forward_orig(ctx, img, context, timestep, y, guidance, pe, mod_index_arange, skip_layers,
+                                    pulid_id, pulid_id_weight);  // [N, num_tokens, C * patch_size * patch_size]
+",
+        "            ggml_tensor* luxforge_restore = nullptr;
+            if (luxforge_flux_run != nullptr && luxforge_flux_run->keep_rows != nullptr) {
+                luxforge_restore = luxforge_flux_run->restore_rows;
+                img              = ggml_get_rows(ctx->ggml_ctx, img, luxforge_flux_run->keep_rows);
+                img_tokens       = img->ne[1];
+            }
+
+            if (ref_latents.size() > 0) {
+                for (ggml_tensor* ref : ref_latents) {
+                    ref = DiT::pad_and_patchify(ctx, ref, patch_size, patch_size);
+                    img = ggml_concat(ctx->ggml_ctx, img, ref, 1);
+                }
+            }
+
+            auto out = forward_orig(ctx, img, context, timestep, y, guidance, pe, mod_index_arange, skip_layers,
+                                    pulid_id, pulid_id_weight);  // [N, num_tokens, C * patch_size * patch_size]
+",
+    ),
+    (
+        "                out = ggml_cont(ctx->ggml_ctx, out);
+            }
+
+            out = DiT::unpatchify_and_crop(ctx->ggml_ctx, out, H, W, patch_size, patch_size);  // [N, C, H, W]
+            return out;
+        }
+
+        ggml_tensor* forward(",
+        "                out = ggml_cont(ctx->ggml_ctx, out);
+            }
+            if (luxforge_restore != nullptr) {
+                // One zero token after the kept ones: the row every other token takes.
+                out = ggml_pad(ctx->ggml_ctx, out, 0, 1, 0, 0);
+                out = ggml_get_rows(ctx->ggml_ctx, out, luxforge_restore);
+            }
+
+            out = DiT::unpatchify_and_crop(ctx->ggml_ctx, out, H, W, patch_size, patch_size);  // [N, C, H, W]
+            return out;
+        }
+
+        ggml_tensor* forward(",
+    ),
+    (
+        "            int pos_len = static_cast<int>(pe_vec.size() / config.axes_dim_sum / 2);
+            // LOG_VERBOSE(\"pos_len %d\", pos_len);
+",
+        "            if (luxforge_flux_run != nullptr) {
+                LuxforgeFluxRun& run        = *luxforge_flux_run;
+                const int64_t position      = config.axes_dim_sum * 2;
+                const int64_t text_tokens   = context->ne[1];
+                const int64_t image_tokens  = x->ne[0] * x->ne[1] / (config.patch_size * config.patch_size);
+                run.reference_tokens        = static_cast<int64_t>(pe_vec.size()) / position - text_tokens - image_tokens;
+                run.reference               = LuxforgeFluxRun::Reference::WHOLE;
+                run.keep_rows               = nullptr;
+                run.restore_rows            = nullptr;
+                if (run.reuse_reference && run.reference_tokens > 0) {
+                    auto stored   = get_cache_tensor_by_name(\"luxforge.reference.double.0.k\");
+                    run.reference = stored != nullptr && stored->ne[1] == run.reference_tokens
+                                        ? LuxforgeFluxRun::Reference::REUSE
+                                        : LuxforgeFluxRun::Reference::STORE;
+                }
+                if (!run.keep.empty()) {
+                    GGML_ASSERT(static_cast<int64_t>(run.restore.size()) == image_tokens);
+                    run.keep_rows    = ggml_new_tensor_1d(compute_ctx, GGML_TYPE_I32, run.keep.size());
+                    run.restore_rows = ggml_new_tensor_1d(compute_ctx, GGML_TYPE_I32, run.restore.size());
+                    set_backend_tensor_data(run.keep_rows, run.keep.data());
+                    set_backend_tensor_data(run.restore_rows, run.restore.data());
+                }
+                pe_vec = luxforge_flux_positions(run, pe_vec, position, text_tokens, image_tokens);
+                if (run.reference == LuxforgeFluxRun::Reference::REUSE) {
+                    ref_latents.clear();
+                }
+            }
+            int pos_len = static_cast<int>(pe_vec.size() / config.axes_dim_sum / 2);
+            // LOG_VERBOSE(\"pos_len %d\", pos_len);
+",
+    ),
+    (
+        "            auto runner_ctx = get_context();\n",
+        "            auto runner_ctx = get_context(gf);\n",
+    ),
+];
 
 /// Whether a target compiles the runtime: macOS (Metal) and Linux (CPU). The crate's
 /// `cfg(luxforge_sdcpp)` is set when it does.
@@ -162,6 +273,15 @@ fn build_with_capture(root: &Path, capture_conditioning: bool) {
     let text = replace_once(&text, HOOK_ANCHOR, HOOK_REPLACEMENT);
     let text = replace_once(&text, IGNORE_ANCHOR, IGNORE_REPLACEMENT);
     fs::write(&staged, text).unwrap();
+
+    // The staged FLUX transformer, found before the vendored one by the include path.
+    let flux = Path::new("model/diffusion/flux.hpp");
+    let mut text = fs::read_to_string(sd.join("src").join(flux)).unwrap();
+    for (anchor, replacement) in FLUX_PATCHES {
+        text = replace_once(&text, anchor, replacement);
+    }
+    fs::create_dir_all(generated.join("model/diffusion")).unwrap();
+    fs::write(generated.join(flux), text).unwrap();
 
     // The staged Metal context, compiled only on macOS but staged on every target that builds
     // the runtime, so an upstream change that moves an anchor fails a Linux build too.
@@ -378,6 +498,7 @@ fn build_with_capture(root: &Path, capture_conditioning: bool) {
     configure(&mut sdb, true);
     sdb.define("ONIG_STATIC", None)
         .define("UTF8PROC_STATIC", None)
+        .include(&generated)
         .include(&sd)
         .include(&src)
         .include(sd.join("include"))

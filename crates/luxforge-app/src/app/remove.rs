@@ -397,9 +397,6 @@ impl Editor {
         let (_, tiers) = self.fill_tiers().ok_or("No module fills a selection")?;
         let tier =
             chosen_tier(&tiers, self.remove.tier.as_deref()).ok_or("No fill tier is offered")?;
-        let model = tier
-            .installed_model()
-            .ok_or("The tier's model is not installed")?;
         let selection = self.remove.filled_on(&asset).ok_or(if self.remove.object {
             "Point at an object first"
         } else {
@@ -421,6 +418,13 @@ impl Editor {
                 .join(" "),
         )
         .filter(|prompt| !prompt.is_empty());
+        let model = tier
+            .installed_model(prompt.is_some())
+            .ok_or(if prompt.is_some() {
+                "Set up Replace first"
+            } else {
+                "The tier's model is not installed"
+            })?;
         let mut params = if selection.objects.is_empty() {
             json!({
                 "asset_id": asset,

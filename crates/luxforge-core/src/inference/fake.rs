@@ -497,6 +497,7 @@ impl Generator for FakeGenerator {
             width: request.width,
             height: request.height,
             image,
+            changed: None,
             provenance: self.provenance(request),
         };
         generated.check(request)?;

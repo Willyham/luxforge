@@ -7,6 +7,7 @@
 // shim's `Context`, not process-wide: the hook in the staged engine reaches it through the context
 // the calling thread is inside (`t_current`), which the shim sets around every call into the
 // runtime that may consult it (opening the context and generating with it).
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -21,6 +22,8 @@
 
 #include "conditioning/conditioner.hpp"
 #include "luxforge_condition_hook.h"
+#include "luxforge_flux_tokens.h"
+#include "pipeline/diffusion_engine.h"
 #include "stable-diffusion.h"
 #ifdef GGML_USE_METAL
 #include "ggml-backend.h"
@@ -58,13 +61,85 @@ typedef struct {
     float strength;
     int64_t seed;
     const char* sample_method;  // optional, upstream's name
+    int32_t token_margin;       // FLUX.2 with a mask and a reference: denoise only the tokens
+                                // within this many of the mask's; < 0 for every token
+    int32_t reuse_reference;    // compute the reference's keys and values at the first step only
 } lf_sd_request;
+
+// One single-step removal (lf_sd_remove): the whole crop, and the mask of what to remove.
+typedef struct {
+    const uint8_t* rgb;   // width * height * 3
+    const uint8_t* mask;  // width * height, 255 on what to remove, 0 elsewhere
+    uint32_t width;       // a multiple of 8
+    uint32_t height;
+    const char* prompt;  // names a supplied conditioning
+    int64_t seed;
+} lf_sd_remove_request;
 
 typedef void (*lf_sd_progress_cb)(int32_t step, int32_t steps, float seconds, void* user);
 
 }  // extern "C"
 
+// As upstream's stable-diffusion.cpp defines it, for the removal below, which drives the engine's
+// autoencoder and UNet itself.
+struct sd_ctx_t {
+    StableDiffusionGGML* sd = nullptr;
+};
+
+thread_local LuxforgeFluxRun* luxforge_flux_run = nullptr;
+
 namespace {
+
+// Sets `luxforge_flux_run` for the scope of one generation.
+struct FluxRun {
+    LuxforgeFluxRun run;
+    explicit FluxRun(const lf_sd_request& request) {
+        if (request.mask == nullptr || request.ref_rgb == nullptr || (request.token_margin < 0 && request.reuse_reference == 0)) {
+            return;
+        }
+        run.reuse_reference = request.reuse_reference != 0;
+        if (request.token_margin >= 0) {
+            keep_near_mask(request);
+        }
+        luxforge_flux_run = &run;
+    }
+    ~FluxRun() { luxforge_flux_run = nullptr; }
+
+    // A FLUX.2 token is 16 pixels square; the mask's are those any of whose pixels it covers.
+    void keep_near_mask(const lf_sd_request& request) {
+        const int64_t side = 16, w = request.width / side, h = request.height / side, margin = request.token_margin;
+        std::vector<char> near(static_cast<size_t>(w * h), 0);
+        for (int64_t y = 0; y < h * side; y++) {
+            for (int64_t x = 0; x < w * side; x++) {
+                if (request.mask[y * request.width + x] > 0) {
+                    near[(y / side) * w + x / side] = 1;
+                }
+            }
+        }
+        std::vector<char> kept(near.size(), 0);
+        for (int64_t y = 0; y < h; y++) {
+            for (int64_t x = 0; x < w; x++) {
+                if (near[y * w + x] == 0) {
+                    continue;
+                }
+                for (int64_t v = std::max<int64_t>(y - margin, 0); v <= std::min(y + margin, h - 1); v++) {
+                    for (int64_t u = std::max<int64_t>(x - margin, 0); u <= std::min(x + margin, w - 1); u++) {
+                        kept[v * w + u] = 1;
+                    }
+                }
+            }
+        }
+        for (size_t token = 0; token < kept.size(); token++) {
+            if (kept[token] != 0) {
+                run.keep.push_back(static_cast<int32_t>(token));
+            }
+        }
+        int32_t row = 0;
+        for (char keep : kept) {
+            run.restore.push_back(keep != 0 ? row++ : static_cast<int32_t>(run.keep.size()));
+        }
+    }
+};
 
 // One opened context and what is supplied to it.
 struct Context {
@@ -260,6 +335,145 @@ std::string load_condition(const char* path, SDCondition* c) {
     }
     if (in.peek() != std::char_traits<char>::eof()) {
         return std::string(path) + ": trailing bytes";
+    }
+    return "";
+}
+
+// The single-step removal model (OSOR on SDXL inpainting) is distilled to one timestep.
+constexpr int kRemoveTimestep = 400;
+constexpr int kRemovePooled   = 1280;
+
+// SDXL's cumulative alpha at `timestep`: a scaled-linear schedule of 1000 steps.
+float sdxl_alpha_cumprod(int timestep) {
+    double product = 1.0;
+    const double first = std::sqrt(0.00085), last = std::sqrt(0.012);
+    for (int i = 0; i <= timestep; i++) {
+        const double beta = first + (last - first) * i / 999.0;
+        product *= 1.0 - beta * beta;
+    }
+    return static_cast<float>(product);
+}
+
+// SDXL's vector conditioning: the pooled text encoding, then each size value's 256-wide timestep
+// embedding (cosines, then sines): original height and width, no crop offset, target size.
+sd::Tensor<float> sdxl_vector(const sd::Tensor<float>& pooled, uint32_t width, uint32_t height) {
+    std::vector<float> values(pooled.values().begin(), pooled.values().end());
+    const float h = static_cast<float>(height), w = static_cast<float>(width);
+    for (float size : {h, w, 0.f, 0.f, h, w}) {
+        for (int part = 0; part < 2; part++) {
+            for (int i = 0; i < 128; i++) {
+                const double angle = size * std::exp(-std::log(10000.0) * i / 128.0);
+                values.push_back(static_cast<float>(part == 0 ? std::cos(angle) : std::sin(angle)));
+            }
+        }
+    }
+    const auto count = static_cast<int64_t>(values.size());
+    return sd::Tensor<float>({count, 1}, std::move(values));
+}
+
+// One removal: the crop's latents noised to the model's timestep, one UNet pass over them with the
+// mask and the clean latents beside, and its answer decoded. The UNet's fifth output channel is
+// the model's own mask of what it changed (the object, its shadow and its reflections): latents
+// outside it are the crop's, and `out_alpha` returns it enlarged to the crop.
+std::string remove_object(Context* context, const lf_sd_remove_request* request, uint8_t* out_rgb, uint8_t* out_alpha) {
+    StableDiffusionGGML* sd = context->sd->sd;
+    if (sd->version != VERSION_SDXL_INPAINT) {
+        return "the opened model is not an SDXL inpainting UNet";
+    }
+    auto found = context->supplied.find(request->prompt);
+    if (found == context->supplied.end() || found->second.c_crossattn.empty() ||
+        found->second.c_vector.numel() != kRemovePooled) {
+        return "no removal conditioning was supplied for the prompt";
+    }
+    StableDiffusionGGML::ExecutionScope execution(*sd);
+    if (!execution.ready) {
+        return "the context is busy or its files changed";
+    }
+    const auto cancelled = [&] { return sd->get_cancel_flag() == SD_CANCEL_ALL; };
+    const int64_t width = request->width, height = request->height;
+    const int64_t w = width / 8, h = height / 8, area = w * h;
+
+    sd::Tensor<float> image({width, height, 3, 1});
+    for (int64_t c = 0; c < 3; c++) {
+        for (int64_t i = 0; i < width * height; i++) {
+            image[c * width * height + i] = request->rgb[i * 3 + c] / 255.f;
+        }
+    }
+    sd->rng->manual_seed(request->seed);
+    const sd::Tensor<float> known = sd->encode_first_stage(image);
+    if (known.empty() || known.numel() != area * 4) {
+        return take_last_error("the crop could not be encoded");
+    }
+    if (cancelled()) {
+        return "cancelled";
+    }
+
+    // The mask at latent size, set wherever any of a latent's pixels is, then the clean latents.
+    sd::Tensor<float> beside = sd::Tensor<float>::zeros({w, h, 5, 1});
+    for (int64_t y = 0; y < height; y++) {
+        for (int64_t x = 0; x < width; x++) {
+            if (request->mask[y * width + x] > 127) {
+                beside[(y / 8) * w + x / 8] = 1.f;
+            }
+        }
+    }
+    std::copy_n(known.values().begin(), area * 4, beside.values().begin() + area);
+
+    const float alpha_cumprod = sdxl_alpha_cumprod(kRemoveTimestep);
+    const float signal = std::sqrt(alpha_cumprod), sigma = std::sqrt(1.f - alpha_cumprod);
+    sd->rng->manual_seed(request->seed);
+    const sd::Tensor<float> noised =
+        known * signal + sd::Tensor<float>::randn(known.shape(), sd->rng) * sigma;
+
+    const sd::Tensor<float> timesteps({1}, std::vector<float>{static_cast<float>(kRemoveTimestep)});
+    const sd::Tensor<float> vector = sdxl_vector(found->second.c_vector, request->width, request->height);
+    DiffusionParams params;
+    params.x         = &noised;
+    params.timesteps = &timesteps;
+    params.context   = &found->second.c_crossattn;
+    params.c_concat  = &beside;
+    params.y         = &vector;
+    params.extra     = UNetDiffusionExtra{};
+    const sd::Tensor<float> answer = sd->diffusion_model->compute(sd->n_threads, params);
+    if (answer.empty() || answer.numel() != area * 5) {
+        return take_last_error("the UNet did not answer noise and a mask");
+    }
+    if (cancelled()) {
+        return "cancelled";
+    }
+
+    sd::Tensor<float> latents = known;
+    std::vector<float> alpha(static_cast<size_t>(area));
+    for (int64_t i = 0; i < area; i++) {
+        alpha[i] = 1.f / (1.f + std::exp(-answer[area * 4 + i]));
+        for (int64_t c = 0; c < 4; c++) {
+            const int64_t at    = c * area + i;
+            const float removed = (noised[at] - sigma * answer[at]) / signal;
+            latents[at]         = removed * alpha[i] + known[at] * (1.f - alpha[i]);
+        }
+    }
+    sd->diffusion_model->runner_end();
+    const sd::Tensor<float> decoded = sd->decode_first_stage(latents);
+    if (decoded.empty() || decoded.numel() != width * height * 3) {
+        return take_last_error("the removal could not be decoded");
+    }
+    const auto code = [](float value) {
+        return static_cast<uint8_t>(std::lround(std::min(std::max(value, 0.f), 1.f) * 255.f));
+    };
+    for (int64_t y = 0; y < height; y++) {
+        const float fy   = std::min(std::max((y + 0.5f) / 8.f - 0.5f, 0.f), static_cast<float>(h - 1));
+        const int64_t y0 = static_cast<int64_t>(fy), y1 = std::min(y0 + 1, h - 1);
+        for (int64_t x = 0; x < width; x++) {
+            const float fx   = std::min(std::max((x + 0.5f) / 8.f - 0.5f, 0.f), static_cast<float>(w - 1));
+            const int64_t x0 = static_cast<int64_t>(fx), x1 = std::min(x0 + 1, w - 1);
+            const float top    = alpha[y0 * w + x0] + (alpha[y0 * w + x1] - alpha[y0 * w + x0]) * (fx - x0);
+            const float bottom = alpha[y1 * w + x0] + (alpha[y1 * w + x1] - alpha[y1 * w + x0]) * (fx - x0);
+            const int64_t at   = y * width + x;
+            out_alpha[at]      = code(top + (bottom - top) * (fy - y0));
+            for (int64_t c = 0; c < 3; c++) {
+                out_rgb[at * 3 + c] = code(decoded[c * width * height + at]);
+            }
+        }
     }
     return "";
 }
@@ -462,6 +676,7 @@ int32_t lf_sd_generate(Context* context, const lf_sd_request* request, uint8_t* 
         }
         sd_image_t* images = nullptr;
         int count          = 0;
+        const FluxRun flux_run(*request);
         bool ok            = generate_image(ctx, &params, &images, &count);
         if (!ok || images == nullptr || count < 1) {
             set_error(error, error_len, take_last_error("generate_image produced no image"));
@@ -489,6 +704,26 @@ int32_t lf_sd_generate(Context* context, const lf_sd_request* request, uint8_t* 
         set_error(error, error_len, e.what());
     } catch (...) {
         set_error(error, error_len, "unknown exception in lf_sd_generate");
+    }
+    return 1;
+}
+
+// Remove what the mask covers in one step, writing the whole crop to `out_rgb` and the model's own
+// mask of what it changed to `out_alpha` (width * height). Upstream's cancel is checked between
+// the encode, the UNet and the decode.
+int32_t lf_sd_remove(Context* context, const lf_sd_remove_request* request, uint8_t* out_rgb, uint8_t* out_alpha, char* error, size_t error_len) {
+    try {
+        Inside inside(context);
+        sd_cancel_generation(context->sd, SD_CANCEL_RESET);
+        const std::string message = remove_object(context, request, out_rgb, out_alpha);
+        if (message.empty()) {
+            return 0;
+        }
+        set_error(error, error_len, message);
+    } catch (const std::exception& e) {
+        set_error(error, error_len, e.what());
+    } catch (...) {
+        set_error(error, error_len, "unknown exception in lf_sd_remove");
     }
     return 1;
 }

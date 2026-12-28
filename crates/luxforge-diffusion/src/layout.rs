@@ -1,4 +1,4 @@
-//! Where a klein model's files are inside its installed resources: the contract between the
+//! Where a model's files are inside its installed resources: the contract between the
 //! `luxforge.ai` module's resource descriptors (`crates/luxforge-core/src/modules/ai/models.rs`)
 //! and this runtime, which the tests hold to the registered descriptors.
 //!
@@ -6,6 +6,8 @@
 //!   [`REMOVAL_LORA`] and [`REMOVAL_CONDITIONING`] beside it.
 //! - **The text encoder resource** is the encoder (GGUF) as its own file, with [`TOKENIZER`]
 //!   beside it. A model opened from it carries the generator resource as its one companion.
+//! - **The single-step removal resource** is the UNet (GGUF) as its own file, with [`VAE`] and
+//!   [`SINGLE_STEP_CONDITIONING`] beside it; that conditioning is what tells it from klein's.
 use luxforge_core::{Error, ErrorKind, inference::ModelFile};
 use std::path::{Path, PathBuf};
 
@@ -17,6 +19,37 @@ pub const REMOVAL_LORA: &str = "removal-lora.safetensors";
 pub const REMOVAL_CONDITIONING: &str = "removal-conditioning.lfsdcond";
 /// The text encoder's tokenizer, beside the encoder.
 pub const TOKENIZER: &str = "tokenizer.json";
+
+/// The single-step removal model's recorded conditioning, beside its UNet.
+pub const SINGLE_STEP_CONDITIONING: &str = "single-step-conditioning.lfsdcond";
+
+/// Whether `model` is the single-step removal model: its conditioning is beside it.
+pub fn is_remover(model: &ModelFile) -> bool {
+    model.companions().is_empty()
+        && parent(model.path()).is_ok_and(|dir| dir.join(SINGLE_STEP_CONDITIONING).is_file())
+}
+
+/// The files the single-step removal model opens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoverFiles {
+    pub unet: PathBuf,
+    pub vae: PathBuf,
+    pub conditioning: PathBuf,
+}
+
+impl RemoverFiles {
+    /// The files of `model`. Each must be there; a missing one is `source-unavailable` by name.
+    pub fn of(model: &ModelFile) -> Result<Self, Error> {
+        let dir = parent(model.path())?;
+        let files = Self {
+            unet: model.path().to_path_buf(),
+            vae: dir.join(VAE),
+            conditioning: dir.join(SINGLE_STEP_CONDITIONING),
+        };
+        present(model, [&files.unet, &files.vae, &files.conditioning])?;
+        Ok(files)
+    }
+}
 
 /// The files one klein context opens.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,18 +91,7 @@ impl Files {
             conditioning: dir.join(REMOVAL_CONDITIONING),
             encoder,
         };
-        for path in files.paths() {
-            if !path.is_file() {
-                return Err(Error::new(
-                    ErrorKind::SourceUnavailable,
-                    format!(
-                        "model file of {} is missing: {}",
-                        model.identity().id,
-                        path.display()
-                    ),
-                ));
-            }
-        }
+        present(model, files.paths())?;
         Ok(files)
     }
 
@@ -87,6 +109,27 @@ impl Files {
         }
         paths
     }
+}
+
+/// Every one of `paths` is a file, or the first that is not is named `source-unavailable`.
+fn present<P: AsRef<Path>>(
+    model: &ModelFile,
+    paths: impl IntoIterator<Item = P>,
+) -> Result<(), Error> {
+    for path in paths {
+        let path = path.as_ref();
+        if !path.is_file() {
+            return Err(Error::new(
+                ErrorKind::SourceUnavailable,
+                format!(
+                    "model file of {} is missing: {}",
+                    model.identity().id,
+                    path.display()
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn parent(path: &Path) -> Result<&Path, Error> {
