@@ -1249,8 +1249,9 @@ fn a_region_spatial_window_growth_requests_a_new_boundary() {
 
 /// At a percentage zoom a restoration or spatial layer's drag is planned in its GPU shape, with
 /// the plan of its CPU shape beside it, from the same boundary, for the desktop to draw when only
-/// that one fits the budget; the CPU shape holds less. A layer every unit of which is moved has
-/// no smaller shape, and at Fit there is no choice to make.
+/// that one fits the budget; the CPU shape holds less. A Presence layer every unit of which is
+/// moved has no smaller shape; a Detail layer always has one, since its GPU shape holds noise
+/// reduction's bands between ticks. At Fit there is no choice to make.
 #[test]
 fn at_a_percentage_zoom_a_spatial_drag_carries_its_cpu_shape_too() {
     let region = crate::GpuView::Region {
@@ -1288,8 +1289,11 @@ fn at_a_percentage_zoom_a_spatial_drag_carries_its_cpu_shape_too() {
             .plane_bytes((window.x0, window.y0), (window.width, window.height))
     };
     assert!(bytes(cpu) < bytes(planned(&zoomed)));
-    // Detail with both strengths and Colour moved: both units and every level either way, but the
-    // drag's shape holds the levels' bands between ticks and the CPU's does not.
+    let every = drag(json!({"texture": 10, "clarity": 20, "dehaze": 15}), region);
+    assert_eq!(applies(planned(&every)), 3);
+    assert!(every.cpu_shape.is_none(), "every unit either way");
+    // Detail with both strengths and Colour moved: both units and as many passes either way, but
+    // only the GPU shape holds the bands.
     let detail = Layer::new(crate::DETAIL_EFFECT, json!({"sharpening": 40}));
     let moved = vec![Layer {
         payload: json!({"sharpening": 40, "luminance": 20, "colour": 30}),
@@ -1297,13 +1301,15 @@ fn at_a_percentage_zoom_a_spatial_drag_carries_its_cpu_shape_too() {
     }];
     let (job, draft) = draft_job("set-detail", vec![detail], moved, 1);
     let every = plan_preview(&job.evaluation, &draft, region).unwrap();
-    let every_cpu = every
-        .cpu_shape
-        .as_deref()
-        .expect("the shape that holds no bands");
-    let every_plan = planned(&every);
-    assert_eq!(applies(every_cpu), applies(every_plan), "both units");
-    assert!(every_cpu.spatial[0].planes.len() < every_plan.spatial[0].planes.len());
+    let cpu = every.cpu_shape.as_deref().expect("a shape without bands");
+    let passes = |plan: &GpuPlan| plan.spatial[0].passes.len();
+    assert_eq!(applies(cpu), applies(planned(&every)));
+    assert_eq!(passes(cpu), passes(planned(&every)));
+    let window = every.boundary.as_ref().unwrap().window.unwrap();
+    let bytes = |plan: &GpuPlan| {
+        plan.spatial[0].plane_bytes((window.x0, window.y0), (window.width, window.height))
+    };
+    assert!(bytes(cpu) < bytes(planned(&every)));
     let fit = drag(
         json!({"texture": 10, "clarity": 20}),
         crate::GpuView::Fit(bounds()),
