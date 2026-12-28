@@ -281,6 +281,7 @@ fn run_step(
         steps: vec![GpuStep::Spatial(Box::new(spatial))],
         region: None,
         lights: Vec::new(),
+        lean: false,
     };
     qualifier.evaluate(&plan).expect("a qualification readback")
 }

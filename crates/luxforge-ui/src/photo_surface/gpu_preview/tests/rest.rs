@@ -280,6 +280,7 @@ fn tiles_of(source: &GpuSource) -> Vec<GpuPlan> {
                     full_stage: (WIDTH, HEIGHT),
                 }),
                 lights: Vec::new(),
+                lean: false,
             });
         }
     }
@@ -714,6 +715,7 @@ fn a_percentage_views_backdrop_fills_what_its_region_frame_does_not_cover() {
                 full_stage: (WIDTH, HEIGHT),
             }),
             lights: Vec::new(),
+            lean: false,
         }
     };
     // With no frame of the view's content and no plan, the backdrop alone once its tiles are in.

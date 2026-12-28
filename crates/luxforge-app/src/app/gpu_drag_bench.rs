@@ -718,6 +718,57 @@ fn ticks(
     }))
 }
 
+/// The committed stack's still picture of its 100% view, drawn whole from nothing: holding every
+/// link where the budget beside the source has room, lean where it does not. An untimed draw, which
+/// compiles, then `runs` timed.
+fn still_full(
+    qualifier: &luxforge_gpu::qualification::Qualifier,
+    surface: &mut luxforge_gpu::headless::HeadlessSurface,
+    evaluation: &luxforge_core::Evaluation,
+    gpu: &luxforge_gpu::GpuSource,
+    stage: (u32, u32),
+    runs: usize,
+) -> Result<Value, String> {
+    let rect = full_view(stage).ok_or("no visible region at 100%")?;
+    let view = GpuView::Region {
+        rect,
+        magnification: 1.0,
+    };
+    let rest = luxforge_core::qualification::rest_plan(evaluation, view)
+        .map_err(|error| error.to_string())?;
+    let (GpuAnswer::Plan(plan), Some(request)) = (rest.view.answer, rest.view.boundary) else {
+        return Err("no plan at 100%".to_owned());
+    };
+    let (boundary, origin, grid) = derived_now(gpu, &plan, &request, 1)?;
+    let mut handed =
+        surface_plan_over(&plan, boundary, origin, grid.as_ref(), request.key.region())
+            .map_err(|unrunnable| format!("{}: not runnable", unrunnable.code()))?;
+    let charge = |plan: &GpuPlan| {
+        qualifier
+            .charged_bytes(plan)
+            .map_err(|reason| format!("{reason:?}"))
+    };
+    let held = charge(&handed)?;
+    handed.lean = held > luxforge_gpu::GPU_PREVIEW_BUDGET.saturating_sub(gpu.bytes());
+    let charged = charge(&handed)?;
+    let mut draw = || {
+        let started = Instant::now();
+        surface
+            .draw(gpu, &handed)
+            .map(|_| ms(started.elapsed()))
+            .map_err(|fallback| format!("the still picture at 100%: {fallback:?}"))
+    };
+    draw()?;
+    let drawn = (0..runs).map(|_| draw()).collect::<Result<Vec<_>, _>>()?;
+    Ok(json!({
+        "status": "measured",
+        "lean": handed.lean,
+        "held_bytes": held,
+        "charged_bytes": charged,
+        "drawn": summary(&drawn),
+    }))
+}
+
 /// The picture at rest at Fit: an untimed draw, then `runs` timed.
 fn rest(
     surface: &mut luxforge_gpu::headless::HeadlessSurface,
@@ -926,7 +977,10 @@ fn measure(
         views.insert(view.id().to_owned(), measured);
     }
     let shared = || json!({"status": "shared"});
-    let (at_rest, exported, reference) = if stack.still {
+    let (still, at_rest, exported, reference) = if stack.still {
+        let still =
+            still_full(qualifier, &mut surface, &evaluation, &gpu, stage, 3).unwrap_or_else(gap);
+        eprintln!("{} still at 100%: {still}", stack.id);
         let at_rest = rest(&mut surface, &evaluation, &gpu, 3).unwrap_or_else(gap);
         eprintln!(
             "{} at rest: {}, {}",
@@ -955,9 +1009,9 @@ fn measure(
         let reference =
             reference_ticks(&opened, stack, &recipe, reference_per_stack).unwrap_or_else(gap);
         eprintln!("{} reference: {}", stack.id, brief(&reference["frames"]));
-        (at_rest, exported, reference)
+        (still, at_rest, exported, reference)
     } else {
-        (shared(), shared(), shared())
+        (shared(), shared(), shared(), shared())
     };
     Ok(json!({
         "id": stack.id,
@@ -966,6 +1020,7 @@ fn measure(
         "dragged": {"action": stack.action, "mask": stack.mask, "moves": stack.drag.name()},
         "stage": [stage.0, stage.1],
         "views": views,
+        "still_100": still,
         "at_rest_fit": at_rest,
         "export": exported,
         "reference": reference,

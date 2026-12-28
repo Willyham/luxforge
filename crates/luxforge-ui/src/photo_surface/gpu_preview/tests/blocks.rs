@@ -196,6 +196,7 @@ fn a_drag_over_a_warp_grid_compares_and_copies_none_of_it() {
         steps: vec![GpuStep::colour(scale(factor)), tail(nodes)],
         region: None,
         lights: Vec::new(),
+        lean: false,
     };
     let both = (&mut pipeline, &mut reference);
     let first = warp(0.5, &nodes);
@@ -298,6 +299,7 @@ fn a_chains_links_write_only_the_blocks_a_tick_changes() {
             steps,
             region: None,
             lights: Vec::new(),
+            lean: false,
         }
     };
     let mut blocks = Blocks {

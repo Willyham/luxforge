@@ -433,6 +433,7 @@ fn measure(
         })],
         region: None,
         lights: Vec::new(),
+        lean: false,
     };
     let drawn = qualifier.evaluate(&readback).expect("a qualification pass");
     let gpu: Vec<f64> = drawn

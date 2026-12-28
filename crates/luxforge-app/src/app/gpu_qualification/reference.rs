@@ -855,6 +855,7 @@ fn selects_nothing(
         })],
         region: None,
         lights: Vec::new(),
+        lean: false,
     };
     let input = GpuPlan {
         steps: Vec::new(),

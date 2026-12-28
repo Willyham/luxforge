@@ -171,6 +171,7 @@ pub(crate) fn surface_plan_over(
         steps,
         region,
         lights: surface_lights(plan)?,
+        lean: false,
     })
 }
 
@@ -294,6 +295,7 @@ pub(crate) fn sweep_plan_over(
             full_stage: stage,
         }),
         lights,
+        lean: false,
     })
 }
 

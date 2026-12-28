@@ -572,6 +572,11 @@ pub struct GpuPlan {
     /// `k` the `k`-th: each computed from the source the pipeline holds before the steps run, and
     /// again only when its content changes. Empty for a plan that reads no light.
     pub lights: Vec<light::GpuLight>,
+    /// Drawn whole once and held, never drawn again around a change: its slot holds two
+    /// intermediates its links write in turn, and the planes its applies read are the pool's, so a
+    /// long chain takes little more than its largest link. A still frame's, for a stack whose slot
+    /// would otherwise pass the budget; every other plan draws the same pixels either way.
+    pub lean: bool,
 }
 
 /// The rectangle of a plan's output stage its frame holds at a percentage zoom of 100% or more:
@@ -1481,6 +1486,10 @@ fn written(run: &[bool], places: &[spatial::Place]) -> u64 {
         .sum()
 }
 
+/// The intermediates a lean slot's links write in turn ([`GpuPlan::lean`]): a link reads the one
+/// before it and writes the other.
+const LEAN_INTERMEDIATES: usize = 2;
+
 /// What a slot is allocated for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Shape {
@@ -1492,6 +1501,8 @@ struct Shape {
     intermediate: Option<wgpu::TextureFormat>,
     /// The output is a region of its stage, drawn at its rectangle of the photograph.
     region: bool,
+    /// Its links take their planes and intermediates in turn ([`GpuPlan::lean`]).
+    lean: bool,
 }
 
 impl Shape {
@@ -1512,6 +1523,7 @@ impl Shape {
             ),
             intermediate: tail.map(GpuTail::intermediate),
             region: plan.region.is_some(),
+            lean: plan.lean,
         }
     }
 
@@ -1566,6 +1578,7 @@ pub fn texture_charge(
         intermediate: tail
             .map(|(quantize, preserve_f32)| tail::intermediate(quantize, preserve_f32)),
         region,
+        lean: false,
     }
     .texture_bytes(limit)
 }
@@ -2958,7 +2971,7 @@ impl Executor {
             plan.texels.origin[1].max(0.0) as u32,
         );
         // The pool every link's scratch planes are taken from, before any link's planes.
-        self.fit_pool(slot, device, &chain, shape.boundary, origin)?;
+        self.fit_pool(slot, device, &chain, (shape.boundary, origin, shape.lean))?;
         #[cfg(any(test, feature = "qualification"))]
         slot.pool
             .set_poisoned(self.figures.preview.poison.load(Ordering::Acquire));
@@ -3006,8 +3019,7 @@ impl Executor {
             &mut slot.pool,
             device,
             chain.last,
-            shape.boundary,
-            origin,
+            (shape.boundary, origin, shape.lean),
         )? {
             slot.evaluated = None;
         }
@@ -3015,6 +3027,23 @@ impl Executor {
         // evaluation that follows it.
         if fit_only {
             return Ok(plan.boundary.version);
+        }
+        // A lean slot holds only its last link's planes and input, so a plan it holds is drawn
+        // already and any other is drawn whole, every link again.
+        if shape.lean {
+            let drawn = change.is_some_and(|change| {
+                slot.evaluated_serial == Some((change.serial, plan.boundary.version))
+            }) && slot.evaluated == Some(pipeline_id);
+            if drawn {
+                return Ok(plan.boundary.version);
+            }
+            for link in &mut slot.chain {
+                link.forget(&mut slot.pool);
+            }
+            if let Some(spatial) = slot.spatial.as_mut() {
+                spatial.forget(&mut slot.pool);
+            }
+            slot.evaluated = None;
         }
         let mut changed = slot.evaluated != Some(pipeline_id);
         if let Some(spatial) = slot.spatial.as_ref()
@@ -3180,8 +3209,7 @@ impl Executor {
                 &mut slot.pool,
                 device,
                 steps,
-                shape.boundary,
-                origin,
+                (shape.boundary, origin, shape.lean),
             )? {
                 link.forget(&mut slot.pool);
             }
@@ -3580,10 +3608,9 @@ impl Executor {
         pool: &mut spatial::Pool,
         device: &wgpu::Device,
         steps: &[GpuStep],
-        size: (u32, u32),
-        origin: (u32, u32),
+        (size, origin, lean): ((u32, u32), (u32, u32), bool),
     ) -> Result<bool, GpuFallback> {
-        let key = spatial::PlanesKey::of(steps, size, origin);
+        let key = spatial::PlanesKey::sharing(steps, size, origin, lean);
         if held.as_ref().map(|spatial| &spatial.planes.key) == key.as_ref() {
             return Ok(false);
         }
@@ -3612,15 +3639,14 @@ impl Executor {
         slot: &mut GpuSlot,
         device: &wgpu::Device,
         chain: &chain::Chain<'_>,
-        size: (u32, u32),
-        origin: (u32, u32),
+        (size, origin, lean): ((u32, u32), (u32, u32), bool),
     ) -> Result<(), GpuFallback> {
         let links = chain
             .links
             .iter()
             .copied()
             .chain(std::iter::once(chain.last));
-        let key = spatial::PoolKey::of(links, size, origin);
+        let key = spatial::PoolKey::sharing(links, size, origin, lean);
         let preview = &self.figures.preview;
         slot.pool.fit(
             device,
@@ -3659,23 +3685,36 @@ impl Executor {
                 buffer_capacity(device, MIN_BUFFER)?,
                 buffer_capacity(device, MIN_BUFFER)?,
             );
+            // A lean slot's links write two intermediates in turn, each read by the link after it
+            // alone: the third link's is the first's.
+            let shared = match slot.shape.lean {
+                true => slot.chain.len().checked_sub(LEAN_INTERMEDIATES),
+                false => None,
+            }
+            .map(|first| slot.chain[first].texture.clone());
+            let texture_bytes = match &shared {
+                Some(_) => 0,
+                None => texture_bytes,
+            };
             self.figures
                 .preview
                 .charge(texture_bytes + words + blocks)?;
-            let texture = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("luxforge.gpu_preview.link"),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING
-                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
+            let texture = shared.unwrap_or_else(|| {
+                device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("luxforge.gpu_preview.link"),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
+                })
             });
             let words = Charged {
                 buffer: storage_buffer(device, "luxforge.gpu_preview.link_words", words),
@@ -3916,7 +3955,7 @@ pub fn slot_charge(device: &wgpu::Device, plan: &GpuPlan) -> Result<u64, GpuFall
         .ok_or(GpuFallback::PipelineFailed)?;
     Ok(shape.texture_bytes(limit)
         + slot_buffers(device, plan)?.iter().sum::<u64>()
-        + chain_charge(&plan.steps, shape.boundary, origin, shape.format).total()
+        + chain_charge_of(&plan.steps, shape.boundary, origin, shape.format, plan.lean).total()
         + lights)
 }
 
@@ -3976,6 +4015,18 @@ pub fn chain_charge(
     origin: (u32, u32),
     format: BoundaryFormat,
 ) -> ChainCharge {
+    chain_charge_of(steps, size, origin, format, false)
+}
+
+/// [`chain_charge`] of a slot that is, or is not, `lean` ([`GpuPlan::lean`]): two intermediates at
+/// most, and the planes its applies read in the pool.
+pub fn chain_charge_of(
+    steps: &[GpuStep],
+    size: (u32, u32),
+    origin: (u32, u32),
+    format: BoundaryFormat,
+    lean: bool,
+) -> ChainCharge {
     let chain = chain::chain(steps);
     let links = || {
         chain
@@ -3985,13 +4036,20 @@ pub fn chain_charge(
             .chain(std::iter::once(chain.last))
     };
     ChainCharge {
-        intermediates: vec![intermediate_bytes(size, format); chain.links.len()],
+        intermediates: vec![
+            intermediate_bytes(size, format);
+            match lean {
+                true => chain.links.len().min(LEAN_INTERMEDIATES),
+                false => chain.links.len(),
+            }
+        ],
         kept: links()
             .map(|link| {
-                spatial::PlanesKey::of(link, size, origin).map_or(0, |key| key.kept_bytes())
+                spatial::PlanesKey::sharing(link, size, origin, lean)
+                    .map_or(0, |key| key.kept_bytes())
             })
             .collect(),
-        pool: spatial::PoolKey::of(links(), size, origin).bytes(),
+        pool: spatial::PoolKey::sharing(links(), size, origin, lean).bytes(),
     }
 }
 

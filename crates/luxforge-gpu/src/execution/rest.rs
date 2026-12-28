@@ -1911,6 +1911,7 @@ mod tests {
             steps,
             region: None,
             lights: Vec::new(),
+            lean: false,
         };
         let colour = GpuStep::colour(crate::GpuProgram::new("lf_resttest", ""));
         let spatial = || {

@@ -1201,6 +1201,9 @@ struct AtRest {
     origin: (u32, u32),
     grid: Option<gpu_plan::WarpGrid>,
     region: Option<luxforge_core::Region>,
+    /// Its slot would pass the budget holding every link, so it is drawn lean
+    /// ([`luxforge_gpu::GpuPlan::lean`]).
+    lean: bool,
     /// The clipping overlay's classes its marks show.
     clip: Option<[bool; 2]>,
     handed: Handed,
@@ -1336,6 +1339,11 @@ pub(crate) enum GpuAsk {
 /// and the boundary the window it reads, or the whole boundary stage. `None` at a Fit proxy, which
 /// the display bounds bound.
 pub(crate) fn region_charge(plan: &CorePlan, request: &SourceBoundary) -> Option<(u64, u64)> {
+    slot_charge(plan, request, false)
+}
+
+/// [`region_charge`] of a slot that is, or is not, lean ([`luxforge_gpu::GpuPlan::lean`]).
+fn slot_charge(plan: &CorePlan, request: &SourceBoundary, lean: bool) -> Option<(u64, u64)> {
     let whole = |width, height| Region {
         x0: 0,
         y0: 0,
@@ -1364,7 +1372,9 @@ pub(crate) fn region_charge(plan: &CorePlan, request: &SourceBoundary) -> Option
     );
     Some((
         boundary,
-        textures + chain_charge(plan, window, request.format) + light_charge(plan, request.format),
+        textures
+            + chain_charge_of(plan, window, request.format, lean)
+            + light_charge(plan, request.format),
     ))
 }
 
@@ -1393,7 +1403,17 @@ pub(crate) fn light_charge(plan: &CorePlan, format: luxforge_core::BoundaryForma
 /// boundary, or whose slot `budget`, is never derived: the figure, and the bound or budget it
 /// passes. `None` within both, and at a Fit proxy, which the display bounds bound.
 fn over_budget(plan: &CorePlan, request: &SourceBoundary, budget: u64) -> Option<(u64, u64)> {
-    let (boundary, slot) = region_charge(plan, request)?;
+    over_budget_of(plan, request, budget, false)
+}
+
+/// [`over_budget`] for a slot that is, or is not, lean ([`luxforge_gpu::GpuPlan::lean`]).
+fn over_budget_of(
+    plan: &CorePlan,
+    request: &SourceBoundary,
+    budget: u64,
+    lean: bool,
+) -> Option<(u64, u64)> {
+    let (boundary, slot) = slot_charge(plan, request, lean)?;
     if boundary > luxforge_core::BOUNDARY_MAX_BYTES {
         Some((boundary, luxforge_core::BOUNDARY_MAX_BYTES))
     } else {
@@ -1453,12 +1473,23 @@ pub(super) fn chain_charge(
     window: Region,
     format: luxforge_core::BoundaryFormat,
 ) -> u64 {
+    chain_charge_of(plan, window, format, false)
+}
+
+/// [`chain_charge`] of a slot that is, or is not, lean ([`luxforge_gpu::GpuPlan::lean`]).
+fn chain_charge_of(
+    plan: &CorePlan,
+    window: Region,
+    format: luxforge_core::BoundaryFormat,
+    lean: bool,
+) -> u64 {
     match gpu_plan::plan_steps(plan) {
-        Ok(steps) => luxforge_gpu::chain_charge(
+        Ok(steps) => luxforge_gpu::chain_charge_of(
             &steps,
             (window.width, window.height),
             (window.x0, window.y0),
             format,
+            lean,
         )
         .total(),
         Err(_) => unconverted_chain_charge(plan, window, format),
@@ -2384,10 +2415,22 @@ impl Editor {
         {
             let (boundary, origin, grid) = (held.boundary.clone(), held.origin, held.grid.clone());
             let region = held.key.region();
-            self.gpu_at_rest_over(&plan, boundary, origin, grid, region);
+            let lean = self.gpu_lean(&plan, &request);
+            self.gpu_at_rest_over(&plan, boundary, origin, grid, region, lean);
             return;
         }
         self.gpu_rest_view(*plan, request);
+    }
+
+    /// Whether the committed stack's plan over the region `request` names is drawn lean at rest
+    /// ([`luxforge_gpu::GpuPlan::lean`]): its slot, holding every link for a later tick to draw
+    /// around, would pass what the budget leaves it beside the source.
+    fn gpu_lean(&self, plan: &CorePlan, request: &SourceBoundary) -> bool {
+        let source = self.gpu.source.as_ref();
+        let room = self
+            .gpu_budget()
+            .saturating_sub(source.map_or(0, |source| source.gpu.bytes()));
+        request.key.region().is_some() && over_budget(plan, request, room).is_some()
     }
 
     /// The committed stack's view plan `plan` held at rest over the boundary `request` names: the
@@ -2396,6 +2439,7 @@ impl Editor {
     /// ([`Self::gpu_window_read`]).
     fn gpu_rest_view(&mut self, plan: CorePlan, request: SourceBoundary) {
         self.gpu.window_rest = None;
+        let lean = self.gpu_lean(&plan, &request);
         let held = match self
             .gpu
             .resident
@@ -2403,8 +2447,11 @@ impl Editor {
         {
             Some(resident) => resident.held,
             None => {
-                // A boundary a drag would not derive is not derived for the resting stack either.
-                if let Some((requested, bound)) = over_budget(&plan, &request, self.gpu_budget()) {
+                // Held once and never drawn around a change, the resting stack's slot may be lean
+                // where a drag's cannot: only one that is over the budget even so is refused.
+                if let Some((requested, bound)) =
+                    over_budget_of(&plan, &request, self.gpu_budget(), lean)
+                {
                     self.event("gpu_boundary", || {
                         json!({"held": false, "resident": true, "why": "budget-exceeded",
                             "requested": requested, "budget": bound})
@@ -2446,7 +2493,8 @@ impl Editor {
             held.key.region(),
         )
         .ok()
-        .map(|converted| {
+        .map(|mut converted| {
+            converted.lean = lean;
             self.gpu.stamps.hand(
                 super::gpu_settle::marked(converted, &plan, clip),
                 0,
@@ -2456,7 +2504,7 @@ impl Editor {
         });
         let (boundary, origin, grid) = (held.boundary.clone(), held.origin, held.grid.clone());
         let region = held.key.region();
-        self.gpu_at_rest_over(&plan, boundary, origin, grid, region);
+        self.gpu_at_rest_over(&plan, boundary, origin, grid, region, lean);
         let asset = self
             .document
             .state
@@ -2480,14 +2528,16 @@ impl Editor {
         origin: (u32, u32),
         grid: Option<gpu_plan::WarpGrid>,
         region: Option<luxforge_core::Region>,
+        lean: bool,
     ) {
         let clip = super::gpu_settle::clip_flags(&self.session.workspace);
         let evaluated = self.surface_report().evaluated;
-        let Ok(converted) =
+        let Ok(mut converted) =
             gpu_plan::surface_plan_over(plan, boundary.clone(), origin, grid.as_ref(), region)
         else {
             return;
         };
+        converted.lean = lean;
         let handed = self.gpu.stamps.hand(
             super::gpu_settle::marked(converted, plan, clip),
             0,
@@ -2501,11 +2551,12 @@ impl Editor {
             origin,
             grid,
             region,
+            lean,
             clip,
             handed,
         });
         self.event("gpu_at_rest", || {
-            json!({"boundary": version, "region": region.map(|rect| [rect.x0, rect.y0,
+            json!({"boundary": version, "lean": lean, "region": region.map(|rect| [rect.x0, rect.y0,
                 rect.x0 + rect.width, rect.y0 + rect.height])})
         });
     }
@@ -2527,9 +2578,10 @@ impl Editor {
             origin,
             grid,
             region,
+            lean,
             ..
         } = at_rest;
-        self.gpu_at_rest_over(&core, boundary, origin, grid, region);
+        self.gpu_at_rest_over(&core, boundary, origin, grid, region, lean);
     }
 
     /// Whether the photograph is the committed stack at rest, which the GPU draws in place of its

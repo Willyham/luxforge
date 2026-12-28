@@ -69,6 +69,7 @@ impl GpuIdentity {
             ))],
             region: None,
             lights: Vec::new(),
+            lean: false,
         });
     }
 

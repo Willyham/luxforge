@@ -1320,6 +1320,7 @@ fn gpu_colour_transcendental_precision_is_measured() {
             })],
             region: None,
             lights: Vec::new(),
+            lean: false,
         };
         let output = qualifier.evaluate(&plan).expect("a probe readback");
         let mut channels = [Precision::default(), Precision::default()];

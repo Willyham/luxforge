@@ -1116,6 +1116,25 @@ pub fn rest_slot_bytes(
     links_bytes(plan, &links, window, format, output, region)
 }
 
+/// [`rest_slot_bytes`] of a slot drawn whole once and held, never again around a change (the
+/// widget crate's lean plan): two intermediates its links write in turn, and the planes its applies
+/// read in the pool. The same pixels in less memory, which a still frame past the budget is drawn
+/// in. `O(planes)`.
+pub fn lean_slot_bytes(
+    plan: &GpuPlan,
+    window: Region,
+    format: crate::BoundaryFormat,
+    output: (u32, u32),
+    region: bool,
+) -> u64 {
+    let links = Links {
+        spatial: 0..plan.spatial.len(),
+        first: true,
+        last: true,
+    };
+    slot_bytes(plan, &links, window, format, (output, region), true)
+}
+
 /// The links of a plan a slot runs: the plan's spatial operations `spatial`, each with the colour
 /// operations after it; with the content operations before them when `first`, and the geometry
 /// tail and output operations after them when `last`. A slot that runs the whole plan runs both; a
@@ -1139,6 +1158,18 @@ pub(crate) fn links_bytes(
     output: (u32, u32),
     region: bool,
 ) -> u64 {
+    slot_bytes(plan, links, window, format, (output, region), false)
+}
+
+/// [`links_bytes`] of a slot that is, or is not, `lean` ([`lean_slot_bytes`]).
+fn slot_bytes(
+    plan: &GpuPlan,
+    links: &Links,
+    window: Region,
+    format: crate::BoundaryFormat,
+    (output, region): ((u32, u32), bool),
+    lean: bool,
+) -> u64 {
     let texels = u64::from(window.width) * u64::from(window.height);
     let (origin, size) = ((window.x0, window.y0), (window.width, window.height));
     let spatial = &plan.spatial[links.spatial.clone()];
@@ -1156,6 +1187,7 @@ pub(crate) fn links_bytes(
     // The boundary and an intermediate a link before the last, or a link each for a slot that
     // writes its last link's output as an intermediate.
     let textures = if links.last { count } else { count + 1 };
+    let textures = if lean { textures.min(3) } else { textures };
     let tail = if links.last && has_tail(plan) {
         texels
             * luxforge_gpu_types::layout::TailFormat::of(plan.geometry.clamps, plan.linear)
@@ -1184,10 +1216,13 @@ pub(crate) fn links_bytes(
                 PlaneRole::Light(k as u32)
             } else {
                 let class = PlaneClass::new(plane.format, plane.size);
-                if spatial
-                    .applies
-                    .iter()
-                    .any(|apply| apply.planes.contains(&number))
+                // A repair step's read set is copied and drawn into, so it is never the pool's.
+                let own = !lean || spatial.repair.is_some();
+                if own
+                    && spatial
+                        .applies
+                        .iter()
+                        .any(|apply| apply.planes.contains(&number))
                 {
                     PlaneRole::Kept(class)
                 } else {
@@ -1282,7 +1317,10 @@ fn full_capacity(size: (u32, u32)) -> (u32, u32) {
 /// What `preview`'s slot and its light links take by its plan's own figures ([`rest_slot_bytes`],
 /// [`rest_light_bytes`]): the view plan a picture at rest's share is planned beside. Zero for a
 /// preview the GPU does not draw.
-fn view_bytes(preview: &GpuPreview) -> u64 {
+///
+/// A region past `room`, what the budget leaves it beside the source, is drawn lean
+/// ([`lean_slot_bytes`]), as the desktop draws it.
+fn view_bytes(preview: &GpuPreview, room: u64) -> u64 {
     let (GpuAnswer::Plan(plan), Some(boundary)) = (&preview.answer, &preview.boundary) else {
         return 0;
     };
@@ -1313,8 +1351,13 @@ fn view_bytes(preview: &GpuPreview) -> u64 {
             ((output.width, output.height), false)
         }
     };
-    rest_slot_bytes(plan, window, boundary.format, output, region)
-        + rest_light_bytes(plan, boundary.format)
+    let lights = rest_light_bytes(plan, boundary.format);
+    let slot = rest_slot_bytes(plan, window, boundary.format, output, region) + lights;
+    if region && slot > room {
+        lean_slot_bytes(plan, window, boundary.format, output, region) + lights
+    } else {
+        slot
+    }
 }
 
 /// What the photo surface holds of `source` on the GPU: a JPEG's codes, 4 bytes a pixel, or a
@@ -1624,7 +1667,8 @@ pub(crate) fn plan_rest(evaluation: &Evaluation, view: GpuView) -> Result<GpuRes
         GpuView::Fit(_) => 0,
         GpuView::Region { .. } => crate::render::overview::OVERVIEW_GPU_BYTES,
     };
-    let sizing = RestSizing::Beside(view_bytes(&planned) + overview + window);
+    let room = GPU_PREVIEW_BYTES.saturating_sub(source_bytes(evaluation.source()));
+    let sizing = RestSizing::Beside(view_bytes(&planned, room) + overview + window);
     let reduced = match view {
         GpuView::Fit(bounds) => plan_rest_tiles(tiled, bounds, sizing)?,
         GpuView::Region { .. } => plan_rest_tiles(tiled, REST_BACKDROP_BOUNDS, sizing)?,
