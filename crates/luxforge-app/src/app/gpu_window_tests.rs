@@ -1057,8 +1057,13 @@ fn gpu_window_a_still_region_past_the_budget_is_drawn_lean() {
         assert!(plan.region.is_some(), "the region, at full scale");
         plan.lean
     };
-    assert!(!released(0.5, source + region), "within the budget");
-    assert!(released(0.6, source + region - 1), "past it");
+    let tiles = 1_u64 << 40;
+    let share = tiles - luxforge_core::full_region_room(tiles);
+    assert!(
+        !released(0.5, source + region + share),
+        "within the budget, the tiles' share beside it"
+    );
+    assert!(released(0.6, source + region + share - 1), "past it");
     finish(editor, catalog);
 }
 

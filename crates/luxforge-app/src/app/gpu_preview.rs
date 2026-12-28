@@ -1218,7 +1218,7 @@ struct AtRest {
     origin: (u32, u32),
     grid: Option<gpu_plan::WarpGrid>,
     region: Option<luxforge_core::Region>,
-    /// Its slot would pass the budget holding every link, so it is drawn lean
+    /// Its slot holding every link would crowd the tiles out of the budget, so it is drawn lean
     /// ([`luxforge_gpu::GpuPlan::lean`]).
     lean: bool,
     /// The clipping overlay's classes its marks show.
@@ -2436,10 +2436,17 @@ impl Editor {
 
     /// Whether the committed stack's plan over the region `request` names is drawn lean at rest
     /// ([`luxforge_gpu::GpuPlan::lean`]): its slot, holding every link for a later tick to draw
-    /// around, would pass what the budget leaves it beside the source.
+    /// around, would take the room the budget leaves the picture at rest's tiles beside the source
+    /// ([`luxforge_core::full_region_room`]).
     fn gpu_lean(&self, plan: &CorePlan, request: &SourceBoundary) -> bool {
         request.key.region().is_some()
-            && over_budget(plan, request, self.gpu_room(), false).is_some()
+            && over_budget(
+                plan,
+                request,
+                luxforge_core::full_region_room(self.gpu_room()),
+                false,
+            )
+            .is_some()
     }
 
     /// What the budget leaves a slot beside the source the surface holds.

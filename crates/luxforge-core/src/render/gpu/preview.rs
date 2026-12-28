@@ -1314,11 +1314,19 @@ fn full_capacity(size: (u32, u32)) -> (u32, u32) {
     luxforge_gpu_types::layout::full_capacity(size, DEVICE_TEXTURE_SIDE, FULL_BUCKET_BYTES)
 }
 
+/// What of `room`, the budget beside the source, a region's slot at rest may take holding every
+/// link: what leaves the picture at rest's tiles their whole share ([`REST_SHARE_MAX`]), since
+/// tiles short of it are drawn in smaller sweeps, or not at all. A slot past it is drawn lean
+/// ([`lean_slot_bytes`]).
+pub const fn full_region_room(room: u64) -> u64 {
+    room.saturating_sub(REST_SHARE_MAX)
+}
+
 /// What `preview`'s slot and its light links take by its plan's own figures ([`rest_slot_bytes`],
 /// [`rest_light_bytes`]): the view plan a picture at rest's share is planned beside. Zero for a
 /// preview the GPU does not draw.
 ///
-/// A region past `room`, what the budget leaves it beside the source, is drawn lean
+/// A region past [`full_region_room`] of `room`, what the budget leaves beside the source, is drawn lean
 /// ([`lean_slot_bytes`]), as the desktop draws it. The surface draws it before the picture at
 /// rest's tiles, and it then holds its boundary, its tail's intermediate and its output alone, so
 /// those are all the tiles are planned beside.
@@ -1355,7 +1363,7 @@ fn view_bytes(preview: &GpuPreview, room: u64) -> u64 {
     };
     let lights = rest_light_bytes(plan, boundary.format);
     let slot = rest_slot_bytes(plan, window, boundary.format, output, region) + lights;
-    if region && slot > room {
+    if region && slot > full_region_room(room) {
         let drawn = Links {
             spatial: 0..0,
             first: true,
