@@ -749,7 +749,7 @@ impl Editor {
         let method = method.into();
         let asset = state.asset.id.clone();
         self.busy = true;
-        self.status.text = WORKING.into();
+        self.status.text = super::WORKING.into();
         let proxy = self.drawn();
         state_task(
             self.owner.clone(),

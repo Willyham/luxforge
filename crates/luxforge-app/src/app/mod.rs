@@ -645,6 +645,9 @@ impl Before {
     }
 }
 
+/// What the status bar says while a request of this desktop's is in flight.
+pub(crate) const WORKING: &str = "Working\u{2026}";
+
 /// The window, the display scale, the two side panels, the filmstrip and the local pan: what, with
 /// the zoom, decides the view's geometry.
 pub(crate) type ViewGeometry = ((f32, f32), f32, bool, bool, bool, (f32, f32));
@@ -659,9 +662,6 @@ type AfterMessage = fn(&mut Editor, &Before) -> Task<Message>;
 /// a waiting reset runs before a quiet step settles, the mask selection follows the stack before
 /// the crop and the sync look at the draft, and the overlays and thumbnails refresh last, against
 /// the view and the stack everything before them left.
-/// What the status bar says while a request of this desktop's is in flight.
-pub(crate) const WORKING: &str = "Working\u{2026}";
-
 const AFTER_MESSAGE: [AfterMessage; 36] = [
     view_state::after_message,
     performance::after_message,
