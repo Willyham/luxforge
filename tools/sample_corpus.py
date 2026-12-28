@@ -419,6 +419,7 @@ def main(argv=None) -> int:
         args.manifest = args.manifest.absolute()
         data = load_manifest(args.manifest)
         samples = selected(data, args)
+        samples = [s for s in samples if s['id'] in ['pixls-1177', 'pixls-1192', 'pixls-1680', 'pixls-1681', 'pixls-1864', 'pixls-1865', 'pixls-1936', 'pixls-2115', 'pixls-2421', 'pixls-2537', 'pixls-2538', 'pixls-3068', 'pixls-3700', 'pixls-3812', 'pixls-5064', 'pixls-6001', 'pixls-7301', 'pixls-7747', 'pixls-864', 'pixls-8770']]
         if args.command == "inventory":
             groups = {}
             for sample in samples:
