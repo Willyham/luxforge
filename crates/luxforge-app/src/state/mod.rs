@@ -4042,7 +4042,7 @@ mod tests {
         );
         assert_eq!(
             rows[2].counts.as_deref(),
-            Some("3 mapped, 1 neutral, 0 unsupported, 2 refused"),
+            Some("4 settings imported, 2 not supported"),
             "the badge's tooltip gives the report counts"
         );
         assert_eq!(rows[3].counts, None, "a native preset has no report");
