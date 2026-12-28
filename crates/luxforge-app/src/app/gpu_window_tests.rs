@@ -1046,6 +1046,10 @@ fn gpu_window_a_still_region_past_the_budget_is_drawn_lean() {
         let _ = let_go(&mut editor, "set-basic", "exposure");
         assert!(run_commit(&mut editor));
         deliver_until(&mut editor, "the stack's plan", |editor| {
+            if std::env::var_os("LF_DBG").is_some() {
+                eprintln!("{value} drag {} rest {} at_rest {}", editor.gpu.has_drag(), editor.gpu_rest_plan().is_some(), editor.gpu_at_rest());
+                std::thread::sleep(std::time::Duration::from_millis(300));
+            }
             !editor.gpu.has_drag() && editor.gpu_rest_plan().is_some()
         });
         let (plan, _) = editor.gpu_rest_plan().expect("a plan at rest");

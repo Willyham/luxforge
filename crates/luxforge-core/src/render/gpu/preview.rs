@@ -1583,10 +1583,16 @@ fn plan_tiles(
             }
         }
     }
-    // What each later sweep reads, by name, for the surface to know what it still holds of it.
+    // What each later sweep reads, by name, for the surface to know what it still holds of it. One
+    // that starts part way through a layer's own operations reads what those before it made of the
+    // layer's values, which the layers before do not name.
     if let super::GpuStaging::Staged(sweeps) = &mut staging {
         for sweep in sweeps.sweeps.iter_mut().filter(|sweep| !sweep.first) {
-            let layer = plan.spatial[sweep.spatial.start].layer;
+            let start = sweep.spatial.start;
+            let layer = plan.spatial[start].layer;
+            if plan.spatial[..start].last().map(|before| before.layer) == Some(layer) {
+                continue;
+            }
             sweep.input = Some(super::spatial::stage_key(recipe, layer, planned_for)?);
         }
     }

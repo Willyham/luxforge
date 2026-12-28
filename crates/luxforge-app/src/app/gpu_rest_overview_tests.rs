@@ -202,7 +202,8 @@ fn gpu_rest_an_overview_is_the_whole_stage_reduced_within_the_display_tolerance(
                 picture.codes == plain.codes && picture.counts == plain.counts,
                 "{what}: the overview changes neither the picture nor its counts"
             );
-            assert_eq!(picture.figures.sweeps, plain.figures.sweeps, "{what}");
+            // Drawn over what the one before left, its last sweep alone, or whole again.
+            assert_eq!(picture.figures.resumed, plain.figures.sweeps > 1, "{what}");
             let (overview, drawn_size) = overview_of(&what, &picture);
             assert_eq!(drawn_size, size, "{what}");
             if picture.figures.sweeps > 0 {

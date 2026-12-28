@@ -806,11 +806,12 @@ pub(crate) fn evaluation_record(figures: &luxforge_gpu::EvaluationFigures) -> Va
 }
 
 /// What a picture at rest's tiles did, as evidence records it beside its timing: their
-/// evaluations summed, the frames a tile waited for a retirement, and each tile's GPU span from
-/// its preparation to when the interface learned the GPU had finished it, an upper bound reported
+/// evaluations summed, whether it drew its last sweep alone from what the picture before left, the
+/// frames a tile waited for a retirement, and each tile's GPU span from its preparation to when the interface learned the GPU had finished it, an upper bound reported
 /// as the queue completes each tile.
 pub(crate) fn rest_attribution(figures: &luxforge_gpu::RestFigures) -> Value {
     json!({"evaluation": evaluation_record(&figures.evaluation),
+        "resumed": figures.resumed,
         "retirement_waits": figures.retirement_waits,
         "gpu_tiles_reported": figures.gpu_tiles,
         "gpu_span_ms": figures.gpu_us as f64 / 1000.0,

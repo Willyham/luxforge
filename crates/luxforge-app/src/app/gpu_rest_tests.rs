@@ -1526,7 +1526,7 @@ fn gpu_rest_a_late_edit_draws_the_last_sweep_alone() {
             let what = format!("{format:?} {family}");
             let with = |first: Option<Layer>, vignette: Option<f64>| {
                 let mut recipe = recipe.clone();
-                recipe.layers.splice(0..0, first);
+                recipe.layers.splice(1..1, first);
                 recipe.layers.extend(vignette.map(|amount| {
                     Layer::new(luxforge_core::VIGNETTE_EFFECT, json!({"amount": amount}))
                 }));
