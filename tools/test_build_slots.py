@@ -132,7 +132,9 @@ class BuildSlotTests(unittest.TestCase):
         second = self.start("second", "build", hold=False)
         wait_until("the second build to report it is waiting",
                    lambda: "all 1 build slots are busy" in self.stderr("second"))
-        self.assertIn("cargo test -p core", self.stderr("second"))
+        # It lists who holds the slots after saying so, so the list may be a moment behind.
+        wait_until("the second build to name the build it waits for",
+                   lambda: "cargo test -p core" in self.stderr("second"))
         self.assertFalse(self.started("second"))
         self.release("first", first)
         self.assertEqual(first.returncode, 0)
