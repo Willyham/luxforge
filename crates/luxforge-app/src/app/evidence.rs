@@ -404,7 +404,7 @@ pub(crate) struct CaptureSync {
 }
 
 /// The most readbacks of one capture that are retaken because an update came between.
-const MAX_RETAKES: u8 = 5;
+const MAX_RETAKES: u8 = 2;
 
 /// What the canvas a frame is drawn in depends on besides the window: which side panels are open
 /// and whether Develop's filmstrip sits under the canvas.
@@ -431,9 +431,18 @@ impl Default for CaptureSync {
 }
 
 impl CaptureSync {
-    /// Whether an update other than the readback's own answer was handled since it was requested.
-    fn overtaken(&self) -> bool {
-        self.retakes < MAX_RETAKES && self.asked.is_some_and(|asked| self.updates > asked + 1)
+    /// Whether an update handled since the readback was requested, other than its own answer,
+    /// changed what the window lays out, by the parts of the state a sheet, a dialog or the status
+    /// bar comes and goes with.
+    fn overtaken(&self, now: impl FnOnce() -> Value) -> bool {
+        self.retakes < MAX_RETAKES
+            && self.asked.is_some_and(|asked| self.updates > asked + 1)
+            && self.state.as_ref().is_some_and(|(asked_of, ..)| {
+                let now = now();
+                ["status", "notices", "select", "develop", "settings"]
+                    .iter()
+                    .any(|part| asked_of[part] != now[part])
+            })
     }
 
     /// Whether the frame drawn last shows the state as it is now.
@@ -1361,7 +1370,7 @@ impl Editor {
                         evidence.sync.clipping_version
                             != self.overlay_surface().map(luxforge_ui::Frame::version)
                             || evidence.sync.layout != Some(self.capture_layout())
-                            || evidence.sync.overtaken()
+                            || evidence.sync.overtaken(|| self.snapshot())
                     });
                 if stale {
                     if let Some(evidence) = &mut self.evidence {

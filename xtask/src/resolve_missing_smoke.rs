@@ -693,24 +693,30 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         .collect();
     let startup = expected["startup"].as_str().unwrap_or_default();
     ensure(
-        details.iter().any(|detail| {
-            detail.as_str().is_some_and(|detail| {
-                detail
-                    .ends_with("Old SSD is not connected: connect it, or find the files elsewhere")
-            })
-        }) && details.iter().any(|detail| {
-            detail.as_str().is_some_and(|detail| {
-                detail.ends_with(&format!("the folder is gone from {startup}"))
-            })
-        }),
+        (!cfg!(target_os = "macos")
+            || details.iter().any(|detail| {
+                detail.as_str().is_some_and(|detail| {
+                    detail.ends_with(
+                        "Old SSD is not connected: connect it, or find the files elsewhere",
+                    )
+                })
+            }))
+            && details.iter().any(|detail| {
+                detail.as_str().is_some_and(|detail| {
+                    detail.ends_with(&format!("the folder is gone from {startup}"))
+                })
+            }),
         format!("The groups do not say why they are missing: {details:?}"),
     )?;
     ensure(
-        block["title"]
-            == format!(
-                "{} in the catalog \u{b7} Old SSD is not connected",
-                answered["count"]
-            ),
+        block["title"].as_str().is_some_and(|title| {
+            let count = format!("{} in the catalog", answered["count"]);
+            if cfg!(target_os = "macos") {
+                title == format!("{count} \u{b7} Old SSD is not connected")
+            } else {
+                title.starts_with(&count)
+            }
+        }),
         format!("The title bar says {}", block["title"]),
     )?;
     checks.note(

@@ -296,19 +296,31 @@ fn evidence_retries_a_readback_superseded_by_new_pixels() {
 }
 
 /// The renderer drops a drawn frame's text once an update rebuilds the widgets that laid it out, so
-/// a readback an update came before is retaken, and only so often.
+/// a readback is retaken when what the window shows changed before it, and only so often.
 #[test]
-fn a_readback_an_update_came_before_is_retaken_a_bounded_number_of_times() {
+fn a_readback_the_window_changed_before_is_retaken_a_bounded_number_of_times() {
     let mut sync = CaptureSync {
-        updates: 7,
+        updates: 8,
         asked: Some(6),
+        state: Some((json!({"status": "Reading"}), 1, 1, None)),
         ..CaptureSync::default()
     };
-    assert!(!sync.overtaken(), "only the readback's own answer came");
+    assert!(sync.overtaken(|| json!({"status": "Read"})));
+    assert!(
+        !sync.overtaken(|| json!({"status": "Reading", "performance": 1})),
+        "nothing the window lays out changed"
+    );
+    sync.updates = 7;
+    assert!(
+        !sync.overtaken(|| json!({"status": "Read"})),
+        "only the readback's own answer came"
+    );
     sync.updates = 8;
-    assert!(sync.overtaken());
     sync.retakes = MAX_RETAKES;
-    assert!(!sync.overtaken(), "a window that never rests is captured");
+    assert!(
+        !sync.overtaken(|| json!({"status": "Read"})),
+        "a window that never rests is captured"
+    );
 }
 
 /// An overlay may change while a screenshot is in flight without changing the photograph. Its

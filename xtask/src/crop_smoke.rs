@@ -366,6 +366,13 @@ fn shows_draft(frame: &Frame) -> Result<Value> {
         ),
     )?;
     let (mid_x, mid_y) = ((left + right) / 2, (top + bottom) / 2);
+    // An edge handle is 5 logical pixels thick, and its rows at a display scale of 1 can each fall
+    // across two physical ones.
+    let half = if frame["scale"].as_f64().unwrap_or(1.0) < 1.5 {
+        1
+    } else {
+        2
+    };
     let mut found = Vec::new();
     for (name, point) in [
         ("top-left", (left, top)),
@@ -378,7 +385,7 @@ fn shows_draft(frame: &Frame) -> Result<Value> {
         ("bottom-right", (right, bottom)),
     ] {
         ensure(
-            handle_at(image, (i64::from(point.0), i64::from(point.1)), 6, 2),
+            handle_at(image, (i64::from(point.0), i64::from(point.1)), 6, half),
             format!("No overlay handle at the {name} of the crop rectangle"),
         )?;
         found.push(name);
