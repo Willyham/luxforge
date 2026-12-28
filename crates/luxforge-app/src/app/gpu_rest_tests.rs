@@ -1545,13 +1545,13 @@ fn gpu_rest_a_late_edit_draws_the_last_sweep_alone() {
                         .unwrap_or_else(|fallback| panic!("{what}: {fallback:?}"))
                 };
             let early = Layer::new(luxforge_core::BASIC_EFFECT, json!({"exposure": 0.5}));
-            let _ = draw(&gpu, &with(None, None), true);
+            let _ = draw(&mut surface, &gpu, &with(None, None), true);
             for vignette in [Some(-40.0), Some(30.0), None] {
                 let tiles = with(None, vignette);
-                let resumed = draw(&gpu, &tiles, false);
+                let resumed = draw(&mut surface, &gpu, &tiles, false);
                 assert!(resumed.figures.resumed, "{what}: {vignette:?} resumes");
                 assert_eq!(resumed.figures.sweeps, 1, "{what}: its last sweep");
-                let whole = draw(&gpu, &tiles, true);
+                let whole = draw(&mut surface, &gpu, &tiles, true);
                 assert!(!whole.figures.resumed && whole.figures.sweeps > 1, "{what}");
                 assert!(
                     resumed.codes == whole.codes,
@@ -1560,21 +1560,54 @@ fn gpu_rest_a_late_edit_draws_the_last_sweep_alone() {
                 assert_eq!(resumed.counts, whole.counts, "{what}: the counts");
             }
             let early = with(Some(early), None);
-            let drawn = draw(&gpu, &early, false);
+            let drawn = draw(&mut surface, &gpu, &early, false);
             assert!(!drawn.figures.resumed, "{what}: an edit before it");
-            assert!(drawn.codes == draw(&gpu, &early, true).codes, "{what}");
             assert!(
-                !draw(&other, &early, false).figures.resumed,
+                drawn.codes == draw(&mut surface, &gpu, &early, true).codes,
+                "{what}"
+            );
+            assert!(
+                !draw(&mut surface, &other, &early, false).figures.resumed,
                 "{what}: another source"
             );
-            // The kept texture is charged, and goes when a plan needs its room.
-            let kept = surface.preview_bytes();
+            // The kept texture is charged, and goes when a plan needs its room: the least the plan
+            // draws in without it is one byte short beside it.
             let tiles = with(None, None);
             let plan = super::gpu_preview::rest_now(&other, &tiles, 0)
                 .unwrap()
                 .tiles[0]
                 .clone();
-            surface.leave_budget(Some(1));
+            let kept = surface.preview_bytes();
+            let _ = surface.draw(&other, &plan);
+            assert_eq!(
+                surface.preview_bytes(),
+                kept,
+                "{what}: kept through a plan it leaves room"
+            );
+            surface.forget_kept_stage();
+            assert!(
+                surface.preview_bytes() < kept,
+                "{what}: the kept texture is charged"
+            );
+            let mut draws_in = |free: u64| {
+                surface.leave_budget(Some(free));
+                let drawn = surface.draw(&other, &plan);
+                surface.leave_budget(None);
+                drawn.is_ok()
+            };
+            let (mut short, mut room) = (0, 1 << 24);
+            assert!(draws_in(room), "{what}");
+            while room - short > 1 {
+                let middle = (room + short) / 2;
+                if draws_in(middle) {
+                    room = middle;
+                } else {
+                    short = middle;
+                }
+            }
+            let _ = draw(&mut surface, &other, &tiles, false);
+            assert_eq!(surface.preview_bytes(), kept, "{what}: kept again");
+            surface.leave_budget(Some(short));
             surface
                 .draw(&other, &plan)
                 .unwrap_or_else(|fallback| panic!("{what}: in the kept room: {fallback:?}"));

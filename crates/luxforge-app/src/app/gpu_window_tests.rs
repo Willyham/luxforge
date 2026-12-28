@@ -1047,7 +1047,7 @@ fn gpu_window_a_still_region_past_the_budget_is_drawn_lean() {
         assert!(run_commit(&mut editor));
         deliver_until(&mut editor, "the stack's plan", |editor| {
             if std::env::var_os("LF_DBG").is_some() {
-                eprintln!("{value} drag {} rest {} at_rest {}", editor.gpu.has_drag(), editor.gpu_rest_plan().is_some(), editor.gpu_at_rest());
+                eprintln!("{value} {}", editor.gpu.summary());
                 std::thread::sleep(std::time::Duration::from_millis(300));
             }
             !editor.gpu.has_drag() && editor.gpu_rest_plan().is_some()
