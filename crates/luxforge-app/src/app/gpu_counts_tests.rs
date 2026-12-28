@@ -124,11 +124,12 @@ fn a_job_planned_at_fit_that_a_zoom_overtook_is_planned_again_for_its_region() {
             editor.displayed_entry(),
             editor.drawn(),
         )
-        .map(Box::new)
+        .expect("the displayed stack's job")
+        .job
     };
     let at_fit = planned(&editor);
     editor.session.preview.view.zoom = luxforge_core::Zoom::Percent { value: 400.0 };
-    let _ = editor.preview_update(PreviewMessage::Loaded(at_fit));
+    let _ = editor.request_preview(at_fit);
     assert!(editor.gpu_rest_plan().is_none(), "no region was planned");
     let _ = editor.reconcile_view();
     assert!(editor.view_plan.in_flight, "the region is planned at once");
@@ -136,7 +137,7 @@ fn a_job_planned_at_fit_that_a_zoom_overtook_is_planned_again_for_its_region() {
     let region = planned(&editor);
     let _ = editor.preview_update(PreviewMessage::ViewLoaded {
         epoch: editor.view_plan.epoch,
-        result: region,
+        result: Ok(Box::new(region)),
     });
     assert_eq!(
         editor.presentation.gpu_presented,
