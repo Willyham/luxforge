@@ -1253,11 +1253,12 @@ fn status_bar<'a>(
         facts = facts.push(job);
     }
     let facts = facts
-        .push(
+        // With nobody connected there is nothing to say, so no dot stands alone.
+        .extend((!model.clients.is_empty()).then(|| {
             row![dot, fact(&model.clients)]
                 .spacing(theme::STATUS_DOT_SIZE)
-                .align_y(Alignment::Center),
-        )
+                .align_y(Alignment::Center)
+        }))
         .push(fact(&model.line));
     row![
         container(container(message).width(Length::Shrink)).width(Length::Fill),
