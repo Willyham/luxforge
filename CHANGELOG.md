@@ -4,6 +4,19 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 ## 0.3.0
 
+### Some of your edited photographs will look different
+
+Your edits are kept exactly as you saved them, and originals are never changed, but this version draws some of them differently, on screen and in new exports. There is no setting for the old look. A photograph looks different if it uses any of these:
+
+- **Dehaze**, **Texture** or **Clarity**
+- **Sharpening** or **Noise reduction**
+- **Blacks** above 0
+- a vignette with **Roundness** below 0
+- straightening, **Perspective** or a lens correction, where fine detail is slightly sharper; many RAW files get a lens correction by themselves when first opened
+- a RAW file with **blown highlights**, even without edits
+
+Files you have already exported stay as they are. To keep the old look of a photograph, export it before you update. What changed in each is under Image quality below.
+
 ### Cameras and cards
 
 - **Copy to a folder.** With a card or a connected camera shown in Select, **Copy all to folder…** copies every file on it, videos included, into a folder you choose, in the card's own folder layout, without adding anything to the catalog. Select some photographs or apply a filter and it becomes **Copy N selected to folder…**; filtering to RAW copies the RAW files alone. Copying again skips what is already there, never replaces a file and never writes to the card.
@@ -17,17 +30,26 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 - Pressing a slider's handle no longer changes its value, and holding Option (Alt) while dragging moves it at a tenth of the speed.
 - Zoom keys, stops and typed percentages keep your place instead of jumping to the photograph's top-left corner. Cmd/Ctrl+wheel zooms at the pointer, a double-click goes between Fit and 100%, and dragging the photograph pans it.
+- While you crop, the crop bars no longer cover the photograph, and the crop's handles are no longer cut off at its edges.
+
+### Interface
+
+- Messages, settings and notices say what happened and what to do in plainer words, and History, group captions and the capture information show less that you do not need.
+- The Performance section starts closed. Once you open or close it, it stays that way.
 
 ### Image quality
 
-- Blown highlights in RAW photographs no longer turn pink or magenta on Fujifilm X-Trans files, and Nikon, Sony, Canon and other Bayer files keep up to about a stop more red and blue detail in bright areas when you lower Exposure or Highlights. Existing RAW edits open unchanged; their brightest areas look different.
-- Clarity and Dehaze no longer draw bright or dark rims along strong edges, and raising Blacks no longer turns shadow noise into coloured speckle. Existing edits that use Clarity, Dehaze or a positive Blacks look slightly different.
+- Blown highlights in RAW photographs no longer turn pink or magenta on Fujifilm X-Trans files, and Nikon, Sony, Canon and other Bayer files keep up to about a stop more red and blue detail in bright areas when you lower Exposure or Highlights.
+- Clarity and Dehaze no longer draw bright or dark rims along strong edges, and raising Blacks no longer turns shadow noise into coloured speckle.
 - **Dehaze** takes haze off evenly instead of darkening the whole photograph and turning its shadows harsh, and negative values now add haze that thickens with distance. +100 is gentler than before.
 - **Texture** works on fine detail and leaves strong edges alone, and **Clarity** below 0 gives an even, soft glow instead of a grey, smeared look.
 - **Noise reduction** removes grain and coloured blotches in high-ISO photographs across its whole range, more in the shadows, and **Sharpening** keeps getting stronger to the end of its slider without dark and light outlines.
 - The vignette's **Roundness** below 0 clears the corners instead of blackening the sides.
 - Straightening, perspective and lens corrections keep fine detail sharper.
-- Existing edits that use any of these open unchanged but look different.
+
+### Fixes
+
+- With the **AI object picking** experiment on, a click on an object is no longer occasionally lost when the model has just been unloaded after sitting idle.
 
 ### Performance
 
