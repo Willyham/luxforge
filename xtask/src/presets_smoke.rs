@@ -460,9 +460,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )?;
     let status = imported.status()?;
     ensure(
-        status.contains(" mapped, ")
-            && status.contains(" unsupported, ")
-            && status.ends_with(" refused"),
+        status.starts_with("Imported ") && status.ends_with("Luxforge doesn't support"),
         format!("The XMP import's status line reads {status:?}"),
     )?;
 

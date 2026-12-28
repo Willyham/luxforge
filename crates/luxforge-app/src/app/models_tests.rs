@@ -599,8 +599,7 @@ fn an_interrupted_download_resumes_over_loopback_and_installs_both_files_togethe
     let row = models.proof_row();
     assert_eq!(
         row.state,
-        "Failed: the response from 127.0.0.1 ended early · 1000 B of 8.8 KB downloaded, resumes \
-         on the next download"
+        "Failed: the response from 127.0.0.1 ended early · 1000 B of 8.8 KB downloaded"
     );
     assert!(row.removable, "a kept partial download can be removed");
 

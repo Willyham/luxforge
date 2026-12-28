@@ -822,10 +822,8 @@ fn an_import_reports_its_counts_and_copy_takes_the_whole_report() {
     assert_eq!(
         library.editor.status.text,
         format!(
-            "Imported \u{201c}Soft Film\u{201d}: {} mapped, {} unsupported, {} refused",
-            count("mapped"),
-            count("unsupported"),
-            count("refused")
+            "Imported \u{201c}Soft Film\u{201d} without {} settings Luxforge doesn't support",
+            count("unsupported") + count("refused")
         )
     );
     let (line, copied) = library
