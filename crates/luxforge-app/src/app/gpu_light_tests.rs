@@ -1102,7 +1102,7 @@ fn gpu_light_a_refit_slot_restores_its_unchanged_light() {
         // More lights than the cache holds: the least recently used are overwritten.
         for step in 0..LIGHT_CACHE {
             let exposure = stack(&[
-                (BASIC_EFFECT, json!({"exposure": 0.1 * (step + 1) as f64})),
+                (BASIC_EFFECT, json!({"exposure": 0.05 * (step + 1) as f64})),
                 (PRESENCE_EFFECT, json!({"dehaze": 40})),
             ]);
             let (_, light) = light_of(&registry, &exposure, request, GpuLightRestoration::LeftOut);
@@ -1546,7 +1546,7 @@ fn gpu_light_a_view_whose_light_was_let_go_has_it_swept_again() {
             let (boundary, origin, grid) =
                 super::gpu_preview::derived_now(&gpu, plan, request, version + serial)
                     .expect("the view plan's boundary");
-            let converted = super::gpu_plan::surface_plan_over(
+            let mut converted = super::gpu_plan::surface_plan_over(
                 plan,
                 boundary,
                 origin,
@@ -1554,6 +1554,8 @@ fn gpu_light_a_view_whose_light_was_let_go_has_it_swept_again() {
                 request.key.region(),
             )
             .expect("a runnable view plan");
+            // Lean, its slot holds no light plane once it is drawn, as a slot that replaced it.
+            converted.lean = true;
             let frames = surface
                 .view(&gpu, &converted, serial, &rest)
                 .unwrap_or_else(|fallback| panic!("{case}, view {serial}: {fallback:?}"));
