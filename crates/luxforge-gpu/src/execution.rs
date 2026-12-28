@@ -4069,6 +4069,7 @@ pub use spatial::{
 };
 
 pub mod light;
+mod light_watch;
 
 pub mod timing;
 pub use timing::PassClock;
