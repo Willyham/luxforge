@@ -858,7 +858,7 @@ mod tests {
 
     fn every_field() -> PreferenceChange {
         PreferenceChange {
-            performance_expanded: Some(Some(false)),
+            performance_expanded: Some(Some(true)),
             auto_collapse_history: Some(Some(false)),
             auto_lens_profile: Some(Some(false)),
             raw_look: Some(Some(RawLook::Neutral)),
