@@ -784,39 +784,36 @@ pub(crate) fn sheet(model: &CatalogSheet) -> Element<'_, Message> {
         },
         confirm: model.confirm.clone(),
     };
+    let mut extras = Vec::new();
+    if model.confirm.is_none() {
+        extras.push(text_button(
+            "Copy report",
+            ButtonTone::Quiet,
+            ButtonSize::Regular,
+            Some(Message::CopySettings(
+                crate::app::message::copy_settings::CopySettingsMessage::CopyReport,
+            )),
+        ));
+        // Export anyway is the report's own answer to the photographs it left out for stale
+        // frozen patches; nothing else acknowledges them.
+        if let Some(anyway) = &model.anyway {
+            extras.push(text_button(
+                anyway,
+                ButtonTone::Primary,
+                ButtonSize::Regular,
+                Some(act(CatalogAction::ExportAnyway)),
+            ));
+        }
+    }
     let sheet = catalog_sheet(
         &drawn,
+        extras,
         close(),
         model
             .confirm
             .is_some()
             .then(|| act(CatalogAction::Confirmed)),
     );
-    let sheet: Element<'_, Message> = if model.confirm.is_none() {
-        let mut report = column![sheet];
-        // Export anyway is the report's own answer to the photographs it left out for stale
-        // frozen patches; nothing else acknowledges them.
-        if let Some(anyway) = &model.anyway {
-            report = report.push(text_button(
-                anyway,
-                ButtonTone::Primary,
-                ButtonSize::Compact,
-                Some(act(CatalogAction::ExportAnyway)),
-            ));
-        }
-        report
-            .push(text_button(
-                "Copy report JSON",
-                ButtonTone::Quiet,
-                ButtonSize::Compact,
-                Some(Message::CopySettings(
-                    crate::app::message::copy_settings::CopySettingsMessage::CopyReport,
-                )),
-            ))
-            .into()
-    } else {
-        sheet
-    };
     // A press beside the sheet puts it away, as a menu's does, and never reaches the grid under it.
     iced::widget::stack![
         mouse_area(

@@ -678,6 +678,7 @@ fn forget_sheet(model: &ForgetSheet) -> Element<'_, Message> {
     let close = Message::Select(SelectMessage::AskForget(None));
     let sheet = catalog_sheet(
         &drawn,
+        Vec::new(),
         close.clone(),
         Some(Message::Select(SelectMessage::Forget)),
     );

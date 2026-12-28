@@ -238,7 +238,7 @@ pub(crate) fn confirmation(model: &CopyModel) -> Option<Element<'_, Message>> {
         text(format!("Paste settings to {count} photos?")).size(theme::SIZE_TITLE),
         text(format!("Settings from {}", confirm.clipboard.source.name)),
         text(confirm.clipboard.labels().join(" · ")).size(theme::SIZE_CAPTION),
-        text("Each photo gets its own history entry. Undo in each photo’s history; there is no undo for the whole paste."),
+        text("This adds one step to each photo’s history. There is no single undo for the whole paste."),
         text(confirm.skip.clone()).size(theme::SIZE_CAPTION),
         row![Space::new().width(Length::Fill), button("Cancel", C::Cancel), text_button(&format!("Paste to {count}"), ButtonTone::Primary, ButtonSize::Compact, Some(msg(C::Confirm)))].spacing(8),
     ].spacing(14);

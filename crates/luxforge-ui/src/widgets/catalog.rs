@@ -253,9 +253,11 @@ pub struct CatalogSheetModel {
 
 /// Renders a sheet: its icon and title, its note, the sections' rows scrolling past
 /// [`REPORT_LIST_HEIGHT`], and its footer of Cancel (or Close) and the confirming button. A sheet
-/// with a list is [`REPORT_WIDTH`] wide, a confirmation the progress sheet's width.
+/// with a list is [`REPORT_WIDTH`] wide, a confirmation the progress sheet's width. `extras` are the
+/// footer's own actions, at its left.
 pub fn catalog_sheet<'a, M: Clone + 'a>(
     model: &CatalogSheetModel,
+    extras: Vec<Element<'a, M>>,
     on_dismiss: M,
     on_confirm: Option<M>,
 ) -> Element<'a, M> {
@@ -312,7 +314,8 @@ pub fn catalog_sheet<'a, M: Clone + 'a>(
                 .max_height(REPORT_LIST_HEIGHT),
         );
     }
-    let mut buttons = row![Space::new().width(Length::Fill)]
+    let mut buttons = row(extras)
+        .push(Space::new().width(Length::Fill))
         .spacing(theme::BUTTON_ROW_SPACING)
         .align_y(Alignment::Center);
     buttons = buttons.push(text_button(
@@ -420,7 +423,7 @@ mod tests {
             dismiss: "Cancel".into(),
             confirm: Some("Remove 5".into()),
         };
-        let _: Element<'_, u8> = catalog_sheet(&confirm, 0, Some(1));
+        let _: Element<'_, u8> = catalog_sheet(&confirm, Vec::new(), 0, Some(1));
         let report = CatalogSheetModel {
             icon: Icon::Export,
             title: "Exported 4 of 5 photos".into(),
@@ -433,6 +436,6 @@ mod tests {
             dismiss: "Close".into(),
             confirm: None,
         };
-        let _: Element<'_, u8> = catalog_sheet(&report, 0, None);
+        let _: Element<'_, u8> = catalog_sheet(&report, Vec::new(), 0, None);
     }
 }

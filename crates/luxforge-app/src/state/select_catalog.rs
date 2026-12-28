@@ -44,8 +44,7 @@ pub(crate) const REPORT_ROWS: usize = 200;
 
 /// What the Develop band says under Apply preset… and Export…, as the catalog board does: a batch
 /// is not a library change, so `Cmd+Z` in Select does not undo it.
-pub(crate) const BATCH_NOTE: &str = "Each photo gets its own history entry; one that cannot \
-    take the change is listed, not skipped silently.";
+pub(crate) const BATCH_NOTE: &str = "Adds one step to each photo's own history.";
 
 // -- What the catalog seam holds -------------------------------------------------------------------
 
@@ -1399,14 +1398,12 @@ pub(crate) fn sheet(state: &SelectState, selection: &SelectionModel) -> Option<C
                 thousands(report.done.len() as u32),
                 photographs(batch.count)
             ),
-            "Each photo got its own history entry, which its history in Develop undoes. \
-             Every one left out is listed with why."
-                .to_owned(),
+            "To undo this for a photo, open it in Develop and use its history.".to_owned(),
         ),
         BatchKind::Paste { source } => (
             SheetKind::Preset,
             format!("Pasted settings from {source}"),
-            "Each photo has its own history entry; undo in that photo’s history.".into(),
+            "To undo this for a photo, open it in Develop and use its history.".into(),
         ),
         BatchKind::Export { settings, .. } => {
             let written: Vec<(String, String)> = report
@@ -1432,8 +1429,7 @@ pub(crate) fn sheet(state: &SelectState, selection: &SelectionModel) -> Option<C
                     photographs(batch.count)
                 ),
                 format!(
-                    "Into {}, each named by the export's rule; no file was replaced. Every one \
-                     left out is listed with why.",
+                    "Saved in {}. No existing file was replaced.",
                     match &settings.folder {
                         luxforge_core::ExportFolder::Path(folder) => shown_path(folder, home),
                         luxforge_core::ExportFolder::Original =>
@@ -1529,12 +1525,12 @@ fn stale_skip_text(stale: &[luxforge_core::StaleCorrection]) -> String {
     format!("out of date \u{b7} {}", patches.join("; "))
 }
 
-/// Why a photograph was left out: the owner's words, with its code when they do not say it.
+/// Why a photograph was left out: the owner's words, or its code when there are none.
 fn skip_text(code: &str, reason: &str) -> String {
     if reason.is_empty() {
         code.to_owned()
     } else {
-        format!("{reason} ({code})")
+        reason.to_owned()
     }
 }
 

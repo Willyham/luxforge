@@ -1570,8 +1570,8 @@ impl Editor {
             ],
         );
         self.correction_reads.pending = Some(Pending::Said {
-            lead: format!("New source for {name} \u{b7} rank {taken}"),
-            tail: " \u{b7} / tries the next".into(),
+            lead: format!("New source for {name}"),
+            tail: " \u{b7} press / to try the next".into(),
         });
         task
     }
