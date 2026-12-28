@@ -763,7 +763,7 @@ mod tests {
         );
         assert!(reduce.reads_source && !select.reads_source);
         assert_eq!(
-            link.words[reduce.words..reduce.words + 4],
+            link.words[reduce.words..reduce.words + 5],
             [REDUCE_BLOCKS, 16, 1203, 801, 1]
         );
         assert_eq!(

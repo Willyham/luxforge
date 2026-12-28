@@ -1288,7 +1288,8 @@ fn at_a_percentage_zoom_a_spatial_drag_carries_its_cpu_shape_too() {
             .plane_bytes((window.x0, window.y0), (window.width, window.height))
     };
     assert!(bytes(cpu) < bytes(planned(&zoomed)));
-    // Detail with both strengths and Colour moved: both units and every level either way.
+    // Detail with both strengths and Colour moved: both units and every level either way, but the
+    // drag's shape holds the levels' bands between ticks and the CPU's does not.
     let detail = Layer::new(crate::DETAIL_EFFECT, json!({"sharpening": 40}));
     let moved = vec![Layer {
         payload: json!({"sharpening": 40, "luminance": 20, "colour": 30}),
@@ -1296,7 +1297,13 @@ fn at_a_percentage_zoom_a_spatial_drag_carries_its_cpu_shape_too() {
     }];
     let (job, draft) = draft_job("set-detail", vec![detail], moved, 1);
     let every = plan_preview(&job.evaluation, &draft, region).unwrap();
-    assert!(!planned(&every).spatial.is_empty() && every.cpu_shape.is_none());
+    let every_cpu = every
+        .cpu_shape
+        .as_deref()
+        .expect("the shape that holds no bands");
+    let every_plan = planned(&every);
+    assert_eq!(applies(every_cpu), applies(every_plan), "both units");
+    assert!(every_cpu.spatial[0].planes.len() < every_plan.spatial[0].planes.len());
     let fit = drag(
         json!({"texture": 10, "clarity": 20}),
         crate::GpuView::Fit(bounds()),
