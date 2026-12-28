@@ -380,6 +380,27 @@ impl Context {
         })
     }
 
+    /// The same region prepared again in the square every model gets, for a second pass at the
+    /// photo's detail. `None` when this one is as close already: its square is no larger, or the
+    /// model saw it unreduced.
+    pub(crate) fn close_up(
+        &self,
+        stage: Stage,
+        side_for: &dyn Fn(u32) -> u32,
+        tile_pixels: u64,
+        read: &mut dyn FnMut(Region) -> Result<Vec<[f32; 3]>, Error>,
+        checkpoint: &dyn Fn() -> Result<(), Error>,
+    ) -> Result<Option<Self>, Error> {
+        let share = crop::CONTEXT_SHARE;
+        let side = crop::plan_crop(self.coverage.bounds(), stage, share).side;
+        if self.plan.scale <= 1.0 || side >= self.plan.crop.side {
+            return Ok(None);
+        }
+        let n = side_for(side) as usize;
+        let coverage = self.coverage.clone();
+        Self::prepare(coverage, stage, share, n, tile_pixels, read, checkpoint).map(Some)
+    }
+
     /// This fill over its region joined with what the model says it `changed` past it (`n × n`,
     /// `0..=1`), so a removal's patch holds the shadow and the reflection the model took away with
     /// the object. The square, the model's input and the encoding stay; the area the later stages
