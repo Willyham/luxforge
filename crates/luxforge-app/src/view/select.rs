@@ -1256,9 +1256,11 @@ fn status_bar<'a>(
     let facts = facts
         // With nobody connected there is nothing to say, so no dot stands alone.
         .extend((!model.clients.is_empty()).then(|| {
-            row![dot, fact(&model.clients)]
-                .spacing(theme::STATUS_DOT_SIZE)
-                .align_y(Alignment::Center)
+            Element::from(
+                row![dot, fact(&model.clients)]
+                    .spacing(theme::STATUS_DOT_SIZE)
+                    .align_y(Alignment::Center),
+            )
         }))
         .push(fact(&model.line));
     row![
