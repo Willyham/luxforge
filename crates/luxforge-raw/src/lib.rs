@@ -20,7 +20,8 @@ mod develop;
 mod dng;
 mod embedded;
 mod format;
-mod highlights;
+#[doc(hidden)]
+pub mod highlights;
 mod jxl;
 mod limits;
 mod mat3;

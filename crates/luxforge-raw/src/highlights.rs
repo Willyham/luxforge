@@ -26,6 +26,9 @@ pub(crate) const START: f32 = 0.95;
 /// Where a channel counts as wholly clipped: below 1 for sensor noise and demosaic rounding.
 pub(crate) const END: f32 = 0.985;
 
+/// Temporary diagnosis of the corpus run: develop without the rebuild.
+pub static DIAG_PLAIN: AtomicBool = AtomicBool::new(false);
+
 /// Rows in one job, as the normalization's.
 const JOB_ROWS: usize = 16;
 
@@ -65,6 +68,9 @@ impl<'a> Rebuild<'a> {
             *r /= scale;
             *g /= scale;
             *b /= scale;
+            if DIAG_PLAIN.load(Ordering::Relaxed) {
+                continue;
+            }
             if *r <= floor[0] && *g <= floor[1] && *b <= floor[2] {
                 continue;
             }

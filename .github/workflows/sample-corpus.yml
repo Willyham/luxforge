@@ -19,18 +19,20 @@ concurrency:
 
 jobs:
   corpus:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 8
       matrix:
+        os: [ubuntu-24.04, macos-15]
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Verify offline corpus tooling
         run: python3 -m unittest discover -s tools -p 'test_sample_corpus.py' -v
       - name: Pinned AWS CLI for R2
+        if: runner.os == 'Linux'
         run: |
           curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
             --max-time 180 -o /tmp/luxforge-awscli.zip \
@@ -51,7 +53,7 @@ jobs:
         with:
           # All shards compile the same release qualifier. Retain dependencies even when
           # corpus transfer or qualification fails; workspace code and photos aren't cached.
-          shared-key: corpus-ubuntu-24.04-${{ steps.native-compiler.outputs.key }}
+          shared-key: corpus-${{ matrix.os }}-${{ steps.native-compiler.outputs.key }}
           cache-on-failure: true
       - name: Build headless authentic qualifier
         run: cargo +1.96.0 build --release --locked -p luxforge-raw --example qualify_profiles
@@ -67,7 +69,7 @@ jobs:
           set --
           if [ "$QUALIFIED_ONLY" = true ]; then set -- --qualified-only; fi
           python3 tools/sample_corpus.py test \
-            --shard "$CORPUS_SHARD/4" --chunk-size 8 --chunk-mib 1024 \
+            --shard "$CORPUS_SHARD/4" --chunk-size 8 --chunk-timeout 1800 --chunk-mib 1024 \
             --transfer-jobs 2 \
             --qualifier target/release/examples/qualify_profiles \
             --output "artifacts/sample-corpus/shard-$CORPUS_SHARD" \
@@ -76,7 +78,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: sample-corpus-${{ matrix.shard }}
+          name: sample-corpus-${{ matrix.os }}-${{ matrix.shard }}
           path: artifacts/sample-corpus/
           if-no-files-found: warn
           retention-days: 14

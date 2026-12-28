@@ -194,6 +194,33 @@ fn qualify_sample(sample: &ManifestSample) -> SampleResult {
     };
     let metadata = raw.metadata().clone();
     let mosaic_sha256 = hash_u16(raw.source_samples());
+    use luxforge_raw::highlights::DIAG_PLAIN;
+    use std::sync::atomic::Ordering::Relaxed;
+    let gains = metadata.as_shot_gains;
+    DIAG_PLAIN.store(true, Relaxed);
+    let plain = raw.develop(gains, &cancel);
+    DIAG_PLAIN.store(false, Relaxed);
+    if let (Ok(plain), Ok(new)) = (plain, raw.develop(gains, &cancel)) {
+        let n = plain.data.len() / 3;
+        let (mut changed, mut stray, mut lowered) = (0_usize, 0_usize, 0_usize);
+        for i in 0..n {
+            let old: [f32; 3] = std::array::from_fn(|c| plain.data[c * n + i]);
+            let now: [f32; 3] = std::array::from_fn(|c| new.data[c * n + i]);
+            if old != now {
+                changed += 1;
+                stray += usize::from((0..3).all(|c| old[c] <= 0.95 * gains[c]));
+                lowered += usize::from((0..3).any(|c| now[c] < old[c]));
+            }
+        }
+        drop(new);
+        let stats = plane_stats(plain).unwrap();
+        println!(
+            "DIAG {} {}",
+            sample.id,
+            serde_json::json!({"n": n, "changed": changed, "stray": stray, "lowered": lowered,
+                "plain_min": stats.min, "plain_max": stats.max, "plain_sha": stats.sha256})
+        );
+    }
     let as_shot = match raw.develop(metadata.as_shot_gains, &cancel) {
         Ok(image) => match plane_stats(image) {
             Ok(stats) => stats,

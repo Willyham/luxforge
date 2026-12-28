@@ -354,7 +354,14 @@ def run_tests(args, data, samples, root, remote) -> int:
                 outcomes = json.loads(result_path.read_text())["results"]
                 if [r["id"] for r in outcomes] != [s["id"] for s in group]:
                     raise CorpusError("qualifier did not report the exact selected inputs")
+                diag = dict(line[5:].split(" ", 1) for line in (output / f"chunk-{number:03}.log").read_text().splitlines()
+                            if line.startswith("DIAG "))
                 for sample, result in zip(group, outcomes):
+                    print("CORPUS " + json.dumps({"id": sample["id"], "arch": ARCH, "error": result.get("error"),
+                                                  "gains": (result.get("metadata") or {}).get("as_shot_gains"),
+                                                  "problems": compare(sample, result, True)[1],
+                                                  "as_shot": result.get("as_shot"), "perturbed_wb": result.get("perturbed_wb"),
+                                                  "diag": json.loads(diag.get(sample["id"], "null"))}))
                     status, problems = compare(sample, result, args.strict_development)
                     verify(cached_path(root, sample), sample)
                     report["results"].append({"id": sample["id"], "device": sample["device"],
