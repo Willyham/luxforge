@@ -75,7 +75,7 @@ For the [Develop workspace](design/develop-workspace.md) shell:
 
 For the [Basic and histogram design](design/basic-and-histogram.md), which is delivered:
 
-- On JPEG, the Basic controls and the histogram work on the supported SDR sRGB and greyscale subset. RAW has its own input and colour contracts.
+- On JPEG, the Basic controls and the histogram work on 8-bit SDR sRGB and greyscale; a JPEG in another RGB matrix/TRC profile (Display P3, Adobe RGB) is converted to sRGB as it is decoded, giving up the colours sRGB cannot hold. RAW has its own input and colour contracts.
 - One Basic layer per recipe with a fixed internal group order (White balance, Exposure, tone curve, Vibrance, Saturation), placed by its colour stage before the geometry tail and updated in place at the same identity.
 - Slider release, key-up or Enter commits one action; Escape cancels; focus loss cancels an unfinished gesture. There is no Apply panel for adjustments.
 - Global pointwise tone first: Contrast, Highlights, Shadows, Whites and Blacks are one monotone global curve before any edge-aware processing is considered.

@@ -6,7 +6,6 @@
 use super::{
     FILE_GRID_SIDE,
     cache::{self, Store},
-    extract,
     lane::{self, Failures, Outcome, PREVIEW_QUEUE_CAPACITY, Pushed, Queue, Task, TaskKey},
     photos,
     rendered::RENDERER_GENERATION,
@@ -464,8 +463,8 @@ fn preview_cache_a_jpeg_with_bytes_after_eoi_decodes() {
     let mut trailing = bytes.clone();
     trailing.extend_from_slice(&[0; 29]);
     trailing.extend_from_slice(b"\xff\x00CR3 padding");
-    assert_eq!(extract::through_last_eoi(&trailing), bytes.as_slice());
-    assert_eq!(extract::through_last_eoi(&bytes), bytes.as_slice());
+    assert_eq!(crate::source::through_last_eoi(&trailing), bytes.as_slice());
+    assert_eq!(crate::source::through_last_eoi(&bytes), bytes.as_slice());
     let strict = (|| -> Result<(), luxforge_jpeg::JpegError> {
         let mut decoder = luxforge_jpeg::Decoder::new(&trailing, crate::source::JPEG_LIMITS)?;
         let mut rows = vec![0; decoder.width() as usize * decoder.height() as usize * 4];
@@ -506,6 +505,59 @@ fn preview_cache_a_tier_keeps_the_files_icc_profile() {
     let written = fs::read(&preview.path).unwrap();
     let decoder = luxforge_jpeg::Decoder::new(&written, crate::source::JPEG_LIMITS).unwrap();
     assert_eq!(decoder.icc_profile(), Some(profile.as_slice()));
+}
+
+/// A Display P3 file's tier is sRGB, the pixels the editor opens it with, and names no profile: a
+/// client draws a tier's codes as sRGB.
+#[test]
+fn preview_cache_a_wide_gamut_tier_is_srgb() {
+    let mut p3 = moxcms::ColorProfile::new_display_p3();
+    p3.cicp = None;
+    let bytes = flat_jpeg((640, 427), [200, 60, 60], Some(&p3.encode().unwrap()));
+    let opened = crate::source::open_source_bytes(bytes.clone()).unwrap();
+    assert!(
+        opened.rgba[0] > 210 && opened.rgba[1] < 50,
+        "the saturated red is stronger in sRGB codes: {:?}",
+        &opened.rgba[..4]
+    );
+    let mut fixture = Fixture::new("preview-cache-p3");
+    let path = fixture.file("p3.jpg", &bytes);
+    let file = fixture.add(&path, SourceTag::Jpeg, HeaderState::Pending);
+    let preview = run(&mut fixture.store(), &task((file, PreviewTier::Grid)))
+        .0
+        .result
+        .unwrap();
+    let written = fs::read(&preview.path).unwrap();
+    let mut decoder = luxforge_jpeg::Decoder::new(&written, crate::source::JPEG_LIMITS).unwrap();
+    assert_eq!(decoder.icc_profile(), None);
+    let mut row = vec![0; decoder.width() as usize * 4];
+    decoder.read_rows(&mut row).unwrap();
+    for (tier, open) in row[..3].iter().zip(&opened.rgba[..3]) {
+        assert!(tier.abs_diff(*open) <= 3, "{:?}", &row[..4]);
+    }
+}
+
+/// One flat colour as a JPEG carrying `icc`.
+fn flat_jpeg((width, height): (u32, u32), rgb: [u8; 3], icc: Option<&[u8]>) -> Vec<u8> {
+    let rgba = [rgb[0], rgb[1], rgb[2], 255].repeat((width * height) as usize);
+    let mut bytes = Vec::new();
+    luxforge_jpeg::encode(
+        &mut bytes,
+        width,
+        height,
+        &rgba,
+        &luxforge_jpeg::Settings {
+            quality: 95,
+            chroma: (1, 1),
+            optimise: false,
+            segments: &[],
+            icc,
+            pixels_per_inch: None,
+        },
+        &mut |_| Ok::<(), crate::Error>(()),
+    )
+    .unwrap();
+    bytes
 }
 
 /// A file changed since it was indexed is refused before anything is read or written; a missing

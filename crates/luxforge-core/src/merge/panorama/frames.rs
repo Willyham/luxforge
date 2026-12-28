@@ -39,7 +39,7 @@
 use crate::{
     Error, SourceImage,
     jobs::JobControl,
-    library::develop::{JpegProfiles, read_with},
+    library::develop::read,
     merge::{
         hdr::{ColourProxy, ColourProxyBuilder, FrameRect, SensorClipModel, SensorLevel},
         job::{Accounting, Developed, Development, SPOOL_PIXEL, develop_read},
@@ -134,7 +134,7 @@ impl FrameDeveloper for SharedFrames {
         control: &JobControl,
     ) -> Result<DevelopedFrame, Error> {
         use crate::editor::ReadContent;
-        let mut read = read_with(path, true, JpegProfiles::Rgb, control, &|_| {})?;
+        let mut read = read(path, true, control, &|_| {})?;
         let (optics, jpeg) = match &read.kept {
             Some(ReadContent::Raw { sensor, capture }) => (
                 Some(SourceOptics {

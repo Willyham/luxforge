@@ -181,25 +181,36 @@ struct Upright {
 
 /// Validate the supported JPEG subset, check the ICC profile, and decode once to upright RGBA
 /// written into one frame: rows go straight into it when the EXIF orientation is 1, and otherwise
-/// through a strip of [`UPRIGHT_STRIP_ROWS`] rows placed where the orientation puts them.
+/// through a strip of [`UPRIGHT_STRIP_ROWS`] rows placed where the orientation puts them. A wide
+/// gamut is converted to sRGB in that frame ([`crate::profile::conversion`]); sRGB pixels are the
+/// decoder's own.
 fn decode_upright(bytes: &[u8]) -> Result<Upright, Error> {
-    decode_upright_with(bytes, |profile, components| match profile {
-        Some(profile) => crate::profile::check(profile, components),
-        None => Ok(()),
-    })
-    .map(|(upright, ())| upright)
+    let (mut upright, conversion) = decode_upright_with(bytes, crate::profile::conversion)?;
+    if let Some(conversion) = conversion {
+        conversion.convert_to_srgb(crate::render::frame_mut(&mut upright.rgba));
+    }
+    Ok(upright)
+}
+
+/// `bytes` up to and including their last EOI marker: what the strict decoder accepts of a JPEG
+/// with bytes after its image, as some phones and cameras write. Bytes with no EOI are left to the
+/// decoder to refuse.
+pub(crate) fn through_last_eoi(bytes: &[u8]) -> &[u8] {
+    match bytes.windows(2).rposition(|pair| pair == [0xff, 0xd9]) {
+        Some(at) => &bytes[..at + 2],
+        None => bytes,
+    }
 }
 
 /// [`decode_upright`] with the embedded ICC profile (`None` when the file has none) and the
-/// component count handed to `profile` before the first row is decoded, instead of the editor's
-/// sRGB check: what it answers comes back beside the frame, and its refusal refuses the decode.
+/// component count handed to `profile` before the first row is decoded: what it answers comes back beside the frame, and its refusal refuses the decode.
 fn decode_upright_with<T>(
     bytes: &[u8],
     profile: impl FnOnce(Option<&[u8]>, u8) -> Result<T, Error>,
 ) -> Result<(Upright, T), Error> {
     // The codec walks the container and bounds the declared frame by these limits before libjpeg
     // reads anything, then checks libjpeg's own reading of it against them.
-    let mut decoder = luxforge_jpeg::Decoder::new(bytes, JPEG_LIMITS)?;
+    let mut decoder = luxforge_jpeg::Decoder::new(through_last_eoi(bytes), JPEG_LIMITS)?;
     let colour = profile(decoder.icc_profile(), decoder.components())?;
     let orientation = jpeg_orientation(bytes);
     let (width, height) = (decoder.width() as usize, decoder.height() as usize);
@@ -272,7 +283,7 @@ pub(crate) fn decode_source(bytes: &[u8], fingerprint: String) -> Result<SourceI
 }
 
 /// [`decode_source`] under the same limits and orientation, with the embedded ICC profile read by
-/// `profile` rather than checked as the editor's sRGB: a merge's JPEG frame, whose colour profile
+/// `profile` rather than converted to the editor's sRGB: a merge's JPEG frame, whose colour profile
 /// it converts itself ([`crate::profile::RgbProfile`]). What `profile` answers comes back beside
 /// the source.
 pub(crate) fn decode_source_with<T>(
@@ -2231,6 +2242,19 @@ mod jpeg_tests {
                 "{name}"
             );
         }
+    }
+
+    /// Bytes after a complete image, as some phones append, are left out; a file cut short is
+    /// still refused, though the thumbnail inside its EXIF ends with an EOI of its own.
+    #[test]
+    fn bytes_after_the_image_do_not_stop_a_jpeg_opening() {
+        let clean = std::fs::read(fixture("srgb.jpg")).unwrap();
+        let mut trailing = clean.clone();
+        trailing.extend_from_slice(b"SEFT trailer\x00\x01");
+        assert_eq!(
+            open_source_bytes(trailing).unwrap().rgba,
+            open_source_bytes(clean).unwrap().rgba
+        );
     }
 
     #[test]

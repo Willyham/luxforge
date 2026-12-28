@@ -1,8 +1,13 @@
-//! Conservative S0 recognition of standard RGB matrix/TRC sRGB profiles, which the editor accepts
-//! ([`check`]), and the conversion of any RGB matrix/TRC profile to linear sRGB/D65, which a
-//! merge's JPEG frames take ([`RgbProfile`]).
+//! Conservative recognition of standard RGB matrix/TRC sRGB profiles, whose pixels the editor uses
+//! as they are ([`check`]), and the conversion of any other RGB matrix/TRC profile to sRGB: to
+//! linear sRGB/D65 for a merge's JPEG frames ([`RgbProfile`]) and to 8-bit sRGB for the editor and
+//! its previews ([`conversion`]).
 use crate::{Error, colour::mat3};
 use moxcms::{ColorProfile, DataColorSpace, ParsingOptions, ProfileClass};
+use rayon::prelude::*;
+
+/// The RGBA bytes one parallel task converts: 64 Ki pixels.
+const CONVERT_BYTES: usize = 4 * 65_536;
 
 /// An RGB matrix/TRC display, input or colour-space profile with an XYZ connection space and no
 /// lookup-table transforms, which would take precedence over its matrix: what both readers accept.
@@ -67,7 +72,7 @@ fn code_tables(
     Ok(tables)
 }
 
-/// How a merge reads an 8-bit RGB JPEG's codes as float32 linear sRGB/D65
+/// How an 8-bit RGB JPEG's codes are read as float32 linear sRGB/D65
 /// (`docs/design/panorama-merge.md`, "Working pixels"): each channel's code through its tone curve,
 /// tabulated for the 256 codes, then the profile's linear RGB through its colorants into the D50
 /// connection space and out through sRGB's (relative colorimetric, each side's white mapped to the
@@ -160,6 +165,25 @@ impl RgbProfile {
         mat3::matvec_f64(&self.to_srgb, linear).map(|value| value as f32)
     }
 
+    /// Convert decoded RGBA codes to 8-bit sRGB in place, leaving alpha: relative colorimetric, each
+    /// channel clamped to sRGB's range, so a colour sRGB cannot hold becomes the nearest its
+    /// channels allow. Runs in parallel over the rayon pool it is called on.
+    pub(crate) fn convert_to_srgb(&self, rgba: &mut [u8]) {
+        let to_srgb = self.to_srgb.map(|row| row.map(|value| value as f32));
+        let quantizer = crate::colour::srgb::quantizer();
+        rgba.par_chunks_mut(CONVERT_BYTES).for_each(|chunk| {
+            for pixel in chunk.chunks_exact_mut(4) {
+                let linear = [
+                    self.linear[0][usize::from(pixel[0])],
+                    self.linear[1][usize::from(pixel[1])],
+                    self.linear[2][usize::from(pixel[2])],
+                ];
+                let srgb = quantizer.pixel(mat3::matvec_f32(&to_srgb, linear));
+                pixel[..3].copy_from_slice(&srgb);
+            }
+        });
+    }
+
     /// The largest channel's linear value at its own tone curve, the fraction of its encoding's
     /// white the pixel reached: what a JPEG frame's clipping evidence reads below white.
     #[inline]
@@ -167,6 +191,22 @@ impl RgbProfile {
         (0..3)
             .map(|c| f64::from(self.linear[c][codes[c] as usize]))
             .fold(f64::NEG_INFINITY, f64::max)
+    }
+}
+
+/// What turns the pixels of a JPEG with `components` components and the embedded ICC profile
+/// `bytes` into sRGB: `None` when they are sRGB already, with no profile or a standard sRGB one,
+/// so such a file keeps its decoded bytes exactly. A profile that is neither is refused as
+/// [`RgbProfile::of`] refuses it.
+pub(crate) fn conversion(
+    bytes: Option<&[u8]>,
+    components: u8,
+) -> Result<Option<RgbProfile>, Error> {
+    match bytes {
+        Some(profile) if check(profile, components).is_err() => {
+            RgbProfile::of(Some(profile), components).map(Some)
+        }
+        _ => Ok(None),
     }
 }
 
@@ -233,8 +273,57 @@ mod tests {
         assert!(check(&encoded, 1).is_err());
         assert!(check(&encoded[..100], 3).is_err());
     }
+    /// A Display P3 pixel against the matrix derived from the primaries' chromaticities (CSS Color
+    /// 4's sample code), a neutral kept, and a saturated colour clamped rather than wrapped.
     #[test]
-    fn other_gamuts_gamma_and_malformed_profiles_are_rejected() {
+    fn a_wide_gamut_frame_converts_to_srgb_and_an_srgb_one_is_left_alone() {
+        assert!(conversion(None, 3).unwrap().is_none());
+        assert!(conversion(None, 1).unwrap().is_none());
+        let srgb = ColorProfile::new_srgb().encode().unwrap();
+        assert!(conversion(Some(&srgb), 3).unwrap().is_none());
+        assert!(conversion(Some(&[0]), 3).is_err());
+
+        let mut p3 = ColorProfile::new_display_p3();
+        p3.cicp = None;
+        let p3 = conversion(Some(&p3.encode().unwrap()), 3).unwrap().unwrap();
+        const TO_SRGB: [[f64; 3]; 3] = [
+            [1.224_940_2, -0.224_940_2, 0.0],
+            [-0.042_056_9, 1.042_056_9, 0.0],
+            [-0.019_637_6, -0.078_636_1, 1.098_273_5],
+        ];
+        let codes: Vec<[u8; 3]> = (0..=255u8)
+            .step_by(51)
+            .flat_map(|r| {
+                (0..=255u8)
+                    .step_by(51)
+                    .flat_map(move |g| (0..=255u8).step_by(51).map(move |b| [r, g, b]))
+            })
+            .collect();
+        let mut rgba: Vec<u8> = codes.iter().flat_map(|c| [c[0], c[1], c[2], 7]).collect();
+        p3.convert_to_srgb(&mut rgba);
+        for (code, pixel) in codes.iter().zip(rgba.chunks_exact(4)) {
+            let linear = code.map(luxforge_reference::srgb::decode);
+            for (row, &channel) in TO_SRGB.iter().zip(pixel) {
+                let v: f64 = row.iter().zip(linear).map(|(m, l)| m * l).sum();
+                let expected = luxforge_reference::srgb::encode_clamped(v) * 255.0;
+                // One code, and near black, where a linear step of 2e-4 is most of a code, two.
+                let slack = if expected < 16.0 { 2.0 } else { 1.0 };
+                assert!(
+                    (f64::from(channel) - expected).abs() <= slack,
+                    "{code:?}: {pixel:?}, {expected}"
+                );
+            }
+            assert_eq!(pixel[3], 7, "alpha is left");
+            if code[0] == code[1] && code[1] == code[2] {
+                assert!(
+                    pixel[..3].iter().all(|c| c.abs_diff(code[0]) <= 1),
+                    "{code:?}: {pixel:?}"
+                );
+            }
+        }
+    }
+    #[test]
+    fn other_gamuts_gamma_and_malformed_profiles_are_not_srgb() {
         assert!(check(&ColorProfile::new_adobe_rgb().encode().unwrap(), 3).is_err());
         let mut profile = ColorProfile::new_srgb();
         profile.red_trc = Some(moxcms::curve_from_gamma(2.2));

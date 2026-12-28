@@ -34,7 +34,7 @@ use crate::{
     catalog_types::{EmbeddedFormat, FileRecord, FileSignature, HeaderState, PreviewOrigin},
     export::metadata::jpeg_orientation,
     jobs::JobControl,
-    source::{JPEG_LIMITS, raw_error, upright_position},
+    source::{JPEG_LIMITS, raw_error, through_last_eoi, upright_position},
 };
 use luxforge_jpeg::{Decoder, STRIP_ROWS, Scale, Settings};
 use luxforge_raw::{
@@ -560,15 +560,6 @@ fn bounds(side: u32) -> ProxyBounds {
     }
 }
 
-/// `bytes` up to and including their last EOI marker: what a strict decoder accepts of a camera
-/// JPEG with bytes after its image. Bytes with no EOI are left to the decoder to refuse.
-pub(crate) fn through_last_eoi(bytes: &[u8]) -> &[u8] {
-    match bytes.windows(2).rposition(|pair| pair == [0xff, 0xd9]) {
-        Some(at) => &bytes[..at + 2],
-        None => bytes,
-    }
-}
-
 /// Decode a JPEG at the DCT scale that covers its frame fitted within `side`, in strips, checking
 /// the task's cancellation between them. Within the JPEG original's limits, checked at the frame's
 /// full size before anything scales with it.
@@ -586,7 +577,15 @@ fn decode_jpeg(bytes: &[u8], side: u32, control: &JobControl) -> Result<Pixels, 
         control.checkpoint()?;
         decoder.read_rows(strip)?;
     }
-    let icc = decoder.icc_profile().map(<[u8]>::to_vec);
+    // A wide gamut becomes sRGB, as the editor opens it, since a client draws a tier's codes as
+    // sRGB; a profile that cannot be read stays with the tier.
+    let icc = match crate::profile::conversion(decoder.icc_profile(), decoder.components()) {
+        Ok(Some(conversion)) => {
+            conversion.convert_to_srgb(&mut rgba);
+            None
+        }
+        _ => decoder.icc_profile().map(<[u8]>::to_vec),
+    };
     decoder.finish()?;
     Ok(Pixels {
         width,
@@ -630,7 +629,7 @@ fn embedded_pixels(image: EmbeddedImage, side: u32, control: &JobControl) -> Res
 }
 
 /// Fit `pixels` within `side` with the view's area average, turn them upright by `orientation`
-/// and encode them, keeping their ICC profile.
+/// and encode them with the ICC profile they kept.
 fn finish(
     pixels: Pixels,
     side: u32,

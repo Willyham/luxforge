@@ -53,8 +53,7 @@ pub(crate) use filing::{Destination, file_one, made_from};
 pub(crate) use frames::{Frames, frames};
 pub(crate) use plan::{Plan, PlannedFile, companions, destinations, plan};
 pub(crate) use read::{
-    CopySource, FileSource, JpegProfiles, ReadFile, header_of, interpret, read, read_source,
-    read_with, verified_copy,
+    CopySource, FileSource, ReadFile, header_of, interpret, read, read_source, verified_copy,
 };
 
 use super::{availability::SYSTEM_ACTOR, journal::Request, locate::Phase};
@@ -294,7 +293,7 @@ pub(crate) fn develop_file(
             pause,
         )?
     {
-        let interpreted = interpret(bytes, keep, JpegProfiles::Srgb, control)?;
+        let interpreted = interpret(bytes, keep, control)?;
         let read = ReadFile::new(path.clone(), signature, fingerprint, interpreted)?;
         return developed(read, Some(path), None);
     }
@@ -311,7 +310,7 @@ pub(crate) fn develop_file(
             control,
             pause,
         )?;
-        let interpreted = interpret(bytes, keep, JpegProfiles::Srgb, control)?;
+        let interpreted = interpret(bytes, keep, control)?;
         // The JPEG of its RAW+JPEG pair goes with it, into the same folder.
         let companion = match &file.companion {
             Some(companion) => {
@@ -343,7 +342,7 @@ pub(crate) fn develop_file(
     }
     match source {
         PickSource::File(source) if removable.confirm_removable => {
-            let interpreted = interpret(bytes, keep, JpegProfiles::Srgb, control)?;
+            let interpreted = interpret(bytes, keep, control)?;
             let read = ReadFile::new(source.path, source.signature, fingerprint, interpreted)?;
             developed(read, None, None)
         }

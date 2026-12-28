@@ -317,10 +317,10 @@ fn the_grain_section_drafts_previews_commits_once_cancels_copies_and_dots_on_amo
     finish(editor, catalog);
 }
 
-/// Off by default, the Grain section is not drawn, its settings group is not offered and the
-/// palette lists none of its entries; another client turning the flag on shows all three as soon as
-/// the desktop reads the flags again, as its event sync does for a `flags.set`, and turning it off
-/// hides them again, with no relaunch.
+/// On by default, the Grain section is drawn, its settings group offered and its entries listed in
+/// the palette; another client turning the flag off hides all three as soon as the desktop reads
+/// the flags again, as its event sync does for a `flags.set`, and turning it on shows them again,
+/// with no relaunch.
 #[test]
 fn the_grain_section_follows_the_live_flag() {
     let (mut editor, root) = super::settings_tests::launch();
@@ -354,10 +354,10 @@ fn the_grain_section_follows_the_live_flag() {
     let _ = editor.update(Message::Palette(
         crate::app::message::palette::PaletteMessage::Open,
     ));
-    assert_eq!(offered(&editor), (false, false, false), "off by default");
+    assert_eq!(offered(&editor), (true, true, true), "on by default");
 
     let agent = editor.owner.register();
-    for on in [true, false] {
+    for on in [false, true] {
         tasks::call(
             &editor.owner,
             agent,

@@ -389,16 +389,17 @@ fn device_source_a_device_lists_rows_then_headers_and_browses_as_its_files_on_di
 
     let rig = Rig::new("listing", true);
     let port = rig.port();
-    // Hold the newest file's header read, so the rows are seen before any header.
+    // Hold every header read, whichever comes first, so the rows are seen before any header.
     let gate = Arc::new(Gate::new());
     gate.shut();
-    let held = gate.clone();
-    let id = port.connect(camera("X100VI", &shots, &hidden).hold_at(
-        &format!("{FOLDER}/IMG_0100.JPG"),
-        0,
-        move || held.pass(),
-    ));
-    gate.wait_reached(1, "the newest file's header read");
+    let held = shots
+        .iter()
+        .fold(camera("X100VI", &shots, &hidden), |device, shot| {
+            let held = gate.clone();
+            device.hold_at(&format!("{FOLDER}/{}", shot.name), 0, move || held.pass())
+        });
+    let id = port.connect(held);
+    gate.wait_reached(1, "the first header read");
     let device_folder = DeviceLocator::new(DeviceKey(id), FOLDER)
         .unwrap()
         .to_stored();
@@ -425,16 +426,33 @@ fn device_source_a_device_lists_rows_then_headers_and_browses_as_its_files_on_di
         "{device}"
     );
     assert_eq!(device["cameras"], json!(["NIKON Z 6"]), "{device}");
-    // Newest first: the two header workers took the two newest files first.
-    let mut first: Vec<String> = reads(&port, id).into_iter().take(2).collect();
-    first.sort();
-    assert_eq!(
-        first,
-        [
-            format!("{FOLDER}/DSC_0010.JPG"),
-            format!("{FOLDER}/IMG_0100.JPG")
-        ]
-    );
+    // The two header workers take the files newest first. A worker can be slow to ask the device
+    // for the file it took while the other reads older ones, so what the device sees is two runs,
+    // each newest first, mixed: never three files each newer than the one before.
+    let mut order = Vec::new();
+    for path in reads(&port, id) {
+        if !order.contains(&path) {
+            order.push(path);
+        }
+    }
+    assert_eq!(order.len(), shots.len(), "{order:?}");
+    let taken: Vec<u64> = order
+        .iter()
+        .map(|path| {
+            shots
+                .iter()
+                .find(|shot| *path == format!("{FOLDER}/{}", shot.name))
+                .unwrap()
+                .modified_s
+        })
+        .collect();
+    for (at, middle) in taken.iter().enumerate() {
+        assert!(
+            !taken[..at].iter().any(|before| before < middle)
+                || !taken[at + 1..].iter().any(|after| after > middle),
+            "{order:?}"
+        );
+    }
     // Every read is a ranged read within the port's bound.
     assert!(port.requests(id).iter().all(|request| match request {
         ScriptedRequest::Read { length, .. } => *length <= luxforge_devices::MAX_READ,
