@@ -243,11 +243,8 @@ impl HistogramModel {
             HistogramStatus::Ready | HistogramStatus::Updating => None,
             HistogramStatus::Pending => None,
             HistogramStatus::Unavailable => Some(match &self.reason {
-                // An effect with no provider is named by id, which the canvas's own notice explains.
-                Some(reason) if !reason.contains("unavailable effect") => {
-                    format!("Unavailable: {reason}")
-                }
-                _ => "Unavailable".into(),
+                Some(reason) => format!("Unavailable: {reason}"),
+                None => "Unavailable".into(),
             }),
         }
     }
@@ -378,7 +375,11 @@ pub(crate) fn derive(inputs: &Inputs<'_>, previous: &HistogramModel) -> Histogra
             && let Some(error) = inputs.render_error
         {
             model.status = HistogramStatus::Unavailable;
-            model.reason = Some(reason(error.kind, &error.detail));
+            // An effect with no provider is named by id, which the canvas's own notice explains.
+            model.reason = error
+                .unavailable_effect_id()
+                .is_none()
+                .then(|| reason(error.kind, &error.detail));
         }
         return model;
     };

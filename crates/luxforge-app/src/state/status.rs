@@ -539,10 +539,6 @@ pub(crate) fn view_text(zoom: &Zoom, effective: Option<f32>, scale: f32) -> Stri
 /// `status` as a person reads it: without the stable error code a refusal leads with, which is for
 /// programs. Copy keeps the whole text.
 pub(crate) fn plain(status: &str) -> String {
-    // The refusal names the effect and the layers by id, which only a program can use.
-    if status.contains("unavailable effect ") {
-        return "This photo has an edit whose module is turned off".to_owned();
-    }
     let coded = status.split_once(": ").filter(|(code, detail)| {
         !detail.is_empty() && luxforge_core::ErrorKind::from_code(code).is_some()
     });
