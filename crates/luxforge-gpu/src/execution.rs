@@ -1107,6 +1107,8 @@ pub struct GpuSlot {
     /// The plan a lean slot is part way through, a submission a frame: its serial, its boundary's
     /// version and its pipeline ([`GpuFallback::Drawing`]).
     drawing: Option<(u64, u64, u64)>,
+    /// What drew the output was let go of ([`Executor::trim`]) and not fitted again since.
+    trimmed: bool,
 }
 
 /// A link's spatial planes and, for one compiled sequence and one generation of the slot's pool,
@@ -1684,9 +1686,9 @@ impl GpuSlot {
             + self.pool.bytes()
     }
 
-    /// Whether this lean slot's output is `plan`'s whole picture, drawn before ([`GpuPlan::lean`]).
+    /// Whether the output of this slot, lean or trimmed, is `plan`'s whole picture, drawn before.
     fn lean_drawn(&self, plan: &GpuPlan, change: Option<GpuChange>) -> bool {
-        plan.lean
+        (plan.lean || self.trimmed)
             && self.shape == Shape::of(plan)
             && self.evaluated.is_some()
             && change.is_some_and(|change| {
@@ -3104,6 +3106,7 @@ impl Executor {
         // A region plan's frame is placed at its rectangle of the whole stage, as a region of the
         // photograph is; a whole frame stretches over the photograph.
         slot.output.region_key = plan.region;
+        slot.trimmed = false;
         // The chain's intermediates, before the last link's bindings, which read the last of them.
         self.fit_chain(slot, device, chain.links.len())?;
         let origin = (
@@ -3627,8 +3630,8 @@ impl Executor {
 
     /// Let go of everything a slot drew its picture with. A lean slot's, once it is drawn: any other
     /// plan is drawn whole again, so its links, planes and scratch textures would only hold the
-    /// budget from what comes next, the counts of the whole stage above all. Any slot's whose next
-    /// picture waits for sweeps the budget cannot hold beside it. The output and the boundary stay,
+    /// budget from what comes next, the counts of the whole stage above all. Any slot's, where the
+    /// budget cannot hold the counts' stage textures beside it. The output and the boundary stay,
     /// and the next plan is fitted and drawn whole.
     fn trim(&self, slot: &mut GpuSlot, device: &wgpu::Device) -> Result<(), GpuFallback> {
         for link in std::mem::take(&mut slot.chain) {
@@ -3644,11 +3647,8 @@ impl Executor {
             last: &[],
         };
         self.fit_pool(slot, device, &none, (slot.shape.boundary, (0, 0), true))?;
-        if !slot.shape.lean {
-            slot.evaluated = None;
-            slot.evaluated_serial = None;
-            slot.input_key = None;
-        }
+        slot.drawing = None;
+        slot.trimmed = true;
         // Bound to the boundary again: the bindings hold the last link's intermediate otherwise.
         slot.bindings = self.program_bindings(
             device,
@@ -3798,6 +3798,7 @@ impl Executor {
             input_key: None,
             evaluated_serial: None,
             drawing: None,
+            trimmed: false,
             frame_us: 0,
             passes: 0,
             clock: Arc::default(),

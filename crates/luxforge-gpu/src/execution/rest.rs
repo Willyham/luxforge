@@ -1064,6 +1064,35 @@ fn reduction<'a>(
     Ok(held.as_mut().expect("made above"))
 }
 
+/// What a reduction to the view charges the budget, by its parts.
+struct ReductionBytes {
+    sums: u64,
+    tables: u64,
+    params: u64,
+    output: u64,
+}
+
+impl ReductionBytes {
+    /// `reduction`'s on `device`, its tables `words` long.
+    fn of(
+        device: &wgpu::Device,
+        reduction: &RestReduction,
+        words: usize,
+    ) -> Result<Self, GpuFallback> {
+        let texels = u64::from(reduction.view.0) * u64::from(reduction.view.1);
+        Ok(Self {
+            sums: buffer_capacity(device, texels * 16)?,
+            tables: buffer_capacity(device, (words.max(1) * 4) as u64)?,
+            params: (PARAMS * 4) as u64,
+            output: texels * 4,
+        })
+    }
+
+    fn total(&self) -> u64 {
+        self.sums + self.tables + self.params + self.output + UNIFORM_SIZE as u64
+    }
+}
+
 impl Executor {
     /// Draw `surface`'s picture at rest, `rest`: another version than the one it holds starts over,
     /// none lets it go. A frame draws one tile, and more while their estimated work together stays
@@ -1117,13 +1146,12 @@ impl Executor {
             }
             // What the surface drew before may still be retiring, the last picture's slot or its
             // own: the stage textures are created once the budget holds them, a frame later.
-            if self.stages_wait(rest) {
+            if self.stages_wait(device, rest) {
                 return;
             }
-            // A view waiting for a light these sweeps compute leaves the picture before it on
-            // screen: all but that one's output is the room they need.
-            if surface.lights_wanted
-                && self.stages_lack(rest)
+            // What drew the picture on screen is room these sweeps need: its output stays shown,
+            // and the next plan is drawn whole.
+            if self.stages_lack(device, rest)
                 && let Some(slot) = surface.gpu.as_mut().filter(|slot| slot.trimmable())
                 && self.trim(slot, device).is_ok()
             {
@@ -1225,18 +1253,19 @@ impl Executor {
 
     /// Whether the budget cannot hold the stage textures `rest` is drawn in now, and may once what is
     /// retiring has retired.
-    fn stages_wait(&self, rest: &GpuRest) -> bool {
+    fn stages_wait(&self, device: &wgpu::Device, rest: &GpuRest) -> bool {
         // Read before what is in use: a retirement returns its charge before it counts as ended.
         let retiring = self
             .figures
             .retirement_pending
             .load(std::sync::atomic::Ordering::Acquire)
             > 0;
-        retiring && self.stages_lack(rest)
+        retiring && self.stages_lack(device, rest)
     }
 
-    /// Whether the budget cannot hold the stage textures `rest` is drawn in now.
-    fn stages_lack(&self, rest: &GpuRest) -> bool {
+    /// Whether the budget cannot hold the stage textures `rest` is drawn in now, beside its
+    /// reduction to the view, which is charged before them.
+    fn stages_lack(&self, device: &wgpu::Device, rest: &GpuRest) -> bool {
         let Some(stages) = rest.stages.as_ref().filter(|stages| stages.valid()) else {
             return false;
         };
@@ -1244,7 +1273,15 @@ impl Executor {
         let bytes = u64::from(width)
             * u64::from(height)
             * stages.format.texel_bytes() as u64
-            * u64::from(stages.textures);
+            * u64::from(stages.textures)
+            + rest
+                .reduction
+                .as_ref()
+                .and_then(|reduction| {
+                    let (words, _) = reduction.tables();
+                    ReductionBytes::of(device, reduction, words.len()).ok()
+                })
+                .map_or(0, |bytes| bytes.total());
         let kept = self
             .kept_stage
             .as_ref()
@@ -1916,11 +1953,9 @@ impl Executor {
     ) -> Result<(Reduce, u64), GpuFallback> {
         let (width, height) = reduction.view;
         let (words, starts) = reduction.tables();
-        let sums_bytes = buffer_capacity(device, u64::from(width) * u64::from(height) * 16)?;
-        let table_bytes = buffer_capacity(device, (words.len().max(1) * 4) as u64)?;
-        let params_bytes = (PARAMS * 4) as u64;
-        let output_bytes = u64::from(width) * u64::from(height) * 4;
-        let bytes = sums_bytes + table_bytes + params_bytes + output_bytes + UNIFORM_SIZE as u64;
+        let sized = ReductionBytes::of(device, reduction, words.len())?;
+        let (sums_bytes, table_bytes, params_bytes) = (sized.sums, sized.tables, sized.params);
+        let bytes = sized.total();
         charge(bytes)?;
         let sums = Charged {
             buffer: storage_buffer(device, "luxforge.gpu_rest.sums", sums_bytes),

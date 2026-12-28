@@ -1154,7 +1154,8 @@ impl Executor {
         stages: Option<StagesIn<'_>>,
     ) -> Result<u64, GpuFallback> {
         surface.evaluation = super::EvaluationFigures::default();
-        // A lean slot holds nothing but its output once it is drawn: its lights go with the rest.
+        // A lean slot, or one trimmed for the counts, holds nothing but its output once it is drawn:
+        // its lights go with the rest.
         if !self.gpu.lost.load(Ordering::Acquire)
             && surface
                 .gpu
@@ -1184,7 +1185,6 @@ impl Executor {
             // What a lean slot let go of part way through its picture holds is the room the sweeps
             // that compute the light need.
             if let Some(slot) = surface.gpu.as_mut().filter(|slot| slot.part_drawn()) {
-                slot.drawing = None;
                 self.trim(slot, device)?;
             }
             return Err(GpuFallback::LightPending);
