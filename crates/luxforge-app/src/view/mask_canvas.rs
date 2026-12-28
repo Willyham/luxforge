@@ -33,6 +33,9 @@ const HANDLE_RADIUS: f32 = 4.5;
 const ANCHOR_RADIUS: f32 = 3.5;
 /// The square rotation grip's corner radius.
 const SQUARE_CORNER: f32 = 2.0;
+/// The black drawn under every white outline: its opacity and its width in logical pixels.
+const OUTLINE_SHADE: f32 = 0.45;
+const OUTLINE_SHADE_WIDTH: f32 = 3.0;
 /// How much larger a held grip is drawn, so the one under the pointer reads as taken.
 const HELD_GROWTH: f32 = 1.0;
 /// Content-normalized to canvas-local, and back: the map and the view composed, which is the whole
@@ -185,17 +188,29 @@ struct FramePen<'c, 'f> {
     segments: usize,
 }
 
+impl FramePen<'_, '_> {
+    /// One outline: white over a wider, softer black, so it reads over a white shirt or the
+    /// Mask on black overlay as well as over a dark photograph.
+    fn outlined(&mut self, path: &Path, alpha: f32) {
+        self.frame.stroke(
+            path,
+            Stroke::default()
+                .with_color(iced::Color::BLACK.scale_alpha(OUTLINE_SHADE * alpha))
+                .with_width(OUTLINE_SHADE_WIDTH),
+        );
+        self.frame.stroke(
+            path,
+            Stroke::default().with_color(outline(alpha)).with_width(1.0),
+        );
+    }
+}
+
 impl Pen for FramePen<'_, '_> {
     fn line(&mut self, from: (f64, f64), to: (f64, f64), alpha: f32) {
         let outline = super::warped_path::line(&self.canvas.placement, from, to);
         self.approximate |= outline.approximate;
         self.segments += outline.segments.len();
-        self.frame.stroke(
-            &outline.path(),
-            Stroke::default()
-                .with_color(super::mask_canvas::outline(alpha))
-                .with_width(1.0),
-        );
+        self.outlined(&outline.path(), alpha);
     }
 
     fn ellipse(
@@ -209,10 +224,7 @@ impl Pen for FramePen<'_, '_> {
         let path = self.canvas.mask_ellipse(centre, radii, angle, dashed);
         self.approximate |= path.approximate;
         self.segments += path.segments.len();
-        self.frame.stroke(
-            &path.path(),
-            Stroke::default().with_color(outline(alpha)).with_width(1.0),
-        );
+        self.outlined(&path.path(), alpha);
     }
 }
 

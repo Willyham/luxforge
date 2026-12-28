@@ -1678,11 +1678,9 @@ impl Editor {
     /// still down.
     fn queue_stroke(&mut self, step: &crate::app::message::mask::MaskPointer) -> bool {
         use crate::app::message::mask::MaskPointer;
-        let committing = self.mask_gesture().is_some_and(|mask| {
-            mask.shape
-                .brush()
-                .is_some_and(|stroke| !stroke.painting())
-        });
+        let committing = self
+            .mask_gesture()
+            .is_some_and(|mask| mask.shape.brush().is_some_and(|stroke| !stroke.painting()));
         if !committing {
             // Nothing is on its way that could draw what is left here.
             self.queued_strokes.clear();

@@ -6,6 +6,16 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 - Switching to Fit and quickly back to 100% keeps the photograph on the GPU, where it could hand that picture to the processor and take several seconds to turn sharp.
 
+### Masks
+
+- **Brush size** reads in the photograph's pixels, and its slider gives small and large brushes equal room; most of the useful sizes used to sit in its first tenth. `[` and `]` change the size by a tenth at a time, as they do in Corrections.
+- **Painting quickly loses no strokes.** A stroke begun while the one before it was being saved was dropped; it is now kept and drawn next.
+- You can build up far more painting in one brush: 256 strokes instead of 64, and four times as many passes over one spot.
+- A brush's strokes fold into one line under it, so the brush's controls stay put while you paint. Press the line to list and delete strokes.
+- **New mask** works whatever Add component is set to. The Add, Subtract or Intersect beside Add component now says its name and applies to the next component only.
+- The pointer no longer sits on top of the brush circle, and a gradient's handles take the one nearest the pointer.
+- Messages about mask limits say plainly what is full and what to do.
+
 ## 0.3.0
 
 ### Some of your edited photographs will look different

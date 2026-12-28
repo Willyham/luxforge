@@ -1354,9 +1354,7 @@ impl Editor {
                     }
                 }
             }
-            (Kind::Mask(mask), Some(refresh)) => {
-                self.mask_committed(mask, refresh, cancelled)
-            }
+            (Kind::Mask(mask), Some(refresh)) => self.mask_committed(mask, refresh, cancelled),
             (Kind::Mask(_), None) => {
                 self.status.text = "Mask unchanged".into();
                 self.refresh_mask_coverage()

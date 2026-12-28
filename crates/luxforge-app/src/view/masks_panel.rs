@@ -47,8 +47,8 @@ use luxforge_ui::{
     SwatchSlotsModel, ToggleModel, ValueEdit, band_header, caption, compact_toggle, component_note,
     component_row, drop_feedback, dropdown_button, field_grid, group_rule, header_icon_button,
     help_sheet as sheet, mask_row, menu_list, menu_list_with_width, mode_control, mode_menu,
-    overlay_control, pick_line, popover, slider, stroke_list_row, stroke_row, swatch_slots, text_button, theme,
-    with_tooltip,
+    overlay_control, pick_line, popover, slider, stroke_list_row, stroke_row, swatch_slots,
+    text_button, theme, with_tooltip,
 };
 use luxforge_ui::{Element, Token};
 
@@ -273,7 +273,13 @@ fn drop_target<'a>(
 fn overlay_row(model: &MasksModel) -> Element<'_, Message> {
     let names = &model.overlay.modes;
     let colours = &model.overlay.colours;
-    let name = |index: usize, names: &[String]| names.get(index).cloned().unwrap_or_default();
+    // The host's tokens read as words: `mask-on-black` is Mask on black.
+    let name = |index: usize, names: &[String]| {
+        names
+            .get(index)
+            .map(|name| luxforge_core::mask::kind_title(name))
+            .unwrap_or_default()
+    };
     overlay_control(
         &OverlayControlModel {
             label: "Overlay".into(),

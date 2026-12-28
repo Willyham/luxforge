@@ -366,7 +366,10 @@ pub fn stroke_list_row<'a, M: Clone + 'a>(
     } else {
         Icon::ChevronRight
     };
-    let label = format!("{strokes} {}", if strokes == 1 { "stroke" } else { "strokes" });
+    let label = format!(
+        "{strokes} {}",
+        if strokes == 1 { "stroke" } else { "strokes" }
+    );
     let content = row![
         container(icon(chevron, theme::DISCLOSURE_SIZE, Token::TextTertiary))
             .align_x(Horizontal::Right)
