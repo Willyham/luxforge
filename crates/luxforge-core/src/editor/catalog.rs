@@ -2497,12 +2497,10 @@ mod tests {
         std::fs::remove_file(catalog).unwrap();
     }
 
-    /// Strokes per mask in the measured session below: the smaller of what the points-per-mask
-    /// limit admits at 100 positions a stroke (81) and the brush component's own declared 64 strokes
-    /// per component. It is why the 200-stroke session paints four masks — 200 strokes of 100
-    /// positions cannot live in one mask at all — and the two assertions below are what keep the
-    /// three limits from drifting apart.
-    const STROKES_PER_MASK: usize = crate::mask::STROKES_PER_COMPONENT;
+    /// Strokes per mask in the measured session below, inside both limits: the points-per-mask limit
+    /// admits 81 at 100 positions a stroke, and a brush component holds more. So the 200-stroke
+    /// session paints four masks, and the two assertions below keep it inside the limits.
+    const STROKES_PER_MASK: usize = 64;
     const _: () = assert!(STROKES_PER_MASK * 100 <= crate::POINTS_PER_MASK);
     const _: () = assert!(STROKES_PER_MASK <= crate::mask::STROKES_PER_COMPONENT);
 

@@ -45,7 +45,7 @@ pub fn unknown_kind(kind: &str) -> Error {
 pub fn room_for_mask(masks: usize) -> Result<(), Error> {
     if masks >= MASKS_PER_RECIPE {
         return Err(Error::resource_limit(format!(
-            "recipe already has {MASKS_PER_RECIPE} masks; the limit is {MASKS_PER_RECIPE} masks per recipe"
+            "this photo already has {MASKS_PER_RECIPE} masks, the most one photo can hold"
         )));
     }
     Ok(())
@@ -56,7 +56,7 @@ pub fn room_for_mask(masks: usize) -> Result<(), Error> {
 pub fn room_for_component(mask: &str, components: usize) -> Result<(), Error> {
     if components >= COMPONENTS_PER_MASK {
         return Err(Error::resource_limit(format!(
-            "mask {mask} has {COMPONENTS_PER_MASK} components; the limit is {COMPONENTS_PER_MASK} components per mask"
+            "{mask} already has {COMPONENTS_PER_MASK} components, the most one mask can hold"
         )));
     }
     Ok(())
@@ -64,9 +64,8 @@ pub fn room_for_component(mask: &str, components: usize) -> Result<(), Error> {
 
 /// Whether a component of `mode` may be a mask's first: only an add, because nothing precedes the
 /// first component to subtract from or intersect with. A new mask's first component is therefore
-/// always an add, and a client whose next component is set to another mode says so rather than
-/// creating an add in its place.
-pub fn may_lead(mode: ComponentMode) -> bool {
+/// always an add.
+pub(crate) fn may_lead(mode: ComponentMode) -> bool {
     mode == ComponentMode::Add
 }
 
@@ -78,7 +77,7 @@ pub fn may_lead(mode: ComponentMode) -> bool {
 pub(crate) fn leading(mask: &str, mode: ComponentMode) -> Result<(), Error> {
     if !may_lead(mode) {
         return Err(Error::validation(format!(
-            "mask {mask} begins with a {} component; {FIRST_COMPONENT_IS_ADD}",
+            "{mask} would start with {}; {FIRST_COMPONENT_IS_ADD}",
             mode.as_str()
         )));
     }
@@ -90,7 +89,7 @@ pub fn position(index: u64, len: usize, what: &str) -> Result<usize, Error> {
     let index = usize::try_from(index).unwrap_or(usize::MAX);
     if index >= len {
         return Err(Error::validation(format!(
-            "index {index} is outside the {len} {what} of this stack"
+            "index {index} is outside this list of {len} {what}"
         )));
     }
     Ok(index)
@@ -124,36 +123,30 @@ pub fn reorder_component(
 pub fn delete_component(mask: &str, components: usize) -> Result<(), Error> {
     if components == 1 {
         return Err(Error::validation(format!(
-            "mask {mask} has one component; delete the mask rather than its last component"
+            "this is the only component of {mask}; delete the mask instead"
         )));
     }
     Ok(())
 }
 
-/// Deleting stroke `stroke` from component `component`, which holds `strokes`. A component with no
+/// Deleting a stroke from component `component`, which holds `strokes`. A component with no
 /// stroke covers nothing and is not a thing a person drew, so its last stroke goes by removing the
 /// component — the same rule, and the same wording, that keeps a mask from existing empty.
-pub fn delete_stroke(stroke: &str, component: &str, strokes: usize) -> Result<(), Error> {
+pub fn delete_stroke(component: &str, strokes: usize) -> Result<(), Error> {
     if strokes == 1 {
         return Err(Error::validation(format!(
-            "stroke {stroke} is the only stroke of {component}; delete the component instead"
+            "this is the only stroke of {component}; delete the component instead"
         )));
     }
     Ok(())
 }
 
-/// Room for one more sampled colour in component `component` of `kind`, which holds `held` of the
-/// `limit` its kind allows.
-pub fn room_for_sample(
-    component: &str,
-    kind: &str,
-    held: usize,
-    limit: usize,
-) -> Result<(), Error> {
+/// Room for one more sampled colour in component `component`, which holds `held` of the `limit` its
+/// kind allows.
+pub fn room_for_sample(component: &str, held: usize, limit: usize) -> Result<(), Error> {
     if held >= limit {
         return Err(Error::resource_limit(format!(
-            "component {component} already holds {limit} sampled colours; the limit is \
-                 {limit} per {kind} component"
+            "{component} already has {limit} sampled colours, the most it can hold"
         )));
     }
     Ok(())
@@ -168,9 +161,9 @@ pub fn room_for_sample(
 pub fn segments_per_pixel(mask: &str, component: &str, densest: usize) -> Result<(), Error> {
     if densest > SEGMENTS_PER_PIXEL {
         return Err(Error::resource_limit(format!(
-            "this stroke would put {densest} stroke segments over one pixel of mask {mask} \
-             component {component}; the limit is {SEGMENTS_PER_PIXEL} segments tested per pixel \
-             by a brush component"
+            "{component} of {mask} has too many strokes over one spot to add this one; add another \
+             brush to keep painting there ({densest} overlapping segments; the limit is \
+             {SEGMENTS_PER_PIXEL})"
         )));
     }
     Ok(())
@@ -206,7 +199,7 @@ mod tests {
         let refused = reorder_component("Mask 1", &modes, 1, 0).unwrap_err();
         assert_eq!(
             refused.detail,
-            "mask Mask 1 begins with a subtract component; the first component of a mask is always add"
+            "Mask 1 would start with subtract; the first component of a mask is always add"
         );
         // Moving the leading add away leaves the subtract behind it first.
         assert!(reorder_component("Mask 1", &modes, 0, 2).is_err());
@@ -215,7 +208,7 @@ mod tests {
             reorder_component("Mask 1", &modes, 1, 3)
                 .unwrap_err()
                 .detail,
-            "index 3 is outside the 3 components of this stack"
+            "index 3 is outside this list of 3 components"
         );
     }
 

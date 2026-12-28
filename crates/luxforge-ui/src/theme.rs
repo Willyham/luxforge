@@ -848,7 +848,7 @@ pub const MODE_FIXED_OPACITY: f32 = 0.55;
 pub const OVERLAY_ROW_HEIGHT: f32 = 26.0;
 pub const OVERLAY_LABEL_WIDTH: f32 = 52.0;
 pub const OVERLAY_SPACING: f32 = 6.0;
-pub const OVERLAY_PADDING: f32 = 4.0;
+pub const OVERLAY_PADDING: f32 = 0.0;
 /// An overlay segment: 20 pt tall, 6 pt either side of its 12 pt glyph.
 pub const OVERLAY_SEGMENT_HEIGHT: f32 = 20.0;
 pub const OVERLAY_SEGMENT_PADDING: f32 = 6.0;

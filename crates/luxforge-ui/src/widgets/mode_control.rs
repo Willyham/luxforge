@@ -12,7 +12,8 @@ use super::dropdown::{MenuEntry, MenuItem};
 use super::icon_button::{Icon, icon, with_tooltip};
 use crate::theme;
 use crate::{Element, Ink, Token};
-use iced::widget::{button, row, tooltip};
+use iced::widget::text::Wrapping;
+use iced::widget::{button, row, text, tooltip};
 use iced::{Alignment, Length};
 
 /// How a component combines with the ones above it.
@@ -50,6 +51,8 @@ impl CombineMode {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModeControlModel {
     pub selected: CombineMode,
+    /// The chip says the mode's name beside its glyph, where no row around it gives it meaning.
+    pub named: bool,
     /// The chip's tooltip, such as `Subtract · change how this component combines`.
     pub tooltip: String,
     /// The chip's menu is open: the chip is drawn raised.
@@ -75,12 +78,19 @@ pub fn mode_control<'a, M: Clone + 'a>(
     model: &ModeControlModel,
     on_open: Option<M>,
 ) -> Element<'a, M> {
+    let name = model.named.then(|| {
+        text(model.selected.label())
+            .size(theme::SIZE_CAPTION)
+            .wrapping(Wrapping::None)
+            .style(theme::ink(mode_ink(model.selected, model.enabled)))
+    });
     let content = row![
         icon(
             model.selected.icon(),
             theme::MODE_GLYPH_SIZE,
             mode_ink(model.selected, model.enabled)
         ),
+        name,
         icon(
             Icon::ChevronDown,
             theme::MODE_CHEVRON_SIZE,
@@ -173,6 +183,7 @@ mod tests {
             for (open, enabled) in [(false, true), (true, true), (false, false)] {
                 let _: Element<'_, ()> = mode_control(
                     &ModeControlModel {
+                        named: false,
                         selected,
                         tooltip: selected.label().into(),
                         open,

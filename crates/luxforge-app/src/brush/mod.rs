@@ -24,7 +24,9 @@ mod tests;
 
 #[cfg(test)]
 pub(crate) use binding::EditRequest;
-pub(crate) use binding::{BrushBinding, BrushSettings, clamp, step};
+pub(crate) use binding::{
+    BrushBinding, BrushSettings, SIZE_FACTOR, clamp, size_at, size_fraction, step,
+};
 pub(crate) use capture::StrokeCapture;
 #[cfg(test)]
 pub(crate) use capture::counts;

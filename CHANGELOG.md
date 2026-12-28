@@ -10,6 +10,18 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 - **Crop** offers 5:4. Trying one ratio after another, or pressing Swap repeatedly, no longer shrinks the frame, and a new 1:1 crop is exactly square, where it could be a pixel off.
 - **Lightroom presets** bring their sharpening and noise reduction, which imports used to leave out. Import a preset again to get them.
 
+### Masks
+
+- **Brush size** reads in the photograph's pixels, and its slider gives small and large brushes equal room; most of the useful sizes used to sit in its first tenth. `[` and `]` change the size by a tenth at a time, as they do in Corrections.
+- **Painting quickly loses no strokes.** A stroke begun while the one before it was being saved was dropped; it is now kept and drawn next.
+- The mask overlay stays on screen from one stroke to the next. It used to blink off after each stroke.
+- A stroke the mask has no room for is dropped with a message, and the brush stays in your hand.
+- You can build up far more painting in one brush: 256 strokes instead of 64, and four times as many passes over one spot.
+- A brush's strokes fold into one line under it, so the brush's controls stay put while you paint. Press the line to list and delete strokes.
+- **New mask** works whatever Add component is set to. The Add, Subtract or Intersect beside Add component now says its name and applies to the next component only.
+- The pointer no longer sits on top of the brush circle, and a gradient's handles take the one nearest the pointer.
+- Messages about mask limits say plainly what is full and what to do.
+
 ## 0.3.0
 
 ### Some of your edited photographs will look different

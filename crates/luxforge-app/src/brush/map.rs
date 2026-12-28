@@ -166,6 +166,7 @@ impl ContentMap {
     }
 
     /// Output-pixel tolerance through the core's local Jacobian at this pointer.
+    #[cfg(test)]
     pub(crate) fn tolerance_at(&self, x: f64, y: f64, output_pixels: f64) -> Option<f64> {
         self.geometry.local_scale_at(x, y).ok().map(|scale| {
             output_pixels * scale

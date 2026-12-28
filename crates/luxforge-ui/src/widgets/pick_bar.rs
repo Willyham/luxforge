@@ -58,14 +58,17 @@ pub struct PickBarModel {
 /// accent's tint. A press on Done publishes `on_done`.
 pub fn pick_bar<'a, M: Clone + 'a>(model: &PickBarModel, on_done: M) -> Element<'a, M> {
     let done = button(
-        text("Done")
-            .size(theme::SIZE_CAPTION)
-            .wrapping(Wrapping::None)
-            .style(theme::ink(if model.enabled {
-                Token::Text
-            } else {
-                Token::TextTertiary
-            })),
+        container(
+            text("Done")
+                .size(theme::SIZE_CAPTION)
+                .wrapping(Wrapping::None)
+                .style(theme::ink(if model.enabled {
+                    Token::Text
+                } else {
+                    Token::TextTertiary
+                })),
+        )
+        .center_y(Length::Fill),
     )
     .padding([0.0, theme::PICK_BAR_DONE_PADDING])
     .height(Length::Fixed(theme::PICK_BAR_DONE_HEIGHT))

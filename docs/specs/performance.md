@@ -563,7 +563,7 @@ masked-colour row above uses, so the difference between the rows is the mask and
 | Brush, 1 stroke | 41.5 | 105.3 | 10.5% |
 | Brush, 8 strokes | 103.2 | 250.4 | 71.2% |
 | Brush, 32 strokes | 152.3 | 384.8 | 77.7% |
-| Brush, 64 strokes — [the limit](../design/masking.md) | 213.9 | 537.0 | 78.8% |
+| Brush, 64 strokes | 213.9 | 537.0 | 78.8% |
 
 - **A brush is a gradient with a smaller rectangle.** One stroke costs 41.5 ms against the
   whole-frame gradient's 66.6 at 24 MP, because its conservative rectangle admits a tenth of the

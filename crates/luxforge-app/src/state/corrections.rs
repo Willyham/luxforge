@@ -385,14 +385,12 @@ pub(crate) fn radius_range(binding: &BrushBinding) -> (f64, f64) {
 /// A radius as the Size rail's position: logarithmic over the declared range, so a dust spot and a
 /// quarter of the frame are both reachable.
 pub(crate) fn size_fraction(binding: &BrushBinding, radius: f64) -> f64 {
-    let (min, max) = radius_range(binding);
-    ((radius.max(min) / min).ln() / (max / min).ln()).clamp(0.0, 1.0)
+    crate::brush::size_fraction(radius_range(binding), radius)
 }
 
 /// The radius at a Size rail position.
 pub(crate) fn size_at(binding: &BrushBinding, fraction: f64) -> f64 {
-    let (min, max) = radius_range(binding);
-    min * (max / min).powf(fraction.clamp(0.0, 1.0))
+    crate::brush::size_at(radius_range(binding), fraction)
 }
 
 /// A radius as Size's display: the brush diameter in upright-content pixels, `2 × radius × content

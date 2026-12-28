@@ -4,7 +4,7 @@
 //! every press on the photograph paints. So its editor holds the stroke in flight and the settings
 //! of the brush in the hand, and commits all three of its edits through the one command that carries
 //! a path — which of the three it is, is what the identities the draft names say.
-use super::editor::{DISTANCE_DECIMALS, DrawnShape, Pen, ShapeEditor, WHOLE, compact};
+use super::editor::{DrawnShape, Pen, ShapeEditor, WHOLE, compact};
 use crate::brush::StrokeCapture;
 use luxforge_core::mask::commands::GeometryOp;
 use serde_json::{Map, Value, json};
@@ -88,9 +88,12 @@ impl Brush {
         true
     }
 
-    /// Move one declared number by `steps` of its own declared step. The brackets and the panel's
-    /// nudges are the same call, so the key and the button can never move by different amounts.
+    /// Move one declared number by `steps`: the size by a tenth of itself a step, as the Corrections
+    /// brush does, and every other number by its own declared step.
     pub(crate) fn nudge(&mut self, name: &str, steps: f64) -> bool {
+        if name == "size" {
+            return self.set(name, self.size * crate::brush::SIZE_FACTOR.powf(steps));
+        }
         let Some(step) = luxforge_core::mask::commands::find(ADD_STROKE)
             .and_then(|command| crate::brush::step(&command.action, name))
         else {
@@ -212,18 +215,13 @@ impl ShapeEditor for BrushEditor {
     }
 
     /// `painting` while the stroke is down, which is all there is to say until it commits on
-    /// release; between strokes, the size and feather the next one will be drawn with, which are
-    /// what the bracket keys change.
+    /// release; between strokes, the feather the next one will be drawn with. The draft bar puts
+    /// the size before it, which only it can say in the photograph's pixels.
     fn readout(&self) -> String {
         if self.stroke.painting() {
             return "painting".to_owned();
         }
-        let brush = self.stroke.brush;
-        format!(
-            "size {} \u{b7} feather {}",
-            compact(brush.size, DISTANCE_DECIMALS),
-            compact(brush.feather, WHOLE),
-        )
+        format!("feather {}", compact(self.stroke.brush.feather, WHOLE))
     }
 
     /// A stroke's path is decimated here, where it is posted, rather than as it is captured: the

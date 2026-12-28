@@ -60,10 +60,10 @@ use std::sync::Arc;
 pub(super) const KIND: &str = "brush";
 
 /// Strokes one brush component may hold. A component is a thing a person names, combines, inverts
-/// and subtracts with; sixty-four strokes is far past the point where a second component is the
-/// better answer, and the bound is what keeps one component's compile and one pixel's worst case
+/// and subtracts with; a face or a skyline takes many short dabs, so 256 lets a person keep painting
+/// one, and the bound is what keeps one component's compile and one pixel's worst case
 /// stated rather than open. Refused with a `ResourceLimit` error naming it.
-pub const STROKES_PER_COMPONENT: usize = 64;
+pub const STROKES_PER_COMPONENT: usize = 256;
 
 /// Segments one pixel may be made to test, which is the grid index's cell occupancy. It is the
 /// declared limit of `docs/design/masking.md#resource-and-responsiveness-constraints` and it is
@@ -71,7 +71,7 @@ pub const STROKES_PER_COMPONENT: usize = 64;
 /// the content stage ([`crate::mask::rules::segments_per_pixel`]): the stroke that would cross it is
 /// refused and commits nothing, so the cap is paid for in full by that stroke and a mask whose
 /// strokes committed is never refused for it later, when a layer first draws it.
-pub const SEGMENTS_PER_PIXEL: usize = 64;
+pub const SEGMENTS_PER_PIXEL: usize = 256;
 
 /// The brush's GPU coverage program (`brush.wgsl`), for a preview during a gesture: the uniform
 /// grid index this field compiles, laid out as a storage block ([`Compiled::gpu_block`]).
@@ -95,8 +95,8 @@ const GPU_RECORD_WORDS: usize = 7;
 
 /// The most words a brush component's GPU storage block holds under the stroke limits: every point
 /// a mask may hold as a segment of five words, the largest grid's cell table, each of its cells at
-/// the occupancy cap, and a record of seven words for each stroke a component may hold. 316,034
-/// words, 1.21 MiB.
+/// the occupancy cap, and a record of seven words for each stroke a component may hold. 1,128,578
+/// words, 4.31 MiB.
 pub const GPU_BLOCK_WORDS_MAX: usize = GPU_SEGMENT_WORDS * crate::model::POINTS_PER_MASK
     + (GRID_SIDE_MAX + 1) * (GRID_SIDE_MAX + 1)
     + 1

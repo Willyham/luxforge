@@ -94,6 +94,8 @@ pub(crate) enum MaskMessage {
     /// Select one component of the open mask, which shows its number fields and, for a gradient,
     /// rests its handles on the canvas to be dragged.
     SelectComponent(String),
+    /// Fold or unfold one brush component's stroke rows. View state.
+    ToggleStrokes(String),
     /// The eye: show or hide this mask's overlay. View state; the mask still applies.
     ToggleVisible(String),
     /// The mode the next Add gesture will use, chosen before the gesture starts, by its index in

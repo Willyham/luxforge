@@ -243,7 +243,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
             }),
         )
         .commits(0)
-        .refused("validation: mask Mask 1 begins with a subtract component")
+        .refused("validation: Mask 1 would start with subtract")
         .components(&FINISHED),
         // 24: the reorder that does change the picture: the second add above the subtraction, so
         // what it put back is taken out again.

@@ -1019,13 +1019,16 @@ fn picks_answer_alike_through_the_owner_and_the_service() {
     params["mutation"] = mutation(owner.revision(), "full");
     let message = owner.refused("mask.pick-colour-range", params);
     assert!(
-        message.contains("the limit is 5"),
+        message.contains("already has 5 sampled colours"),
         "through the owner: {message}"
     );
     let error = direct
         .run("mask.pick-colour-range", &colour(&direct.list()), full)
         .expect_err("a full component");
     assert_eq!(error.kind, luxforge_core::ErrorKind::ResourceLimit);
-    assert!(error.detail.contains("the limit is 5"), "directly: {error}");
+    assert!(
+        error.detail.contains("already has 5 sampled colours"),
+        "directly: {error}"
+    );
     assert_eq!(owner.revision(), revision + 3, "no refusal committed");
 }

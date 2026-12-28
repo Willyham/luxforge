@@ -224,6 +224,7 @@ pub fn component_row<'a, M: Clone + 'a>(
             let on_mode = messages.on_mode.filter(|_| enabled);
             let view = mode_control(
                 &ModeControlModel {
+                    named: false,
                     enabled: chip.enabled && enabled,
                     ..chip.clone()
                 },
@@ -353,8 +354,45 @@ pub fn drop_feedback<'a, M: 'a>(
     layers.into()
 }
 
+/// The line that folds a brush component's stroke rows away: a disclosure and how many strokes
+/// there are. A press anywhere on it publishes `on_toggle`.
+pub fn stroke_list_row<'a, M: Clone + 'a>(
+    strokes: usize,
+    expanded: bool,
+    on_toggle: M,
+) -> Element<'a, M> {
+    let chevron = if expanded {
+        Icon::ChevronDown
+    } else {
+        Icon::ChevronRight
+    };
+    let label = format!(
+        "{strokes} {}",
+        if strokes == 1 { "stroke" } else { "strokes" }
+    );
+    let content = row![
+        container(icon(chevron, theme::DISCLOSURE_SIZE, Token::TextTertiary))
+            .align_x(Horizontal::Right)
+            .width(Length::Fixed(theme::STROKE_INDEX_WIDTH)),
+        text(label)
+            .size(theme::SIZE_CAPTION)
+            .style(theme::ink(Token::TextSecondary))
+            .wrapping(Wrapping::None),
+    ]
+    .spacing(theme::STROKE_ROW_SPACING)
+    .align_y(Alignment::Center)
+    .height(Length::Fill);
+    button(content)
+        .padding(Padding::default().left(theme::COMPONENT_DETAIL_INDENT))
+        .width(Length::Fill)
+        .height(Length::Fixed(theme::STROKE_ROW_HEIGHT))
+        .style(theme::button_plain)
+        .on_press(on_toggle)
+        .into()
+}
+
 /// Plain data for one brush stroke under a brush component: its number, its caption
-/// (`add · 0.06 · f50`) and its delete button, disabled with the reason as its tooltip.
+/// (`480 px · feather 50`) and its delete button, disabled with the reason as its tooltip.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StrokeRowModel {
     pub index: String,
@@ -736,6 +774,7 @@ mod tests {
             name: "Radial 1".into(),
             icon: Some(Icon::Radial),
             mode: Some(ModeControlModel {
+                named: false,
                 selected: CombineMode::Subtract,
                 tooltip: String::new(),
                 open: true,

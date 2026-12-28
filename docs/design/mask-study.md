@@ -409,8 +409,8 @@ the smallest distance. The two are the same number *bit for bit* — the profile
 `d`, and `max` returns one of its operands exactly — and
 `the_minimum_distance_form_equals_the_maximum_profile_form_bit_for_bit` compares them by bit pattern
 over 48 000 points on both stages rather than arguing it. The frozen one is frozen because it takes
-one `sqrt` and one `smooth` per stroke instead of one per segment, which at the 64-segments-per-pixel
-cap below is the difference between one transcendental-free evaluation and 64 of them.
+one `sqrt` and one `smooth` per stroke instead of one per segment, which at 64 segments
+on a pixel is the difference between one transcendental-free evaluation and 64 of them.
 
 Squared distances are compared and the square root is taken once, of the minimum: `sqrt` is monotone
 and correctly rounded, so the root of the smallest square is the smallest root, exactly.

@@ -300,7 +300,13 @@ fn connected_camera_browses_while_its_card_is_still_being_read() {
             .map(|query| &query.source),
         Some(&ViewSource::Device { device_id: key })
     );
-    assert_eq!(summary(editor).count, 2);
+    // The device counts a file as it is reported, a moment before the index holds its row, so the
+    // view may be asked for in between; the owner's wake then evaluates it again.
+    wait_until("the first two photos in the view", || {
+        woken(editor);
+        evaluate(editor);
+        summary(editor).count == 2
+    });
 
     devices.port.complete(id);
     wait_listed(&devices.scene.client, id);

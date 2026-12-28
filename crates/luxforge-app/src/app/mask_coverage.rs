@@ -343,6 +343,8 @@ pub(crate) struct CoverageWorker {
     /// mask-only commit cannot replace a newer grid merely because the photo pixels match.
     latest: Option<AnalysisIdentity>,
     adopted: Option<Adopted>,
+    /// What the grid still on screen was made for, while the grid that replaces it is on its way.
+    held: Option<Stamp>,
     unavailable: Option<(Stamp, String)>,
 }
 
@@ -428,6 +430,7 @@ impl Editor {
         worker.waiting = None;
         worker.latest = None;
         worker.adopted = None;
+        worker.held = None;
         worker.unavailable = None;
         worker.queue.cancel();
         self.mask_panel.coverage_refusal = None;
@@ -473,7 +476,11 @@ impl Editor {
         worker.spec = spec;
         worker.requested = None;
         worker.waiting = None;
-        worker.adopted = None;
+        // Only the update's end decides whether the grid on screen goes: a committed stroke takes the
+        // tool down and arms it again in one update, and the same question is asked once more.
+        if let Some(shown) = worker.adopted.take() {
+            worker.held = Some(shown.stamp);
+        }
         worker.unavailable = None;
         worker.queue.cancel();
         // A view change (zoom, region, tint) asks the same question of the same mask, so a
@@ -481,7 +488,9 @@ impl Editor {
         if retargeted {
             self.mask_panel.coverage_refusal = None;
         }
-        self.presentation.presenter.clear_coverage();
+        if self.coverage_worker.held.is_none() {
+            self.presentation.presenter.clear_coverage();
+        }
         true
     }
 
@@ -492,14 +501,19 @@ impl Editor {
     fn restamp_mask_coverage(&mut self) -> bool {
         let region = self.gpu_view_region();
         let generation = self.presentation.presented_generation;
+        let pending = self.mask_coverage_pending();
         let worker = &mut self.coverage_worker;
         let Some(shown) = worker.adopted.as_mut() else {
             return false;
         };
-        if worker.spec.as_ref() != Some(&shown.stamp.spec)
-            || shown.stamp.content != self.presentation.presented_content
-            || shown.generation == generation
-        {
+        if worker.spec.as_ref() != Some(&shown.stamp.spec) || shown.generation == generation {
+            return false;
+        }
+        if shown.stamp.content != self.presentation.presented_content {
+            // With no other grid on its way this one waits for its own photograph to come back.
+            if pending {
+                worker.held = worker.adopted.take().map(|shown| shown.stamp);
+            }
             return false;
         }
         if self
@@ -513,6 +527,49 @@ impl Editor {
         worker.adopted = None;
         worker.requested = None;
         true
+    }
+
+    /// Keep the grid on screen until the one that replaces it arrives, so that the overlay does not
+    /// blink off after every stroke. It stays only while an answer for the same mask, view and
+    /// output size is on its way, and it never counts as adopted for what is now shown.
+    fn hold_mask_coverage(&mut self) {
+        let Some(held) = self.coverage_worker.held.as_ref() else {
+            return;
+        };
+        let worker = &self.coverage_worker;
+        let same_question = worker.spec.as_ref().is_some_and(|spec| {
+            // A new mask's first stroke is drawn as a creation and lands as the mask it made.
+            let landed = held.spec.target == MaskCoverageTarget::DraftCreated;
+            let target = if landed {
+                &spec.target
+            } else {
+                &held.spec.target
+            };
+            *spec
+                == Spec {
+                    target: target.clone(),
+                    ..held.spec.clone()
+                }
+        });
+        // Another photograph invalidates everything here, the held grid with it.
+        let same_view = same_question
+            && worker.requested.as_ref().is_none_or(|wanted| {
+                wanted.identity.asset_id == held.identity.asset_id
+                    && (wanted.identity.width, wanted.identity.height)
+                        == (held.identity.width, held.identity.height)
+            });
+        let region = self.gpu_view_region();
+        let generation = self.presentation.presented_generation;
+        if !(same_view
+            && self.mask_coverage_pending()
+            && self
+                .presentation
+                .presenter
+                .hold_coverage(generation, region.as_ref()))
+        {
+            self.coverage_worker.held = None;
+            self.presentation.presenter.clear_coverage();
+        }
     }
 
     /// Plan only coverage for the current entry/draft. Planning returns a source-bearing job once;
@@ -692,6 +749,7 @@ impl Editor {
                     painted.clone(),
                 )
             }) {
+                self.coverage_worker.held = None;
                 self.coverage_worker.adopted = Some(Adopted {
                     stamp: done.stamp,
                     generation,
@@ -724,11 +782,13 @@ pub(super) fn after_message(editor: &mut Editor, _: &Before) -> Task<Message> {
     if let Some(done) = editor.coverage_worker.waiting.take() {
         editor.mask_coverage_ready(done);
     }
-    if changed || missing {
+    let refresh = if changed || missing {
         editor.refresh_mask_coverage()
     } else {
         Task::none()
-    }
+    };
+    editor.hold_mask_coverage();
+    refresh
 }
 
 #[cfg(test)]
@@ -1218,6 +1278,53 @@ mod tests {
         );
         assert_eq!(editor.presentation.presenter.photo_version(), photo_version);
         assert!(!editor.presentation.queue.is_busy());
+        finish(editor, catalog);
+    }
+
+    /// A committed stroke puts the tool down and arms it again in one update. The grid on screen
+    /// stays, without counting as the new one, until its replacement arrives; an overlay turned off
+    /// for good goes at once.
+    #[test]
+    fn the_grid_on_screen_stays_until_its_replacement_arrives() {
+        use crate::app::testing::{boot, finish};
+        let (mut editor, catalog) = boot();
+        let (evaluation, mask) = fixture();
+        editor.request_preview(PreviewJob::new(evaluation.clone()).unwrap());
+        drain_photo(&mut editor);
+        editor.session.workspace.mode = luxforge_core::MASK_MODE.into();
+        editor.session.workspace.mask_overlay = MaskOverlayMode::Tint;
+        editor.mask_panel.selected_mask = Some(mask.id.clone());
+        let content = editor.presentation.presented_content;
+        let job = PreviewJob::new(evaluation).unwrap();
+        editor.reconcile_coverage_spec();
+        editor.request_mask_coverage(&job, content);
+        let first =
+            luxforge_testbase::wait_for("the first grid", || editor.coverage_worker.queue.poll());
+        editor.mask_coverage_ready(first);
+
+        let painting = editor.coverage_worker.queue.hold_painting();
+        editor.session.workspace.mask_overlay = MaskOverlayMode::Off;
+        assert!(editor.reconcile_coverage_spec());
+        editor.session.workspace.mask_overlay = MaskOverlayMode::Tint;
+        assert!(editor.reconcile_coverage_spec());
+        editor.request_mask_coverage(&job, content);
+        editor.hold_mask_coverage();
+        assert!(editor.presentation.coverage().is_some(), "it is held");
+        assert!(editor.mask_coverage_summary()["adopted"].is_null());
+        drop(painting);
+        let second =
+            luxforge_testbase::wait_for("its replacement", || editor.coverage_worker.queue.poll());
+        editor.mask_coverage_ready(second);
+        assert!(editor.coverage_worker.held.is_none());
+        assert!(!editor.mask_coverage_summary()["adopted"].is_null());
+
+        editor.session.workspace.mask_overlay = MaskOverlayMode::Off;
+        editor.reconcile_coverage_spec();
+        editor.hold_mask_coverage();
+        assert!(
+            editor.presentation.coverage().is_none(),
+            "Off takes it down"
+        );
         finish(editor, catalog);
     }
 
