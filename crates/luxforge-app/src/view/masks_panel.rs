@@ -273,13 +273,6 @@ fn drop_target<'a>(
 fn overlay_row(model: &MasksModel) -> Element<'_, Message> {
     let names = &model.overlay.modes;
     let colours = &model.overlay.colours;
-    // The host's tokens read as words: `mask-on-black` is Mask on black.
-    let name = |index: usize, names: &[String]| {
-        names
-            .get(index)
-            .map(|name| luxforge_core::mask::kind_title(name))
-            .unwrap_or_default()
-    };
     overlay_control(
         &OverlayControlModel {
             label: "Overlay".into(),
@@ -287,12 +280,12 @@ fn overlay_row(model: &MasksModel) -> Element<'_, Message> {
                 .get(model.overlay.selected)
                 .copied()
                 .unwrap_or(OverlayMode::Off),
-            mode_names: [0, 1, 2, 3].map(|index| name(index, names)),
+            mode_names: [0, 1, 2, 3].map(|index| crate::state::masks::overlay_title(names, index)),
             tint: OverlayTint::ALL
                 .get(model.overlay.colour_selected)
                 .copied()
                 .unwrap_or(OverlayTint::Green),
-            tint_names: [0, 1].map(|index| name(index, colours)),
+            tint_names: [0, 1].map(|index| crate::state::masks::overlay_title(colours, index)),
             hint: Some("O".into()),
             enabled: names.len() == OverlayMode::ALL.len(),
         },

@@ -972,6 +972,14 @@ pub(crate) fn mode_index(mode: ComponentMode) -> usize {
         .unwrap_or(0)
 }
 
+/// One of the overlay's modes or colours in words: `mask-on-black` is Mask on black.
+pub(crate) fn overlay_title(names: &[String], index: usize) -> String {
+    names
+        .get(index)
+        .map(|name| luxforge_core::mask::kind_title(name))
+        .unwrap_or_default()
+}
+
 /// A host sentence as a line the panel shows on its own: its first letter capitalised, nothing else
 /// changed.
 pub(crate) fn sentence(text: &str) -> String {
