@@ -31,7 +31,8 @@
 //!   reads the light of the stack it started from; either computes the stand-in over the source,
 //!   those layers left out, where the slot keeps no exact light. One that changes it through a
 //!   colour layer computes it every tick from the source with every spatial layer before it left
-//!   out ([`super::GpuLightRestoration::LeftOut`]; `docs/decisions.md`, "GPU-first rendering").
+//!   out, over a sixteenth of a large stage's pixels ([`super::GpuLight::sampled`],
+//!   [`super::GpuLightRestoration::LeftOut`]; `docs/decisions.md`, "GPU-first rendering").
 //! - **The boundary key** names everything the boundary's texels depend on: the source's identity
 //!   (fingerprint, development and view), the layers before the boundary and the masks they read,
 //!   the boundary's index, and the reduced-stage plan with its bounds and window, or at the exact stage at
@@ -691,16 +692,14 @@ fn held_before(committed: &Recipe, planned: &Recipe, layer: usize) -> Recipe {
 /// for `request` reads: each kept where the drag leaves its input as `committed` held it, the light
 /// of the stack the drag started from where it changes that input only through restoration or
 /// spatial layers ([`held_before`]), and the light over the source with every spatial layer before
-/// it left out where it changes it through a colour layer ([`LightInput`]), computed every tick:
-/// from a sample of its pixels with `sampled`, for a frame drawn at a reduced stage
-/// ([`GpuLight::sampled`]).
+/// it left out where it changes it through a colour layer ([`LightInput`]), computed every tick from
+/// a sample of its pixels ([`GpuLight::sampled`]).
 /// `O(layers)` compiles for each changed light, no pixel read.
 fn drag_lights(
     registry: &ModuleRegistry,
     committed: &Recipe,
     planned: &Recipe,
     request: GpuPlanRequest,
-    sampled: bool,
     lights: &mut [GpuLight],
 ) -> Result<(), Error> {
     let full = super::spatial::light_request(request);
@@ -732,10 +731,7 @@ fn drag_lights(
                     )?),
                 };
                 if let Some(found) = left_out.iter().find(|found| found.layer == light.layer) {
-                    *light = match sampled {
-                        true => found.clone().sampled(),
-                        false => found.clone(),
-                    };
+                    *light = found.clone().sampled();
                 }
             }
         }
@@ -1686,14 +1682,7 @@ fn planned_preview(
     let relit = |answer: GpuAnswer, request: GpuPlanRequest| -> Result<GpuAnswer, Error> {
         match (answer, committed) {
             (GpuAnswer::Plan(mut plan), Some(committed)) => {
-                drag_lights(
-                    registry,
-                    committed,
-                    planned,
-                    request,
-                    fit.region.is_none(),
-                    &mut plan.lights,
-                )?;
+                drag_lights(registry, committed, planned, request, &mut plan.lights)?;
                 Ok(GpuAnswer::Plan(plan))
             }
             (GpuAnswer::Plan(mut plan), None) => {
@@ -2086,7 +2075,7 @@ pub(crate) fn plan_warm_list(evaluation: &Evaluation, view: GpuView) -> Result<G
     let dragged = |planned: &Recipe, request: GpuPlanRequest| -> Result<GpuAnswer, Error> {
         match gpu_plan(registry, planned, request)? {
             GpuAnswer::Plan(mut plan) => {
-                drag_lights(registry, recipe, planned, request, false, &mut plan.lights)?;
+                drag_lights(registry, recipe, planned, request, &mut plan.lights)?;
                 Ok(GpuAnswer::Plan(plan))
             }
             fallback => Ok(fallback),

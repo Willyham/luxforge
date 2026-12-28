@@ -1445,6 +1445,88 @@ fn gpu_mask_a_moved_radial_is_evaluated_where_its_bounds_were_and_are() {
     assert!(mean < 0.25, "a move changes about the radial's own area");
 }
 
+/// A masked slider dragged — a masked Basic layer's exposure, then each field of a masked Presence
+/// layer behind it, and both at once — changes what is drawn only inside the mask's bounds
+/// (`GpuPlan::changes_since`), a global Presence layer after them: its ticks are evaluated
+/// incrementally, as one slot draws them, the masked Presence layer's own passes over all its mask
+/// needs where its words changed. Every tick's frame is the frame a whole evaluation of the same
+/// plan draws, bit for bit, with the poison on too ([`held_to_whole`]).
+#[test]
+#[slow]
+fn gpu_mask_a_masked_slider_is_evaluated_inside_its_masks_bounds() {
+    let test = "gpu_mask_a_masked_slider_is_evaluated_inside_its_masks_bounds";
+    let Some(qualifier) = super::gpu_qualification::headless(test) else {
+        return;
+    };
+    let (width, height) = (960u32, 640u32);
+    let (_, pixels) = photograph(width, height);
+    let held_boundary = boundary(width, height, 1, &pixels).expect("a boundary");
+    let mask = one(
+        "radial",
+        json!({"x": 0.6, "y": 0.45, "radius_x": 0.12, "radius_y": 0.1, "angle": 20.0,
+               "feather": 50.0}),
+    );
+    let presence = |payload: Value| Layer::new(luxforge_core::PRESENCE_EFFECT, payload);
+    let stack = |exposure: f64, texture: f64, clarity: f64| {
+        let mut recipe = masked_recipe(&mask, &StrokeTable::default());
+        recipe.layers[0].payload["exposure"] = json!(exposure);
+        recipe.layers.push(Layer {
+            mask: Some(mask.id.clone()),
+            ..presence(json!({"clarity": clarity, "texture": texture}))
+        });
+        recipe
+            .layers
+            .push(presence(json!({"clarity": 20.0, "texture": 25.0})));
+        recipe
+    };
+    let full = stage(width * 4, height * 4);
+    let request = GpuPlanRequest::fit(0, stage(width, height), full).qualifying();
+    let step = |tick: u32| f64::from(tick);
+    let order: Vec<(f64, f64, f64)> = (0..6)
+        .map(|tick| (0.1 + 0.2 * step(tick), 40.0, 50.0))
+        .chain((1..6).map(|tick| (1.1, 40.0 - 15.0 * step(tick), 50.0)))
+        .chain((1..6).map(|tick| (1.1, -35.0, 50.0 - 20.0 * step(tick))))
+        .chain((1..4).map(|tick| (1.1 - 0.3 * step(tick), -35.0, -50.0 + 10.0 * step(tick))))
+        .collect();
+    let plans: Vec<_> = order
+        .iter()
+        .map(|&(exposure, texture, clarity)| planned(&stack(exposure, texture, clarity), request))
+        .collect();
+    let ticks: Vec<_> = plans
+        .iter()
+        .enumerate()
+        .map(|(number, plan)| {
+            let inside = (number > 0).then(|| match plan.changes_since(&plans[number - 1]) {
+                luxforge_core::GpuChange::Inside(rect) => {
+                    assert!(
+                        rect.width * rect.height * 6 < width * height,
+                        "tick {number}: {rect:?} is about the mask's bounds"
+                    );
+                    [
+                        rect.x0,
+                        rect.y0,
+                        rect.x0 + rect.width,
+                        rect.y0 + rect.height,
+                    ]
+                }
+                other => panic!("tick {number}: {other:?}"),
+            });
+            let converted = surface_plan(plan, held_boundary.clone()).expect("a runnable plan");
+            (converted, inside)
+        })
+        .collect();
+    let whole: Vec<_> = ticks
+        .iter()
+        .map(|(plan, _)| qualifier.evaluate(plan).expect("a readback"))
+        .collect();
+    held_to_whole(&qualifier, &ticks, &whole, &|number| {
+        format!(
+            "tick {number} {:?} over {:?}",
+            order[number], ticks[number].1
+        )
+    });
+}
+
 /// A small hard-edged radial moved five pixels right and down a tick, so the edges of what each
 /// tick changes stand at every place in a sixteen-texel run on both axes: a masked Basic layer
 /// of it, then one global Presence layer, whose passes run around that change alone. A change

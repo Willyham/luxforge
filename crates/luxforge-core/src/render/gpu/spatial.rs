@@ -564,7 +564,7 @@ impl GpuLight {
     /// The light with each block's mean taken over one pixel of every
     /// [`SAMPLED_LIGHT_CELL`]-pixel cell, on a stage of more than [`SAMPLED_LIGHT_PIXELS`]: an
     /// estimate of the exact light at a sixteenth of its pixels, for a drag whose every tick changes
-    /// its input and whose frame is drawn at a reduced stage. The colour operations run over the
+    /// its input. The colour operations run over the
     /// pixels themselves, so what they clip is averaged as the exact light averages it. The picture
     /// at rest never draws with it.
     pub(crate) fn sampled(mut self) -> Self {
