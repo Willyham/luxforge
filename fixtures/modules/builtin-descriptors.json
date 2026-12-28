@@ -6774,7 +6774,7 @@
             ],
             "sha256": "d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4",
             "title": "FLUX.2 klein 4B with the object removal LoRA",
-            "tradeoff": "Rebuilds hidden detail; about 2 minutes a fill on an M-series Mac",
+            "tradeoff": "Rebuilds hidden detail; half a minute for a small area to 2 minutes for a large one on an M4 Pro",
             "url": "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf",
             "version": "klein-4b-q4_0-3b1f5a9d-lora-0e3f5879-cond-ba26d15a"
           },
