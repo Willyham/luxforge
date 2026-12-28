@@ -25,6 +25,7 @@ static LIVE: AtomicI64 = AtomicI64::new(0);
 static PEAK: AtomicI64 = AtomicI64::new(0);
 
 thread_local! {
+    static THREAD_ALLOCATIONS: Cell<u64> = const { Cell::new(0) };
     static THREAD_LIVE: Cell<i64> = const { Cell::new(0) };
     static THREAD_PEAK: Cell<i64> = const { Cell::new(0) };
 }
@@ -37,6 +38,12 @@ pub struct Counting;
 /// process started, if [`Counting`] is the global allocator; zero otherwise.
 pub fn allocations() -> u64 {
     ALLOCATIONS.load(Ordering::Relaxed)
+}
+
+/// How many of [`allocations`] the calling thread has made. A test that counts work done on its own
+/// thread reads this: the test harness's own thread may allocate at any moment beside it.
+pub fn thread_allocations() -> u64 {
+    THREAD_ALLOCATIONS.try_with(Cell::get).unwrap_or(0)
 }
 
 /// The bytes every thread's live allocations asked for, if [`Counting`] is the global allocator.
@@ -66,6 +73,11 @@ pub fn thread_peak_bytes() -> i64 {
     THREAD_PEAK.try_with(Cell::get).unwrap_or(0)
 }
 
+fn count() {
+    ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+    let _ = THREAD_ALLOCATIONS.try_with(|thread| thread.set(thread.get() + 1));
+}
+
 fn grow(bytes: usize) {
     let bytes = i64::try_from(bytes).unwrap_or(i64::MAX);
     let live = LIVE.fetch_add(bytes, Ordering::Relaxed) + bytes;
@@ -89,7 +101,7 @@ fn shrink(bytes: usize) {
 // without destructors, and never allocates.
 unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        count();
         // SAFETY: the caller's layout is passed through as `GlobalAlloc::alloc` requires.
         let ptr = unsafe { System.alloc(layout) };
         if !ptr.is_null() {
@@ -99,7 +111,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        count();
         // SAFETY: as `alloc`.
         let ptr = unsafe { System.alloc_zeroed(layout) };
         if !ptr.is_null() {
@@ -109,7 +121,7 @@ unsafe impl GlobalAlloc for Counting {
     }
 
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        ALLOCATIONS.fetch_add(1, Ordering::Relaxed);
+        count();
         // SAFETY: `ptr` was allocated by this allocator, which is the system's, with `layout`.
         let moved = unsafe { System.realloc(ptr, layout, new_size) };
         if !moved.is_null() {
