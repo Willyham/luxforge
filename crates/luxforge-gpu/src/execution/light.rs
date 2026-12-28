@@ -1181,6 +1181,12 @@ impl Executor {
             Some(_) => {}
         }
         if self.light_pending(plan, surface.gpu.as_ref().map(|slot| &slot.pool)) {
+            // What a lean slot let go of part way through its picture holds is the room the sweeps
+            // that compute the light need.
+            if let Some(slot) = surface.gpu.as_mut().filter(|slot| slot.part_drawn()) {
+                slot.drawing = None;
+                self.trim_lean(slot, device)?;
+            }
             return Err(GpuFallback::LightPending);
         }
         let count = plan.lights.len() as u32;

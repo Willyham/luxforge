@@ -95,6 +95,11 @@ pub struct State {
     pub overview: OverviewStore,
 }
 impl State {
+    /// Whether the slot's output holds no whole picture yet, a lean slot's part way through one:
+    /// what was drawn before it stays on screen.
+    pub fn part_drawn(&self) -> bool {
+        self.gpu.as_ref().is_some_and(GpuSlot::part_drawn)
+    }
     pub fn rest_figures(&self) -> Option<RestFigures> {
         match (&self.rest, self.rest_refused) {
             (Some(rest), _) => Some(rest.figures()),

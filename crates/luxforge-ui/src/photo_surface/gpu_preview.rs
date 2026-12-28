@@ -159,7 +159,9 @@ impl PhotoPipeline {
     fn sync_outputs(&self, surface: &mut SurfaceSlots, device: &wgpu::Device) {
         // Until a still picture's last submission its slot's output, which may be a new one, holds
         // nothing of it: the picture drawn before, and its texture with it, stays on screen.
-        if !matches!(surface.gpu_outcome, Some(Err(GpuFallback::Drawing))) {
+        if !matches!(surface.gpu_outcome, Some(Err(GpuFallback::Drawing)))
+            && !surface.state.part_drawn()
+        {
             self.sync_picture(
                 device,
                 &mut surface.gpu_picture,
