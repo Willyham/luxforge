@@ -1133,10 +1133,11 @@ impl PhotoSurface {
         }
     }
 
-    /// Whether the GPU stage is still uploading the boundary of the plan this surface is handed: its
-    /// last frame said so, and the plan still names that boundary with its texels. The widget then
-    /// asks for the next frame, whose `prepare` writes the next chunks; an upload's start wakes the
-    /// desktop, whose update draws the frame that asks.
+    /// Whether the GPU stage is part way through a still picture it draws a submission a frame
+    /// ([`GpuFallback::Drawing`]), or still uploading the boundary of the plan this surface is
+    /// handed: its last frame said so, and the plan still names that boundary with its texels. The
+    /// widget then asks for the next frame, whose `prepare` goes on with it; either's start wakes
+    /// the desktop, whose update draws the frame that asks.
     fn uploading(&self) -> bool {
         let diagnostics = surface_diagnostics(self.id);
         let boundary = self
@@ -1146,7 +1147,8 @@ impl PhotoSurface {
             && matches!(
                 diagnostics.gpu_fallback,
                 Some(GpuFallback::BoundaryUploading { .. })
-            );
+            )
+            || matches!(diagnostics.gpu_fallback, Some(GpuFallback::Drawing)) && self.gpu.is_some();
         // The source this surface hands, still being uploaded a frame's rows at a time, on a
         // stage that can hold it.
         let source = self.source.as_ref().is_some_and(|source| {
@@ -2333,7 +2335,7 @@ impl shader::Primitive for PhotoPrimitive {
             | (u8::from(drawn_dissolve.is_some()) << 4)
             | (u8::from(matches!(
                 gpu_fallback,
-                Some(GpuFallback::BoundaryUploading { .. })
+                Some(GpuFallback::BoundaryUploading { .. } | GpuFallback::Drawing)
             )) << 5)
             | (u8::from(drawn_rest.is_some()) << 6)
             | (u8::from(drawn_rest_dissolve.is_some()) << 7);
@@ -2550,7 +2552,8 @@ struct SurfaceSlots {
     /// The frame holds the GPU stage's slot but draws its CPU frame ([`PhotoSurface::gpu_hold`]).
     gpu_hold: bool,
     /// The plan waits for a light the picture at rest's sweeps compute
-    /// ([`GpuFallback::LightPending`]), or for its sequence to compile over the boundary the
+    /// ([`GpuFallback::LightPending`]), for the submissions it is drawn in, one a frame
+    /// ([`GpuFallback::Drawing`]), or for its sequence to compile over the boundary the
     /// slot's output was drawn from ([`GpuFallback::Compiling`]), and that output, the GPU frame
     /// the last draw showed, stays on screen until the plan is drawn.
     gpu_held_frame: bool,
@@ -2748,7 +2751,7 @@ impl PhotoPipeline {
             | (u8::from(diagnostic.drawn_dissolve.is_some()) << 4)
             | (u8::from(matches!(
                 diagnostic.gpu_fallback,
-                Some(GpuFallback::BoundaryUploading { .. })
+                Some(GpuFallback::BoundaryUploading { .. } | GpuFallback::Drawing)
             )) << 5)
             | (u8::from(diagnostic.drawn_rest.is_some()) << 6)
             | (u8::from(diagnostic.drawn_rest_dissolve.is_some()) << 7);
@@ -2805,7 +2808,7 @@ impl PhotoPipeline {
     /// Release a surface that is no longer shown: its charged photo allocation and its GPU-preview
     /// slot retire against their budgets, and its crop stage and overlays, which are not charged,
     /// go.
-    fn release(&self, mut surface: SurfaceSlots) {
+    fn release(&mut self, mut surface: SurfaceSlots) {
         if let Some(picture) = surface.slots[Layer::Photo.index()].take() {
             self.retire(&surface, picture);
         }

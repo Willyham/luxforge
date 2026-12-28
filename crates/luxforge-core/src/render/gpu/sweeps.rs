@@ -134,6 +134,10 @@ pub struct GpuSweep {
     /// The stage texture it cuts its windows from; `None` for the first, which cuts them from the
     /// source.
     pub reads: Option<u32>,
+    /// What that stage texture holds, the layers before its first operation over the source: the
+    /// same for two stacks that differ only after it, so the texture one wrote serves the other.
+    /// `None` for the first sweep, and for a stream's.
+    pub input: Option<String>,
     /// The stage texture it copies its tiles' rectangles of its last link's output into; `None`
     /// for the last, whose tiles are the output's.
     pub writes: Option<u32>,
@@ -381,6 +385,7 @@ fn plan_ranges(request: &SweepRequest, ranges: Vec<Range<usize>>) -> GpuStaging 
             anchor,
             reach: plan.spatial[range.clone()].iter().map(reach).sum(),
             reads: (!first).then(|| (index as u32 - 1) % textures),
+            input: None,
             writes: (!last).then(|| index as u32 % textures),
             covers,
             side,

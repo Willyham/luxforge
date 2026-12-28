@@ -1074,6 +1074,7 @@ impl Editor {
                         | luxforge_gpu::GpuFallback::SourceUploading { .. }
                         | luxforge_gpu::GpuFallback::BoundaryUploading { .. }
                         | luxforge_gpu::GpuFallback::LightPending
+                        | luxforge_gpu::GpuFallback::Drawing
                 )
             ) {
                 return false;

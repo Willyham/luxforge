@@ -122,6 +122,8 @@ pub struct Executor {
     pub retirement_sender: Sender<Retired>,
     pub gpu: GpuStage,
     pub kept_lights: light::LightCache,
+    /// The stage texture the last picture at rest's last sweep read, for the next to start from.
+    pub(crate) kept_stage: Option<execution::KeptStage>,
 }
 impl Executor {
     pub fn with_figures(
@@ -154,6 +156,7 @@ impl Executor {
             retirement_sender,
             gpu,
             kept_lights: light::LightCache::default(),
+            kept_stage: None,
         }
     }
     pub fn new_surface(&self) -> State {

@@ -1543,6 +1543,7 @@ fn plan_tiles(
     }
     // The same stack in staged sweeps, each sweep's side chosen within the same share, or at the
     // side a caller names.
+    let planned_for = request;
     let sides: &[u32] = match share {
         Some(_) => &REST_TILE_SIDES,
         None => std::slice::from_ref(&side),
@@ -1556,7 +1557,6 @@ fn plan_tiles(
         budget: share,
         order: super::sweeps::TileOrder::ByShape,
     };
-    #[cfg_attr(not(any(test, feature = "qualification")), allow(unused_mut))]
     let mut staging = super::sweeps::plan_sweeps(&request);
     #[cfg(any(test, feature = "qualification"))]
     if let RestSizing::StageFree(_) = sizing
@@ -1581,6 +1581,13 @@ fn plan_tiles(
                     staged_light_fallback(&plan, &chained).expect("a staged light")
                 ));
             }
+        }
+    }
+    // What each later sweep reads, by name, for the surface to know what it still holds of it.
+    if let super::GpuStaging::Staged(sweeps) = &mut staging {
+        for sweep in sweeps.sweeps.iter_mut().filter(|sweep| !sweep.first) {
+            let layer = plan.spatial[sweep.spatial.start].layer;
+            sweep.input = Some(super::spatial::stage_key(recipe, layer, planned_for)?);
         }
     }
     let staging = staging;

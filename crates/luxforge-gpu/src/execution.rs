@@ -685,6 +685,10 @@ pub enum GpuFallback {
     /// stand-in light. The frame on screen stays, and the frame after the sweep that computes it
     /// draws the plan ([`light::LightInput::Kept`]).
     LightPending,
+    /// The plan's lean slot ([`GpuPlan::lean`]) is being drawn a submission a frame, so that a heavy
+    /// stack over a 100% window does not hold every other frame up behind it. The frame on screen
+    /// stays, and the frame that runs the last link draws the plan.
+    Drawing,
 }
 
 impl GpuFallback {
@@ -701,6 +705,7 @@ impl GpuFallback {
             Self::SourceUploading { .. } => "source-uploading",
             Self::SourceMissing => "source-missing",
             Self::LightPending => "light-pending",
+            Self::Drawing => "drawing",
         }
     }
 }
@@ -810,6 +815,8 @@ pub struct Figures {
     derived: AtomicU64,
     /// The most of a new boundary one frame uploads: [`UPLOAD_PER_FRAME`], or a test's.
     upload_per_frame: AtomicU64,
+    /// The texels a submission's links run over: [`SUBMIT_TEXELS`], or a test's.
+    submit_texels: AtomicU64,
     /// Tests only: each link's passes start from a sentinel in every pool texture
     /// ([`spatial::Pool::poison`]).
     #[cfg(any(test, feature = "qualification"))]
@@ -1096,6 +1103,9 @@ pub struct GpuSlot {
     /// one, and the version of the boundary they were evaluated over: what a later plan's change is
     /// measured from over the same boundary ([`GpuChange::since`]).
     evaluated_serial: Option<(u64, u64)>,
+    /// The plan a lean slot is part way through, a submission a frame: its serial, its boundary's
+    /// version and its pipeline ([`GpuFallback::Drawing`]).
+    drawing: Option<(u64, u64, u64)>,
 }
 
 /// A link's spatial planes and, for one compiled sequence and one generation of the slot's pool,
@@ -1509,7 +1519,7 @@ const LEAN_INTERMEDIATES: usize = 2;
 /// The texels the links of one submission may run over before the rest go in another. A driver stops
 /// a job that keeps the GPU past a time of its own, two seconds on some, and the device is lost
 /// with it: a heavy stack over a 100% window drawn whole is longer than that in one job.
-const SUBMIT_TEXELS: u64 = 1 << 23;
+pub const SUBMIT_TEXELS: u64 = 1 << 23;
 
 /// What a slot is allocated for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1917,6 +1927,9 @@ impl GpuStage {
         figures
             .upload_per_frame
             .store(UPLOAD_PER_FRAME, Ordering::Release);
+        figures
+            .submit_texels
+            .store(SUBMIT_TEXELS, Ordering::Release);
         let lost = Arc::clone(&figures.lost);
         let signal = Arc::clone(&lost);
         let wake = figures.wake_callback();
@@ -2745,8 +2758,9 @@ impl Executor {
         if let Some(held) = self.gpu.source.take_if(|held| !held.holds(source)) {
             let bytes = held.bytes();
             self.retire_preview(Held::Source(Box::new(held)), bytes);
-            // Every kept light was computed from it.
+            // Every kept light was computed from it, and the kept stage texture drawn from it.
             self.retire_kept_lights();
+            self.release_kept_stage();
         }
         if self.gpu.source.is_none() && source.holds_pixels() {
             let Some(layouts) = self.gpu.layouts.as_ref() else {
@@ -2881,6 +2895,7 @@ impl Executor {
             let bytes = held.bytes();
             self.retire_preview(Held::Source(Box::new(held)), bytes);
             self.retire_kept_lights();
+            self.release_kept_stage();
             self.figures.diagnostics().gpu_source = None;
         }
     }
@@ -3134,7 +3149,13 @@ impl Executor {
             return Ok(plan.boundary.version);
         }
         // A lean slot holds only its last link's planes and input, so a plan it holds is drawn
-        // already and any other is drawn whole, every link again.
+        // already, one it is part way through goes on from the link it reached, and any other is
+        // drawn whole, every link again.
+        let drawing = change
+            .filter(|_| shape.lean)
+            .map(|change| (change.serial, plan.boundary.version, pipeline_id));
+        let going_on = drawing.is_some() && slot.drawing == drawing;
+        slot.drawing = None;
         if shape.lean {
             let drawn = change.is_some_and(|change| {
                 slot.evaluated_serial == Some((change.serial, plan.boundary.version))
@@ -3142,11 +3163,13 @@ impl Executor {
             if drawn {
                 return Ok(plan.boundary.version);
             }
-            for link in &mut slot.chain {
-                link.forget(&mut slot.pool);
-            }
-            if let Some(spatial) = slot.spatial.as_mut() {
-                spatial.forget(&mut slot.pool);
+            if !going_on {
+                for link in &mut slot.chain {
+                    link.forget(&mut slot.pool);
+                }
+                if let Some(spatial) = slot.spatial.as_mut() {
+                    spatial.forget(&mut slot.pool);
+                }
             }
             slot.evaluated = None;
         }
@@ -3285,6 +3308,7 @@ impl Executor {
         let mut links_run = 0u32;
         // The texels encoded and not submitted ([`SUBMIT_TEXELS`]).
         let mut pending = 0u64;
+        let submit_texels = self.figures.preview.submit_texels.load(Ordering::Acquire);
         let mut spatial_passes = 0u64;
         let window = u64::from(size.0) * u64::from(size.1);
         let texels = |rect: Option<spatial::Rect>| {
@@ -3362,12 +3386,16 @@ impl Executor {
             input = link.key().unwrap_or(input);
             // What the links so far encoded goes ahead once it is long enough for a job.
             pending += if ran { window } else { 0 };
-            if pending >= SUBMIT_TEXELS {
+            if pending >= submit_texels {
                 pending = 0;
                 let next = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("luxforge.gpu_preview.encoder"),
                 });
                 queue.submit([std::mem::replace(&mut encoder, next).finish()]);
+                if drawing.is_some() {
+                    slot.drawing = drawing;
+                    return Err(GpuFallback::Drawing);
+                }
             }
         }
         let last_input = chain::lit_key(input, chain.last, &slot.pool);
@@ -3708,6 +3736,7 @@ impl Executor {
             pool: spatial::Pool::default(),
             input_key: None,
             evaluated_serial: None,
+            drawing: None,
             frame_us: 0,
             passes: 0,
             clock: Arc::default(),
@@ -4046,6 +4075,15 @@ impl Executor {
             .store(bytes, Ordering::Release);
     }
 
+    /// Submit a chain's links once they run over `texels` instead of [`SUBMIT_TEXELS`].
+    #[cfg(any(test, feature = "qualification"))]
+    pub fn set_submit_texels(&self, texels: u64) {
+        self.figures
+            .preview
+            .submit_texels
+            .store(texels, Ordering::Release);
+    }
+
     /// A pipeline whose device has no adapter able to run the stage, for the photograph's draw.
     #[cfg(any(test, feature = "qualification"))]
     pub fn disable_gpu_stage(&mut self) {
@@ -4264,10 +4302,11 @@ pub use overview::{
     OverviewWant, RestOverview,
 };
 mod rest;
+pub(crate) use rest::KeptStage;
 pub use rest::{
-    CountsOutcome, EvaluationFigures, GpuRest, REST_FRAME_WORK, REST_TILES_PER_FRAME,
-    REST_VIEW_PIXELS, RestFigures, RestLightSweep, RestReduction, RestStages, RestSweep,
-    TickCounts,
+    CountsOutcome, EvaluationFigures, GpuRest, KEPT_STAGE_BYTES, REST_FRAME_WORK,
+    REST_TILES_PER_FRAME, REST_VIEW_PIXELS, RestFigures, RestLightSweep, RestReduction, RestStages,
+    RestSweep, TickCounts,
 };
 pub use rest::{RestCounts, RestSlot, TickCounted};
 pub mod staged;

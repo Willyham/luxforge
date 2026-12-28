@@ -85,14 +85,15 @@ impl PhotoPipeline {
         // A sequence still compiling leaves the slot as it was, its boundary included, for the
         // frame that finds the pipeline ready, and a boundary still uploading leaves it for the
         // frame that writes the next chunks; any other fallback lets the slot go.
-        // A light the picture at rest computes leaves it as it was too, and the GPU frame on
-        // screen stays until the plan is drawn with that light.
+        // A light the picture at rest computes leaves it as it was too, and so does a still picture
+        // drawn a submission a frame: the GPU frame on screen stays until the plan is drawn.
         if outcome.is_err()
             && !matches!(
                 outcome,
                 Err(GpuFallback::Compiling
                     | GpuFallback::BoundaryUploading { .. }
-                    | GpuFallback::LightPending)
+                    | GpuFallback::LightPending
+                    | GpuFallback::Drawing)
             )
         {
             self.release_gpu(surface);
@@ -103,7 +104,11 @@ impl PhotoPipeline {
         let compiling_over_it = matches!(outcome, Err(GpuFallback::Compiling))
             && evaluated_over == Some(plan.boundary.version());
         surface.gpu_held_frame = output_shown
-            && (compiling_over_it || matches!(outcome, Err(GpuFallback::LightPending)));
+            && (compiling_over_it
+                || matches!(
+                    outcome,
+                    Err(GpuFallback::LightPending | GpuFallback::Drawing)
+                ));
         // A dissolve handed beside a plan runs behind it while it is held: the slot keeps the
         // output of the GPU frame the last draw showed, which the plan's unchanged words leave as
         // it was.
@@ -118,7 +123,7 @@ impl PhotoPipeline {
         self.executor.release_gpu(&mut surface.state);
         surface.gpu_picture = None;
     }
-    pub(super) fn release_rest(&self, surface: &mut SurfaceSlots) {
+    pub(super) fn release_rest(&mut self, surface: &mut SurfaceSlots) {
         self.executor.release_rest(&mut surface.state);
         surface.rest_picture = None;
     }
@@ -152,11 +157,15 @@ impl PhotoPipeline {
             .count_tick(&mut surface.state, device, queue, frame);
     }
     fn sync_outputs(&self, surface: &mut SurfaceSlots, device: &wgpu::Device) {
-        self.sync_picture(
-            device,
-            &mut surface.gpu_picture,
-            surface.state.gpu.as_ref().map(GpuSlot::output),
-        );
+        // Until a still picture's last submission its slot's output, which may be a new one, holds
+        // nothing of it: the picture drawn before, and its texture with it, stays on screen.
+        if !matches!(surface.gpu_outcome, Some(Err(GpuFallback::Drawing))) {
+            self.sync_picture(
+                device,
+                &mut surface.gpu_picture,
+                surface.state.gpu.as_ref().map(GpuSlot::output),
+            );
+        }
         self.sync_picture(
             device,
             &mut surface.rest_picture,

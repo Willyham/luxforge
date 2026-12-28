@@ -1472,6 +1472,77 @@ fn the_pools_generation_rebinds_a_link_once_a_texture_goes() {
     }
 }
 
+/// A lean slot is drawn a submission a frame, each frame asking for the next: until its last link
+/// runs the picture drawn before stays on screen, though the lean plan's slot replaced the one that
+/// drew it, and the frame that runs it draws what a fresh slot holding every link draws, bit for
+/// bit. Another plan part way through starts again from its first link, and one already drawn is
+/// not drawn again.
+#[test]
+fn a_lean_picture_is_drawn_a_submission_a_frame_behind_the_one_before() {
+    let test = "a_lean_picture_is_drawn_a_submission_a_frame_behind_the_one_before";
+    let Some((device, queue)) = headless(test) else {
+        return;
+    };
+    let (boundary, _) = boundary_values();
+    let chained = |before: f32, lean: bool| GpuPlan {
+        lean,
+        ..chained_plan(
+            &boundary,
+            Chained {
+                before,
+                first: (2, SCALE),
+                blur: (2, 1, 0.5),
+                last: (1, SCALE),
+            },
+        )
+    };
+    let handed = |plan: &GpuPlan, serial: u64| {
+        let mut handed = primitive(ID, Some(plan.clone()));
+        handed.gpu_options.change = Some(GpuChange {
+            serial,
+            since: None,
+        });
+        handed
+    };
+    let mut reference = own_pipeline(&device, &queue);
+    let [first, second, third] = [0.9, 0.6, 0.3]
+        .map(|before| fresh(&device, &queue, &mut reference, &chained(before, false)));
+    assert!(first != second && second != third);
+    let mut pipeline = own_pipeline(&device, &queue);
+    let mut draw = |plan: &GpuPlan, serial: u64| {
+        let drawn = paint(&device, &queue, &mut pipeline, &handed(plan, serial));
+        (drawn, diagnostics(&pipeline, ID).gpu_fallback)
+    };
+    assert!(draw(&chained(0.9, false), 1) == (first.clone(), None));
+    pipeline.set_submit_texels(1);
+    let mut draw = |plan: &GpuPlan, serial: u64| {
+        let drawn = paint(&device, &queue, &mut pipeline, &handed(plan, serial));
+        (drawn, diagnostics(&pipeline, ID).gpu_fallback)
+    };
+    let drawing = Some(GpuFallback::Drawing);
+    // Three links before the last, one a frame; the second plan is let go after two of them.
+    for frame in 0..2 {
+        assert!(
+            draw(&chained(0.6, true), 2) == (first.clone(), drawing),
+            "the second plan's frame {frame}"
+        );
+    }
+    for frame in 0..3 {
+        assert!(
+            draw(&chained(0.3, true), 3) == (first.clone(), drawing),
+            "the third plan's frame {frame}"
+        );
+    }
+    for _ in 0..2 {
+        assert!(draw(&chained(0.3, true), 3) == (third.clone(), None));
+    }
+    for _ in 0..3 {
+        assert!(draw(&chained(0.6, true), 4) == (third.clone(), drawing));
+    }
+    assert!(draw(&chained(0.6, true), 4) == (second, None));
+    settle(&pipeline);
+}
+
 /// How many links the long chain below holds: more than sixteen, each a sequence of its own.
 const LONG_CHAIN: usize = 20;
 

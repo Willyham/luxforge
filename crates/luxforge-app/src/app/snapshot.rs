@@ -629,6 +629,7 @@ fn gpu_fallback(fallback: luxforge_gpu::GpuFallback) -> Value {
         | GpuFallback::PipelineFailed
         | GpuFallback::Compiling
         | GpuFallback::SourceMissing
-        | GpuFallback::LightPending => json!({"reason":fallback.as_str()}),
+        | GpuFallback::LightPending
+        | GpuFallback::Drawing => json!({"reason":fallback.as_str()}),
     }
 }

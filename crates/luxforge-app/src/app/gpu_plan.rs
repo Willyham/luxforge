@@ -520,6 +520,7 @@ pub(crate) fn light_sweep_as_sweep(
         anchor: sweep.anchor,
         reach: 0,
         reads: None,
+        input: None,
         writes: None,
         covers: Region {
             x0: 0,

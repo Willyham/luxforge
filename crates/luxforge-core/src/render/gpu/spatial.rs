@@ -667,7 +667,11 @@ fn links(
 /// The key of a staged light's input ([`GpuLightInput::Stage`]): the layers of `recipe` before
 /// layer `layer` and the masks they read, sampled at points as a light's whole stage is, on the
 /// path and over the stage of `request`. `O(layers)`, no pixel read.
-fn stage_key(recipe: &Recipe, layer: usize, request: GpuPlanRequest) -> Result<String, Error> {
+pub(super) fn stage_key(
+    recipe: &Recipe,
+    layer: usize,
+    request: GpuPlanRequest,
+) -> Result<String, Error> {
     let before = recipe.layers.get(..layer).ok_or_else(|| {
         Error::internal(format!(
             "a light of layer {layer} in a {}-layer stack",

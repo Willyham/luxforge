@@ -423,6 +423,12 @@ fn rest_over(
                 sweeps.push(luxforge_gpu::RestSweep {
                     tiles: plans.into(),
                     reads: sweep.reads,
+                    input: sweep.input.as_ref().map(|input| {
+                        use std::hash::{Hash, Hasher};
+                        let mut hasher = std::hash::DefaultHasher::new();
+                        (gpu.version(), input).hash(&mut hasher);
+                        hasher.finish()
+                    }),
                     writes: sweep.writes,
                 });
             }

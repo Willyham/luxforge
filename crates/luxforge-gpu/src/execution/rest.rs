@@ -214,6 +214,9 @@ pub struct RestSweep {
     /// ([`super::GpuBoundary::staged`]); `None` for the first, whose boundaries are cut from the
     /// source.
     pub reads: Option<u32>,
+    /// What that texture holds, as a key two pictures of one source share when their stacks differ
+    /// only from this sweep on; `None` where the caller does not say.
+    pub input: Option<u64>,
     /// The stage texture its tiles' rectangles are copied into; `None` for the last.
     pub writes: Option<u32>,
 }
@@ -456,6 +459,9 @@ pub struct RestFigures {
     pub counts_only: bool,
     /// The staged sweeps its tiles are drawn in ([`GpuRest::stages`]); zero for chained tiles.
     pub sweeps: u32,
+    /// It started from the stage texture the picture before it left ([`KeptStage`]) and draws its
+    /// last sweep alone.
+    pub resumed: bool,
     /// What its tiles' evaluations did, summed over the tiles drawn: refits, rebinds, links run,
     /// lights encoded or restored, and the windows' texels.
     pub evaluation: EvaluationFigures,
@@ -733,6 +739,59 @@ pub struct RestParts {
     output: Output,
 }
 
+/// The most a stage texture kept between pictures at rest takes: a 24-megapixel JPEG's is 192 MB
+/// and a RAW's 384 MB. A larger photograph's is let go, and every picture of it drawn whole.
+pub const KEPT_STAGE_BYTES: u64 = 512 << 20;
+
+/// The stage texture the last sweep of the picture at rest before read: the whole stack up to that
+/// sweep at full resolution. A picture whose stack differs only after it — a vignette, a crop, the
+/// last mask's Presence — draws its last sweep alone. Charged to the GPU-preview budget, which
+/// lets it go before it refuses anything else.
+pub(crate) struct KeptStage {
+    /// What it holds ([`RestSweep::input`]).
+    key: u64,
+    /// The rectangle of the stage it holds it over, `[x0, y0, x1, y1)`.
+    covers: [u32; 4],
+    format: BoundaryFormat,
+    holder: StageHolder,
+}
+
+/// The rectangle holding every one of `rects`, `[x0, y0, x1, y1)`; `None` for none.
+fn bounding(rects: impl Iterator<Item = [u32; 4]>) -> Option<[u32; 4]> {
+    rects.reduce(|a, b| {
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
+    })
+}
+
+fn contains(outer: [u32; 4], inner: [u32; 4]) -> bool {
+    outer[0] <= inner[0] && outer[1] <= inner[1] && outer[2] >= inner[2] && outer[3] >= inner[3]
+}
+
+/// What `tiles` of a later sweep read of the stage: their windows, and all of it where one reads a
+/// light the whole of it is reduced to.
+fn needed(tiles: &[GpuPlan]) -> Option<[u32; 4]> {
+    let light = tiles.iter().flat_map(|tile| tile.lights.iter());
+    let whole = light
+        .filter(|light| matches!(light.input, super::light::LightInput::Stage { .. }))
+        .map(|light| [0, 0, light.stage.0, light.stage.1]);
+    let windows = tiles.iter().map(|tile| {
+        let [x, y] = tile.texels.origin.map(|at| at.max(0.0) as u32);
+        let (width, height) = tile.boundary.size();
+        [x, y, x + width, y + height]
+    });
+    bounding(windows.chain(whole))
+}
+
+/// The rectangle of the stage `tiles` of an earlier sweep write.
+fn written_over(tiles: &[GpuPlan]) -> Option<[u32; 4]> {
+    bounding(tiles.iter().filter_map(|tile| Some(tile.region?.rect)))
+}
+
 /// A picture at rest's reduction to the view: its coverage, its parts and the rest output's
 /// storage view.
 struct Reduce {
@@ -762,6 +821,11 @@ pub struct RestSlot {
     first_output: usize,
     /// The staged sweeps its tiles are drawn in; zero for chained tiles.
     sweeps: u32,
+    /// It draws its last sweep alone, from a kept stage texture.
+    resumed: bool,
+    /// What the last sweep's stage texture is kept as once it is whole: its key, the rectangle of
+    /// the stage it holds and its place among the textures.
+    keeps: Option<(u64, [u32; 4], usize)>,
     /// The light sweeps drawn before its chained tiles, and the reducer of the one being drawn.
     light_sweeps: Arc<[RestLightSweep]>,
     reducer: Option<super::light::LightReducer>,
@@ -844,6 +908,7 @@ impl RestSlot {
             fallback: self.fallback,
             counts_only: self.reduce.is_none(),
             sweeps: self.sweeps,
+            resumed: self.resumed,
         }
     }
 
@@ -1370,7 +1435,7 @@ impl Executor {
         }
         slot.done = true;
         self.release_gpu(&mut slot.tile);
-        // Nothing reads the stage textures again.
+        // This picture reads the stage textures no more; the next may start from the last.
         self.release_stages(slot);
         self.figures.wake();
     }
@@ -1526,9 +1591,25 @@ impl Executor {
         Ok(())
     }
 
-    /// Retire `slot`'s stage textures, through the retirement worker.
-    fn release_stages(&self, slot: &mut RestSlot) {
-        let stages = std::mem::take(&mut slot.stages);
+    /// Retire `slot`'s stage textures, through the retirement worker, but the one its last sweep
+    /// reads, once every tile before that sweep is in it ([`KeptStage`]).
+    fn release_stages(&mut self, slot: &mut RestSlot) {
+        let mut stages = std::mem::take(&mut slot.stages);
+        let whole = slot.next >= slot.first_output;
+        if let Some((key, covers, at)) = slot.keeps.take().filter(|_| whole)
+            && let Some(format) = slot.stage_format
+            && stages
+                .get(at)
+                .is_some_and(|holder| holder.bytes() <= KEPT_STAGE_BYTES)
+        {
+            self.release_kept_stage();
+            self.kept_stage = Some(KeptStage {
+                key,
+                covers,
+                format,
+                holder: stages.swap_remove(at),
+            });
+        }
         let bytes = stages.iter().map(StageHolder::bytes).sum();
         let textures: Vec<wgpu::Texture> = stages
             .into_iter()
@@ -1539,8 +1620,16 @@ impl Executor {
         }
     }
 
+    /// Retire the stage texture kept between pictures at rest, if one is.
+    pub(crate) fn release_kept_stage(&mut self) {
+        if let Some(kept) = self.kept_stage.take() {
+            let bytes = kept.holder.bytes();
+            self.retire_preview(Held::Stage(kept.holder.into_textures()), bytes);
+        }
+    }
+
     /// Retire `surface`'s picture at rest, if it holds one: its tile slot and its own parts.
-    pub fn release_rest(&self, surface: &mut State) {
+    pub fn release_rest(&mut self, surface: &mut State) {
         let Some(mut slot) = surface.rest.take() else {
             return;
         };
@@ -1571,7 +1660,7 @@ impl Executor {
     /// before anything is created: the accumulator, the coverage tables, the passes' parameters and
     /// the rest output with its placement.
     fn allocate_rest(
-        &self,
+        &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         rest: &GpuRest,
@@ -1591,8 +1680,30 @@ impl Executor {
         // Why the stage textures are not held: a picture reading a light only they compute
         // ([`super::light::LightInput::Stage`]) is not drawn chained, with no light, but refused.
         let mut unstaged = GpuFallback::PipelineFailed;
-        if let Some(planned) = staged {
-            for _ in 0..planned.textures {
+        // What the picture before it left of its last sweep's input: where this one reads the same,
+        // its last sweep is all it draws; where it reads another, the texture is one of its own.
+        let last = staged.and_then(|planned| planned.sweeps.last());
+        let reads = last.and_then(|sweep| sweep.input.zip(needed(&sweep.tiles)));
+        let mut resumed = None;
+        let fits = |kept: &KeptStage, planned: &RestStages| {
+            kept.holder.stage() == planned.stage && kept.format == planned.format
+        };
+        if let Some(planned) = staged
+            && let Some(kept) = self.kept_stage.take_if(|kept| fits(kept, planned))
+        {
+            if let Some((key, window)) = reads
+                && kept.key == key
+                && contains(kept.covers, window)
+            {
+                resumed = Some((key, kept.covers));
+            }
+            stages.push(kept.holder);
+        }
+        self.release_kept_stage();
+        if let Some(planned) = staged
+            && resumed.is_none()
+        {
+            for _ in stages.len()..planned.textures as usize {
                 match StageHolder::create(
                     device,
                     planned.stage,
@@ -1607,7 +1718,34 @@ impl Executor {
                 }
             }
         }
+        let keeps = match (resumed, staged, last, reads) {
+            (Some((key, covers)), ..) => Some((key, covers, 0)),
+            (None, Some(planned), Some(last), Some((key, _))) => {
+                let written = planned.sweeps.iter().rev().nth(1);
+                written
+                    .and_then(|sweep| written_over(&sweep.tiles))
+                    .zip(last.reads)
+                    .map(|(covers, at)| (key, covers, at as usize))
+            }
+            _ => None,
+        };
         let (tiles, places, first_output, sweeps) = match staged {
+            Some(planned) if resumed.is_some() => {
+                let last = planned.sweeps.last().expect("a last sweep");
+                let mut tiles = last.tiles.to_vec();
+                // The one texture held is the first, whichever the sweep before would have written.
+                for light in tiles.iter_mut().flat_map(|tile| tile.lights.iter_mut()) {
+                    if let super::light::LightInput::Stage { texture, .. } = &mut light.input {
+                        *texture = 0;
+                    }
+                }
+                let place = Place {
+                    reads: Some(0),
+                    ..Place::default()
+                };
+                let places = vec![place; tiles.len()];
+                (Arc::from(tiles), places, 0, 1)
+            }
             Some(planned) if stages.len() == planned.textures as usize => {
                 let mut tiles = Vec::new();
                 let mut places = Vec::new();
@@ -1672,6 +1810,8 @@ impl Executor {
             stages,
             first_output,
             sweeps,
+            resumed: resumed.is_some(),
+            keeps: keeps.filter(|_| sweeps > 0),
             light_sweeps: Arc::clone(&rest.light_sweeps),
             reducer: None,
             next: 0,

@@ -1109,6 +1109,24 @@ impl Executor {
         change: Option<super::GpuChange>,
         stages: Option<StagesIn<'_>>,
     ) -> Result<u64, GpuFallback> {
+        let evaluated = self.evaluate_with_lights(surface, device, queue, plan, change, stages);
+        // The stage texture kept between pictures at rest is the first thing the budget lets go:
+        // the plan it refused is drawn once that has retired.
+        if let Err(GpuFallback::BudgetExceeded { .. }) = &evaluated {
+            self.release_kept_stage();
+        }
+        evaluated
+    }
+
+    fn evaluate_with_lights(
+        &mut self,
+        surface: &mut State,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        plan: &super::GpuPlan,
+        change: Option<super::GpuChange>,
+        stages: Option<StagesIn<'_>>,
+    ) -> Result<u64, GpuFallback> {
         surface.evaluation = super::EvaluationFigures::default();
         self.retire_lights(&mut surface.gpu_lights, plan.lights.len());
         if plan.lights.is_empty() {
