@@ -9,7 +9,7 @@ use crate::{
     capabilities::{
         descriptor::{CapabilityDescriptor, CapabilityKind},
         resources::ResourceState,
-        runtime::{LoadRequest, UNLOADED},
+        runtime::{LoadRequest, Release, UNLOADED},
     },
     inference::{ModelFile, ModelIdentity, OpenOptions},
     jobs::{JobControl, JobKind, Jobs, NewJob, Work},
@@ -265,7 +265,8 @@ impl CapabilityHost {
         let (unloaded, cancelled) = self.unload_models(jobs, &descriptor.id, &resources, announce);
         // Unloading the module's models ends the tool that queried them: a query worker that
         // served the module stops with them, whether or not a model was resident.
-        self.queries.released(std::slice::from_ref(&descriptor.id));
+        self.queries
+            .released(std::slice::from_ref(&descriptor.id), Release::Asked);
         if !unloaded.is_empty() || !cancelled.is_empty() {
             announce_once(announce, origin);
         }

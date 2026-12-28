@@ -430,7 +430,7 @@ impl CapabilityHost {
         // the memory signal from the desktop), stops the query worker that served it.
         runtime.on_release({
             let queries = queries.clone();
-            Arc::new(move |modules: &[String]| queries.released(modules))
+            Arc::new(move |modules: &[String], why| queries.released(modules, why))
         });
         Self {
             preferences: crate::preferences::PreferenceStore::new(config.preferences_dir.clone()),

@@ -178,8 +178,17 @@ impl State {
     }
 }
 
-/// What the host is told when models are released: the modules whose models went.
-pub(crate) type OnRelease = Arc<dyn Fn(&[String]) + Send + Sync>;
+/// Why models were released.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Release {
+    /// They went unused for the idle interval. Nobody asked for the module's work to end.
+    Idle,
+    /// An unload, a resource's removal, a memory signal or a stop.
+    Asked,
+}
+
+/// What the host is told when models are released: the modules whose models went, and why.
+pub(crate) type OnRelease = Arc<dyn Fn(&[String], Release) + Send + Sync>;
 
 struct Shared {
     runtime: Option<Arc<dyn InferenceRuntime>>,
@@ -197,7 +206,7 @@ impl Shared {
 
     /// Tell the host which modules' models an unload, an idle release, a memory signal or a stop
     /// released; called outside the state's lock, on the thread that released them.
-    fn released<'a>(&self, keys: impl IntoIterator<Item = &'a Key>) {
+    fn released<'a>(&self, keys: impl IntoIterator<Item = &'a Key>, why: Release) {
         let mut modules: Vec<String> = keys.into_iter().map(|(module, _)| module.clone()).collect();
         if modules.is_empty() {
             return;
@@ -210,7 +219,7 @@ impl Shared {
             .unwrap_or_else(PoisonError::into_inner)
             .clone();
         if let Some(listener) = listener {
-            listener(&modules);
+            listener(&modules, why);
         }
     }
 }
@@ -396,7 +405,7 @@ impl Runtime {
             (released, keys)
         };
         drop(released);
-        self.shared.released(&keys);
+        self.shared.released(&keys, Release::Asked);
         let mut names: Vec<String> = keys.into_iter().map(|(_, resource)| resource).collect();
         names.sort();
         names.dedup();
@@ -419,7 +428,7 @@ impl Runtime {
         };
         let (models, keys) = released;
         drop(models);
-        self.shared.released(&keys);
+        self.shared.released(&keys, Release::Asked);
         keys.len()
     }
 
@@ -433,7 +442,7 @@ impl Runtime {
         };
         let keys: Vec<Key> = models.keys().cloned().collect();
         drop(models);
-        self.shared.released(&keys);
+        self.shared.released(&keys, Release::Asked);
     }
 
     /// `module.status`'s `runtime`: each of `module_id`'s resident and loading models.
@@ -521,7 +530,7 @@ impl Runtime {
         };
         let count = released.len();
         drop(released);
-        self.shared.released(&expired);
+        self.shared.released(&expired, Release::Idle);
         count
     }
 }

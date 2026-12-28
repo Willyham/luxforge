@@ -19,8 +19,9 @@
 //!
 //! One thread for every module's worker queries, started by the first and stopped when a model of a
 //! module it served is released, however it is released (`module.runtime.unload`, a resource's
-//! removal, the runtime's idle unload, the memory signal), or the host stops; one running query and
-//! one waiting ([`crate::latest`]). A newer query takes the waiting slot and the query it replaced
+//! removal, the runtime's idle unload, the memory signal), or the host stops. An idle unload lets
+//! the queries in hand be answered first, since they were asked for and each model goes idle by
+//! itself; the worker stops when the last of them ends. One running query and one waiting ([`crate::latest`]). A newer query takes the waiting slot and the query it replaced
 //! is answered `cancelled` at once, so a burst of hover moves decodes once; a running query, a
 //! decode of a few milliseconds, is not cancellable: it finishes and is answered. A query never
 //! waits for the module lane, and the lane never waits for it.
@@ -28,8 +29,10 @@ use super::{CapabilityHost, Requirement, RequirementKind};
 use crate::{
     AssetId, EditorService, Error,
     capabilities::{
-        context::ModuleContext, descriptor::CapabilityKind, read::StageIdentity,
-        runtime::RuntimeGrant,
+        context::ModuleContext,
+        descriptor::CapabilityKind,
+        read::StageIdentity,
+        runtime::{Release, RuntimeGrant},
     },
     jobs::{JobControl, Jobs},
     latest::Latest,
@@ -37,7 +40,7 @@ use crate::{
 use serde_json::{Map, Value, json};
 use std::{
     collections::BTreeSet,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Mutex, PoisonError, Weak},
 };
 
 /// A worker query the owner resolved and checked, and the identity of the stage it asks about.
@@ -80,6 +83,50 @@ struct WorkerState {
     latest: Option<Latest<QueryJob, ()>>,
     /// The modules whose queries the running worker has answered.
     served: BTreeSet<String>,
+    /// Which worker is running: a worker that was stopped ends its last query on its own thread,
+    /// and that end is not the running one's.
+    worker: u64,
+    /// The running worker's queries that have not ended: the running one and the waiting one.
+    in_hand: usize,
+    /// A model went idle while queries were in hand: the worker stops when the last one ends.
+    retiring: bool,
+}
+
+impl WorkerState {
+    /// Forget the running worker, for the caller to drop outside the lock.
+    fn take(&mut self) -> Option<Latest<QueryJob, ()>> {
+        self.served.clear();
+        self.in_hand = 0;
+        self.retiring = false;
+        self.latest.take()
+    }
+}
+
+/// Counts one query of worker `worker` as ended when dropped, so one that panicked counts too.
+struct Ended {
+    state: Weak<Mutex<WorkerState>>,
+    worker: u64,
+}
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        let Some(state) = self.state.upgrade() else {
+            return;
+        };
+        let stopped = {
+            let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+            if state.latest.is_none() || state.worker != self.worker {
+                return;
+            }
+            state.in_hand -= 1;
+            if state.in_hand > 0 || !state.retiring {
+                return;
+            }
+            state.take()
+        };
+        // This is the worker's own thread: dropping its handle tells it to end, and joins nothing.
+        drop(stopped);
+    }
 }
 
 /// The host's query worker, shared with the runtime's release listener so a release on any thread
@@ -96,10 +143,17 @@ impl QueryWorker {
     /// replaces is answered `cancelled`.
     fn submit(&self, module_id: &str, job: QueryJob) {
         let replaced = {
-            let mut state = self.lock();
+            let mut guard = self.lock();
+            let state = &mut *guard;
             state.served.insert(module_id.to_owned());
             let latest = state.latest.get_or_insert_with(|| {
-                Latest::new("luxforge-queries", |mut job: QueryJob, _running| {
+                state.worker += 1;
+                let (shared, worker) = (Arc::downgrade(&self.0), state.worker);
+                Latest::new("luxforge-queries", move |mut job: QueryJob, _running| {
+                    let _ended = Ended {
+                        state: shared.clone(),
+                        worker,
+                    };
                     if let Some(run) = job.run.take() {
                         let result = run();
                         job.answer(result);
@@ -107,7 +161,11 @@ impl QueryWorker {
                     None
                 })
             });
-            latest.request(job).replaced
+            let replaced = latest.request(job).replaced;
+            if replaced.is_none() {
+                state.in_hand += 1;
+            }
+            replaced
         };
         drop(replaced);
     }
@@ -115,23 +173,25 @@ impl QueryWorker {
     /// Stop the worker: the waiting query is answered `cancelled` and the running one finishes on
     /// its own thread, which then ends.
     pub(crate) fn stop(&self) {
-        let stopped = {
-            let mut state = self.lock();
-            state.served.clear();
-            state.latest.take()
-        };
+        let stopped = self.lock().take();
         drop(stopped);
     }
 
-    /// Models of `modules` were released: stop the worker when it served any of them.
-    pub(crate) fn released(&self, modules: &[String]) {
-        let served = {
-            let state = self.lock();
-            modules.iter().any(|module| state.served.contains(module))
+    /// Models of `modules` were released: stop the worker when it served any of them; at once, or
+    /// once the queries in hand have been answered when the models only went idle.
+    pub(crate) fn released(&self, modules: &[String], why: Release) {
+        let stopped = {
+            let mut state = self.lock();
+            if !modules.iter().any(|module| state.served.contains(module)) {
+                return;
+            }
+            if why == Release::Idle && state.in_hand > 0 {
+                state.retiring = true;
+                return;
+            }
+            state.take()
         };
-        if served {
-            self.stop();
-        }
+        drop(stopped);
     }
 
     /// Whether the worker is started.
@@ -298,5 +358,87 @@ impl CapabilityHost {
                 context.with_runtime(&capability, RuntimeGrant::new(self.runtime.clone(), load));
         }
         Ok(context)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use luxforge_testbase::{HANG, wait_for};
+    use std::sync::mpsc::{Receiver, channel};
+
+    const MODULE: &str = "test.module";
+
+    /// A query that runs `run`, and where its answer arrives.
+    fn job(
+        run: impl FnOnce() -> Result<Value, Error> + Send + 'static,
+    ) -> (QueryJob, Receiver<Result<Value, Error>>) {
+        let (answer, answered) = channel();
+        let job = QueryJob {
+            run: Some(Box::new(run)),
+            deliver: Some(Box::new(move |result| {
+                let _ = answer.send(result);
+            })),
+        };
+        (job, answered)
+    }
+
+    /// A worker running one query until the returned sender is used, with another waiting: the
+    /// answers of both.
+    #[allow(clippy::type_complexity)]
+    fn busy() -> (
+        QueryWorker,
+        std::sync::mpsc::Sender<()>,
+        [Receiver<Result<Value, Error>>; 2],
+    ) {
+        let worker = QueryWorker::default();
+        let (release, held) = channel::<()>();
+        let (start, started) = channel::<()>();
+        let (running, first) = job(move || {
+            start.send(()).unwrap();
+            held.recv_timeout(HANG).unwrap();
+            Ok(json!(1))
+        });
+        let (waiting, second) = job(|| Ok(json!(2)));
+        worker.submit(MODULE, running);
+        started.recv_timeout(HANG).unwrap();
+        worker.submit(MODULE, waiting);
+        (worker, release, [first, second])
+    }
+
+    #[test]
+    fn an_idle_unload_stops_the_worker_once_the_queries_in_hand_are_answered() {
+        let (worker, release, [first, second]) = busy();
+        worker.released(&[MODULE.to_owned()], Release::Idle);
+        assert!(worker.running());
+        release.send(()).unwrap();
+        assert_eq!(first.recv_timeout(HANG).unwrap().unwrap(), json!(1));
+        assert_eq!(second.recv_timeout(HANG).unwrap().unwrap(), json!(2));
+        wait_for("the worker to stop", || {
+            Some(()).filter(|_| !worker.running())
+        });
+        // With nothing in hand an idle unload stops it at once.
+        let (last, answered) = job(|| panic!("a query that panics ends too"));
+        worker.submit(MODULE, last);
+        assert!(answered.recv_timeout(HANG).unwrap().is_err());
+        worker.released(&[MODULE.to_owned()], Release::Idle);
+        wait_for("the worker to stop again", || {
+            Some(()).filter(|_| !worker.running())
+        });
+    }
+
+    #[test]
+    fn a_release_that_was_asked_for_cancels_the_waiting_query() {
+        let (worker, release, [first, second]) = busy();
+        worker.released(&["another.module".to_owned()], Release::Asked);
+        assert!(worker.running());
+        worker.released(&[MODULE.to_owned()], Release::Asked);
+        assert!(!worker.running());
+        assert_eq!(
+            second.recv_timeout(HANG).unwrap().unwrap_err().kind,
+            crate::ErrorKind::Cancelled
+        );
+        release.send(()).unwrap();
+        assert_eq!(first.recv_timeout(HANG).unwrap().unwrap(), json!(1));
     }
 }
