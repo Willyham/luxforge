@@ -4,9 +4,10 @@
 //! Two plans of one gesture usually differ in one place: a painted tick appends segments to its
 //! stroke, which changes its mask's coverage only near them, and a shape moved, a mask's amount or
 //! a component changed changes coverage only inside the mask's bounds before and after, outside
-//! which each is exactly zero. Every other difference — a unit's words, a mask's placement on its
-//! stage, the boundary, the geometry tail, any operation after the tail — counts as a change
-//! anywhere. The rectangle is in the pixels of the plan's boundary stage, before any spatial
+//! which each is exactly zero. What a masked operation does — a masked slider dragged — changes
+//! what it draws only inside those bounds too. Every other difference — an unmasked operation's
+//! words, a mask's placement on its stage, the boundary, the geometry tail, any operation after the
+//! tail — counts as a change anywhere. The rectangle is in the pixels of the plan's boundary stage, before any spatial
 //! operation's neighbourhood grows it: the surface grows it by each spatial operation's units'
 //! reach as it carries it through the chain.
 use super::{GpuMask, GpuOperation, GpuPlan, GpuPosition, GpuSpatial};
@@ -64,6 +65,45 @@ fn back(position: GpuPosition, [x0, y0, x1, y1]: Span) -> Span {
     ]
 }
 
+/// Where either mask covers anything, in the pixels of the pass the masked operation runs in:
+/// everywhere an operation behind both draws other values than its input, whatever it does.
+/// `Some(None)` for nowhere, and `None`, anywhere, for masks placed differently.
+fn mask_bounds(old: &GpuMask, new: &GpuMask) -> Option<Option<Span>> {
+    if old.position != new.position || old.supersample != new.supersample {
+        return None;
+    }
+    let span = |region: &Region| {
+        [
+            i64::from(region.x0),
+            i64::from(region.y0),
+            i64::from(region.x0) + i64::from(region.width),
+            i64::from(region.y0) + i64::from(region.height),
+        ]
+    };
+    let spans = [&old.bounds, &new.bounds]
+        .into_iter()
+        .filter(|region| region.width > 0 && region.height > 0)
+        .map(span)
+        .fold(None, |spans: Option<Span>, next| Some(union(spans, next)));
+    Some(spans.map(|span| back(new.position, span)))
+}
+
+/// Where an operation may draw other values behind `new` than behind `old`, `same` when it does
+/// the same behind both: where the coverage changed, or anywhere either mask covers when the
+/// operation itself changed, which without a mask is anywhere.
+fn masked_change(
+    old: Option<&GpuMask>,
+    new: Option<&GpuMask>,
+    same: bool,
+) -> Option<Option<Span>> {
+    match (old, new) {
+        (None, None) => same.then_some(None),
+        (Some(old), Some(new)) if same => mask_change(old, new),
+        (Some(old), Some(new)) => mask_bounds(old, new),
+        _ => None,
+    }
+}
+
 /// Where `new`'s coverage may differ from `old`'s, in the pixels of the pass the masked operation
 /// runs in: `Some(None)` for nowhere and `None` for anywhere. Over one stage and position map each
 /// mask's coverage is zero outside its bounds, so they differ only inside the two bounds together —
@@ -73,24 +113,7 @@ fn mask_change(old: &GpuMask, new: &GpuMask) -> Option<Option<Span>> {
     if old.position != new.position || old.supersample != new.supersample {
         return None;
     }
-    let bounded = || {
-        let span = |region: &Region| {
-            [
-                i64::from(region.x0),
-                i64::from(region.y0),
-                i64::from(region.x0) + i64::from(region.width),
-                i64::from(region.y0) + i64::from(region.height),
-            ]
-        };
-        let spans = [&old.bounds, &new.bounds]
-            .into_iter()
-            .filter(|region| region.width > 0 && region.height > 0)
-            .map(span)
-            .fold(None, |union: Option<Span>, next| {
-                Some(self::union(union, next))
-            });
-        Some(spans.map(|span| back(new.position, span)))
-    };
+    let bounded = || mask_bounds(old, new);
     if old.invert != new.invert
         || old.scale.to_bits() != new.scale.to_bits()
         || old.components.len() != new.components.len()
@@ -134,14 +157,14 @@ fn mask_change(old: &GpuMask, new: &GpuMask) -> Option<Option<Span>> {
 
 /// Where `new` may draw other values than `old`, one colour operation of the same layer.
 fn operation_change(old: &GpuOperation, new: &GpuOperation) -> Option<Option<Span>> {
-    if old.layer != new.layer || old.position != new.position || old.units != new.units {
+    if old.layer != new.layer || old.position != new.position {
         return None;
     }
-    match (&old.mask, &new.mask) {
-        (None, None) => Some(None),
-        (Some(old), Some(new)) => mask_change(old, new),
-        _ => None,
-    }
+    masked_change(
+        old.mask.as_ref(),
+        new.mask.as_ref(),
+        old.units == new.units,
+    )
 }
 
 fn meets(a: Region, b: Region) -> bool {
@@ -223,17 +246,16 @@ fn repair_change(
 }
 
 /// Where `new` may draw other values than `old`, one spatial operation of the same layer, before
-/// its neighbourhood grows its input's changes: its own mask's.
+/// its neighbourhood grows its input's changes: its own mask's, or all its mask covers where its
+/// words, an amount or a radius, changed.
 fn spatial_change(old: &GpuSpatial, new: &GpuSpatial) -> Option<Option<Span>> {
     if old.repair.is_some() || new.repair.is_some() || old.block != new.block {
         return None;
     }
     if old.layer != new.layer
         || !std::ptr::eq(old.program, new.program)
-        || old.words != new.words
         || old.planes != new.planes
         || old.passes != new.passes
-        || old.applies != new.applies
         || old.clamps != new.clamps
         || old.light != new.light
         || old.halos != new.halos
@@ -241,11 +263,8 @@ fn spatial_change(old: &GpuSpatial, new: &GpuSpatial) -> Option<Option<Span>> {
     {
         return None;
     }
-    let mut span = match (&old.mask, &new.mask) {
-        (None, None) => None,
-        (Some(old), Some(new)) => mask_change(old, new)?,
-        _ => return None,
-    };
+    let same = old.words == new.words && old.applies == new.applies;
+    let mut span = masked_change(old.mask.as_ref(), new.mask.as_ref(), same)?;
     for (old, new) in old.after.iter().zip(&new.after) {
         if let Some(changed) = operation_change(old, new)? {
             span = Some(union(span, changed));

@@ -1114,6 +1114,9 @@ pub struct SpatialSlot {
     /// a masked step's passes run only over its mask's bounds grown by its halo, so outside it they
     /// hold an earlier tick's values. `None` before anything is written.
     valid: Option<spatial::Rect>,
+    /// The key of what its step does beside its input and its mask, its program's words and the
+    /// lights it reads, when its planes were last written: `None` before then.
+    own: Option<u64>,
     /// The key of what its steps' read sets hold ([`fill::key`]), `None` before they are filled.
     filled: Option<u64>,
     /// The buffers a read set derived from the source is drawn with.
@@ -1138,6 +1141,7 @@ impl SpatialSlot {
             filled: None,
             fill_buffers: None,
             solved: false,
+            own: None,
         }
     }
 
@@ -1173,6 +1177,7 @@ impl SpatialSlot {
     fn forget(&mut self, pool: &mut spatial::Pool) {
         self.schedule.reset(pool);
         self.valid = None;
+        self.own = None;
     }
 
     /// Encode this tick's passes of `steps` over `input`, whose key is `input`, a boundary of
@@ -1257,8 +1262,18 @@ impl SpatialSlot {
             .schedule
             .run(steps, words, blocks, input, &self.planes.key, pool);
         let changed = run.iter().any(|run| *run);
+        // What the step does beside its input and its mask: its program's words and the lights it
+        // reads. Where that changed since the planes were written, they hold no value of this
+        // step's anywhere, near the input's changes or far from them: its passes run over all its
+        // mask needs, below, and its output changes over all its mask covers.
+        let own = single.map(|spatial| {
+            let lights: Vec<_> = spatial.lights().map(|k| pool.light_key(k)).collect();
+            spatial::hash_of((&spatial.program.words, lights))
+        });
+        let same = std::mem::replace(&mut self.own, own) == own;
         // A step whose output can change only near its input's changes.
-        let local = single.filter(|spatial| !spatial.global() && spatial.reaches() != u32::MAX);
+        let local =
+            single.filter(|spatial| same && !spatial.global() && spatial.reaches() != u32::MAX);
         if let Some(dirty) = dirty
             && let Some(spatial) = local
         {
@@ -1383,11 +1398,16 @@ impl SpatialSlot {
         self.texels += written(&run, &places);
         self.dispatched += dispatched;
         // A step whose plan names where its output changes ([`spatial::GpuSpatial::contained`])
-        // hands that change on; any other that ran whole changed anywhere.
-        Ok(match single.filter(|spatial| spatial.contained) {
-            Some(_) => (dispatched, dirty),
-            None => (dispatched, dirty.map(|_| whole)),
-        })
+        // hands that change on; a masked one changed where its input did and where its mask covers
+        // anything, outside which it returns its input; any other that ran whole changed anywhere.
+        let reached = dirty.map(|dirty| match single {
+            Some(spatial) if spatial.contained => dirty,
+            Some(spatial) if spatial.mask.is_some() => {
+                dirty.union(&spatial.mask_rect(texels, size, 1))
+            }
+            _ => whole,
+        });
+        Ok((dispatched, reached))
     }
 
     /// Fill the read set of every step of `steps` that holds one ([`spatial::GpuSpatial::reads`])
@@ -3204,7 +3224,8 @@ impl Executor {
                 .fetch_add(dispatched, Ordering::Relaxed);
             input = link.key().unwrap_or(input);
         }
-        changed |= slot.input_key != Some(input);
+        let last_input = chain::lit_key(input, chain.last, &slot.pool);
+        changed |= slot.input_key != Some(last_input);
         if slot.written_words != words {
             // The tick's one write: the header and every program's words.
             queue.write_buffer(&slot.words.buffer, 0, &le_bytes(words));
@@ -3391,7 +3412,7 @@ impl Executor {
             slot.passes += 1;
             slot.clock.follow(queue, slot.passes, started);
             slot.evaluated = Some(pipeline_id);
-            slot.input_key = Some(input);
+            slot.input_key = Some(last_input);
             slot.output.version = plan.boundary.version;
             slot.frame_us = started.elapsed().as_micros() as u64;
             self.figures.preview.passes.fetch_add(1, Ordering::Relaxed);
