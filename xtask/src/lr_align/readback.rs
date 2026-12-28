@@ -45,14 +45,21 @@ const VIGNETTE: &str = "set-vignette";
 const DETAIL: &str = "set-detail";
 const GRAIN: &str = "set-grain";
 
-/// Whether `name` is one of grain's settings written at a neutral Amount, which the importer
-/// imports as no grain at all and so may list as neutral rather than transfer.
-fn neutral_grain(name: &str, fields: &Fields) -> bool {
-    matches!(name, "GrainAmount" | "GrainSize" | "GrainFrequency")
-        && matches!(
-            fields.get("GrainAmount"),
-            Some(Field::Number { value, .. }) if *value == 0.0
-        )
+/// Whether `name` is written with the amount it qualifies at 0, which the importer reads as no
+/// effect at all and so may list as neutral rather than transfer. A neutral grain lists its Amount
+/// too.
+fn neutral_at_zero(name: &str, fields: &Fields) -> bool {
+    let amount = match name {
+        "GrainAmount" | "GrainSize" | "GrainFrequency" => "GrainAmount",
+        "SharpenRadius" | "SharpenDetail" | "SharpenEdgeMasking" => "Sharpness",
+        "LuminanceNoiseReductionDetail" => "LuminanceSmoothing",
+        "ColorNoiseReductionDetail" => "ColorNoiseReduction",
+        _ => return false,
+    };
+    matches!(
+        fields.get(amount),
+        Some(Field::Number { value, .. }) if *value == 0.0
+    )
 }
 
 /// The Luxforge control each Lightroom setting the rounds write is compared with, and how it gets
@@ -99,14 +106,14 @@ pub fn counterpart(name: &str) -> Option<(&'static str, &'static str, How)> {
         "WhiteBalance" => Some(("set-raw", "white-balance", Converted)),
         "Temperature" => Some(("set-raw", "temperature", Converted)),
         "Tint" => Some(("set-raw", "tint", Converted)),
-        "Sharpness" => Some((DETAIL, "sharpening", NotMapped)),
-        "SharpenRadius" => Some((DETAIL, "radius", NotMapped)),
-        "SharpenDetail" => Some((DETAIL, "sharpen-detail", NotMapped)),
-        "SharpenEdgeMasking" => Some((DETAIL, "sharpen-masking", NotMapped)),
-        "LuminanceSmoothing" => Some((DETAIL, "luminance", NotMapped)),
-        "LuminanceNoiseReductionDetail" => Some((DETAIL, "luminance-detail", NotMapped)),
-        "ColorNoiseReduction" => Some((DETAIL, "colour", NotMapped)),
-        "ColorNoiseReductionDetail" => Some((DETAIL, "colour-detail", NotMapped)),
+        "Sharpness" => transfer(DETAIL, "sharpening"),
+        "SharpenRadius" => transfer(DETAIL, "radius"),
+        "SharpenDetail" => transfer(DETAIL, "sharpen-detail"),
+        "SharpenEdgeMasking" => transfer(DETAIL, "sharpen-masking"),
+        "LuminanceSmoothing" => transfer(DETAIL, "luminance"),
+        "LuminanceNoiseReductionDetail" => transfer(DETAIL, "luminance-detail"),
+        "ColorNoiseReduction" => transfer(DETAIL, "colour"),
+        "ColorNoiseReductionDetail" => transfer(DETAIL, "colour-detail"),
         "PerspectiveVertical" => Some(("set-perspective", "vertical", NotMapped)),
         "PerspectiveHorizontal" => Some(("set-perspective", "horizontal", NotMapped)),
         "CropAngle" => Some(("crop", "angle", NotMapped)),
@@ -152,16 +159,8 @@ const MIXER_FIELDS: [(&str, &str); 24] = [
 
 /// The settings the reader may report unsupported in a round: those the importer does not map
 /// and the rig compares through its own counterpart, their qualifiers, and gradient corrections.
-const UNMAPPED: [&str; 24] = [
-    "Sharpness",
-    "SharpenRadius",
-    "SharpenDetail",
-    "SharpenEdgeMasking",
-    "LuminanceSmoothing",
-    "LuminanceNoiseReductionDetail",
+const UNMAPPED: [&str; 16] = [
     "LuminanceNoiseReductionContrast",
-    "ColorNoiseReduction",
-    "ColorNoiseReductionDetail",
     "ColorNoiseReductionSmoothness",
     "PerspectiveVertical",
     "PerspectiveHorizontal",
@@ -330,7 +329,7 @@ pub fn read_back(
             continue;
         }
         match counterpart(name) {
-            Some(_) if list == "neutral" && neutral_grain(name, fields) => {}
+            Some(_) if list == "neutral" && neutral_at_zero(name, fields) => {}
             Some((action, target, How::Transfer)) => {
                 if list != "mapped" {
                     return Err(format!("{name} is {list}, not transferred"));

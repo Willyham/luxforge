@@ -819,12 +819,10 @@ fn an_import_reports_its_counts_and_copy_takes_the_whole_report() {
     let change = library.import("fixtures/presets/develop.xmp").unwrap();
     let report = &change.result["report"];
     let count = |list: &str| report[list].as_array().map(Vec::len).unwrap();
+    assert_eq!(count("unsupported") + count("refused"), 1);
     assert_eq!(
         library.editor.status.text,
-        format!(
-            "Imported \u{201c}Soft Film\u{201d} without {} settings Luxforge doesn't support",
-            count("unsupported") + count("refused")
-        )
+        "Imported \u{201c}Soft Film\u{201d} without 1 setting Luxforge doesn't support"
     );
     let (line, copied) = library
         .editor
