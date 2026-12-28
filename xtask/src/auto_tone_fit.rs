@@ -12,7 +12,7 @@ use std::{collections::BTreeSet, sync::Arc, thread::JoinHandle};
 
 const MAX_PHOTOS: usize = 100;
 const MAX_RETAINED: usize = MAX_PHOTOS * 1024 * 1024 * 13;
-const TARGET_NAMES: [&str; 8] = [
+const TARGET_NAMES: [&str; 9] = [
     "median",
     "bright_guard",
     "highlights_scale",
@@ -21,9 +21,10 @@ const TARGET_NAMES: [&str; 8] = [
     "clipping",
     "vibrance_chroma",
     "saturation_chroma",
+    "median_kept",
 ];
-const STEPS: [f64; 8] = [0.04, 0.01, 25., 25., 0.04, 0.00025, 0.01, 0.02];
-const RANGES: [(f64, f64); 8] = [
+const STEPS: [f64; 9] = [0.04, 0.01, 25., 25., 0.04, 0.00025, 0.01, 0.02, 0.25];
+const RANGES: [(f64, f64); 9] = [
     (0.3, 0.65),
     (0.001, 0.1),
     (50., 400.),
@@ -32,6 +33,7 @@ const RANGES: [(f64, f64); 8] = [
     (0.00001, 0.005),
     (0.02, 0.15),
     (0.05, 0.3),
+    (0., 1.),
 ];
 
 #[derive(Deserialize)]
@@ -369,7 +371,7 @@ fn fit(photos: &[Prepared], rounds: usize) -> Result<Value> {
     let mut score = initial;
     let mut evaluations = 1;
     for round in 0..rounds {
-        for dimension in 0..8 {
+        for dimension in 0..TARGET_NAMES.len() {
             let current = serde_json::to_value(targets)?[TARGET_NAMES[dimension]]
                 .as_f64()
                 .ok_or("target is not numeric")?;
@@ -400,7 +402,7 @@ fn fit(photos: &[Prepared], rounds: usize) -> Result<Value> {
         rows.push(json!({"id":photo.id,"held_out":index % 4 == 0,"lightroom_auto":photo.target,"luxforge_default":before.output,"luxforge_fitted":after.output,"default_error":loss(before.output, photo.target),"fitted_error":loss(after.output, photo.target),"luxforge_base":photo.base,"lightroom_base":photo.lightroom_base,"base_rendering_gap":photo.lightroom_base.map(|base| loss(photo.base,base)),"values":{"lightroom":photo.lightroom_values,"luxforge_default":before.values,"luxforge_fitted":after.values},"sample_bytes":photo.sample.bytes()}));
     }
     Ok(
-        json!({"format":"luxforge.auto-tone-fit/1","candidate_algorithm":"auto-tone/2","adopted":false,"targets":targets,"defaults":defaults,"evaluations":evaluations,"training":{"default":initial,"fitted":score},"held_out":{"default":objective(photos,&registry,defaults,true)?,"fitted":objective(photos,&registry,targets,true)?},"metric":"Median over photos of weighted absolute differences: median×4, P10/P90×2, bright/dark×1, clipping fractions×10, Oklab chroma×4","split":"SHA-256 of photo id, sorted; every fourth photo held out","slider_conversion":"No fitted Lightroom alignment conversions are installed; values are informational only","base_gap_note":"Only available when a separate Lightroom base export was supplied","scope":"Reference grids and compiled Basic plus starting Look; local rendered exports only; no image content retained; targets require owner review before adoption","photos":rows}),
+        json!({"format":"luxforge.auto-tone-fit/1","candidate_algorithm":"auto-tone/3","adopted":false,"targets":targets,"defaults":defaults,"evaluations":evaluations,"training":{"default":initial,"fitted":score},"held_out":{"default":objective(photos,&registry,defaults,true)?,"fitted":objective(photos,&registry,targets,true)?},"metric":"Median over photos of weighted absolute differences: median×4, P10/P90×2, bright/dark×1, clipping fractions×10, Oklab chroma×4","split":"SHA-256 of photo id, sorted; every fourth photo held out","slider_conversion":"No fitted Lightroom alignment conversions are installed; values are informational only","base_gap_note":"Only available when a separate Lightroom base export was supplied","scope":"Reference grids and compiled Basic plus starting Look; local rendered exports only; no image content retained; targets require owner review before adoption","photos":rows}),
     )
 }
 

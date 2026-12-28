@@ -36,7 +36,7 @@ fn ramp() -> SampleGrid {
 fn auto_tone_targets_are_the_versioned_design_set() {
     assert_eq!(
         serde_json::to_value(AutoToneTargets::default()).unwrap(),
-        json!({"median":0.46,"bright_guard":0.02,"highlights_scale":250.,"shadows_scale":200.,"spread":0.6,"clipping":0.0005,"vibrance_chroma":0.07,"saturation_chroma":0.14})
+        json!({"median":0.46,"median_kept":0.5,"bright_guard":0.02,"highlights_scale":250.,"shadows_scale":200.,"spread":0.6,"clipping":0.0005,"vibrance_chroma":0.07,"saturation_chroma":0.14})
     );
 }
 
@@ -106,7 +106,7 @@ fn auto_tone_refusals_are_structured_and_cancel_is_not_a_refusal() {
     );
 }
 
-/// The design's steps 1 to 8 ([auto-tone.md](../../../../../../docs/design/auto-tone.md#the-solve-auto-tone1)),
+/// The design's steps 1 to 8 ([auto-tone.md](../../../../../../docs/design/auto-tone.md#the-solve-auto-tone2)),
 /// computed independently of the solver's searches: every search tries every value on its field's
 /// grid, and every formula is written out from the design.
 fn by_the_design(input: &SampleGrid) -> AutoToneValues {
@@ -129,7 +129,9 @@ fn by_the_design_through(
         )
         .unwrap()
     };
-    // Step 1: the median nearest the target on the 0.01 EV grid (the lower on a tie), then the
+    // Step 1's goal: halfway between 0.46 and the photograph's own median.
+    let goal = 0.46 + 0.5 * (stats(AutoToneValues::default(), false).p50 - 0.46);
+    // Step 1: the median nearest the goal on the 0.01 EV grid (the lower on a tie), then the
     // highest Exposure at or below it whose near-white fraction is within the guard. The 801
     // evaluations are independent, so they run on the pool, in order.
     let exposure = |values: AutoToneValues| {
@@ -145,7 +147,7 @@ fn by_the_design_through(
                 )
             })
             .collect();
-        let error = |i: usize| (all[i].p50 - targets.median).abs();
+        let error = |i: usize| (all[i].p50 - goal).abs();
         let best = (0..all.len())
             .reduce(|best, i| if error(i) < error(best) { i } else { best })
             .unwrap();
@@ -219,7 +221,7 @@ fn by_the_design_through(
 }
 
 /// A dark neutral ramp: its first Exposure is the analytical shift `S(t) - S(m)` on the scene
-/// scale for the target median's linear value `t` and the input median `m`, rounded to the 0.01
+/// scale for the goal median's linear value `t` and the input median `m`, rounded to the 0.01
 /// grid, because Basic's Exposure moves a grey by its value on that scale and a neutral ramp's
 /// median is its middle sample; it has no chroma, so Vibrance applies its +25 bound and Saturation
 /// 0; and every value is the design's.
@@ -234,7 +236,8 @@ fn auto_tone_dark_neutral_ramp_equals_the_designs_steps_and_its_analytical_expos
     )
     .unwrap();
     let middle = f64::from(input.rgb[511][0]);
-    let linear_target = ((0.46_f64 + 0.055) / 1.055).powf(2.4);
+    let goal = 0.46 + 0.5 * (encode(middle) - 0.46);
+    let linear_target = ((goal + 0.055) / 1.055).powf(2.4);
     let first = ((luxforge_reference::scene::scene_log(linear_target)
         - luxforge_reference::scene::scene_log(middle))
         * 100.)
@@ -264,6 +267,35 @@ fn auto_tone_dark_neutral_ramp_equals_the_designs_steps_and_its_analytical_expos
         serde_json::to_vec(&report).unwrap().len() < 3500,
         "leave room for layer provenance in the 4 KiB query"
     );
+}
+
+/// A bright photograph stays bright and a dark one dark: each goes halfway to the shared median.
+#[test]
+fn auto_tone_keeps_half_of_a_photographs_own_brightness() {
+    for middle in [0.02_f32, 0.5] {
+        let input = sample((0..1024).map(|i| [middle * (0.6 + 0.8 * i as f32 / 1023.); 3]));
+        let own = statistics(
+            &input,
+            &compile(AutoToneValues::default()).unwrap(),
+            false,
+            false,
+            &Cancel::never(),
+        )
+        .unwrap()
+        .p50;
+        let report = solve(
+            &input,
+            AutoToneTargets::default(),
+            compile,
+            &Cancel::never(),
+        )
+        .unwrap();
+        assert!(
+            (report.output.p50 - 0.5 * (0.46 + own)).abs() < 0.02,
+            "{own} became {}",
+            report.output.p50
+        );
+    }
 }
 
 /// The design's other synthetic cases: bright, low-contrast, high-key, a clipped source and a
@@ -502,14 +534,12 @@ fn auto_tone_first_exposure_matches_exhaustive_picture_oracles_with_bright_and_c
                 .unwrap()
             })
             .collect();
+        let goal = 0.46 + 0.5 * (exhaustive[400].p50 - 0.46);
+        assert_eq!(report.median_goal, goal);
         let best = exhaustive
             .iter()
             .enumerate()
-            .min_by(|(_, a), (_, b)| {
-                (a.p50 - targets.median)
-                    .abs()
-                    .total_cmp(&(b.p50 - targets.median).abs())
-            })
+            .min_by(|(_, a), (_, b)| (a.p50 - goal).abs().total_cmp(&(b.p50 - goal).abs()))
             .unwrap()
             .0;
         let guarded = (0..=best)
@@ -621,10 +651,12 @@ fn auto_tone_look_uses_the_actual_compiled_forward_model() {
                 .unwrap()
             })
             .collect();
+        let goal = 0.46 + 0.5 * (exhaustive[400].p50 - 0.46);
+        assert_eq!(report.median_goal, goal);
         let best = exhaustive
             .iter()
             .enumerate()
-            .min_by(|(_, a), (_, b)| (a.p50 - 0.46).abs().total_cmp(&(b.p50 - 0.46).abs()))
+            .min_by(|(_, a), (_, b)| (a.p50 - goal).abs().total_cmp(&(b.p50 - goal).abs()))
             .unwrap()
             .0;
         let guarded = (0..=best)

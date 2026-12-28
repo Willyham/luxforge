@@ -769,7 +769,24 @@ fn search_is_the_reference_and_finds_the_known_answers() {
         &Op::new(Heal, band, &[[100.0, 60.0]], 10.0),
     ));
     let y = 60 + chosen.delta[1];
-    assert!(y - 10 >= 40 && y + 10 < 80, "{chosen:?}");
+    assert!(
+        (47..=73).contains(&y),
+        "{chosen:?}: over a twentieth of it lies outside the texture"
+    );
+    // An edge under the destination: no coarse candidate off its level continues it exactly, and
+    // the refined one does. The edge's slope is the only thing that says where it lies.
+    let sloped = planes(stage, |x, y| {
+        [if 10 * i64::from(y) < 1500 + 3 * (i64::from(x) - 200) {
+            0.6
+        } else {
+            0.1
+        }; 3]
+    });
+    let edge = best(ranked(stage, &sloped, &spot));
+    assert!(
+        (10 * edge.delta[1] - 3 * edge.delta[0]).abs() <= 10,
+        "{edge:?} leaves the edge"
+    );
     // A large spot on a larger stage reads at a reduction of four, and a stroke at another.
     let big = Stage {
         width: 1200,

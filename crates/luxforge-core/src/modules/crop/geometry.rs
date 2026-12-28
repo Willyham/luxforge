@@ -501,7 +501,7 @@ impl CropStage {
     /// Fit a rectangle onto the rotated source, keeping the composition and trimming only what an
     /// empty corner would require: keep the center when it is inside and otherwise move it to the
     /// nearest inside point, scale about it by the largest factor up to 1 that keeps every corner
-    /// covered, then snap inward to whole box pixels.
+    /// covered, then snap inward to whole box pixels. A square stays exactly square.
     ///
     /// The result is a whole-pixel rectangle, never larger than the request, that passes
     /// [`CropPayload::output_rect`] validation whenever any rectangle of its size fits on the
@@ -516,8 +516,13 @@ impl CropStage {
         let scale = self
             .max_scale_about(center, rect.width / 2.0, rect.height / 2.0)
             .min(1.0);
-        let snapped =
+        let mut snapped =
             BoxRect::from_center(center, rect.width * scale, rect.height * scale).snapped_inward();
+        // The axes snap apart by up to a pixel, which only a square shows: 2048 × 2047 is not 1:1.
+        if (rect.width - rect.height).abs() < EPSILON {
+            let side = snapped.width.min(snapped.height);
+            (snapped.width, snapped.height) = (side, side);
+        }
         if self.covers(&snapped) {
             return snapped;
         }
@@ -1268,6 +1273,13 @@ mod tests {
         );
         close(fitted.center().0, center.0, 1.0, "center held");
         close(fitted.center().1, center.1, 1.0, "center held");
+        // A square's axes snap to the same whole pixels wherever its centre lies.
+        for offset in 0..10 {
+            let shift = f64::from(offset) / 10.0;
+            let square = BoxRect::from_center((center.0 + shift, center.1), 150.3, 150.3);
+            let fitted = stage.fit_about_center(square);
+            assert_eq!(fitted.width, fitted.height, "{square:?}");
+        }
         // A rectangle that already sits on whole box pixels is returned untouched.
         let whole = BoxRect {
             x: fitted.x,

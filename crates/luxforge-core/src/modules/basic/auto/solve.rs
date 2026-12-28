@@ -10,7 +10,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub const ALGORITHM: &str = "auto-tone/1";
+pub const ALGORITHM: &str = "auto-tone/2";
 /// The eight Basic fields Auto sets, which Basic's descriptor declares as what it writes.
 pub const FIELDS: [&str; 8] = [
     "exposure",
@@ -74,7 +74,11 @@ impl AutoToneValues {
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AutoToneTargets {
+    /// The output median Exposure aims for in a photograph that already sits there.
     pub median: f64,
+    /// How much of the photograph's own median the aim keeps, 0 none and 1 all: a bright beach
+    /// stays brighter than a street at night.
+    pub median_kept: f64,
     pub bright_guard: f64,
     pub highlights_scale: f64,
     pub shadows_scale: f64,
@@ -88,6 +92,7 @@ impl Default for AutoToneTargets {
     fn default() -> Self {
         Self {
             median: 0.46,
+            median_kept: 0.5,
             bright_guard: 0.02,
             highlights_scale: 250.,
             shadows_scale: 200.,
@@ -113,6 +118,7 @@ impl AutoToneTargets {
         ];
         if values.iter().any(|n| !n.is_finite() || *n <= 0.)
             || self.median >= 1.
+            || !(0. ..=1.).contains(&self.median_kept)
             || self.bright_guard >= 1.
             || self.spread >= 1.
             || self.clipping >= 1.
@@ -162,6 +168,8 @@ pub struct AutoToneReport {
     pub exposure_search: ExposureSearch,
     pub values: AutoToneValues,
     pub sample: SampleReport,
+    /// The output median Exposure aimed for in this photograph.
+    pub median_goal: f64,
     pub input: Statistics,
     pub bands: Statistics,
     pub contrast: Statistics,
@@ -847,6 +855,10 @@ fn solve_reduced(
         clippings: Vec::new(),
         tones: Vec::new(),
     };
+    let own = model
+        .statistics(false, AutoToneValues::default(), false)?
+        .p50;
+    let goal = targets.median + targets.median_kept * (own - targets.median);
     let exposure = |model: &mut Evaluator<'_, _>, values: AutoToneValues| -> Result<f64, Error> {
         let median = |model: &mut Evaluator<'_, _>, reduced: bool, step: i32| {
             Ok::<f64, Error>(model.statistics(reduced, exposed(values, step), false)?.p50)
@@ -856,18 +868,18 @@ fn solve_reduced(
             // next (the lower on a tie).
             ExposureSearch::Monotone => {
                 let hint = (values.exposure * 100.).round() as i32;
-                let lower = model.search((-400, 400), hint, targets.median, median)?;
+                let lower = model.search((-400, 400), hint, goal, median)?;
                 let upper = (lower + 1).min(400);
                 let below = median(model, false, lower)?;
                 let above = median(model, false, upper)?;
-                if (above - targets.median).abs() < (below - targets.median).abs() {
+                if (above - goal).abs() < (below - goal).abs() {
                     upper
                 } else {
                     lower
                 }
             }
             // Coarse to fine ([`Evaluator::coarse_to_fine`]).
-            ExposureSearch::CoarseToFine => model.coarse_to_fine(values, targets.median)?,
+            ExposureSearch::CoarseToFine => model.coarse_to_fine(values, goal)?,
         };
         // Then the highest step at or below it within the bright guard.
         let guarded = model.search(
@@ -992,6 +1004,7 @@ fn solve_reduced(
         algorithm: ALGORITHM.into(),
         exposure_search: search,
         values,
+        median_goal: goal,
         input,
         bands,
         contrast,

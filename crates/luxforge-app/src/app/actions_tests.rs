@@ -65,7 +65,7 @@ fn copy_as_json_request_for_the_open_crop_draft_matches_its_own_apply() {
 #[test]
 fn an_analysis_actions_report_comes_with_its_own_answer() {
     let (mut editor, catalog, asset, shown) = opened(Vec::new(), 5);
-    let report = serde_json::json!({"algorithm": "auto-tone/1", "summary": "Auto tone"});
+    let report = serde_json::json!({"algorithm": "auto-tone/2", "summary": "Auto tone"});
     let analysed = |editor: &mut Editor, serial: u64, analysis: Option<&serde_json::Value>| {
         let committed = super::testing::entry(&asset, 6 + serial, Some(&shown));
         let mut refresh = super::testing::refresh_for(

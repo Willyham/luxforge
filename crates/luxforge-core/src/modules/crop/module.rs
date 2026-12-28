@@ -48,10 +48,11 @@ const ORIGINAL: &str = "original";
 /// `aspect-width` over `aspect-height`.
 const CUSTOM: &str = "custom";
 /// The named presets, as width over height.
-const PRESETS: [(&str, f64); 4] = [
+const PRESETS: [(&str, f64); 5] = [
     ("1:1", 1.0),
     ("3:2", 1.5),
     ("4:3", 4.0 / 3.0),
+    ("5:4", 1.25),
     ("16:9", 16.0 / 9.0),
 ];
 
@@ -783,6 +784,7 @@ mod tests {
                     "1:1".into(),
                     "3:2".into(),
                     "4:3".into(),
+                    "5:4".into(),
                     "16:9".into(),
                     "custom".into(),
                 ]
@@ -934,12 +936,13 @@ mod tests {
                 Some(CropAspect::Ratio(1.0)),
                 Some(CropAspect::Ratio(1.5)),
                 Some(CropAspect::Ratio(4.0 / 3.0)),
+                Some(CropAspect::Ratio(1.25)),
                 Some(CropAspect::Ratio(16.0 / 9.0)),
                 Some(CropAspect::Custom),
             ]
         );
         assert_eq!(CropAspect::parse(CropAspect::FREE), Some(CropAspect::Free));
-        for undeclared in ["wide", "5:4", " 3:2", "0:3", ""] {
+        for undeclared in ["wide", "7:5", " 3:2", "0:3", ""] {
             assert_eq!(CropAspect::parse(undeclared), None, "{undeclared:?}");
         }
     }

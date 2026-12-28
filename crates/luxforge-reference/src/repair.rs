@@ -701,6 +701,12 @@ pub const DISTANCE_WEIGHT: f64 = 0.002;
 pub const RING_SHARE: f64 = 0.25;
 pub const RING_MIN: f64 = 2.0;
 
+/// How many of the best coarse candidates are refined, the most moves at one step, and the least a
+/// move must take off the score.
+pub const REFINED: usize = 4;
+pub const REFINE_MOVES: usize = 16;
+pub const REFINE_GAIN: f64 = 1e-4;
+
 /// Direction `j`'s unit vector, from square roots only (correctly rounded everywhere): the cosines
 /// of multiples of `15°` are `0`, `(√6 − √2)/4`, `1/2`, `√2/2`, `√3/2`, `(√6 + √2)/4` and `1`.
 pub fn direction(j: usize) -> [f64; 2] {
@@ -904,6 +910,12 @@ fn energy(image: &Image, set: &[[i64; 2]], shift: [i64; 2]) -> f64 {
 /// T = |energy(F moved by delta) - energy(Q')|
 /// score = A + T + 0.002 RINGS[i]
 /// ```
+///
+/// The best [`REFINED`] then walk downhill: by 4, then 2, then 1 reduced pixels, to the best of the
+/// eight neighbours while one lowers the score by more than [`REFINE_GAIN`], at most
+/// [`REFINE_MOVES`] times a step. A move obeys the same rejections, with the window narrowed to the
+/// box the coarse candidates and `Q'` read, and keeps its ring's distance term. Candidates that
+/// meet keep the best.
 pub fn search(
     reduced: &Image,
     op: &Operation,
@@ -932,6 +944,33 @@ pub fn search(
             .binary_search_by(|q| (q[1], q[0]).cmp(&(p[1], p[0])))
             .is_ok()
     };
+    // `A + T` at one delta.
+    let mismatch = |delta: [i64; 2]| {
+        let mut sum = 0.0;
+        for q in &ring {
+            let a = reduced.at(q[0] as usize, q[1] as usize);
+            let b = reduced.at((q[0] + delta[0]) as usize, (q[1] + delta[1]) as usize);
+            for c in 0..3 {
+                let d = a[c] - b[c];
+                sum += d * d;
+            }
+        }
+        let a = if ring.is_empty() {
+            0.0
+        } else {
+            (sum / (3 * ring.len()) as f64).sqrt()
+        };
+        let t = (energy(reduced, &found.interior, delta) - ring_energy).abs();
+        a + TEXTURE_WEIGHT * t
+    };
+    // The box every coarse candidate and the ring itself read, its last pixel included.
+    let mut reads = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
+    for p in &ring {
+        for k in 0..2 {
+            reads[k] = reads[k].min(p[k]);
+            reads[k + 2] = reads[k + 2].max(p[k]);
+        }
+    }
     let mut ranked = Vec::new();
     for (i, m) in RINGS.iter().enumerate() {
         for j in 0..DIRECTIONS {
@@ -954,22 +993,11 @@ pub fn search(
             {
                 continue;
             }
-            let mut sum = 0.0;
-            for q in &ring {
-                let a = reduced.at(q[0] as usize, q[1] as usize);
-                let b = reduced.at((q[0] + delta[0]) as usize, (q[1] + delta[1]) as usize);
-                for c in 0..3 {
-                    let d = a[c] - b[c];
-                    sum += d * d;
-                }
+            for k in 0..2 {
+                reads[k] = reads[k].min([bx0, by0][k] + delta[k]);
+                reads[k + 2] = reads[k + 2].max([bx1, by1][k] + delta[k]);
             }
-            let a = if ring.is_empty() {
-                0.0
-            } else {
-                (sum / (3 * ring.len()) as f64).sqrt()
-            };
-            let t = (energy(reduced, &found.interior, delta) - ring_energy).abs();
-            let score = a + TEXTURE_WEIGHT * t + DISTANCE_WEIGHT * m;
+            let score = mismatch(delta) + DISTANCE_WEIGHT * m;
             ranked.push(Candidate {
                 ring: i,
                 direction: j,
@@ -982,13 +1010,57 @@ pub fn search(
     if ranked.is_empty() {
         return Search::NoSource;
     }
-    ranked.sort_by(|a, b| {
+    let order = |a: &Candidate, b: &Candidate| {
         a.score
             .total_cmp(&b.score)
             .then(a.ring.cmp(&b.ring))
             .then(a.direction.cmp(&b.direction))
-    });
-    Search::Ranked(ranked)
+    };
+    ranked.sort_by(order);
+    let allowed = |d: [i64; 2]| {
+        bx0 + d[0] >= reads[0]
+            && by0 + d[1] >= reads[1]
+            && bx1 + d[0] <= reads[2]
+            && by1 + d[1] <= reads[3]
+            && !grown.iter().any(|p| member([p[0] + d[0], p[1] + d[1]]))
+    };
+    for candidate in ranked.iter_mut().take(REFINED) {
+        let from = candidate.delta;
+        let penalty = DISTANCE_WEIGHT * RINGS[candidate.ring];
+        for step in [4, 2, 1] {
+            for _ in 0..REFINE_MOVES {
+                let [x, y] = candidate.delta;
+                // Row by row; the first of equals wins.
+                let next = (0..9)
+                    .filter(|k| *k != 4)
+                    .map(|k| [x + (k % 3 - 1) * step, y + (k / 3 - 1) * step])
+                    .filter(|d| allowed(*d))
+                    .map(|d| (mismatch(d) + penalty, d))
+                    .min_by(|a, b| a.0.total_cmp(&b.0));
+                match next {
+                    Some((score, delta)) if score < candidate.score - REFINE_GAIN => {
+                        candidate.score = score;
+                        candidate.delta = delta;
+                    }
+                    _ => break,
+                }
+            }
+        }
+        if candidate.delta != from {
+            candidate.offset = [
+                candidate.delta[0] as f64 * r as f64 / f64::from(stage.width),
+                candidate.delta[1] as f64 * r as f64 / f64::from(stage.height),
+            ];
+        }
+    }
+    ranked.sort_by(order);
+    let mut distinct: Vec<Candidate> = Vec::new();
+    for candidate in ranked {
+        if distinct.iter().all(|c| c.delta != candidate.delta) {
+            distinct.push(candidate);
+        }
+    }
+    Search::Ranked(distinct)
 }
 
 #[cfg(test)]

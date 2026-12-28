@@ -1,7 +1,7 @@
 //! The automatic source (`docs/design/corrections-numerics.md`, "Automatic sources"): a
-//! deterministic, model-free ranking of 96 candidate offsets around a destination, read from the
-//! prefix before the operation reduced until the destination's footprint is at most 64 pixels
-//! across.
+//! deterministic, model-free ranking of 96 candidate offsets around a destination, the best few
+//! moved to where they match best, read from the prefix before the operation reduced until the
+//! destination's footprint is at most 64 pixels across.
 //!
 //! The production transcription of `extent`, `reduction`, `reduced`, `sets` and `search` in
 //! `luxforge_reference::repair`, in the same order, so the ranking is bit-identical to the
@@ -36,6 +36,13 @@ pub(crate) const DISTANCE_WEIGHT: f64 = 0.002;
 /// The ring's width as a share of the reduced radius, and its least width in reduced pixels.
 pub(crate) const RING_SHARE: f64 = 0.25;
 pub(crate) const RING_MIN: f64 = 2.0;
+
+/// How many of the best coarse candidates are refined, the steps they move by in reduced pixels,
+/// the most moves at one step, and the least a move must take off the score.
+pub(crate) const REFINED: usize = 4;
+pub(crate) const REFINE_STEPS: [i64; 3] = [4, 2, 1];
+pub(crate) const REFINE_MOVES: usize = 16;
+pub(crate) const REFINE_GAIN: f64 = 1e-4;
 
 /// The largest reduction, which no stage the editor admits needs.
 const REDUCTION_MAX: u32 = 1 << 14;
@@ -309,6 +316,9 @@ pub(crate) struct Plan {
     sets: Sets,
     /// The ring inside the reduced stage.
     ring: Vec<[i64; 2]>,
+    /// The box of `F+` and that ring, `[x0, y0, x1, y1]`, its last pixel included.
+    bounds: [i64; 4],
+    stage: Stage,
     survivors: Vec<Candidate>,
     /// Whole `r x r` blocks of the stage holding every reduced pixel the scores read.
     pub(crate) region: Region,
@@ -407,32 +417,23 @@ pub(crate) fn plan(points: &[[f64; 2]], radius: f64, stage: Stage) -> Plan {
         r,
         sets: found,
         ring,
+        bounds: [bx0, by0, bx1, by1],
+        stage,
         survivors,
         region,
     }
 }
 
-/// The scores of `plan`'s survivors over `reduced` (its `region` reduced by `plan.r`), ranked:
-///
-/// ```text
-/// A = sqrt(sum over q in Q', c of (J_c(q) - J_c(q + delta))^2 / (3 |Q'|))     -- 0 for empty Q'
-/// T = |energy(F moved by delta) - energy(Q')|
-/// score = A + T + 0.002 RINGS[i]
-/// ```
-///
-/// best first by score, then nearer ring, then smaller direction; `no-source` when nothing
-/// survived.
-pub(crate) fn rank(plan: &Plan, reduced: &Reduced) -> Search {
-    if plan.survivors.is_empty() {
-        return Search::NoSource;
-    }
-    let ring = &plan.ring;
-    let ring_energy = energy(reduced, ring, [0, 0]);
-    let mut ranked = plan.survivors.clone();
-    for candidate in &mut ranked {
-        let delta = candidate.delta;
+impl Plan {
+    /// `A + T`, a candidate's score before its distance penalty, at `delta`:
+    ///
+    /// ```text
+    /// A = sqrt(sum over q in Q', c of (J_c(q) - J_c(q + delta))^2 / (3 |Q'|))     -- 0 for empty Q'
+    /// T = |energy(F moved by delta) - energy(Q')|
+    /// ```
+    fn mismatch(&self, reduced: &Reduced, ring_energy: f64, delta: [i64; 2]) -> f64 {
         let mut sum = 0.0;
-        for q in ring {
+        for q in &self.ring {
             let a = reduced.at(q[0], q[1]);
             let b = reduced.at(q[0] + delta[0], q[1] + delta[1]);
             for c in 0..3 {
@@ -440,19 +441,91 @@ pub(crate) fn rank(plan: &Plan, reduced: &Reduced) -> Search {
                 sum += d * d;
             }
         }
-        let a = if ring.is_empty() {
+        let a = if self.ring.is_empty() {
             0.0
         } else {
-            (sum / (3 * ring.len()) as f64).sqrt()
+            (sum / (3 * self.ring.len()) as f64).sqrt()
         };
-        let t = (energy(reduced, &plan.sets.interior, delta) - ring_energy).abs();
-        candidate.score = a + TEXTURE_WEIGHT * t + DISTANCE_WEIGHT * RINGS[candidate.ring];
+        let t = (energy(reduced, &self.sets.interior, delta) - ring_energy).abs();
+        a + TEXTURE_WEIGHT * t
     }
-    ranked.sort_by(|a, b| {
+
+    /// Whether a source moved by `delta` reads inside `reduced` and clear of the destination.
+    fn admits(&self, reduced: &Reduced, delta: [i64; 2]) -> bool {
+        let [x0, y0, x1, y1] = self.bounds;
+        x0 + delta[0] >= reduced.x0
+            && y0 + delta[1] >= reduced.y0
+            && x1 + delta[0] < reduced.x0 + reduced.width
+            && y1 + delta[1] < reduced.y0 + reduced.height
+            && !self
+                .sets
+                .grown
+                .iter()
+                .any(|p| member(&self.sets.grown, [p[0] + delta[0], p[1] + delta[1]]))
+    }
+
+    /// Move `candidate` downhill: at each step, to the best of its eight neighbours while that
+    /// takes at least [`REFINE_GAIN`] off the score. Its ring's distance penalty stays as it was.
+    fn refine(&self, reduced: &Reduced, ring_energy: f64, candidate: &mut Candidate) {
+        let penalty = DISTANCE_WEIGHT * RINGS[candidate.ring];
+        let start = candidate.delta;
+        for step in REFINE_STEPS {
+            for _ in 0..REFINE_MOVES {
+                let mut best = (candidate.score - REFINE_GAIN, None);
+                for dy in [-step, 0, step] {
+                    for dx in [-step, 0, step] {
+                        let delta = [candidate.delta[0] + dx, candidate.delta[1] + dy];
+                        if (dx, dy) == (0, 0) || !self.admits(reduced, delta) {
+                            continue;
+                        }
+                        let score = self.mismatch(reduced, ring_energy, delta) + penalty;
+                        if score < best.0 {
+                            best = (score, Some(delta));
+                        }
+                    }
+                }
+                let (score, Some(delta)) = best else { break };
+                candidate.score = score;
+                candidate.delta = delta;
+            }
+        }
+        if candidate.delta != start {
+            let r = f64::from(self.r);
+            candidate.offset = [
+                candidate.delta[0] as f64 * r / f64::from(self.stage.width),
+                candidate.delta[1] as f64 * r / f64::from(self.stage.height),
+            ];
+        }
+    }
+}
+
+/// `plan`'s survivors over `reduced` (its `region` reduced by `plan.r`), scored and ranked:
+/// `score = A + T + 0.002 RINGS[i]` ([`Plan::mismatch`]), best first by score, then nearer ring,
+/// then smaller direction. The best [`REFINED`] are then moved to where they match best, a
+/// candidate that lands on a better one's delta is dropped, and the rest are ranked again.
+/// `no-source` when nothing survived.
+pub(crate) fn rank(plan: &Plan, reduced: &Reduced) -> Search {
+    if plan.survivors.is_empty() {
+        return Search::NoSource;
+    }
+    let ring_energy = energy(reduced, &plan.ring, [0, 0]);
+    let mut ranked = plan.survivors.clone();
+    for candidate in &mut ranked {
+        candidate.score = plan.mismatch(reduced, ring_energy, candidate.delta)
+            + DISTANCE_WEIGHT * RINGS[candidate.ring];
+    }
+    let order = |a: &Candidate, b: &Candidate| {
         a.score
             .total_cmp(&b.score)
             .then(a.ring.cmp(&b.ring))
             .then(a.direction.cmp(&b.direction))
-    });
+    };
+    ranked.sort_by(order);
+    for candidate in ranked.iter_mut().take(REFINED) {
+        plan.refine(reduced, ring_energy, candidate);
+    }
+    ranked.sort_by(order);
+    let mut seen = std::collections::HashSet::new();
+    ranked.retain(|candidate| seen.insert(candidate.delta));
     Search::Ranked(ranked)
 }

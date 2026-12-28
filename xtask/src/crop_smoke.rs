@@ -59,11 +59,12 @@ const RAIL_ANGLE: f64 = 2.4;
 
 /// The ratio chips a committed crop reads as, in the order the crop module declares them, each with
 /// its width over height (`None` for Original, which is the input stage's own).
-const READ_RATIOS: [(&str, Option<f64>); 5] = [
+const READ_RATIOS: [(&str, Option<f64>); 6] = [
     ("Original", None),
     ("1:1", Some(1.0)),
     ("3:2", Some(1.5)),
     ("4:3", Some(4.0 / 3.0)),
+    ("5:4", Some(1.25)),
     ("16:9", Some(16.0 / 9.0)),
 ];
 

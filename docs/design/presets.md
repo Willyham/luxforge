@@ -233,7 +233,9 @@ A value transfer the [Lightroom alignment](lightroom-alignment.md#fitting-the-tr
 | `AutoTone` | `auto-tone: {}` | True enables per-photo analysis after field patches; its accompanying eight tone/colour values are reported as overridden. False is neutral. Earlier-process `Auto*` switches are treated as below |
 | Earlier process-version fields: `Exposure`, `Contrast`, `Brightness`, `Shadows`, `FillLight`, `HighlightRecovery`, `Clarity`, `ToneCurve`, `ToneCurveName` and the `Auto*` switches of those versions | none | Neutral in a Process 2012 or later preset, because Lightroom does not render them there. In an earlier-process preset they are **refused**, because their meaning and domains differ from the 2012 fields |
 | `MaskGroupBasedCorrections`, `GradientBasedCorrections`, `CircularGradientBasedCorrections`, `PaintBasedCorrections` | none | **Unsupported**: Lightroom masks and local corrections are not imported. Luxforge has its own [masks](masking.md), targeted at delivered modules rather than carried over from a preset. Neutral when the setting is empty |
-| Sharpening and noise reduction | none | **Unsupported**: Lightroom sharpening/noise reduction is not mapped to Luxforge Detail; the algorithms and amounts are not equivalent. Neutral when the setting is neutral or only qualifies a neutral amount (for example radius with `Sharpness` 0) |
+| `Sharpness`, `SharpenRadius`, `SharpenDetail`, `SharpenEdgeMasking` | `set-detail.sharpening`, `radius`, `sharpen-detail`, `sharpen-masking` | Value transfer; Detail's controls carry Lightroom's names and ranges. All but `Sharpness` are neutral when it is 0 |
+| `LuminanceSmoothing`, `LuminanceNoiseReductionDetail`, `ColorNoiseReduction`, `ColorNoiseReductionDetail` | `set-detail.luminance`, `luminance-detail`, `colour`, `colour-detail` | Value transfer. The two Detail settings are neutral when their amount is 0 |
+| `LuminanceNoiseReductionContrast`, `ColorNoiseReductionSmoothness` | none | **Unsupported**: `Luxforge's noise reduction has no such control`. Neutral when the amount they qualify is 0 |
 | Lens and chromatic-aberration corrections, lens vignetting, defringe, transform and upright, calibration, black-and-white conversion and mix, spot removal, red eye, crop | none | **Unsupported**: these Lightroom settings have no equivalent mapping. Neutral when the setting is at its neutral value, or when it only qualifies an amount that is itself neutral: a lens vignetting midpoint when `VignetteAmount` is 0, a mix when `ConvertToGrayscale` is false, a crop rectangle when `HasCrop` is false |
 | `PostCropVignetteStyle`, `PostCropVignetteHighlightContrast` | none | Luxforge draws one vignette style. Neutral when the vignette amount is 0 or the setting is at its default (style 1, contrast 0), otherwise unsupported |
 | Panel switches: `Enable*` in templates | none | Never settings themselves. When one is `false`, the settings of that panel are not in effect in the preset. Mapped settings of that panel are **refused** (`disabled in the preset`), and unsupported ones are neutral |
@@ -252,7 +254,7 @@ A value is parsed as Lightroom writes it (`0.5`, `+0.50`, `-12`, `True`). A valu
   "process_version": "15.4",
   "mapped": [{"setting": "Exposure2012", "value": "+0.35", "action": "set-basic", "field": "exposure", "applied": 0.35}],
   "neutral": [{"setting": "GrainAmount", "value": "0"}],
-  "unsupported": [{"setting": "Sharpness", "value": "40", "reason": "Lightroom sharpening is not mapped to Luxforge Detail"}],
+  "unsupported": [{"setting": "ParametricDarks", "value": "20", "reason": "Luxforge has no parametric curve"}],
   "refused": [{"setting": "Clarity2012", "value": "-100.5", "reason": "outside Luxforge's range -100..100"}]
 }
 ```

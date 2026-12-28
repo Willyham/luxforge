@@ -54,7 +54,7 @@ fn auto_tone_query_action_repeat_undo_and_source_preservation_through_the_owner(
     call(&owner, client, "edit.set-basic", json!({"asset_id":asset,"mutation":mutation(0,"wb","test"),"temperature":12,"tint":-4,"exposure":-3,"saturation":80})).unwrap();
     let original = entry(&owner, client, &asset);
     let predicted = call(&owner, client, "query.auto-tone", json!({"asset_id":asset})).unwrap();
-    assert_eq!(predicted["algorithm"], "auto-tone/1");
+    assert_eq!(predicted["algorithm"], "auto-tone/2");
     assert!(serde_json::to_vec(&predicted).unwrap().len() <= 4096);
     let request = json!({"asset_id":asset,"mutation":mutation(1,"auto","test")});
     let applied = call(&owner, client, "edit.auto-tone", request.clone()).unwrap();

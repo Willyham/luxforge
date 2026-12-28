@@ -235,6 +235,9 @@ const fn metadata(name: &'static str) -> Row {
 
 const SIGNED: (f64, f64) = (-100.0, 100.0);
 const UNSIGNED: (f64, f64) = (0.0, 100.0);
+/// Lightroom's sharpening Amount and Radius.
+const SHARPEN_AMOUNT: (f64, f64) = (0.0, 150.0);
+const SHARPEN_RADIUS: (f64, f64) = (0.5, 3.0);
 /// A hue in degrees, as Lightroom's split-toning and colour-grading hues are written.
 const HUE: (f64, f64) = (0.0, 360.0);
 const BASIC: &str = "set-basic";
@@ -244,6 +247,7 @@ const PRESENCE: &str = "set-presence";
 const MIXER: &str = "set-mixer";
 const VIGNETTE: &str = "set-vignette";
 const GRAIN: &str = "set-grain";
+const SET_DETAIL: &str = "set-detail";
 const TONE_CURVE: &str = "set-curve";
 const HSL: Option<Panel> = Some(Panel::ColorAdjustments);
 const EFFECTS: Option<Panel> = Some(Panel::Effects);
@@ -254,8 +258,7 @@ const TRANSFORM: Option<Panel> = Some(Panel::Transform);
 const CURVE: Option<Panel> = Some(Panel::ToneCurve);
 const CALIBRATION: Option<Panel> = Some(Panel::Calibration);
 
-const NO_SHARPENING: &str = "Lightroom sharpening is not mapped to Luxforge Detail";
-const NO_NOISE_REDUCTION: &str = "Lightroom noise reduction is not mapped to Luxforge Detail";
+const NO_NOISE_CONTROL: &str = "Luxforge's noise reduction has no such control";
 const GRAIN_PATTERN: &str =
     "Luxforge's grain has one fixed pattern, a property of the output position";
 const NO_CHANNEL_CURVES: &str = "Luxforge's tone curve has no per-channel curves";
@@ -263,7 +266,7 @@ const NO_PARAMETRIC: &str = "Luxforge has no parametric curve";
 const NO_CURVE_SATURATION: &str = "Luxforge's tone curve changes no saturation";
 const CURVE_NAME: &str = "names a curve whose points are not in the preset";
 const NO_GRAYSCALE: &str = "Luxforge has no black-and-white conversion";
-const NO_LENS: &str = "Luxforge has no lens corrections";
+const NO_LENS: &str = "Lightroom lens corrections are not mapped to Luxforge Lens";
 const NO_CA: &str = "Luxforge has no chromatic-aberration correction";
 const NO_LENS_VIGNETTE: &str = "Luxforge has no lens vignetting correction";
 const NO_DEFRINGE: &str = "Luxforge has no defringe";
@@ -271,7 +274,7 @@ const NO_TRANSFORM: &str = "different perspective model";
 const NO_CALIBRATION: &str = "Luxforge has no calibration";
 const NO_PROFILES: &str = "Luxforge has no profiles";
 const NO_MASKS: &str = "Lightroom masks and local corrections are not imported";
-const NO_SPOTS: &str = "Luxforge has no spot removal";
+const NO_SPOTS: &str = "spot removal belongs to one photo, not to a preset";
 const NO_RED_EYE: &str = "Luxforge has no red-eye correction";
 const NO_MOIRE: &str = "Luxforge has no moiré reduction";
 const CROP: &str = "crop belongs to one photo, not to a preset";
@@ -727,67 +730,84 @@ pub(super) const ROWS: &[Row] = &[
         UNSIGNED,
         GRADING,
     ),
-    // Detail: sharpening and noise reduction.
-    unsupported_row("Sharpness", NO_SHARPENING, Zero, Unless::Nothing, DETAIL),
-    unsupported_row(
+    // Detail: sharpening and noise reduction, whose controls carry Lightroom's names and ranges. The
+    // settings that only qualify an amount are neutral when that amount is 0.
+    transfer(
+        "Sharpness",
+        SET_DETAIL,
+        "sharpening",
+        SHARPEN_AMOUNT,
+        DETAIL,
+    ),
+    neutral_transfer(
         "SharpenRadius",
-        NO_SHARPENING,
+        SET_DETAIL,
+        "radius",
+        SHARPEN_RADIUS,
         Never,
         Unless::Zero("Sharpness"),
         DETAIL,
     ),
-    unsupported_row(
+    neutral_transfer(
         "SharpenDetail",
-        NO_SHARPENING,
+        SET_DETAIL,
+        "sharpen-detail",
+        UNSIGNED,
         Never,
         Unless::Zero("Sharpness"),
         DETAIL,
     ),
-    unsupported_row(
+    neutral_transfer(
         "SharpenEdgeMasking",
-        NO_SHARPENING,
+        SET_DETAIL,
+        "sharpen-masking",
+        UNSIGNED,
         Never,
         Unless::Zero("Sharpness"),
         DETAIL,
     ),
-    unsupported_row(
+    transfer(
         "LuminanceSmoothing",
-        NO_NOISE_REDUCTION,
-        Zero,
-        Unless::Nothing,
+        SET_DETAIL,
+        "luminance",
+        UNSIGNED,
         DETAIL,
     ),
-    unsupported_row(
+    neutral_transfer(
         "LuminanceNoiseReductionDetail",
-        NO_NOISE_REDUCTION,
+        SET_DETAIL,
+        "luminance-detail",
+        UNSIGNED,
         Never,
         Unless::Zero("LuminanceSmoothing"),
         DETAIL,
     ),
     unsupported_row(
         "LuminanceNoiseReductionContrast",
-        NO_NOISE_REDUCTION,
+        NO_NOISE_CONTROL,
         Never,
         Unless::Zero("LuminanceSmoothing"),
         DETAIL,
     ),
-    unsupported_row(
+    transfer(
         "ColorNoiseReduction",
-        NO_NOISE_REDUCTION,
-        Zero,
-        Unless::Nothing,
+        SET_DETAIL,
+        "colour",
+        UNSIGNED,
         DETAIL,
     ),
-    unsupported_row(
+    neutral_transfer(
         "ColorNoiseReductionDetail",
-        NO_NOISE_REDUCTION,
+        SET_DETAIL,
+        "colour-detail",
+        UNSIGNED,
         Never,
         Unless::Zero("ColorNoiseReduction"),
         DETAIL,
     ),
     unsupported_row(
         "ColorNoiseReductionSmoothness",
-        NO_NOISE_REDUCTION,
+        NO_NOISE_CONTROL,
         Never,
         Unless::Zero("ColorNoiseReduction"),
         DETAIL,
@@ -1992,9 +2012,9 @@ mod tests {
                 row.name
             );
         }
-        // Basic 10, Presence 3, mixer HSL 24 and grading 14, vignette 4, grain 3; and the Tone
+        // Basic 10, Presence 3, mixer HSL 24 and grading 14, vignette 4, grain 3, Detail 8; and the Tone
         // curve's luminance.
-        assert_eq!(transfers, 58);
+        assert_eq!(transfers, 66);
         assert_eq!(curves, 1);
     }
 

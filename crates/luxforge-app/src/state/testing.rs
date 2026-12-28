@@ -40,8 +40,9 @@ pub(crate) fn show(
 
 pub(crate) const CROP_EFFECT: &str = "luxforge.geometry.crop";
 
-pub(crate) const CROP_ASPECTS: [&str; 7] =
-    ["free", "original", "1:1", "3:2", "4:3", "16:9", "custom"];
+pub(crate) const CROP_ASPECTS: [&str; 8] = [
+    "free", "original", "1:1", "3:2", "4:3", "5:4", "16:9", "custom",
+];
 
 /// A descriptor-only fixture: the desktop must generate these controls without knowing a
 /// provider's identity. The production developer proof is tested separately through the API.

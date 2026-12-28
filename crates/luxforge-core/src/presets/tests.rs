@@ -123,7 +123,6 @@ fn expect_error(result: Result<ImportedPreset, Error>, kind: ErrorKind, detail: 
     assert!(error.detail.contains(detail), "{error}");
 }
 
-const SHARPENING: &str = "Lightroom sharpening is not mapped to Luxforge Detail";
 const CHANNEL_CURVES: &str = "Luxforge's tone curve has no per-channel curves";
 const PARAMETRIC: &str = "Luxforge has no parametric curve";
 const CURVE_SATURATION: &str = "Luxforge's tone curve changes no saturation";
@@ -275,6 +274,22 @@ fn develop_report(format: &str) -> ImportReport {
             // A Camera Raw 16.0 document: its split toning is Color Grading's, transferred field
             // by field, the hue kept at zero saturation.
             mapped(
+                "SharpenDetail",
+                "25",
+                "set-detail",
+                "sharpen-detail",
+                json!(25),
+            ),
+            mapped(
+                "SharpenEdgeMasking",
+                "0",
+                "set-detail",
+                "sharpen-masking",
+                json!(0),
+            ),
+            mapped("SharpenRadius", "+1.0", "set-detail", "radius", json!(1.0)),
+            mapped("Sharpness", "40", "set-detail", "sharpening", json!(40)),
+            mapped(
                 "SplitToningBalance",
                 "0",
                 "set-mixer",
@@ -337,13 +352,7 @@ fn develop_report(format: &str) -> ImportReport {
             neutral("ToneCurvePV2012Red", "0, 0; 255, 255"),
             neutral("WhiteBalance", "Custom"),
         ],
-        unsupported: vec![
-            because("SharpenDetail", "25", SHARPENING),
-            because("SharpenEdgeMasking", "0", SHARPENING),
-            because("SharpenRadius", "+1.0", SHARPENING),
-            because("Sharpness", "40", SHARPENING),
-            because("SyntheticFutureControl", "3", "not recognised"),
-        ],
+        unsupported: vec![because("SyntheticFutureControl", "3", "not recognised")],
         refused: vec![],
         derived: Vec::new(),
     }
@@ -359,6 +368,7 @@ fn develop_settings() -> Map<String, Value> {
         "set-curve": {
             "luminance": unit(&[[0.0, 0.0], [64.0, 56.0], [192.0, 200.0], [255.0, 255.0]])
         },
+        "set-detail": {"radius": 1.0, "sharpen-detail": 25, "sharpen-masking": 0, "sharpening": 40},
         "set-mixer": {
             "blue-saturation": -20, "green-luminance": -12.5, "orange-hue": 0,
             "orange-luminance": 6, "red-hue": 4, "grade-balance": 0,
@@ -390,9 +400,9 @@ fn an_xmp_develop_preset_maps_its_values_and_reports_every_other_setting() {
     assert_eq!(
         preset.report.counts(),
         ReportCounts {
-            mapped: 28,
+            mapped: 32,
             neutral: 13,
-            unsupported: 5,
+            unsupported: 1,
             refused: 0
         }
     );
@@ -434,7 +444,7 @@ fn an_earlier_process_preset_refuses_every_mapped_value_and_so_maps_nothing() {
             process_version: Some("5.7".into()),
             mapped: vec![],
             neutral: vec![],
-            unsupported: vec![because("Sharpness", "25", SHARPENING)],
+            unsupported: vec![],
             refused: vec![
                 because("AutoExposure", "False", earlier),
                 because("Brightness", "+50", earlier),
@@ -445,6 +455,7 @@ fn an_earlier_process_preset_refuses_every_mapped_value_and_so_maps_nothing() {
                 because("HighlightRecovery", "20", earlier),
                 because("Saturation", "+5", version),
                 because("Shadows", "5", earlier),
+                because("Sharpness", "25", version),
                 because(
                     "ToneCurve",
                     "0, 0; 32, 22; 64, 56; 128, 128; 192, 196; 255, 255",
@@ -470,7 +481,7 @@ fn an_earlier_process_preset_refuses_every_mapped_value_and_so_maps_nothing() {
     assert_eq!(error.kind, ErrorKind::UnsupportedInput);
     assert_eq!(
         error.detail,
-        "the preset has no setting Luxforge can apply (0 mapped, 0 neutral, 1 unsupported, 13 \
+        "the preset has no setting Luxforge can apply (0 mapped, 0 neutral, 0 unsupported, 14 \
          refused)"
     );
 }
@@ -556,18 +567,40 @@ fn a_photo_sidecar_imports_like_a_preset_with_its_crop_reported() {
         preset.settings,
         object(json!({
             "set-basic": {"exposure": 0.2, "shadows": 10, "temperature": 0.0, "tint": 0.0},
+            "set-detail": {"colour": 25, "colour-detail": 50, "luminance": 0},
             "set-raw": {"white-balance": "as-shot"}
         }))
     );
-    let noise = "Lightroom noise reduction is not mapped to Luxforge Detail";
-    let lens = "Luxforge has no lens corrections";
+    let noise = "Luxforge's noise reduction has no such control";
+    let lens = "Lightroom lens corrections are not mapped to Luxforge Lens";
     assert_eq!(
         preset.report,
         ImportReport {
             format: "lightroom-xmp".into(),
             process_version: Some("15.4".into()),
             mapped: vec![
+                mapped(
+                    "ColorNoiseReduction",
+                    "25",
+                    "set-detail",
+                    "colour",
+                    json!(25)
+                ),
+                mapped(
+                    "ColorNoiseReductionDetail",
+                    "50",
+                    "set-detail",
+                    "colour-detail",
+                    json!(50)
+                ),
                 mapped("Exposure2012", "+0.20", "set-basic", "exposure", json!(0.2)),
+                mapped(
+                    "LuminanceSmoothing",
+                    "0",
+                    "set-detail",
+                    "luminance",
+                    json!(0)
+                ),
                 mapped("Shadows2012", "+10", "set-basic", "shadows", json!(10)),
                 mapped(
                     "WhiteBalance",
@@ -591,15 +624,12 @@ fn a_photo_sidecar_imports_like_a_preset_with_its_crop_reported() {
                 neutral("CropLeft", "0"),
                 neutral("CropRight", "1"),
                 neutral("LuminanceNoiseReductionDetail", "50"),
-                neutral("LuminanceSmoothing", "0"),
                 neutral("MaskGroupBasedCorrections", ""),
                 neutral("Temperature", "5450"),
                 neutral("Tint", "+8"),
             ],
             unsupported: vec![
                 because("CameraProfile", "Camera Standard", PROFILES),
-                because("ColorNoiseReduction", "25", noise),
-                because("ColorNoiseReductionDetail", "50", noise),
                 because("ColorNoiseReductionSmoothness", "50", noise),
                 because("CropBottom", "0.95", CROP),
                 because("CropTop", "0.05", CROP),
@@ -634,6 +664,7 @@ fn a_template_reads_zstr_curves_nested_tables_and_panel_switches() {
             "set-curve": {
                 "luminance": unit(&[[0.0, 28.0], [64.0, 70.0], [192.0, 188.0], [255.0, 240.0]])
             },
+            "set-detail": {"sharpening": 25},
             "set-grain": {"amount": 12, "roughness": 50, "size": 25},
             "set-presence": {"clarity": -10},
             "set-raw": {"white-balance": "as-shot"},
@@ -689,6 +720,7 @@ fn a_template_reads_zstr_curves_nested_tables_and_panel_switches() {
                     "roundness",
                     json!(0)
                 ),
+                mapped("Sharpness", "25", "set-detail", "sharpening", json!(25)),
                 // The flat interleaved array, read as its pairs.
                 curve_mapped(
                     "0, 28; 64, 70; 192, 188; 255, 240",
@@ -722,7 +754,6 @@ fn a_template_reads_zstr_curves_nested_tables_and_panel_switches() {
                     "2",
                     "Luxforge draws one vignette style"
                 ),
-                because("Sharpness", "25", SHARPENING),
             ],
             refused: vec![
                 because("HueAdjustmentAqua", "10", disabled),
@@ -968,17 +999,25 @@ fn panel_switches_gate_their_panels_and_unknown_switches_are_reported() {
         &registry(),
     )
     .unwrap();
-    assert!(preset.settings.is_empty());
+    assert_eq!(
+        preset.settings,
+        object(json!({"set-detail": {"sharpening": 0}}))
+    );
     assert_eq!(
         preset.report,
         ImportReport {
             format: "lightroom-template".into(),
             process_version: Some("6.7".into()),
-            mapped: vec![],
+            mapped: vec![mapped(
+                "Sharpness",
+                "0",
+                "set-detail",
+                "sharpening",
+                json!(0)
+            )],
             neutral: vec![
                 neutral("ParametricDarks", "20"),
                 neutral("RetouchInfo", "spot"),
-                neutral("Sharpness", "0"),
                 neutral("ToneCurve", "0, 10; 255, 255"),
             ],
             unsupported: vec![
@@ -2084,7 +2123,7 @@ fn malformed_oversized_and_over_deep_input_fails_with_a_structured_error() {
                          xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\
                          <rdf:Description xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\" \
                          tiff:Make=\"X\"/></rdf:RDF></x:xmpmeta>";
-    let neutral_only = settings_template("Sharpness = 0, GrainAmount = 0");
+    let neutral_only = settings_template("ParametricLights = 0, GrainAmount = 0");
     let cases: Vec<(String, ErrorKind, &str)> = vec![
         (
             truncated.into(),

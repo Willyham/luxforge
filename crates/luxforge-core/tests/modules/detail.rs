@@ -567,19 +567,32 @@ fn detail_missing_provider_refuses_affected_outputs_and_keeps_data() {
 }
 
 #[test]
-fn detail_lightroom_keys_report_not_mapped_to_detail() {
+fn lightroom_sharpening_and_noise_reduction_arrive_as_detail_values() {
     let registry = ModuleRegistry::builtin();
-    let input = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Sharpness="40" crs:LuminanceSmoothing="20"/></rdf:RDF></x:xmpmeta>"#;
+    let input = r#"<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" crs:Sharpness="60" crs:SharpenRadius="+1.4" crs:SharpenDetail="30" crs:SharpenEdgeMasking="20" crs:LuminanceSmoothing="0" crs:LuminanceNoiseReductionDetail="50" crs:LuminanceNoiseReductionContrast="0" crs:ColorNoiseReduction="25" crs:ColorNoiseReductionDetail="40" crs:ColorNoiseReductionSmoothness="50"/></rdf:RDF></x:xmpmeta>"#;
     let inspected = luxforge_core::inspect_preset(input, Some("detail.xmp"), &registry).unwrap();
-    let reasons = inspected
-        .report
-        .unsupported
-        .iter()
-        .map(|r| r.reason.as_deref().unwrap())
-        .collect::<Vec<_>>();
-    assert!(reasons.contains(&"Lightroom sharpening is not mapped to Luxforge Detail"));
-    assert!(reasons.contains(&"Lightroom noise reduction is not mapped to Luxforge Detail"));
-    assert!(inspected.settings.is_empty());
+    assert_eq!(
+        serde_json::Value::Object(inspected.settings),
+        serde_json::json!({"set-detail": {
+            "sharpening": 60, "radius": 1.4, "sharpen-detail": 30, "sharpen-masking": 20,
+            "luminance": 0, "colour": 25, "colour-detail": 40,
+        }})
+    );
+    // The noise amounts at 0 leave their other settings nothing to qualify.
+    let names = |rows: &[luxforge_core::ReportedSetting]| {
+        rows.iter().map(|r| r.setting.clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(&inspected.report.neutral),
+        [
+            "LuminanceNoiseReductionContrast",
+            "LuminanceNoiseReductionDetail"
+        ]
+    );
+    assert_eq!(
+        names(&inspected.report.unsupported),
+        ["ColorNoiseReductionSmoothness"]
+    );
 }
 
 /// Run with LUXFORGE_RAW_FIXTURE naming one authentic qualified NEF, RAF or DNG. This checks

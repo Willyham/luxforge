@@ -196,8 +196,12 @@ pub(crate) struct CropDraft {
     pub(crate) stage: CropStage,
     /// The crop rectangle in whole box pixels; always covered by the rotated source.
     pub(crate) rect: BoxRect,
-    /// The last frame gesture's result. Every angle change refits this, so sweeping the angle away
-    /// and back returns the reference rectangle with no cumulative trim.
+    /// The rectangle the last frame gesture left, or the one the draft opened on. Every ratio
+    /// choice is fitted from this, never from the rectangle the previous choice left, so trying
+    /// ratios one after another, or swapping one back and forth, never shrinks the frame.
+    base: (CropStage, BoxRect),
+    /// `base` at the chosen ratio. Every angle change refits this, so sweeping the angle away and
+    /// back returns the reference rectangle with no cumulative trim.
     reference: (CropStage, BoxRect),
     pub(crate) aspect: Aspect,
     /// The declared `aspect` option the panel currently shows as chosen.
@@ -280,6 +284,7 @@ impl CropDraft {
         Self {
             stage,
             rect,
+            base: (stage, rect),
             reference: (stage, rect),
             aspect: Aspect::Free,
             preset: CropAspect::FREE.into(),
@@ -431,9 +436,10 @@ impl CropDraft {
         self.remember();
     }
 
-    /// Adopt the current rectangle and angle as the reference for later angle changes.
+    /// Adopt the current rectangle and angle as what later ratio and angle changes start from.
     fn remember(&mut self) {
-        self.reference = (self.stage, self.rect);
+        self.base = (self.stage, self.rect);
+        self.reference = self.base;
     }
 
     /// Set the straightening angle in degrees. The rectangle is always the reference refitted at
@@ -446,8 +452,8 @@ impl CropDraft {
         self.rect = self.stage.refit(&self.reference.0, self.reference.1);
     }
 
-    /// Choose a declared ratio preset: the center is kept and the largest rectangle of that ratio
-    /// inside the current one becomes the new frame reference.
+    /// Choose a declared ratio preset: the center is kept and the frame becomes the largest
+    /// rectangle of that ratio inside the one the last frame gesture left.
     pub(crate) fn set_preset(&mut self, preset: &AspectPreset, custom: Option<(f64, f64)>) {
         let aspect = match preset.kind {
             CropAspect::Free => Aspect::Free,
@@ -465,16 +471,17 @@ impl CropDraft {
             },
         };
         self.preset = preset.option.clone();
-        self.apply_aspect(aspect);
+        self.apply_aspect(aspect, false);
     }
 
-    /// Invert the locked ratio, keeping the center and fitting inside the current rectangle.
+    /// Invert the locked ratio, keeping the center: the frame turns on its side, as large as it was
+    /// where the photograph has room for it. Swapping again returns the frame it started from.
     pub(crate) fn swap(&mut self) {
         if let Aspect::Locked(ratio) = self.aspect
             && ratio.is_finite()
             && ratio > 0.0
         {
-            self.apply_aspect(Aspect::Locked(1.0 / ratio));
+            self.apply_aspect(Aspect::Locked(1.0 / ratio), true);
         }
     }
 
@@ -488,21 +495,31 @@ impl CropDraft {
             Aspect::Free => {
                 let ratio = self.rect.width / self.rect.height;
                 if ratio.is_finite() && ratio > 0.0 {
-                    self.apply_aspect(Aspect::Locked(ratio));
+                    self.aspect = Aspect::Locked(ratio);
                     self.preset = CropAspect::CUSTOM.into();
                 }
             }
         }
     }
 
-    fn apply_aspect(&mut self, aspect: Aspect) {
+    /// Take `aspect` and, when it is a ratio, fit [`Self::base`] to it. `turned` also considers the
+    /// inverse ratio's frame turned on its side and takes the larger of the two, so a swap keeps the
+    /// frame's size rather than fitting the new shape inside the old one.
+    fn apply_aspect(&mut self, aspect: Aspect, turned: bool) {
         self.aspect = aspect;
         if let Aspect::Locked(ratio) = aspect {
-            let wanted = largest_with_ratio_inside(self.rect, ratio);
-            self.rect = self.stage.fit_about_center(clamped_extents(wanted));
+            let (stage, base) = self.base;
+            let mut wanted = largest_with_ratio_inside(base, ratio);
+            if turned {
+                let upright = largest_with_ratio_inside(base, 1.0 / ratio);
+                if upright.width * upright.height > wanted.width * wanted.height {
+                    wanted = BoxRect::from_center(base.center(), upright.height, upright.width);
+                }
+            }
+            self.reference = (stage, stage.fit_about_center(clamped_extents(wanted)));
+            self.rect = self.stage.refit(&stage, self.reference.1);
         }
         self.gesture = None;
-        self.remember();
     }
 
     /// Point the draft at a new input stage after something else committed: the angle
@@ -537,7 +554,7 @@ impl CropDraft {
         let rect = stage.refit(&self.stage, self.rect);
         self.stage = stage;
         self.rect = rect;
-        self.reference = (stage, rect);
+        self.remember();
         self.layer = layer;
         self.layer_index = layer_index;
         self.gesture = None;
@@ -885,7 +902,9 @@ mod tests {
 
     const STAGES: [(u32, u32); 2] = [(480, 320), (320, 480)];
     const ANGLES: [f64; 2] = [0.0, 7.0];
-    const PRESETS: [&str; 7] = ["free", "original", "1:1", "3:2", "4:3", "16:9", "custom"];
+    const PRESETS: [&str; 8] = [
+        "free", "original", "1:1", "3:2", "4:3", "5:4", "16:9", "custom",
+    ];
 
     fn presets() -> Vec<AspectPreset> {
         aspect_presets(&PRESETS.map(String::from))
@@ -1077,7 +1096,7 @@ mod tests {
     fn a_reopened_crop_seeds_the_ratio_it_was_committed_with() {
         for (width, height) in STAGES {
             for angle in ANGLES {
-                for option in ["original", "1:1", "3:2", "4:3", "16:9"] {
+                for option in ["original", "1:1", "3:2", "4:3", "5:4", "16:9"] {
                     for swapped in [false, true] {
                         for dragged in [false, true] {
                             let mut draft = draft(width, height, angle);
@@ -1450,6 +1469,32 @@ mod tests {
                 draft.set_preset(&preset("free"), None);
                 assert_eq!(draft.aspect, Aspect::Free);
             }
+        }
+    }
+
+    #[test]
+    fn trying_ratios_and_swapping_never_shrinks_the_frame() {
+        for angle in ANGLES {
+            let mut draft = draft(480, 320, angle);
+            pull(&mut draft, Corner::TopLeft, (160.0, 110.0));
+            pull(&mut draft, Corner::BottomRight, (320.0, 215.0));
+            draft.set_preset(&preset("3:2"), None);
+            let first = draft.rect;
+            for option in ["1:1", "16:9", "4:3", "original", "3:2"] {
+                draft.set_preset(&preset(option), None);
+                check(&draft, option);
+            }
+            assert_eq!(draft.rect, first, "at {angle}, back at the first ratio");
+            draft.swap();
+            check(&draft, "swapped");
+            assert!(
+                (draft.rect.width - first.height).abs() <= 2.0
+                    && (draft.rect.height - first.width).abs() <= 2.0,
+                "at {angle}: {:?} is not {first:?} on its side",
+                draft.rect
+            );
+            draft.swap();
+            assert_eq!(draft.rect, first, "at {angle}, swapped back");
         }
     }
 

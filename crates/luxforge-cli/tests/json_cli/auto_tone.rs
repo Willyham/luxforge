@@ -30,7 +30,7 @@ fn the_actions_auto_tone_analysis_equals_the_querys_report_for_the_same_entry() 
         client.call("asset.state", json!({"asset_id": asset}))["current_entry"]["id"].clone();
 
     let predicted = client.call("query.auto-tone", json!({"asset_id": asset}));
-    assert_eq!(predicted["algorithm"], "auto-tone/1", "{predicted}");
+    assert_eq!(predicted["algorithm"], "auto-tone/2", "{predicted}");
 
     let applied = client.call(
         "edit.auto-tone",
