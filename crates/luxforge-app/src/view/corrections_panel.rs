@@ -50,7 +50,8 @@ pub(crate) fn corrections_band<'a>(
     let band = band_header_with_reset(
         &model.title,
         model.count > 0,
-        Some(model.hint.clone()),
+        // The count is the footer's.
+        Some("Esc to close".into()),
         true,
         Message::View(ViewMessage::SetMode(model.leave_mode.clone())),
         "Reset corrections",

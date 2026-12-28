@@ -306,7 +306,6 @@ pub(crate) struct CorrectionsModel {
     pub(crate) module: String,
     pub(crate) title: String,
     pub(crate) count: usize,
-    pub(crate) hint: String,
     pub(crate) enabled: bool,
     pub(crate) disabled_reason: Option<String>,
     pub(crate) can_reset: bool,
@@ -717,14 +716,6 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CorrectionsModel {
         module: module.id.clone(),
         title: module.title.clone(),
         count,
-        hint: format!(
-            "{count} {} \u{b7} Esc to close",
-            if count == 1 {
-                "correction"
-            } else {
-                "corrections"
-            }
-        ),
         enabled,
         disabled_reason,
         can_reset: enabled && count > 0,

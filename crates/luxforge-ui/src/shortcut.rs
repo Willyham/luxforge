@@ -56,7 +56,8 @@ fn modifier(letter: char) -> bool {
 
 fn key_name(letter: char) -> Option<&'static str> {
     match letter {
-        '\u{232b}' => Some("Delete"),
+        // Short, so a Delete button beside its key does not read "Delete Delete".
+        '\u{232b}' => Some("Del"),
         '\u{21a9}' | '\u{21b5}' => Some("Enter"),
         _ => None,
     }
@@ -78,7 +79,7 @@ mod tests {
             ("\u{2325}\u{2191}", "Alt+\u{2191}"),
             (
                 "Drag to reorder \u{b7} \u{232b} removes",
-                "Drag to reorder \u{b7} Delete removes",
+                "Drag to reorder \u{b7} Del removes",
             ),
             ("Temp 5,300 K", "Temp 5,300 K"),
         ] {
