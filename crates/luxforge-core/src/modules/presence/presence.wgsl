@@ -267,24 +267,43 @@ fn lf_presence_stage_block(at: vec2<i32>, s: i32, stage: vec2<i32>) -> vec4<i32>
     return vec4<i32>(low, high);
 }
 
+// Where in the cell of side `cell` whose first pixel is `at` of its block the mean's one pixel lies:
+// along each axis by the cell's place along the other, every offset once in `cell` cells for a
+// power of two. The cell's first pixel at a side of 1, and in a block's first cell.
+fn lf_presence_turned(at: vec2<i32>, cell: i32) -> vec2<i32> {
+    let across = at.yx / cell;
+    return (across * (cell / 2) + across / 2) % vec2<i32>(cell);
+}
+
 // The mean over one block of the unit's input, stored by form: the encoded luminance's mean
 // (Clarity); the colour's mean beside its dark channel normalized by the atmospheric light in plane
 // 0, `min_c clamp(mean_c / A_c, 0, 1)` (Dehaze); or, for a light link, the colour's mean beside its
 // channel minimum, which the atmospheric light is chosen by, of block `at` of the whole stage's
-// grid. Words: 0 the form, 1 s, and for the stage's grid 2 and 3 the stage's width and height.
+// grid. Words: 0 the form, 1 s, and for the stage's grid 2 and 3 the stage's width and height and
+// 4 the side of the cells the mean takes one pixel each of, 1 for every pixel: past 1 the pixel's
+// place in its cell turns from cell to cell, so at 4 a block's 16 pixels lie one to each of its
+// columns and one to each of its rows, and a pattern of the pixels' own scale is not taken always
+// at the same phase.
 fn lf_presence_reduce(at: vec2<i32>, words: u32, block: u32) {
     let form = lf_word(words);
     let s = i32(lf_word(words + 1u));
     var cut = lf_presence_block(at, s);
+    var cell = 1;
     if form == lf_presence_reduce_blocks {
         let stage = vec2<i32>(i32(lf_word(words + 2u)), i32(lf_word(words + 3u)));
         cut = lf_presence_stage_block(at, s, stage);
+        cell = i32(lf_word(words + 4u));
     }
     var sum = vec3<f32>(0.0);
     var count = 0.0;
-    for (var y = cut.y; y < cut.w; y++) {
-        for (var x = cut.x; x < cut.z; x++) {
-            let rgb = lf_source(vec2<i32>(x, y));
+    for (var y = cut.y; y < cut.w; y += cell) {
+        for (var x = cut.x; x < cut.z; x += cell) {
+            let turned = lf_presence_turned(vec2<i32>(x, y) - cut.xy, cell);
+            let pixel = vec2<i32>(x, y) + turned;
+            if pixel.x >= cut.z || pixel.y >= cut.w {
+                continue;
+            }
+            let rgb = lf_source(pixel);
             if form == lf_presence_reduce_encoded {
                 sum.x += lf_presence_encoded(rgb);
             } else {

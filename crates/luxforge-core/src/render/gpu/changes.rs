@@ -91,11 +91,7 @@ fn mask_bounds(old: &GpuMask, new: &GpuMask) -> Option<Option<Span>> {
 /// Where an operation may draw other values behind `new` than behind `old`, `same` when it does
 /// the same behind both: where the coverage changed, or anywhere either mask covers when the
 /// operation itself changed, which without a mask is anywhere.
-fn masked_change(
-    old: Option<&GpuMask>,
-    new: Option<&GpuMask>,
-    same: bool,
-) -> Option<Option<Span>> {
+fn masked_change(old: Option<&GpuMask>, new: Option<&GpuMask>, same: bool) -> Option<Option<Span>> {
     match (old, new) {
         (None, None) => same.then_some(None),
         (Some(old), Some(new)) if same => mask_change(old, new),
@@ -160,11 +156,7 @@ fn operation_change(old: &GpuOperation, new: &GpuOperation) -> Option<Option<Spa
     if old.layer != new.layer || old.position != new.position {
         return None;
     }
-    masked_change(
-        old.mask.as_ref(),
-        new.mask.as_ref(),
-        old.units == new.units,
-    )
+    masked_change(old.mask.as_ref(), new.mask.as_ref(), old.units == new.units)
 }
 
 fn meets(a: Region, b: Region) -> bool {

@@ -462,6 +462,9 @@ pub enum GpuLightRestoration {
 pub struct GpuLightPasses {
     pub program: &'static GpuProgram,
     pub words: Vec<u32>,
+    /// The word naming the side of the cells the reduction takes one pixel each of: 1, every pixel,
+    /// as described ([`GpuLight::sampled`]).
+    pub cell: usize,
     /// The block means, the input's `16 × 16` blocks over the whole stage the link reduces
     /// (`GpuPlaneSize::Reduced(16)`), then the light ([`GpuPlaneSize::LIGHT`]).
     pub planes: Vec<GpuPlane>,
@@ -516,6 +519,9 @@ pub struct GpuLight {
     /// Its own step: the estimating unit's light passes, with no apply, its input clamped where
     /// the byte path clamps it.
     pub light: GpuSpatial,
+    /// The word of [`Self::light`] naming the side of the cells its reduction takes one pixel each
+    /// of ([`GpuLightPasses::cell`]).
+    pub cell: usize,
     /// For a link that is not over the source, the same light with every spatial operation before
     /// it left out ([`GpuLightRestoration::LeftOut`]), over the source: what a drag's slot computes
     /// in its place where the exact light is not kept. `None` for a link over the source, and for
@@ -524,6 +530,14 @@ pub struct GpuLight {
     /// Where its input comes from: the source, or a staged sweep's stage texture.
     pub input: GpuLightInput,
 }
+
+/// The side of the cells a sampled light's block means take one pixel each of
+/// ([`GpuLight::sampled`]): 16 pixels of each 16-pixel block.
+pub const SAMPLED_LIGHT_CELL: u32 = 4;
+
+/// The most pixels a stage holds whose drag takes every light from every pixel
+/// ([`GpuLight::sampled`]).
+pub const SAMPLED_LIGHT_PIXELS: u64 = 4_000_000;
 
 /// Where a light link's input comes from (`docs/design/gpu-preview.md`, "The global estimate").
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -545,6 +559,21 @@ impl GpuLight {
     /// sweep of the whole stage at full resolution produces.
     pub fn over_source(&self) -> bool {
         self.spatial.is_empty()
+    }
+
+    /// The light with each block's mean taken over one pixel of every
+    /// [`SAMPLED_LIGHT_CELL`]-pixel cell, on a stage of more than [`SAMPLED_LIGHT_PIXELS`]: an
+    /// estimate of the exact light at a sixteenth of its pixels, for a drag whose every tick changes
+    /// its input and whose frame is drawn at a reduced stage. The colour operations run over the
+    /// pixels themselves, so what they clip is averaged as the exact light averages it. The picture
+    /// at rest never draws with it.
+    pub(crate) fn sampled(mut self) -> Self {
+        if u64::from(self.stage.width) * u64::from(self.stage.height) > SAMPLED_LIGHT_PIXELS
+            && let Some(cell) = self.light.words.get_mut(self.cell)
+        {
+            *cell = SAMPLED_LIGHT_CELL;
+        }
+        self
     }
 
     /// Whether its input is a staged sweep's stage texture ([`GpuLightInput::Stage`]).
@@ -596,6 +625,7 @@ fn links(
     let mut left_out = Vec::new();
     for (spatial, entry) in plan.spatial.iter().zip(spatial_entries(compiled, 0)) {
         if let Some(passes) = entry.and_then(|entry| light_passes(entry, request.stage)) {
+            let cell = passes.cell;
             let input = match held.is_empty() {
                 true => GpuLightInput::Source,
                 false => GpuLightInput::Stage {
@@ -610,6 +640,7 @@ fn links(
                 spatial: held.clone(),
                 left_out: left_out.clone(),
                 light: light_step(spatial.layer, passes, !request.linear)?,
+                cell,
                 stand_in: None,
                 input,
             });
@@ -837,6 +868,7 @@ fn light_step(layer: usize, passes: GpuLightPasses, clamps: bool) -> Result<GpuS
         words,
         planes,
         passes,
+        ..
     } = passes;
     let well_formed = program.kind == GpuProgramKind::Spatial
         && passes.last().is_some_and(|last| {

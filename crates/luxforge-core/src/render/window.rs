@@ -8,7 +8,10 @@
 //! - **A resample** reads its taps with their margin ([`crate::modules::Resample::reads`]),
 //!   clamped to the stage edge where a tap is clamped to it.
 //! - **A spatial operation** reads its output's rectangle grown by the operation's summed halo and
-//!   clamped to the stage ([`super::SpatialEntry::halo_reads`]). A GPU spatial step evaluates every
+//!   clamped to the stage ([`super::SpatialEntry::halo_reads`]); behind a mask only what the mask
+//!   covers of that rectangle is grown, since the operation returns its input everywhere else
+//!   ([`super::SpatialEntry::masked_reads`]), unless the caller holds the window still while the
+//!   mask changes ([`Growth`]). A GPU spatial step evaluates every
 //!   pixel of the window it holds at once, so it needs no tile grid, and a global estimate is the
 //!   whole stage's, computed by the plan's light link, so no estimate bears on a window.
 //!
@@ -30,6 +33,26 @@ impl RegionFallback {
         match self {
             Self::Empty => "the requested viewport lies outside the output stage",
             Self::UnplannableGeometry => "the viewport cannot be mapped safely through the stack",
+        }
+    }
+}
+
+/// How far a masked spatial operation's window reaches around what it must produce.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Growth<'a> {
+    /// Its halo around all of it, wherever its mask lies: a window no mask moves.
+    Unmasked,
+    /// Its halo around what its mask covers, but for the entries of these segments, whose masks a
+    /// gesture is changing: their halo around all of it, so the window stays through the gesture.
+    Masked { held: &'a [usize] },
+}
+
+impl Growth<'_> {
+    /// Whether segment `index`'s entry is grown only around what its mask covers.
+    fn masked(self, index: usize) -> bool {
+        match self {
+            Self::Unmasked => false,
+            Self::Masked { held } => !held.contains(&index),
         }
     }
 }
@@ -60,6 +83,16 @@ impl WindowPlan {
         source: (u32, u32),
         requested: Region,
     ) -> Result<Self, RegionFallback> {
+        Self::of_gpu_rect_grown(compiled, source, requested, Growth::Masked { held: &[] })
+    }
+
+    /// [`Self::of_gpu_rect`], each masked spatial operation's window grown as `growth` says.
+    pub(crate) fn of_gpu_rect_grown(
+        compiled: &Compiled,
+        source: (u32, u32),
+        requested: Region,
+        growth: Growth<'_>,
+    ) -> Result<Self, RegionFallback> {
         let segments = &compiled.segments;
         let source = Stage {
             width: source.0,
@@ -88,7 +121,11 @@ impl WindowPlan {
             }
             reads[index] = read;
             if let Some(entry) = &segment.entry {
-                needed = entry.plan_gpu_window(read, segments[index - 1].stage())?;
+                needed = entry.plan_gpu_window(
+                    read,
+                    segments[index - 1].stage(),
+                    growth.masked(index),
+                )?;
             }
         }
         Ok(Self { reads })
@@ -132,7 +169,7 @@ impl WindowPlan {
                 return Err(RegionFallback::UnplannableGeometry);
             }
             needed = match &segment.entry {
-                Some(entry) => entry.plan_gpu_window(read, segments[index - 1].stage())?,
+                Some(entry) => entry.plan_gpu_window(read, segments[index - 1].stage(), true)?,
                 None => read,
             };
         }
