@@ -131,7 +131,7 @@ fn lens_select_reset_and_same_selection_keep_identity_and_noop() {
         applied["status"]["current"]["note"]
             .as_str()
             .unwrap()
-            .contains("assuming")
+            .contains("already corrected distortion")
     );
     assert!(applied["status"].get("suggestion").is_none());
     let same = service
