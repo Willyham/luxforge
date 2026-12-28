@@ -43,13 +43,13 @@ frozen unit order (dehaze, then texture, then clarity).
 | Case | Image | Stage | What it pins |
 | --- | --- | --- | --- |
 | `patch-texture-plus100-stage6000` | tinted textured patch | 6000 | Texture at full positive gain on multi-scale content |
-| `patch-texture-minus100-stage6000` | tinted textured patch | 6000 | Texture's band removal |
+| `patch-texture-minus100-stage6000` | tinted textured patch | 6000 | Texture's softening |
 | `patch-clarity-plus100-stage6000` | tinted textured patch | 6000 | Clarity's reduced base where the base radius exceeds the reduced grid, so every box read is edge-clamped |
 | `patch-clarity-minus60-stage6000` | tinted textured patch | 6000 | An intermediate amount, so the gain mapping is pinned away from its endpoints |
 | `patch-all-stage24` | tinted textured patch | 24 | All three units at the minimum-radius path |
-| `step-texture-plus100-stage6000` | step edge | 6000 | Texture's edge-awareness collapsing the band at a strong edge |
+| `step-texture-plus100-stage6000` | step edge | 6000 | Texture's base following a strong edge |
 | `step-clarity-plus100-stage24` | step edge | 24 | Clarity at the minimum reduced radius |
-| `haze-dehaze-plus100-stage6000` | hazed scene, `t` 0.35 → 0.8 | 6000 | The atmospheric-light estimator with fewer reduction pixels than its own minimum count, and the model inverse |
+| `haze-dehaze-plus100-stage6000` | hazed scene, `t` 0.35 → 0.8 | 6000 | The atmospheric-light estimator with fewer reduction pixels than its own minimum count, and the veil taken off |
 | `haze-dehaze-minus100-stage24` | hazed scene | 24 | The forward (veil-adding) branch |
 | `haze-all-stage6000` | hazed scene | 6000 | The three units composed in their frozen order |
 
@@ -61,8 +61,8 @@ one. They are an exactness oracle, not a visual demonstration.
 
 The 76 figures quoted in the study note: step-edge overshoot and halo width for Texture and
 Clarity at ±100 on three step fixtures, band-gain tables for both units, the maximum 8-bit
-code step introduced on a quantised ramp, noise amplification at three amplitudes, haze
-recovery error for a constant and two ramped transmissions, and the measured `f32`-versus-
+code step introduced on a quantised ramp, noise amplification at three amplitudes, the share of a
+known veil removed for a constant and two ramped transmissions, and the measured `f32`-versus-
 `f64` guided-filter error at each frozen radius.
 
 ## Declared precision

@@ -102,20 +102,24 @@ pub fn thresholds(luminance: f64, colour: f64) -> Vec<[f32; 2]> {
 }
 
 /// One level's soft shrinkage over a `width × height` frame: `band` the level's detail band and
-/// `delta` the change the levels before it accumulated, each planar L, a and b. The change after
-/// this level.
+/// `delta` the change the levels before it accumulated, each planar L, a and b, and `lightness` the
+/// first level's smoothed lightness, which scales the thresholds. The change after this level.
+#[allow(clippy::too_many_arguments)]
 pub fn shrink(
     width: u32,
     height: u32,
     band: &[f32],
+    lightness: &[f32],
     delta: &[f32],
     thresholds: [f32; 2],
     details: [f32; 2],
 ) -> Vec<f32> {
     let (_, held, geometry) = frame(width, height);
     let mut out = delta.to_vec();
+    let scales: Vec<f32> = lightness.iter().map(|&l| denoise::tone(l)).collect();
     denoise::shrink(
         band,
+        &scales,
         &mut out,
         geometry,
         held,
@@ -142,7 +146,7 @@ pub fn sharpen_coefficients(amount: f64, detail: f64, masking: f64) -> [f32; 3] 
 }
 
 /// Sharpening's change of lightness over a `width × height` frame from its planes: the input's
-/// lightness `l`, its blur and its guide. The limited lightness less `l`, per pixel.
+/// lightness `l`, its blur and its guide, per pixel.
 #[allow(clippy::too_many_arguments)]
 pub fn sharpen_change(
     width: u32,
@@ -154,7 +158,7 @@ pub fn sharpen_change(
     detail: f64,
     masking: f64,
 ) -> Vec<f32> {
-    let (_, _, geometry) = frame(width, height);
+    let (_, held, geometry) = frame(width, height);
     let unit = Sharpen::new(
         amount,
         1.0,
@@ -162,13 +166,11 @@ pub fn sharpen_change(
         masking,
         SamplingScale { x: 1.0, y: 1.0 },
     );
-    (0..height)
-        .flat_map(|y| (0..width).map(move |x| (x, y)))
-        .map(|(x, y)| {
-            let i = (y * width + x) as usize;
-            unit.limited(l, blurred, guide, geometry, i64::from(x), i64::from(y)) - l[i]
-        })
-        .collect()
+    let mut out = vec![0.0; l.len()];
+    for (y, row) in out.chunks_mut(width as usize).enumerate() {
+        unit.changes(l, blurred, guide, geometry, held, y as u32, row);
+    }
+    out
 }
 
 /// A Detail layer of `payload` over a whole `width × height` frame of linear pixels, compiled at

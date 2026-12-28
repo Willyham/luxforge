@@ -22,6 +22,12 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 - Blown highlights in RAW photographs no longer turn pink or magenta on Fujifilm X-Trans files, and Nikon, Sony, Canon and other Bayer files keep up to about a stop more red and blue detail in bright areas when you lower Exposure or Highlights. Existing RAW edits open unchanged; their brightest areas look different.
 - Clarity and Dehaze no longer draw bright or dark rims along strong edges, and raising Blacks no longer turns shadow noise into coloured speckle. Existing edits that use Clarity, Dehaze or a positive Blacks look slightly different.
+- **Dehaze** takes haze off evenly instead of darkening the whole photograph and turning its shadows harsh, and negative values now add haze that thickens with distance. +100 is gentler than before.
+- **Texture** works on fine detail and leaves strong edges alone, and **Clarity** below 0 gives an even, soft glow instead of a grey, smeared look.
+- **Noise reduction** removes grain and coloured blotches in high-ISO photographs across its whole range, more in the shadows, and **Sharpening** keeps getting stronger to the end of its slider without dark and light outlines.
+- The vignette's **Roundness** below 0 clears the corners instead of blackening the sides.
+- Straightening, perspective and lens corrections keep fine detail sharper.
+- Existing edits that use any of these open unchanged but look different.
 
 ### Performance
 

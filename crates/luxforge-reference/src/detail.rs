@@ -6,9 +6,35 @@ use crate::colour::{self, Oklab};
 pub const DETAIL_DENOISE_HALO_MAX: u32 = 32;
 pub const DETAIL_SHARPEN_HALO_MAX: u32 = 16;
 pub const NEUTRAL_CHROMA_SNAP: f64 = 1e-6;
-pub const BAND_NOISE: [f64; 4] = [0.8914, 0.1992, 0.0860, 0.0417];
-pub const LUMINANCE_THRESHOLD: f64 = 0.10;
-pub const CHROMA_THRESHOLD: f64 = 0.10;
+/// A photograph's noise by level, the finest first, against that level's own: a demosaiced sensor's
+/// noise is not white, and its chroma is blotches several pixels across.
+pub const BAND_NOISE_LUMINANCE: [f64; 3] = [1.0, 0.40, 0.17];
+pub const BAND_NOISE_CHROMA: [f64; 4] = [1.0, 0.80, 0.50, 0.22];
+/// The finest level's threshold in Oklab units at strength 100, and the power of the strength.
+pub const LUMINANCE_THRESHOLD: f64 = 0.055;
+pub const LUMINANCE_POWER: f64 = 1.5;
+pub const CHROMA_THRESHOLD: f64 = 0.04;
+pub const CHROMA_POWER: f64 = 0.8;
+/// Every threshold follows the lightness under it as a photograph's noise does: scaled by
+/// `(TONE_PIVOT / L)^TONE_POWER`, held in a range, with `L` the first level's smoothed lightness.
+pub const TONE_PIVOT: f64 = 0.5;
+pub const TONE_POWER: f64 = 0.5;
+pub const TONE_RANGE: [f64; 2] = [0.7, 3.0];
+/// Sharpening's gain at an Amount: `SHARPEN_GAIN * (amount / 100)^SHARPEN_POWER`.
+pub const SHARPEN_GAIN: f64 = 3.6;
+pub const SHARPEN_POWER: f64 = 1.1;
+/// The most sharpening moves a pixel's lightness, approached through `tanh`.
+pub const SHARPEN_LIMIT: f64 = 0.11;
+
+/// How much every noise threshold is scaled by where the smoothed lightness is `l`.
+pub fn tone(l: f64) -> f64 {
+    if l <= 0.0 {
+        return TONE_RANGE[1];
+    }
+    (TONE_PIVOT / l)
+        .powf(TONE_POWER)
+        .clamp(TONE_RANGE[0], TONE_RANGE[1])
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Params {
@@ -196,7 +222,8 @@ pub fn denoise(image: &Image, params: Params, scale: [f64; 2], chroma_levels: us
     let original = lab_planes(image);
     let mut coarse = original.clone();
     let mut delta: [Vec<f64>; 3] = std::array::from_fn(|_| vec![0.0; image.pixels.len()]);
-    for (j, &noise) in BAND_NOISE.iter().enumerate().take(chroma_levels) {
+    let mut scales = Vec::new();
+    for (j, &chroma_noise) in BAND_NOISE_CHROMA.iter().enumerate().take(chroma_levels) {
         let spacing = 1 << j;
         let kernels = if scale == [1.0, 1.0] {
             [Kernel::b3(spacing), Kernel::b3(spacing)]
@@ -210,13 +237,14 @@ pub fn denoise(image: &Image, params: Params, scale: [f64; 2], chroma_levels: us
             std::array::from_fn(|c| smooth(&coarse[c], width, height, &kernels[0], &kernels[1]));
         let band: [Vec<f64>; 3] =
             std::array::from_fn(|c| coarse[c].iter().zip(&next[c]).map(|(a, b)| a - b).collect());
+        if j == 0 {
+            scales = next[0].iter().map(|&l| tone(l)).collect();
+        }
         let thresholds = [
-            if j < 3 {
-                LUMINANCE_THRESHOLD * (params.luminance / 100.0).powf(1.5) * noise
-            } else {
-                0.0
-            },
-            CHROMA_THRESHOLD * (params.colour / 100.0).powf(1.5) * noise,
+            BAND_NOISE_LUMINANCE.get(j).map_or(0.0, |noise| {
+                LUMINANCE_THRESHOLD * (params.luminance / 100.0).powf(LUMINANCE_POWER) * noise
+            }),
+            CHROMA_THRESHOLD * (params.colour / 100.0).powf(CHROMA_POWER) * chroma_noise,
         ];
         for y in 0..height {
             for x in 0..width {
@@ -225,6 +253,7 @@ pub fn denoise(image: &Image, params: Params, scale: [f64; 2], chroma_levels: us
                     if threshold == 0.0 {
                         continue;
                     }
+                    let threshold = threshold * scales[at];
                     let mut energy = 0.0;
                     for dy in -1..=1 {
                         for dx in -1..=1 {
@@ -265,18 +294,11 @@ pub fn denoise(image: &Image, params: Params, scale: [f64; 2], chroma_levels: us
                         params.colour_detail
                     } / 100.0;
                     let effective = threshold * (1.0 - detail * protection);
-                    let magnitude_squared = if kind == 0 {
-                        band[0][at].powi(2)
-                    } else {
-                        band[1][at].powi(2) + band[2][at].powi(2)
-                    };
-                    if magnitude_squared == 0.0 {
-                        continue;
-                    }
-                    let factor = (1.0 - effective.powi(2) / magnitude_squared).max(0.0);
+                    // The share of the band taken off: all of it where its energy is noise.
+                    let share = effective.powi(2) / (energy + effective.powi(2));
                     let channels = if kind == 0 { 0..1 } else { 1..3 };
                     for c in channels {
-                        delta[c][at] += band[c][at] * factor - band[c][at];
+                        delta[c][at] -= band[c][at] * share;
                     }
                 }
             }
@@ -346,29 +368,12 @@ pub fn sharpen(image: &Image, params: Params, scale: [f64; 2]) -> Image {
             } else {
                 e / (e + masking)
             };
-            let proposed = l[at] + params.sharpening / 100.0 * cored * mask;
-            let (mut lo, mut hi) = (l[at], l[at]);
-            for dy in -1..=1 {
-                for dx in -1..=1 {
-                    let v = sample(l, width, height, x as isize + dx, y as isize + dy);
-                    lo = lo.min(v);
-                    hi = hi.max(v);
-                }
-            }
-            let limit = 0.04 * (hi - lo);
-            let limited = if limit == 0.0 {
-                l[at]
-            } else if proposed > hi {
-                hi + limit * ((proposed - hi) / limit).tanh()
-            } else if proposed < lo {
-                lo + limit * ((proposed - lo) / limit).tanh()
-            } else {
-                proposed
-            };
+            let gain = SHARPEN_GAIN * (params.sharpening / 100.0).powf(SHARPEN_POWER);
+            let change = SHARPEN_LIMIT * (gain * cored * mask / SHARPEN_LIMIT).tanh();
             output.pixels[at] = reconstruct(
                 image.pixels[at],
                 [planes[0][at], planes[1][at], planes[2][at]],
-                [limited - l[at], 0.0, 0.0],
+                [change, 0.0, 0.0],
             );
         }
     }

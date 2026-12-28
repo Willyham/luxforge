@@ -23,6 +23,8 @@
 //! production refuses them before this stage is reached, matching the host's
 //! "non-finite after any unit is an explicit render/sample error" rule.
 
+use std::f64::consts::SQRT_2;
+
 use super::tone::{decode_srgb_extended, encode_srgb_extended};
 
 /// The frozen vignette parameters, one field per `luxforge.vignette` slider,
@@ -72,7 +74,7 @@ fn pixel_uv(x: u32, y: u32, width: u32, height: u32) -> (f64, f64) {
 }
 
 /// The shape radius `r(u, v)`, `0` at the centre, `1` at the continuous
-/// corners `(+-1, +-1)` (see `pixel_uv`) for every roundness. `s =
+/// corners `(+-1, +-1)` (see `pixel_uv`) for every roundness from the ellipse up. `s =
 /// roundness / 100` in `[-1, 1]`.
 ///
 /// `s >= 0` (ellipse toward circle): `r^2 = a*u^2 + b*v^2`, `a = (1 - s)/2 +
@@ -85,13 +87,12 @@ fn pixel_uv(x: u32, y: u32, width: u32, height: u32) -> (f64, f64) {
 /// the true circle `r` = distance-to-centre / half-diagonal) meet at the same
 /// corner value as every `s` in between.
 ///
-/// `s < 0` (ellipse toward rounded rectangle): `r = ((|u|^p + |v|^p) / 2)^(1/p)`
-/// with `p = 2 + 6*(-s)`, so `p` runs from `2` (ellipse, matching the `s = 0`
-/// case above exactly) to `8` (rounded rectangle) as `s` runs from `0` to
-/// `-1`. This form is homogeneous of degree 1 (`r(t*u, t*v) = t*r(u,v)` for
-/// `t >= 0`), so it too reaches exactly `1` at the continuous corners for
-/// every `p`. `p = 8` is a rounded rectangle, not a true rectangle: see the
-/// study note's "Limitations".
+/// `s < 0` (ellipse toward rounded rectangle): `r = (|u|^p + |v|^p)^(1/p) / sqrt(2)` with `p = 2 +
+/// 6*(-s)`, so `p` runs from `2` (the ellipse of the `s = 0` case above exactly) to `8` (a rounded
+/// rectangle) as `s` runs from `0` to `-1`. The middle of each side, `(+-1, 0)` and `(0, +-1)`,
+/// stays at the ellipse's `1/sqrt(2)` for every `p`, so squaring the shape off clears the corners
+/// rather than darkening the sides; the continuous corner falls from `1` to `2^(1/p - 1/2)`. `p = 8`
+/// is not a true rectangle: see the study note's "Limitations".
 fn shape_radius(u: f64, v: f64, width: u32, height: u32, roundness: f64) -> f64 {
     let s = roundness / 100.0;
     if s >= 0.0 {
@@ -103,7 +104,7 @@ fn shape_radius(u: f64, v: f64, width: u32, height: u32, roundness: f64) -> f64 
         (a * u * u + b * v * v).sqrt()
     } else {
         let p = 2.0 + 6.0 * (-s);
-        ((u.abs().powf(p) + v.abs().powf(p)) / 2.0).powf(1.0 / p)
+        (u.abs().powf(p) + v.abs().powf(p)).powf(1.0 / p) / SQRT_2
     }
 }
 

@@ -1150,14 +1150,16 @@ fn a_stream_is_the_whole_stage_render_bit_for_bit() {
             if let Some(difference) = first_difference(plan.size.width, &rgba, &codes.concat()) {
                 panic!("{what}: the stream against the surface's region: {difference}");
             }
-            // Each band's window of the source uploaded once for all of its tiles, and nothing
-            // held once the stream ends.
+            // Each band's window of the source uploaded once at most for all of its tiles, since two
+            // bands whose halos reach the same rows read one window, and nothing held once the
+            // stream ends.
             settle(&service, client);
             let after = service.figures();
-            assert_eq!(
-                after.uploads - before.uploads,
-                u64::from(plan.size.height.div_ceil(SIDE)),
-                "{what}: one upload a band"
+            let uploads = after.uploads - before.uploads;
+            let bands = u64::from(plan.size.height.div_ceil(SIDE));
+            assert!(
+                (1..=bands).contains(&uploads),
+                "{what}: {uploads} uploads for {bands} bands"
             );
             assert_eq!((after.in_flight, after.in_use), (0, 0), "{what}");
             // The full-size 8-bit output is its tiles' own codes, never resampled.

@@ -417,6 +417,40 @@ pub fn bilinear_linear(frame: &[[f64; 3]], width: u32, height: u32, p: [f64; 2])
     })
 }
 
+/// Catmull-Rom sampling in linear light with replicated edges, held per channel within the range
+/// of the sixteen pixels it reads. The kernel is written as the piecewise cubic with `a = -1/2`.
+pub fn cubic_linear(frame: &[[f64; 3]], width: u32, height: u32, p: [f64; 2]) -> [f64; 3] {
+    let kernel = |distance: f64| {
+        let d = distance.abs();
+        if d < 1.0 {
+            1.5 * d.powi(3) - 2.5 * d.powi(2) + 1.0
+        } else if d < 2.0 {
+            -0.5 * d.powi(3) + 2.5 * d.powi(2) - 4.0 * d + 2.0
+        } else {
+            0.0
+        }
+    };
+    let (x, y) = (p[0] - 0.5, p[1] - 0.5);
+    let mut taps = Vec::with_capacity(16);
+    for j in -1..=2 {
+        for i in -1..=2 {
+            let (at_x, at_y) = (x.floor() + f64::from(i), y.floor() + f64::from(j));
+            let column = at_x.clamp(0.0, f64::from(width - 1)) as usize;
+            let row = at_y.clamp(0.0, f64::from(height - 1)) as usize;
+            taps.push((
+                frame[row * width as usize + column],
+                kernel(x - at_x) * kernel(y - at_y),
+            ));
+        }
+    }
+    std::array::from_fn(|channel| {
+        let values = || taps.iter().map(|(pixel, _)| pixel[channel]);
+        let sum: f64 = taps.iter().map(|(pixel, w)| pixel[channel] * w).sum();
+        sum.max(values().fold(f64::INFINITY, f64::min))
+            .min(values().fold(f64::NEG_INFINITY, f64::max))
+    })
+}
+
 /// Lensfun v0.3.4 data/db/mil-nikon.xml, NIKKOR Z 24-70mm f/4 S.
 pub const NIKON_Z_24_70: [Calibration; 5] = [
     Calibration {

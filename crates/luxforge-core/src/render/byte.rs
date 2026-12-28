@@ -2,9 +2,9 @@
 
 use super::{
     ColorRun, Compiled, MaskedInput, PixelDomain, Raster, RenderContext, RowScratch, Segment,
-    SegmentRows, SpatialEntry, apply_units, bilinear, color_runs, frame_mut,
+    SegmentRows, SpatialEntry, apply_units, color_runs, frame_mut,
     parallel::{RenderPass, pooled},
-    segment_pass, spatial,
+    sampled, segment_pass, spatial,
     spatial::fill_planes,
     spatial_entry, zeroed_frame,
 };
@@ -205,7 +205,7 @@ impl PixelDomain for Byte<'_> {
         height: u32,
         mut fetch: impl FnMut(u32, u32) -> Result<Self::Pixel, Error>,
     ) -> Result<Self::Pixel, Error> {
-        let result = bilinear(decode_table(), quantizer(), u, v, width, height, |x, y| {
+        let result = sampled(decode_table(), quantizer(), u, v, width, height, |x, y| {
             let p = fetch(x, y)?;
             Ok([
                 (p[0] / 257) as u8,

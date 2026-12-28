@@ -3391,14 +3391,14 @@ mod tests {
     #[test]
     fn the_charge_at_the_production_sizes() {
         let pinned: [(&str, u64); 8] = [
-            ("presence 6000x4000 masked false", 157_487_264),
-            ("presence 6000x4000 masked true", 170_070_176),
-            ("detail 6000x4000 masked false", 28_946_224),
-            ("detail 6000x4000 masked true", 32_091_952),
-            ("presence 10000x6000 masked false", 218_667_104),
-            ("presence 10000x6000 masked true", 231_250_016),
-            ("detail 10000x6000 masked false", 28_946_224),
-            ("detail 10000x6000 masked true", 32_091_952),
+            ("presence 6000x4000 masked false", 154_462_672),
+            ("presence 6000x4000 masked true", 167_045_584),
+            ("detail 6000x4000 masked false", 30_348_080),
+            ("detail 6000x4000 masked true", 33_493_808),
+            ("presence 10000x6000 masked false", 217_063_312),
+            ("presence 10000x6000 masked true", 229_646_224),
+            ("detail 10000x6000 masked false", 30_348_080),
+            ("detail 10000x6000 masked true", 33_493_808),
         ];
         let operations = production_operations();
         assert_eq!(operations.len(), pinned.len());

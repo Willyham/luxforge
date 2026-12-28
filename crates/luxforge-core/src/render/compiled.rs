@@ -208,7 +208,7 @@ impl Entry {
     }
 
     /// Pixel `(x, y)` of the input frame of segment `index` of `evaluation`, whose entry this is:
-    /// a resample's bilinear blend of the segment before it, or a spatial operation's output, from
+    /// a resample's blend of the segment before it, or a spatial operation's output, from
     /// the evaluation's frame of it.
     #[inline(always)]
     pub(super) fn pixel<D: PixelDomain>(
@@ -322,7 +322,7 @@ impl Entry {
         }
     }
 
-    /// Whether a point through this boundary is a bilinear blend of the segment before it, which
+    /// Whether a point through this boundary is a blend of the segment before it, which
     /// the linear path pulls rather than materializes, and so allows once.
     pub(crate) fn blends(&self) -> bool {
         match self {

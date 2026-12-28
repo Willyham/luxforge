@@ -1,34 +1,41 @@
-//! Dehaze: the atmospheric model `I = t*J + (1 - t)*A`, inverted for a positive amount and run
-//! forward for a negative one, on linear-light RGB because a veil is chromatic.
+//! Dehaze: the haze model `E = t*J + (1 - t)*a` of a veil laid over the picture as it is seen,
+//! inverted for a positive amount and run forward for a negative one, on encoded RGB.
 //!
 //! ```text
-//! d(p)      = min over channels of clamp(I_red_c(p) / A_c, 0, 1)
-//! dark(p)   = min over the (2*r_dark+1)^2 window of d
-//! t_raw     = 1 - omega * dark                       omega = OMEGA_MAX * |amount| / 100
-//! (a, b)    = guided_filter(encode(luminance(I_red)), t_raw, r_guide, EPS_DEHAZE)'s smoothed
-//!             coefficients
-//! t         = clamp(upsample(a, 4) * encode(luminance(I)) + upsample(b, 4), T_FLOOR, 1)
+//! d(p)          = min over channels of clamp(encode(I_red_c(p)) / encode(A_c), 0, 1)
+//! dark(p)       = max over the (2*r_dark+1)^2 window of min over the (2*r_dark+1)^2 window of d
+//! (base, slope) = (1, OMEGA_MAX * s) for amount > 0, (1 - VEIL_MAX * s, VEIL_SLOPE * s) for
+//!                 amount < 0                                    s = |amount| / 100
+//! t_raw         = base - slope * dark^DARK_EXPONENT
+//! (a, b)        = guided_filter(encode(luminance(I_red)), t_raw, r_guide, EPS_DEHAZE)'s smoothed
+//!                 coefficients
+//! t             = clamp(upsample(a, 4) * encode(luminance(I)) + upsample(b, 4), base - slope, base)
+//! light_c       = encode(A_c) drawn AIRLIGHT_NEUTRAL of the way to the channels' mean
 //!
-//! amount > 0 :  out_c = (I_c - A_c) / t + A_c
-//! amount < 0 :  t_veil = t * (1 - VEIL_MAX * |amount| / 100)
-//!               out_c  = t_veil * I_c + (1 - t_veil) * A_c
+//! amount > 0 :  out_c = decode((encode(I_c) - light_c) / t + light_c)
+//! amount < 0 :  out_c = decode((encode(I_c) - light_c) * t + light_c)
 //! ```
 //!
-//! Frozen in `docs/design/presence-study.md`. The three clamps are part of the estimator, not a
-//! gamut clamp on pixel values: `d` in `[0, 1]` keeps a pixel brighter than `A` from reading as
-//! opaque haze, `T_FLOOR` bounds the recovery gain at 10, and the ceiling of 1 exists because the
-//! guided refinement can overshoot slightly past 1 beside a transition. The inverse branch itself
-//! is not clamped, so a recovered value may leave `[0, 1]` and is preserved. The refinement's
-//! coefficients are upsampled and applied under the full-resolution pixel's own luminance: the
-//! refined map enlarged instead would run haze's transmission a few pixels into a dark object
-//! beside it, which the inverse branch divides by into a black outline.
+//! Frozen in `docs/design/presence-study.md`. The veil is judged and removed in encoded values
+//! because its contrast is seen there; in linear light the same inverse drives a clear sky to
+//! saturated false colour. The minimum followed by the maximum is a morphological opening, which
+//! gives the haze its extent back up to a dark object's outline; the minimum alone leaves a light
+//! band of untouched haze round it. The clamps are part of the estimator, not a gamut clamp on
+//! pixel values: `d` in `[0, 1]` keeps a pixel brighter than `A` from reading as opaque haze, and
+//! `t` is held to the raw map's own range because the guided refinement can overshoot it beside a
+//! transition. The inverse branch itself is not clamped, so a recovered value may leave `[0, 1]`
+//! and is preserved. The refinement's coefficients are upsampled and applied under the
+//! full-resolution pixel's own luminance: the refined map enlarged instead would run haze's
+//! transmission a few pixels into a dark object beside it, which the inverse branch divides by into
+//! a black outline.
 
 use super::filters::{
-    self, GUIDED_COEFFICIENT_PLANES, Geometry, Plane, PlaneMut, Rect, Scratch, box_min,
+    self, GUIDED_COEFFICIENT_PLANES, Geometry, Plane, PlaneMut, Rect, Scratch, box_max, box_min,
     guided_coefficients, reduced_frame, reduced_rect, upsample_guided,
 };
 use crate::{
     Error,
+    colour::srgb,
     modules::{Global, Parallelism, Planes, PlanesMut, Reduction, Region, SpatialUnit, Stage},
     render::gpu::GpuSpatialUnit,
 };
@@ -36,22 +43,25 @@ use std::borrow::Cow;
 
 /// The integer reduction factor per axis the transmission map is computed on.
 pub(super) const REDUCTION: i64 = 4;
-/// The dark-channel min-filter radius in full-resolution pixels at the reference long side (0.2%).
+/// The dark-channel min and max filters' radius in full-resolution pixels at the reference long side (0.2%).
 const R_DARK_6000: f64 = 12.0;
 /// The guided-filter refinement radius in full-resolution pixels at the reference long side (0.4%).
 const R_GUIDE_6000: f64 = 24.0;
 /// The transmission guided filter's regularization, in squared encoded units.
 pub(super) const EPS_DEHAZE: f32 = 1.0e-4;
-/// The veil fraction the transmission estimate removes at `|amount| = 100`. `1.0`, not the
-/// literature's `0.95`: at `+100` this unit is the exact inverse of the forward model wherever the
-/// dark-channel estimate of `t` is exact.
-const OMEGA_MAX: f64 = 1.0;
-/// The transmission floor, bounding the recovery gain at `1 / T_FLOOR = 10`.
-pub(super) const T_FLOOR: f32 = 0.1;
-/// The extra uniform veil a negative amount adds on top of deepening the estimated one. Without it
-/// a negative amount would be an exact no-op on a haze-free photograph, whose dark-channel estimate
-/// is `t = 1` everywhere.
-pub(super) const VEIL_MAX: f64 = 0.5;
+/// The exponent the opened dark channel is raised to before it is read as a veil.
+pub(super) const DARK_EXPONENT: f32 = 0.75;
+/// The veil fraction `+100` removes where the photograph is all haze, which bounds the recovery
+/// gain at `1 / (1 - OMEGA_MAX)`. Well short of 1: the last of a veil holds little but noise and
+/// the airlight's own tint, which a full inverse blows up into false colour.
+const OMEGA_MAX: f64 = 0.48;
+/// The veil `-100` adds everywhere, haze-free or not, and the further veil it adds where the
+/// photograph is all haze.
+pub(super) const VEIL_MAX: f64 = 0.24;
+pub(super) const VEIL_SLOPE: f64 = 0.68;
+/// How far the encoded airlight is drawn toward its own grey: a sky's own blue would otherwise be
+/// read wholly as haze and leave its complement behind.
+pub(super) const AIRLIGHT_NEUTRAL: f32 = 0.5;
 /// The floor on each channel of the atmospheric light, so `I / A` is always finite.
 pub(super) const A_FLOOR: f64 = 1.0e-3;
 /// The fraction of the host reduction's brightest dark-channel pixels averaged for `A`.
@@ -62,7 +72,7 @@ pub(super) const ATMOSPHERE_MIN_COUNT: usize = 16;
 /// divisor)` exactly for every reduction the host builds, which the GPU computes in integers.
 pub(super) const ATMOSPHERE_DIVISOR: u32 = 1000;
 
-/// Dehaze's dark-channel min-filter radius on its reduced grid.
+/// Dehaze's dark-channel filters' radius on its reduced grid.
 pub(super) fn dark_radius(long_side: u32) -> i64 {
     filters::reduced_radius(filters::scaled_radius(R_DARK_6000, long_side), REDUCTION)
 }
@@ -72,11 +82,11 @@ pub(super) fn guide_radius(long_side: u32) -> i64 {
     filters::reduced_radius(filters::scaled_radius(R_GUIDE_6000, long_side), REDUCTION)
 }
 
-/// Dehaze's halo in full-resolution pixels: the min filter and the guided filter are sequential on
-/// the reduced grid, so their reduced reaches add.
+/// Dehaze's halo in full-resolution pixels: the dark channel's min and max filters and the
+/// guided filter are sequential on the reduced grid, so their reduced reaches add.
 pub(super) fn halo(long_side: u32) -> i64 {
     filters::reduced_halo(
-        dark_radius(long_side) + 2 * guide_radius(long_side),
+        2 * dark_radius(long_side) + 2 * guide_radius(long_side),
         REDUCTION,
     )
 }
@@ -87,19 +97,25 @@ pub(super) fn halo(long_side: u32) -> i64 {
 pub(super) struct Dehaze {
     amount: f64,
     long_side: u32,
-    omega: f32,
-    veil: f32,
+    base: f32,
+    slope: f32,
     r_dark: i64,
     r_guide: i64,
 }
 
 impl Dehaze {
     pub(super) fn new(amount: f64, long_side: u32) -> Self {
+        let strength = amount.abs() / 100.0;
+        let (base, slope) = if amount >= 0.0 {
+            (1.0, OMEGA_MAX * strength)
+        } else {
+            (1.0 - VEIL_MAX * strength, VEIL_SLOPE * strength)
+        };
         Self {
             amount,
             long_side,
-            omega: (OMEGA_MAX * amount.abs() / 100.0) as f32,
-            veil: (1.0 - VEIL_MAX * amount.abs() / 100.0) as f32,
+            base: base as f32,
+            slope: slope as f32,
             r_dark: dark_radius(long_side),
             r_guide: guide_radius(long_side),
         }
@@ -114,12 +130,12 @@ impl Dehaze {
         self.r_guide
     }
 
-    pub(super) fn omega(&self) -> f32 {
-        self.omega
+    pub(super) fn base(&self) -> f32 {
+        self.base
     }
 
-    pub(super) fn veil(&self) -> f32 {
-        self.veil
+    pub(super) fn slope(&self) -> f32 {
+        self.slope
     }
 
     /// Whether the unit removes the veil, which is the inverse branch, or deepens it.
@@ -143,13 +159,15 @@ impl Dehaze {
             .expand(1)
             .clip(reduced_frame_rect);
         let raw = refined.expand(2 * self.r_guide).clip(reduced_frame_rect);
-        let dark_source = raw.expand(self.r_dark).clip(reduced_frame_rect);
+        let opened = raw.expand(self.r_dark).clip(reduced_frame_rect);
+        let dark_source = opened.expand(self.r_dark).clip(reduced_frame_rect);
         Rects {
             frame,
             out,
             reduced_frame: reduced_frame_rect,
             refined,
             raw,
+            opened,
             dark_source,
         }
     }
@@ -174,7 +192,8 @@ impl Dehaze {
                 "dehaze was evaluated without its atmospheric light",
             ));
         };
-        let atmosphere = [values[0], values[1], values[2]];
+        let atmosphere =
+            [values[0], values[1], values[2]].map(|value| srgb::encode_f32(value as f32));
 
         let Rects {
             frame,
@@ -182,6 +201,7 @@ impl Dehaze {
             reduced_frame: reduced_frame_rect,
             refined: refined_rect,
             raw: raw_rect,
+            opened: opened_rect,
             dark_source: dark_source_rect,
         } = self.rects(input.stage(), output.region());
         if out.is_empty() {
@@ -200,6 +220,7 @@ impl Dehaze {
         let green_buffer = scratch.take(dark_source_rect.pixels())?;
         let blue_buffer = scratch.take(dark_source_rect.pixels())?;
         let normalized_buffer = scratch.take(dark_source_rect.pixels())?;
+        let eroded_buffer = scratch.take(opened_rect.pixels())?;
         let dark_buffer = scratch.take(raw_rect.pixels())?;
         let raw_buffer = scratch.take(raw_rect.pixels())?;
         let guide_buffer = scratch.take(raw_rect.pixels())?;
@@ -253,10 +274,10 @@ impl Dehaze {
                     let column = (i - dark_source_rect.x0) as usize;
                     let mut smallest = f32::INFINITY;
                     for (channel, sum) in sums.iter().enumerate() {
-                        let mean = sum / count;
-                        rows[channel][column] = mean as f32;
-                        smallest =
-                            smallest.min((mean / atmosphere[channel]).clamp(0.0, 1.0) as f32);
+                        let mean = (sum / count) as f32;
+                        rows[channel][column] = mean;
+                        let ratio = srgb::encode_f32(mean) / atmosphere[channel];
+                        smallest = smallest.min(ratio.clamp(0.0, 1.0));
                     }
                     rows[3][column] = smallest;
                 }
@@ -266,6 +287,7 @@ impl Dehaze {
         let mut dark = PlaneMut::over(dark_buffer, reduced_geometry, raw_rect)?;
         self.dark_channel(
             &normalized.as_plane(),
+            PlaneMut::over(eroded_buffer, reduced_geometry, opened_rect)?,
             &mut dark,
             &mut scratch,
             reduced_frame_rect,
@@ -279,7 +301,7 @@ impl Dehaze {
         filters::for_rows_of(parallelism, [&mut raw, &mut guide], |j, rows| {
             for i in raw_rect.x0..raw_rect.x1 {
                 let column = (i - raw_rect.x0) as usize;
-                rows[0][column] = 1.0 - self.omega * dark.get(i, j);
+                rows[0][column] = self.base - self.slope * dark.get(i, j).powf(DARK_EXPONENT);
                 let pixel = [means[0].get(i, j), means[1].get(i, j), means[2].get(i, j)];
                 rows[1][column] = filters::encoded_luminance(pixel);
             }
@@ -301,11 +323,12 @@ impl Dehaze {
         )
     }
 
-    /// The dark channel over `dark`'s rectangle: the minimum of the normalized means over the
-    /// dark-channel window.
+    /// The dark channel over `dark`'s rectangle: the normalized means opened by the dark-channel
+    /// window, their minimum over it into `eroded` and that one's maximum.
     fn dark_channel(
         &self,
         normalized: &Plane<'_>,
+        mut eroded: PlaneMut<'_>,
         dark: &mut PlaneMut<'_>,
         scratch: &mut Scratch<'_>,
         reduced_frame: Rect,
@@ -313,12 +336,26 @@ impl Dehaze {
     ) -> Result<(), Error> {
         let mut temp = scratch.branch();
         let temp_buffer = temp.take(
-            dark.rect()
+            eroded
+                .rect()
                 .expand_y(self.r_dark)
                 .clip(reduced_frame)
                 .pixels(),
         )?;
-        box_min(normalized, self.r_dark, dark, temp_buffer, parallelism)
+        box_min(
+            normalized,
+            self.r_dark,
+            &mut eroded,
+            temp_buffer,
+            parallelism,
+        )?;
+        box_max(
+            &eroded.as_plane(),
+            self.r_dark,
+            dark,
+            temp_buffer,
+            parallelism,
+        )
     }
 
     /// The transmission refined under the guide, its coefficients upsampled and applied to the
@@ -329,7 +366,7 @@ impl Dehaze {
         &self,
         input: &Planes<'_>,
         output: &mut PlanesMut<'_>,
-        atmosphere: [f64; 3],
+        atmosphere: [f32; 3],
         guide: &Plane<'_>,
         raw: &Plane<'_>,
         [mut mean_a, mut mean_b]: [PlaneMut<'_>; 2],
@@ -354,7 +391,9 @@ impl Dehaze {
             &mut transmission,
             parallelism,
         );
-        let atmosphere: [f32; 3] = std::array::from_fn(|channel| atmosphere[channel] as f32);
+        let grey = (atmosphere[0] + atmosphere[1] + atmosphere[2]) / 3.0;
+        let light = atmosphere.map(|value| value + AIRLIGHT_NEUTRAL * (grey - value));
+        let (least, most) = (self.base - self.slope, self.base);
         let positive = self.amount > 0.0;
         let transmission = transmission.as_plane();
         let columns = filters::input_columns(input, out.x0, out.x1);
@@ -367,14 +406,11 @@ impl Dehaze {
             let transmission = &transmission.span(y, out.x0, out.x1)[..width];
             for column in 0..width {
                 let pixel = [r[column], g[column], b[column]];
-                let t = transmission[column].clamp(T_FLOOR, 1.0);
+                let t = transmission[column].clamp(least, most);
+                let gain = if positive { 1.0 / t } else { t };
                 let value: [f32; 3] = std::array::from_fn(|channel| {
-                    if positive {
-                        (pixel[channel] - atmosphere[channel]) / t + atmosphere[channel]
-                    } else {
-                        let veil = t * self.veil;
-                        veil * pixel[channel] + (1.0 - veil) * atmosphere[channel]
-                    }
+                    let from = srgb::encode_f32(pixel[channel]) - light[channel];
+                    srgb::decode_f32(from * gain + light[channel])
                 });
                 [red[column], green[column], blue[column]] = value;
             }
@@ -394,8 +430,9 @@ struct Rects {
     refined: Rect,
     /// The raw transmission and the guide the guided filter reads around it.
     raw: Rect,
-    /// The block means the dark channel's window reads around the raw transmission: the unit's
-    /// reach in the grid.
+    /// The minima the opening's maximum reads around the raw transmission.
+    opened: Rect,
+    /// The block means the opening's minimum reads around those: the unit's reach in the grid.
     dark_source: Rect,
 }
 
@@ -406,8 +443,8 @@ impl SpatialUnit for Dehaze {
             [
                 self.amount.to_bits(),
                 u64::from(self.long_side),
-                u64::from(self.omega.to_bits()),
-                u64::from(self.veil.to_bits()),
+                u64::from(self.base.to_bits()),
+                u64::from(self.slope.to_bits()),
                 self.r_dark as u64,
                 self.r_guide as u64,
             ],
@@ -419,11 +456,11 @@ impl SpatialUnit for Dehaze {
     }
 
     /// The full-resolution transmission over the input region, the reduced grid's three colour
-    /// planes, its six estimator planes and the guided filter's own.
+    /// planes, its seven estimator planes and the guided filter's own.
     fn scratch_bytes(&self, region: Stage) -> u64 {
         let full = filters::region_values(region);
         let reduced = filters::reduced_values(region, REDUCTION as u32)
-            .saturating_mul(9 + GUIDED_COEFFICIENT_PLANES as u64);
+            .saturating_mul(10 + GUIDED_COEFFICIENT_PLANES as u64);
         filters::scratch_bytes(full.saturating_add(reduced))
     }
 
@@ -508,7 +545,7 @@ impl SpatialUnit for Dehaze {
     }
 
     fn is_finite(&self) -> bool {
-        self.amount.is_finite() && self.omega.is_finite() && self.veil.is_finite()
+        self.amount.is_finite() && self.base.is_finite() && self.slope.is_finite()
     }
 
     fn describe(&self) -> String {

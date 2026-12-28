@@ -23,7 +23,7 @@
 //! silent drift between the files and the frozen formulas fails the build.
 
 use luxforge_reference::presence::{
-    self as presence, Atmosphere, PresenceParams, Rect, Rgb, T_FLOOR, decode_srgb_extended,
+    self as presence, Atmosphere, PresenceParams, Rect, Rgb, decode_srgb_extended,
     encode_srgb_extended, luminance,
 };
 use luxforge_reference::srgb;
@@ -611,9 +611,9 @@ fn the_declared_halos_make_tiled_evaluation_bit_identical() {
 #[test]
 fn halo_formulas_match_the_study_note_and_fit_the_host_bound() {
     let rows = [
-        (480, 4, 23, 19, 46),
-        (6000, 8, 199, 67, 274),
-        (10000, 14, 327, 107, 448),
+        (480, 2, 23, 23, 48),
+        (6000, 22, 199, 79, 300),
+        (10000, 36, 327, 127, 490),
     ];
     for (long_side, texture, clarity, dehaze, sum) in rows {
         assert_eq!(
@@ -916,43 +916,26 @@ fn noise_amplification(amplitude: f64, seed: u64, p: PresenceParams) -> f64 {
     deviation(&output) / deviation(&input)
 }
 
-/// The largest linear-light error between a dehazed synthetic scene and the clear scene it
-/// was built from, over the region the estimator is not mixing across the sky boundary in.
-fn haze_recovery_error(spec: &ImageSpec, exclude_rows: i64) -> f64 {
-    let hazed = spec.build();
-    let clear = match *spec {
-        ImageSpec::Haze {
-            width,
-            height,
-            a,
-            sky_rows,
-            cell,
-            ..
-        } => ImageSpec::Haze {
-            width,
-            height,
-            t_min: 1.0,
-            t_max: 1.0,
-            a,
-            sky_rows,
-            cell,
-        }
-        .build(),
-        _ => panic!("haze_recovery_error needs a Haze spec"),
+/// How far Dehaze `+100` takes the synthetic haze's black cells from their hazed value back to
+/// black, in encoded luminance: 1 is the whole veil removed, more would crush the scene. The mean
+/// over the cells' centres below the sky, where the estimator is not mixing across its boundary.
+fn haze_removed(spec: &ImageSpec) -> f64 {
+    let ImageSpec::Haze { sky_rows, cell, .. } = *spec else {
+        panic!("haze_removed needs a Haze spec");
     };
+    let hazed = spec.build();
     let output = presence::apply_presence(&hazed, params(0.0, 0.0, 100.0), MEASURE_LONG_SIDE);
     let rect = output.frame_rect();
-    let mut worst: f64 = 0.0;
-    for y in (rect.y0 + exclude_rows)..rect.y1 {
-        for x in rect.x0..rect.x1 {
-            let recovered = output.get(x, y);
-            let truth = clear.get(x, y);
-            for channel in 0..3 {
-                worst = worst.max((recovered[channel] - truth[channel]).abs());
-            }
+    let first = sky_rows + presence::dehaze_halo(MEASURE_LONG_SIDE);
+    let encoded = |image: &Rgb, x, y| encode_srgb_extended(luminance(image.get(x, y)));
+    let (mut sum, mut count) = (0.0, 0.0);
+    for y in (first..rect.y1).filter(|y| (y / cell) % 2 == 0 && y % cell == cell / 2) {
+        for x in (0..rect.x1).filter(|x| (x / cell) % 2 == 0 && x % cell == cell / 2) {
+            sum += 1.0 - encoded(&output, x, y) / encoded(&hazed, x, y);
+            count += 1.0;
         }
     }
-    worst
+    sum / count
 }
 
 // ---------------------------------------------------------------------------
@@ -1047,40 +1030,47 @@ fn dehaze_draws_no_black_outline_round_a_dark_object() {
     }
 }
 
+/// Texture scales every period finer than its radius alike, the finest included, and leaves broad
+/// structure alone.
 #[test]
-fn texture_is_a_medium_frequency_band() {
-    let peak = band_gain(10.0, params(100.0, 0.0, 0.0), 512);
-    // Periods of 2 and 3 pixels are not usable probes on an integer grid: a period-2
-    // sinusoid samples to a constant and a period-3 one is annihilated exactly by the
-    // three-tap fine filter, so the finest probe the study quotes is 4 pixels.
-    let finest = band_gain(4.0, params(100.0, 0.0, 0.0), 512);
-    let coarse = band_gain(128.0, params(100.0, 0.0, 0.0), 1024);
+fn texture_scales_all_fine_detail_and_no_broad_structure() {
+    let gains = |amount: f64| {
+        [4.0, 6.0, 10.0, 16.0].map(|period| band_gain(period, params(amount, 0.0, 0.0), 512))
+    };
+    let raised = gains(100.0);
     assert!(
-        peak > 3.0,
-        "texture +100 should boost its own band strongly: {peak}"
+        raised.iter().all(|gain| (1.65..=1.95).contains(gain)),
+        "texture +100 should raise all fine detail alike: {raised:?}"
     );
+    let lowered = gains(-100.0);
     assert!(
-        finest < 0.5 * peak,
-        "the finest structure should be well below the peak: {finest} vs {peak}"
+        lowered.iter().all(|gain| (0.2..=0.45).contains(gain)),
+        "texture -100 should lower all fine detail alike: {lowered:?}"
     );
+    let coarse = band_gain(256.0, params(100.0, 0.0, 0.0), 1024);
     assert!(
         coarse < 1.1,
-        "very coarse structure should be nearly unchanged: {coarse}"
+        "broad structure should be nearly unchanged: {coarse}"
     );
-    let attenuated = band_gain(10.0, params(-100.0, 0.0, 0.0), 512);
-    assert!(
-        attenuated < 0.35,
-        "texture -100 should remove most of its band: {attenuated}"
-    );
+}
+
+/// A negative Clarity softens and never fogs: at the end of its range low-contrast detail keeps
+/// over a third of its contrast.
+#[test]
+fn clarity_at_its_lowest_keeps_a_third_of_low_contrast_detail() {
+    for period in [8.0, 32.0, 64.0] {
+        let gain = band_gain(period, params(0.0, -100.0, 0.0), 1024);
+        assert!((0.33..=0.75).contains(&gain), "period {period}: {gain}");
+    }
 }
 
 #[test]
 fn clarity_is_a_broader_band_than_texture() {
-    let clarity_mid = band_gain(64.0, params(0.0, 100.0, 0.0), 1024);
-    let texture_mid = band_gain(64.0, params(100.0, 0.0, 0.0), 1024);
+    let clarity_mid = band_gain(96.0, params(0.0, 100.0, 0.0), 1024);
+    let texture_mid = band_gain(96.0, params(100.0, 0.0, 0.0), 1024);
     assert!(
         clarity_mid > texture_mid,
-        "clarity should dominate texture at 64 px: {clarity_mid} vs {texture_mid}"
+        "clarity should dominate texture at 96 px: {clarity_mid} vs {texture_mid}"
     );
     let clarity_coarse = band_gain(1024.0, params(0.0, 100.0, 0.0), 4096);
     assert!(
@@ -1112,30 +1102,18 @@ fn clarity_does_not_band_an_eight_bit_ramp() {
     );
 }
 
+/// `+100` takes most of a synthetic veil's own contrast loss back and never crushes what lay
+/// behind it.
 #[test]
-fn dehaze_recovers_a_synthetic_haze_built_from_the_forward_model() {
-    // The whole scene region: with a constant transmission the estimator is exact, so the
-    // only excluded band is where the refinement mixes across the sky boundary.
-    let excluded = 32 + presence::dehaze_halo(MEASURE_LONG_SIDE);
-    let flat = haze_recovery_error(&haze_flat(), excluded);
-    assert!(
-        flat < 1e-9,
-        "constant-transmission recovery error {flat} is not float noise"
-    );
-
-    // A transmission that varies across the frame is over-estimated by the dark channel's
-    // own min-filter reach, which leaves part of the veil in place. Both bounds are the
-    // measured figures the study note records, not targets the estimator meets by design.
-    let gentle = haze_recovery_error(&haze_ramp_gentle(), excluded);
-    assert!(
-        gentle < 0.03,
-        "gently ramped transmission recovery error {gentle} exceeds the frozen bound"
-    );
-    let ramp = haze_recovery_error(&haze_ramp(), excluded);
-    assert!(
-        ramp < 0.35,
-        "steeply ramped transmission recovery error {ramp} exceeds the frozen bound"
-    );
+fn dehaze_removes_much_of_a_synthetic_veil_and_crushes_nothing() {
+    for (name, spec) in [
+        ("flat", haze_flat()),
+        ("ramp", haze_ramp()),
+        ("gentle", haze_ramp_gentle()),
+    ] {
+        let removed = haze_removed(&spec);
+        assert!((0.1..1.0).contains(&removed), "{name}: {removed}");
+    }
 
     // The atmospheric light is recovered exactly from the synthetic sky.
     let estimated = presence::estimate_atmosphere(&haze_flat().build()).0;
@@ -1149,19 +1127,75 @@ fn dehaze_recovers_a_synthetic_haze_built_from_the_forward_model() {
     }
 }
 
+/// Haze beside a dark object is taken for haze up to the object's edge: a dark channel that is
+/// only a minimum reads the object out past its own outline and leaves a light band of untouched
+/// haze round it.
+#[test]
+fn dehaze_draws_no_light_band_round_a_dark_object() {
+    // The bright strip on the right holds the airlight, so the haze beside the object is haze
+    // and not the light itself.
+    let (width, height) = (512, 256);
+    let pixels: Vec<[f64; 3]> = (0..width * height)
+        .map(|index| match index % width {
+            0..200 => [0.02; 3],
+            200..440 => [0.45; 3],
+            _ => [0.8; 3],
+        })
+        .collect();
+    let input = Rgb::from_pixels(width, height, &pixels);
+    let output = presence::apply_presence(&input, params(0.0, 0.0, 100.0), MEASURE_LONG_SIDE);
+    let row: Vec<f64> = encoded_row(&output, 128)
+        .iter()
+        .map(|value| value * 255.0)
+        .collect();
+    let plateau = row[320];
+    for (x, value) in row.iter().enumerate().take(320).skip(200) {
+        assert!(
+            (value - plateau).abs() <= 3.0,
+            "haze at {x}, {} pixels from the object, is {value:.1} against {plateau:.1}",
+            x - 200
+        );
+    }
+}
+
+/// The strongest Dehaze keeps a clear sky's colour believable: no channel's encoded distance from
+/// the airlight grows by more than the bounded gain.
+#[test]
+fn dehaze_gain_is_bounded_everywhere() {
+    let hazed = haze_ramp().build();
+    let output = presence::apply_presence(&hazed, params(0.0, 0.0, 100.0), MEASURE_LONG_SIDE);
+    let a = presence::airlight(presence::estimate_atmosphere(&hazed));
+    let bound = 1.0 / (1.0 - presence::OMEGA_MAX) + 1e-9;
+    let rect = hazed.frame_rect();
+    for y in rect.y0..rect.y1 {
+        for x in rect.x0..rect.x1 {
+            let (before, after) = (hazed.get(x, y), output.get(x, y));
+            for channel in 0..3 {
+                let from = encode_srgb_extended(before[channel]) - a[channel];
+                let to = encode_srgb_extended(after[channel]) - a[channel];
+                assert!(
+                    to.abs() <= from.abs() * bound + 1e-9,
+                    "({x}, {y}) channel {channel}: {from} became {to}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn negative_dehaze_adds_the_forward_models_veil() {
     let clear = haze_clear().build();
     let output = presence::apply_presence(&clear, params(0.0, 0.0, -100.0), MEASURE_LONG_SIDE);
-    let a = presence::estimate_atmosphere(&clear).0;
+    let a = presence::airlight(presence::estimate_atmosphere(&clear));
+    let (base, slope) = presence::dehaze_line(-100.0);
     let rect = clear.frame_rect();
     let mut worst_spread: f64 = 0.0;
     let mut minimum_t = f64::INFINITY;
     let mut maximum_t = f64::NEG_INFINITY;
     for y in (rect.y0 + 64)..rect.y1 {
         for x in rect.x0..rect.x1 {
-            let before = clear.get(x, y);
-            let after = output.get(x, y);
+            let before = clear.get(x, y).map(encode_srgb_extended);
+            let after = output.get(x, y).map(encode_srgb_extended);
             let mut implied = Vec::new();
             for channel in 0..3 {
                 let denominator = before[channel] - a[channel];
@@ -1185,14 +1219,13 @@ fn negative_dehaze_adds_the_forward_models_veil() {
          one transmission applied to every channel"
     );
     assert!(
-        (T_FLOOR..=1.0).contains(&minimum_t) && maximum_t <= 1.0,
-        "implied transmission left [T_FLOOR, 1]: {minimum_t}..{maximum_t}"
+        minimum_t >= base - slope - 1e-9,
+        "implied transmission {minimum_t} is under the line's own floor"
     );
-    // A haze-free scene has an estimated transmission of 1, so the added veil is exactly the
-    // frozen uniform factor.
+    // A haze-free scene still takes the uniform part of the veil.
     assert!(
-        (maximum_t - (1.0 - presence::VEIL_MAX)).abs() < 1e-9,
-        "the veil on a haze-free scene should be 1 - VEIL_MAX, measured {maximum_t}"
+        (maximum_t - (1.0 - presence::VEIL_MAX)).abs() < 0.02,
+        "the veil on a haze-free scene should be near 1 - VEIL_MAX, measured {maximum_t}"
     );
 }
 
@@ -1273,27 +1306,23 @@ fn f32_guided_error(r: i64, eps: f64) -> f64 {
 
 #[test]
 fn the_frozen_production_tolerance_covers_the_measured_f32_filter_error() {
-    let fine = f32_guided_error(
-        presence::texture_fine_radius(MEASURE_LONG_SIDE),
+    let radius = presence::clarity_reduced_radius(MEASURE_LONG_SIDE);
+    let worst_filter = f32_guided_error(
+        presence::texture_radius(MEASURE_LONG_SIDE),
         presence::EPS_TEXTURE,
-    );
-    let coarse = f32_guided_error(
-        presence::texture_coarse_radius(MEASURE_LONG_SIDE),
-        presence::EPS_TEXTURE,
-    );
-    let broad = f32_guided_error(
-        presence::clarity_reduced_radius(MEASURE_LONG_SIDE),
-        presence::EPS_CLARITY,
-    );
-    let worst_filter = fine.max(coarse).max(broad);
+    )
+    .max(f32_guided_error(radius, presence::EPS_CLARITY_POS))
+    .max(f32_guided_error(radius, presence::EPS_CLARITY_NEG));
 
     // Two propagation paths set the frozen tolerance, both driven by this measured filter
-    // error. Texture and Clarity carry it through their gain (at most 3) and then through
+    // error. Texture and Clarity carry it through their gain (at most 1) and then through
     // the encoded-to-linear slope, which is at most 2.4/1.055 = 2.28 at encoded 1.0.
-    let luminance_path = worst_filter * 3.0 * 2.28;
-    // Dehaze carries an error in the transmission through `(I - A)/t`, whose sensitivity is
-    // `|I - A| / t^2`; the worst case is the transmission floor with a full-range veil.
-    let dehaze_path = worst_filter * 1.0 / (T_FLOOR * T_FLOOR);
+    let luminance_path = worst_filter * 2.28;
+    // Dehaze carries an error in the transmission through `(E - a)/t`, whose sensitivity is
+    // `|E - a| / t^2`; the worst case is the smallest transmission with a full-range veil, then
+    // the same encoded-to-linear slope.
+    let least = 1.0 - presence::OMEGA_MAX;
+    let dehaze_path = worst_filter * 2.28 / (least * least);
 
     let tolerance = 2e-4;
     assert!(
@@ -1304,7 +1333,7 @@ fn the_frozen_production_tolerance_covers_the_measured_f32_filter_error() {
     assert!(
         dehaze_path < tolerance,
         "the measured f32 filter error propagates to {dehaze_path} through dehaze's division \
-         by the transmission floor, which the frozen tolerance would not cover"
+         by the transmission, which the frozen tolerance would not cover"
     );
 }
 
@@ -1609,41 +1638,32 @@ fn measure_all() -> Vec<Measurement> {
         );
     }
 
-    let excluded = 32 + presence::dehaze_halo(MEASURE_LONG_SIDE);
-    push(
-        "haze_flat_recovery_max_error",
-        haze_recovery_error(&haze_flat(), excluded),
-    );
-    push(
-        "haze_ramp_recovery_max_error",
-        haze_recovery_error(&haze_ramp(), excluded),
-    );
-    push(
-        "haze_ramp_gentle_recovery_max_error",
-        haze_recovery_error(&haze_ramp_gentle(), excluded),
-    );
+    for (label, spec) in [
+        ("flat", haze_flat()),
+        ("ramp", haze_ramp()),
+        ("ramp_gentle", haze_ramp_gentle()),
+    ] {
+        push(
+            &format!("haze_{label}_removed_plus100"),
+            haze_removed(&spec),
+        );
+    }
 
-    push(
-        "f32_guided_error_r_fine",
-        f32_guided_error(
-            presence::texture_fine_radius(MEASURE_LONG_SIDE),
+    let clarity = presence::clarity_reduced_radius(MEASURE_LONG_SIDE);
+    for (label, r, eps) in [
+        (
+            "texture",
+            presence::texture_radius(MEASURE_LONG_SIDE),
             presence::EPS_TEXTURE,
         ),
-    );
-    push(
-        "f32_guided_error_r_coarse",
-        f32_guided_error(
-            presence::texture_coarse_radius(MEASURE_LONG_SIDE),
-            presence::EPS_TEXTURE,
-        ),
-    );
-    push(
-        "f32_guided_error_r_clarity_reduced",
-        f32_guided_error(
-            presence::clarity_reduced_radius(MEASURE_LONG_SIDE),
-            presence::EPS_CLARITY,
-        ),
-    );
+        ("clarity_plus", clarity, presence::EPS_CLARITY_POS),
+        ("clarity_minus", clarity, presence::EPS_CLARITY_NEG),
+    ] {
+        push(
+            &format!("f32_guided_error_{label}"),
+            f32_guided_error(r, eps),
+        );
+    }
 
     measurements
 }

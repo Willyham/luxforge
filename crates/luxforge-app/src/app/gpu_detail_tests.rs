@@ -7,7 +7,7 @@
 //!   assembled passes against the CPU kernel it transcribes (`luxforge_core::qualification`): the
 //!   Oklab conversion, the separable smoothing (the B3 a-trous levels and sampled Gaussians, and
 //!   sharpening's blur and guide together), one level's band and soft shrinkage, sharpening's
-//!   coring, gating, extrema and limiter, and the reconstruction both applies end in. `tanh`, which
+//!   coring, gating, and limiter, and the reconstruction both applies end in. `tanh`, which
 //!   the limiter takes, is measured on its own.
 //! - **Per unit**, on synthetic photographs: noise reduction, sharpening and both, at full
 //!   resolution and at a Fit proxy's scale, against the CPU's own units, judged by the spatial
@@ -146,6 +146,14 @@ const TEST_KERNELS: &str = "
 fn lf_detail_test_load(at: vec2<i32>, words: u32, block: u32) {
     let offset = vec2<i32>(bitcast<i32>(lf_word(words)), bitcast<i32>(lf_word(words + 1u)));
     lf_store(at, vec4<f32>(lf_source(at + offset) * lf_f32(words + 2u), 0.0));
+}
+
+// As `lf_detail_test_load`, with the tone of the first level's smoothing, the boundary moved by a
+// pixel, beside it: the change a level accumulates.
+fn lf_detail_test_load_change(at: vec2<i32>, words: u32, block: u32) {
+    let offset = vec2<i32>(bitcast<i32>(lf_word(words)), bitcast<i32>(lf_word(words + 1u)));
+    let tone = lf_detail_tone(lf_source(at + vec2<i32>(1, 0)).x + lf_detail_lightness_offset);
+    lf_store(at, vec4<f32>(lf_source(at + offset) * lf_f32(words + 2u), tone));
 }
 
 // The boundary's green and blue at `at`, as x and y.
@@ -551,6 +559,8 @@ fn gpu_detail_shrinkage_matches_the_cpu() {
     let accumulated = planar((-2, 1), 0.05);
     let band: Vec<f32> = coarse.iter().zip(&next).map(|(c, n)| c - n).collect();
     let len = (width * height) as usize;
+    // The planes hold lightness less its offset (`lf_detail_lightness_offset`).
+    let lightness: Vec<f32> = next[..len].iter().map(|l| l + 0.5).collect();
     let mut worst_case = 0.0_f64;
     let mut cases = 0;
     for (luminance, colour) in [(40.0, 40.0), (100.0, 100.0), (60.0, 0.0), (0.0, 70.0)] {
@@ -577,7 +587,7 @@ fn gpu_detail_shrinkage_matches_the_cpu() {
                     vec![
                         pass("lf_detail_test_load", &[], 0, load),
                         pass("lf_detail_test_load", &[], 1, shifted),
-                        pass("lf_detail_test_load", &[], 2, before),
+                        pass("lf_detail_test_load_change", &[], 2, before),
                         pass("lf_detail_shrink", &[0, 1, 2], 3, shrink),
                     ],
                     show(3),
@@ -587,7 +597,9 @@ fn gpu_detail_shrinkage_matches_the_cpu() {
                 } else {
                     accumulated.clone()
                 };
-                let cpu = cpu::shrink(width, height, &band, &start, thresholds, details);
+                let cpu = cpu::shrink(
+                    width, height, &band, &lightness, &start, thresholds, details,
+                );
                 let difference = (0..3)
                     .map(|c| {
                         let gpu: Vec<f32> = gpu.iter().map(|texel| texel[c]).collect();
@@ -633,6 +645,7 @@ fn gpu_detail_held_shrinkage_matches_the_cpu() {
     };
     let smoothings: Vec<Vec<f32>> = (0..5).map(planar).collect();
     let len = (width * height) as usize;
+    let lightness: Vec<f32> = smoothings[1][..len].iter().map(|l| l + 0.5).collect();
     let mut worst_case = 0.0_f64;
     for (luminance, colour) in [(40.0, 40.0), (100.0, 100.0), (60.0, 0.0), (0.0, 70.0)] {
         let levels = cpu::thresholds(luminance, 1.0_f64.max(colour));
@@ -679,7 +692,7 @@ fn gpu_detail_held_shrinkage_matches_the_cpu() {
                     .zip(&smoothings[level + 1])
                     .map(|(c, n)| c - n)
                     .collect();
-                cpu = cpu::shrink(width, height, &band, &cpu, *threshold, details);
+                cpu = cpu::shrink(width, height, &band, &lightness, &cpu, *threshold, details);
             }
             for c in 0..3 {
                 let gpu: Vec<f32> = gpu.iter().map(|texel| texel[c]).collect();
@@ -695,7 +708,7 @@ fn gpu_detail_held_shrinkage_matches_the_cpu() {
 }
 
 /// Sharpening's change of lightness, against the CPU's: the residual's coring, the guide's
-/// gradient-energy gate, the gain, the 3 x 3 extrema and the `tanh` limiter, at the study's
+/// gradient-energy gate, the gain and the `tanh` limiter, at the study's
 /// settings, every coring and masking end and between. The lightness, its blur and its guide are
 /// the boundary's three channels.
 #[test]
@@ -1396,10 +1409,10 @@ fn gpu_detail_the_drafted_shape_draws_what_the_cpus_does() {
                 drawn.largest,
                 drawn.code
             );
-            // A half's step of lightness held about zero, through the reconstruction: 4.6e-4 at
-            // most on the M4.
+            // A half's step of lightness held about zero, through sharpening's gain and the
+            // reconstruction: 1.5e-3 at most on a Radeon.
             assert!(
-                drawn.largest <= 1.0e-3 && drawn.code <= 1,
+                drawn.largest <= 2.5e-3 && drawn.code <= 1,
                 "{request:?}: {payload}: {drawn:?}"
             );
         }

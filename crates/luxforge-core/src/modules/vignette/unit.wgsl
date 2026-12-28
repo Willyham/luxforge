@@ -52,7 +52,8 @@ fn lf_vignette_vignette_mask(pos: vec2<f32>, words: u32) -> f32 {
     } else {
         let p = lf_f32(words + 1u);
         let sum = lf_vignette_vignette_power(abs(u), p) + lf_vignette_vignette_power(abs(v), p);
-        r = lf_vignette_vignette_power(sum / 2.0, 1.0 / p);
+        // 1/sqrt(2): the middle of each side keeps the ellipse's radius whatever the exponent.
+        r = lf_vignette_vignette_power(sum, 1.0 / p) * 0.70710678;
     }
     let r0 = lf_f32(words + 5u);
     if lf_word(words + 7u) == 1u {

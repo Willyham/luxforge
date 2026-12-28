@@ -739,27 +739,44 @@ pub(super) fn box_min(
     temp: &mut [f32],
     parallelism: Parallelism,
 ) -> Result<(), Error> {
+    box_extreme(src, r, dst, temp, parallelism, f32::INFINITY, f32::min)
+}
+
+/// The maximum over the same window, as [`box_min`] takes the minimum.
+pub(super) fn box_max(
+    src: &Plane<'_>,
+    r: i64,
+    dst: &mut PlaneMut<'_>,
+    temp: &mut [f32],
+    parallelism: Parallelism,
+) -> Result<(), Error> {
+    box_extreme(src, r, dst, temp, parallelism, f32::NEG_INFINITY, f32::max)
+}
+
+fn box_extreme(
+    src: &Plane<'_>,
+    r: i64,
+    dst: &mut PlaneMut<'_>,
+    temp: &mut [f32],
+    parallelism: Parallelism,
+    start: f32,
+    pick: impl Fn(f32, f32) -> f32 + Sync,
+) -> Result<(), Error> {
     let geometry = dst.geometry();
     let mid = dst.rect().expand_y(r).clip(geometry.frame());
     let mut horizontal = PlaneMut::over(temp, geometry, mid)?;
     horizontal.for_rows(parallelism, |y, row| {
         for x in mid.x0..mid.x1 {
-            let mut value = f32::INFINITY;
-            for dx in -r..=r {
-                value = value.min(src.get(x + dx, y));
-            }
-            row[(x - mid.x0) as usize] = value;
+            let window = (-r..=r).map(|dx| src.get(x + dx, y));
+            row[(x - mid.x0) as usize] = window.fold(start, &pick);
         }
     });
     let source = horizontal.as_plane();
     let out = dst.rect();
     dst.for_rows(parallelism, |y, row| {
         for x in out.x0..out.x1 {
-            let mut value = f32::INFINITY;
-            for dy in -r..=r {
-                value = value.min(source.get(x, y + dy));
-            }
-            row[(x - out.x0) as usize] = value;
+            let window = (-r..=r).map(|dy| source.get(x, y + dy));
+            row[(x - out.x0) as usize] = window.fold(start, &pick);
         }
     });
     Ok(())

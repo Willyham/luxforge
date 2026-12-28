@@ -312,7 +312,7 @@ fn detail_declared_halos_and_scratch_stay_within_caps() {
         assert!(op.summed_halo(stage) < 128);
         assert!(op.units()[0].halo(stage) <= filters::DENOISE_SAMPLED_HALO_MAX);
         assert!(op.units()[1].halo(stage) <= filters::SHARPEN_HALO_MAX);
-        assert_eq!(op.units()[0].scratch_bytes(stage), 13 * 4 * 1000 * 700);
+        assert_eq!(op.units()[0].scratch_bytes(stage), 14 * 4 * 1000 * 700);
         assert_eq!(op.units()[1].scratch_bytes(stage), 6 * 4 * 1000 * 700);
     }
     assert_eq!(

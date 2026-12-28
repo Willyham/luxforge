@@ -374,14 +374,14 @@ fn gpu_presence_box_mean_matches_the_cpu_filter() {
     );
 }
 
-/// The box minimum's horizontal pass and the transmission kernel's vertical one, which stores
-/// `1 - omega * min` beside the encoded luminance of its colour. At `omega = 1` the subtraction is
-/// one rounding however the backend fuses it, so the minimum itself is compared exactly; at any
-/// other `omega` a fused multiply-add may round once where the CPU rounds twice.
+/// The opening's four passes, the last of them in the transmission kernel, which stores
+/// `base - slope * dark^exponent` beside the encoded luminance of its colour. At a base, a slope and
+/// an exponent of 1 the subtraction is one rounding however the backend fuses it; at any other
+/// slope a fused multiply-add may round once where the CPU rounds twice.
 #[test]
 #[slow]
-fn gpu_presence_box_minimum_matches_the_cpu_filter() {
-    let test = "gpu_presence_box_minimum_matches_the_cpu_filter";
+fn gpu_presence_opening_matches_the_cpu_filter() {
+    let test = "gpu_presence_opening_matches_the_cpu_filter";
     let Some(qualifier) = super::gpu_qualification::headless(test) else {
         return;
     };
@@ -394,13 +394,26 @@ fn gpu_presence_box_minimum_matches_the_cpu_filter() {
         .collect();
     let (mut exact, mut fused, mut guide) = (0.0_f64, 0.0_f64, 0.0_f64);
     for r in [1, 2, 3, 5] {
-        let cpu = cpu::box_min(width, height, &red, r);
+        let eroded = cpu::box_min(width, height, &red, r);
+        let cpu = cpu::box_max(width, height, &eroded, r);
         for omega in [1.0_f32, 0.8] {
             let gpu = run_step(
                 &qualifier,
                 (width, height),
                 &values,
-                vec![0, r, r, omega.to_bits()],
+                vec![
+                    0,
+                    r,
+                    0,
+                    r,
+                    0,
+                    r,
+                    1,
+                    r,
+                    1.0_f32.to_bits(),
+                    omega.to_bits(),
+                    1.0_f32.to_bits(),
+                ],
                 vec![
                     full(PlaneFormat::Quad),
                     full(PlaneFormat::Scalar),
@@ -408,8 +421,10 @@ fn gpu_presence_box_minimum_matches_the_cpu_filter() {
                 ],
                 vec![
                     pass("lf_presence_test_load", &[], 0, 0, EACH),
-                    pass("lf_presence_min_x", &[0], 1, 0, EACH),
-                    pass("lf_presence_dehaze_transmission", &[1, 0], 2, 2, EACH),
+                    pass("lf_presence_extreme_x", &[0], 1, 0, EACH),
+                    pass("lf_presence_min_y", &[1], 2, 3, EACH),
+                    pass("lf_presence_extreme_x", &[2], 1, 4, EACH),
+                    pass("lf_presence_dehaze_transmission", &[1, 0], 2, 7, EACH),
                 ],
                 show(2),
             );
@@ -429,11 +444,14 @@ fn gpu_presence_box_minimum_matches_the_cpu_filter() {
             guide = guide.max(largest(&shown, &encoded).0);
         }
     }
-    eprintln!("{test}: minimum {exact:.3e}, at omega 0.8 {fused:.3e}, guide {guide:.3e}");
-    assert_eq!(exact, 0.0, "a minimum is exact");
+    eprintln!("{test}: opening {exact:.3e}, at omega 0.8 {fused:.3e}, guide {guide:.3e}");
+    assert!(
+        exact <= 1.2e-7,
+        "an opening is exact but for a power of 1: {exact:.3e}"
+    );
     assert!(
         fused <= 1.2e-7,
-        "one rounding of 1 - omega * min: {fused:.3e}"
+        "one rounding of 1 - omega * dark: {fused:.3e}"
     );
     assert!(
         guide < 1.0e-6,
@@ -461,8 +479,9 @@ fn gpu_presence_self_guided_filter_matches_the_cpu_filter() {
     let values: Vec<[f32; 3]> = plane.iter().map(|value| [*value, 0.0, 0.0]).collect();
     let mut worst_case = 0.0_f64;
     for (eps, radii) in [
-        (cpu::EPS_TEXTURE, [1, 2, 6]),
-        (cpu::EPS_CLARITY, [6, 24, 38]),
+        (cpu::EPS_TEXTURE, [2, 6, 18]),
+        (cpu::EPS_CLARITY[0], [6, 24, 38]),
+        (cpu::EPS_CLARITY[1], [6, 24, 38]),
     ] {
         for r in radii {
             let [a, b] = cpu::guided_self_coefficients(width, height, &plane, r, eps);
@@ -1385,8 +1404,9 @@ fn gpu_presence_texture_band_in_one_channel_draws_what_two_did() {
 
 /// A tick runs only the passes whose words or inputs changed: after the plan a drag started from,
 /// a change to an amount reruns only the passes that read it, directly or through a unit's input,
-/// and draws exactly what a slot that ran every pass draws. Of all three units' 21 passes, a
-/// Clarity drag runs none, a Texture drag 5 and a Dehaze drag 20, the light read from its plane:
+/// and draws exactly what a slot that ran every pass draws. Of all three units' 19 passes, a
+/// Clarity drag runs none, unless it crosses zero, where its base's smoothing changes and it runs 5,
+/// a Texture drag 5 and a Dehaze drag 18, the light read from its plane:
 /// one link alone wrote its scratch last, so the pool it takes it from changes no count.
 #[test]
 #[slow]
@@ -1440,8 +1460,13 @@ fn gpu_presence_a_drag_reruns_only_the_passes_it_changes() {
     let drags = [
         (
             "Clarity",
-            json!({"texture": 40, "clarity": -10, "dehaze": 25}),
+            json!({"texture": 40, "clarity": 10, "dehaze": 25}),
             0,
+        ),
+        (
+            "Clarity across zero",
+            json!({"texture": 40, "clarity": -10, "dehaze": 25}),
+            5,
         ),
         (
             "Texture",
@@ -1451,12 +1476,12 @@ fn gpu_presence_a_drag_reruns_only_the_passes_it_changes() {
         (
             "Dehaze",
             json!({"texture": 40, "clarity": 30, "dehaze": 60}),
-            20,
+            18,
         ),
         (
             "all three",
             json!({"texture": 75, "clarity": -10, "dehaze": 60}),
-            20,
+            18,
         ),
         ("nothing", start.clone(), 0),
     ];
@@ -1470,7 +1495,7 @@ fn gpu_presence_a_drag_reruns_only_the_passes_it_changes() {
             .expect("a readback after the first");
         let whole = qualifier.evaluate(&then).expect("a readback of every pass");
         eprintln!("{test}: {drag}: {ran} of {all} passes");
-        assert_eq!((ran, all), (wanted, 21), "{drag}");
+        assert_eq!((ran, all), (wanted, 19), "{drag}");
         assert_eq!(
             differing(&after, &whole),
             0,
@@ -1878,24 +1903,24 @@ fn gpu_presence_masked_layers_take_their_scratch_from_one_pool() {
         )
     };
     // The figures over the boundary's 3,502,176 texels: an intermediate at eight bytes a texel;
-    // each link's kept planes, 4.5 bytes a texel, and its 14 passes' parameter slices; and the
-    // pool, one link's 25.25 bytes a texel of scratch.
+    // each link's kept planes, 4.5 bytes a texel, and its 10 passes' parameter slices; and the
+    // pool, one link's 21.25 bytes a texel of scratch.
     const INTERMEDIATE: u64 = 28_017_408;
-    const KEPT: u64 = 15_759_792 + 14 * 256;
-    const POOL: u64 = 88_429_944;
+    const KEPT: u64 = 15_759_792 + 10 * 256;
+    const POOL: u64 = 74_421_240;
     // Each layer after the first adds its kept planes and an intermediate to the chain: 43.8 MB.
-    const LAYER: u64 = 43_780_784;
+    const LAYER: u64 = 43_779_760;
     // The slot adds the link's words and blocks buffers too: 43.8 MB.
     const SLOT_LAYER: u64 = LAYER + 2 * 1024;
     // One layer's whole slot.
-    const FIRST: u64 = 158_427_272;
+    const FIRST: u64 = 144_417_544;
     let qualifier = crate::app::gpu_qualification::headless(test);
     // Each case: its layers, the chain's charge, the slot's, and the slot's when every link held
     // its scratch planes as its own.
     for (layers, chain, slot, own) in [
-        (1usize, 104_193_320, FIRST, FIRST),
-        (2, 147_974_104, 202_210_104, 290_640_048),
-        (4, 235_535_672, 289_775_768, 555_065_600),
+        (1usize, 90_183_592, FIRST, FIRST),
+        (2, 133_963_352, 188_199_352, 262_620_592),
+        (4, 221_522_872, 275_762_968, 499_026_688),
     ] {
         let (plan, planes) = plan_of(layers);
         let spatial = plan
@@ -1905,7 +1930,7 @@ fn gpu_presence_masked_layers_take_their_scratch_from_one_pool() {
             .count();
         assert_eq!(spatial, layers, "a spatial step a layer");
         // The pool holds one link's scratch: its planes less those its applies read.
-        assert_eq!(planes, vec![KEPT - 14 * 256 + POOL; layers]);
+        assert_eq!(planes, vec![KEPT - 10 * 256 + POOL; layers]);
         let origin = (
             plan.texels.origin[0].max(0.0) as u32,
             plan.texels.origin[1].max(0.0) as u32,

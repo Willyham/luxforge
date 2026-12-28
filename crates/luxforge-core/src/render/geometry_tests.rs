@@ -89,7 +89,12 @@ fn a_resample_reads_every_tap_of_its_window_inside_one_rectangle() {
                 for y in window.y0..window.y1() {
                     for x in window.x0..window.x1() {
                         let (u, v) = resample.input_from(origin, x, y);
-                        for (tap_x, tap_y) in Taps::new(u, v, frame.width, frame.height).corners {
+                        let taps = Taps::new(u, v, frame.width, frame.height);
+                        for (tap_x, tap_y) in taps
+                            .rows
+                            .into_iter()
+                            .flat_map(|y| taps.columns.map(|x| (x, y)))
+                        {
                             assert!(
                                 read.contains(tap_x, tap_y),
                                 "{angle}° ×{scale} {origin:?} {window:?}: tap \

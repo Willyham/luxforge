@@ -1014,7 +1014,7 @@ The chapter covers Basic's numerics on the photo fixture: `edit.set-basic`
 checked whole-raster against the f64 reference for one field and for the frozen unit order of all of
 them, `analysis.request/read` on current, historical and drafted targets against an independent
 reduction, cropped-population semantics, and mixed stacks (a straightened 10° crop against a stepwise
-quantize-then-bilinear reference, and Basic
+quantize-then-resample reference, and Basic
 under an orientation layer). The host behaviour Basic shares
 with every field-patch module is the
 [field-patch conformance chapter](#the-field-patch-conformance-chapter)'s. Basic's ten fields in their

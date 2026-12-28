@@ -196,7 +196,7 @@ impl WarpChain {
         }
         if scale > MAX_LOCAL_MINIFICATION {
             return Err(Error::unsupported_input(
-                "strong minification: bilinear would alias",
+                "strong minification: the photo would alias",
             ));
         }
         Ok(())

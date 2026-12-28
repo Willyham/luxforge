@@ -123,7 +123,7 @@ pub(crate) trait PixelDomain: Sync {
         wide: bool,
     ) -> Result<(), Error>;
 
-    /// One resample tap set: the bilinear blend at the continuous input coordinate `(u, v)` of a
+    /// One resample tap set: the blend at the continuous input coordinate `(u, v)` of a
     /// `width` × `height` stage, whose pixels `fetch` reads.
     fn blend(
         u: f64,
@@ -576,7 +576,7 @@ impl<'a, D: PixelDomain> Evaluation<'a, D> {
         colour_input::<D>(pixel, color_runs(segment), x, y).map(Some)
     }
 
-    /// One pixel of one segment's output stage. A resample is evaluated recursively as the bilinear
+    /// One pixel of one segment's output stage. A resample is evaluated recursively as the
     /// blend of four pixels of the previous segment, so a point query costs `O(layers · 4^resamples)`
     /// and never allocates a frame; a stack holds at most one crop layer. A spatial entry is read
     /// from its materialized frame ([`Self::spatial_entry_pixel`]).
@@ -606,7 +606,7 @@ impl<'a, D: PixelDomain> Evaluation<'a, D> {
     }
 
     /// One pixel of the input frame of segment `index`, which enters through the resample
-    /// `entry`: the bilinear blend of four pixels of the segment before it.
+    /// `entry`: the Catmull-Rom blend of 4 × 4 pixels of the segment before it.
     #[inline(always)]
     pub(super) fn resample_pixel(
         &self,
@@ -877,41 +877,84 @@ pub(crate) struct RowScratch {
     pub(super) snapshot: Vec<MaskedInput>,
 }
 
-/// The four pixels a bilinear sample at one continuous input coordinate reads, with indices clamped
-/// to the stage's edge, and their weights. Both domains blend these taps.
+/// The 4 × 4 pixels a Catmull-Rom sample at one continuous input coordinate reads, with indices
+/// clamped to the stage's edge, and each axis's weights. Both domains blend these taps.
 pub(super) struct Taps {
-    /// Top-left, top-right, bottom-left, bottom-right.
-    pub(super) corners: [(u32, u32); 4],
-    pub(super) weights: [f64; 4],
+    pub(super) columns: [u32; 4],
+    pub(super) rows: [u32; 4],
+    across: [f64; 4],
+    down: [f64; 4],
 }
 
 impl Taps {
     #[inline]
     pub(super) fn new(u: f64, v: f64, width: u32, height: u32) -> Self {
         // The mapped coordinate is a pixel center, so index space starts half a pixel earlier.
-        let x = u - 0.5;
-        let y = v - 0.5;
-        let left = x.floor();
-        let top = y.floor();
-        let weight_x = x - left;
-        let weight_y = y - top;
-        let (left_x, right_x) = (clamp_index(left, width), clamp_index(left + 1.0, width));
-        let (top_y, bottom_y) = (clamp_index(top, height), clamp_index(top + 1.0, height));
+        let axis = |value: f64, limit: u32| {
+            let at = value - 0.5;
+            let low = at.floor();
+            (
+                [-1.0, 0.0, 1.0, 2.0].map(|step| clamp_index(low + step, limit)),
+                catmull_rom(at - low),
+            )
+        };
+        let (columns, across) = axis(u, width);
+        let (rows, down) = axis(v, height);
         Self {
-            corners: [
-                (left_x, top_y),
-                (right_x, top_y),
-                (left_x, bottom_y),
-                (right_x, bottom_y),
-            ],
-            weights: [
-                (1.0 - weight_x) * (1.0 - weight_y),
-                weight_x * (1.0 - weight_y),
-                (1.0 - weight_x) * weight_y,
-                weight_x * weight_y,
-            ],
+            columns,
+            rows,
+            across,
+            down,
         }
     }
+
+    /// The blend of the taps `fetch` reads, in linear light, held within the range of the taps
+    /// themselves: the kernel's negative lobes sharpen a transition and never ring past the
+    /// brightest or darkest pixel beside it, however far above white a RAW highlight is.
+    #[inline(always)]
+    pub(super) fn blend(
+        &self,
+        mut fetch: impl FnMut(u32, u32) -> Result<[f64; 3], Error>,
+    ) -> Result<[f64; 3], Error> {
+        let (mut sum, mut least, mut most) = ([0.0; 3], [f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for (&y, down) in self.rows.iter().zip(self.down) {
+            let mut row = [0.0; 3];
+            for (&x, across) in self.columns.iter().zip(self.across) {
+                let pixel = fetch(x, y)?;
+                for channel in 0..3 {
+                    row[channel] += pixel[channel] * across;
+                    least[channel] = least[channel].min(pixel[channel]);
+                    most[channel] = most[channel].max(pixel[channel]);
+                }
+            }
+            for channel in 0..3 {
+                sum[channel] += row[channel] * down;
+            }
+        }
+        // Not `clamp`: a non-finite pixel must reach the caller's check rather than panic here.
+        Ok(std::array::from_fn(|channel| {
+            let value: f64 = sum[channel];
+            if value < least[channel] {
+                least[channel]
+            } else if value > most[channel] {
+                most[channel]
+            } else {
+                value
+            }
+        }))
+    }
+}
+
+/// The Catmull-Rom weights of the four taps around a point `t` of the way from the second to the
+/// third. They sum to one, and at `t = 0` the second tap is the whole of it.
+#[inline]
+fn catmull_rom(t: f64) -> [f64; 4] {
+    [
+        t * (t * (2.0 - t) - 1.0) / 2.0,
+        (t * t * (3.0 * t - 5.0) + 2.0) / 2.0,
+        t * (t * (4.0 - 3.0 * t) + 1.0) / 2.0,
+        t * t * (t - 1.0) / 2.0,
+    ]
 }
 
 #[inline]
