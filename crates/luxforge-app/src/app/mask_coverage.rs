@@ -1,7 +1,7 @@
 //! Exact mask feedback on its own bounded, sleeping worker. No photograph is rasterized to change
 //! a selection, an overlay mode or an unbound candidate. Only jobs hold evaluations: keeping one
 //! in desktop view state would pin RAW development planes and their memory gate.
-use super::{Before, Editor, message::Message, preview::ViewRegion, tasks};
+use super::{Before, Editor, message::Message, tasks};
 use iced::Task;
 use luxforge_core::{
     ErrorKind, MaskCoverage, MaskCoverageTarget, MaskOverlayColour, MaskOverlayMode,

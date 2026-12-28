@@ -10,6 +10,8 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 - **Brush size** reads in the photograph's pixels, and its slider gives small and large brushes equal room; most of the useful sizes used to sit in its first tenth. `[` and `]` change the size by a tenth at a time, as they do in Corrections.
 - **Painting quickly loses no strokes.** A stroke begun while the one before it was being saved was dropped; it is now kept and drawn next.
+- The mask overlay stays on screen from one stroke to the next. It used to blink off after each stroke.
+- A stroke the mask has no room for is dropped with a message, and the brush stays in your hand.
 - You can build up far more painting in one brush: 256 strokes instead of 64, and four times as many passes over one spot.
 - A brush's strokes fold into one line under it, so the brush's controls stay put while you paint. Press the line to list and delete strokes.
 - **New mask** works whatever Add component is set to. The Add, Subtract or Intersect beside Add component now says its name and applies to the next component only.
