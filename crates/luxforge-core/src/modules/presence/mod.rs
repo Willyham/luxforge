@@ -92,8 +92,8 @@ impl FieldPatch for Presence {
             presence_field(
                 TEXTURE,
                 "Texture",
-                "scales a medium-frequency luminance band isolated between two edge-preserving \
-                 smoothers; negative values attenuate it",
+                "scales fine luminance detail, the residual against an edge-preserving smoother of a \
+                 small radius; negative values smooth it",
             ),
             presence_field(
                 CLARITY,
@@ -104,8 +104,8 @@ impl FieldPatch for Presence {
             presence_field(
                 DEHAZE,
                 "Dehaze",
-                "removes the estimated atmospheric veil by inverting I = t*J + (1 - t)*A; \
-                 negative values add a veil through the same model",
+                "removes part of the estimated atmospheric veil by inverting E = t*J + (1 - t)*A on \
+                 encoded values; negative values add a veil through the same model",
             ),
         ])
         .group(Group::new(GROUP, FIELDS))
@@ -166,14 +166,13 @@ pub(crate) fn presence_halo(long_side: u32) -> i64 {
 mod tests {
     use super::*;
 
-    /// Where a response extends a strength past the former -100 (A10), the unit stays stable:
-    /// Clarity's negative gain never passes -1, where detail would invert, and Dehaze's added
-    /// veil never reaches the whole picture.
+    /// At the end of every range the unit stays stable: Clarity's negative gain never reaches -1,
+    /// where detail would invert, and Dehaze's added veil never reaches the whole picture.
     #[test]
-    fn every_extended_strength_keeps_its_unit_stable() {
+    fn every_unit_stays_stable_at_the_end_of_its_range() {
         let lowest = |field: &str| response(field).map_or(-100.0, |r| r.knots[0][1]);
         assert!(lowest(CLARITY) / 100.0 * clarity::GAIN_NEG > -1.0);
-        assert!(dehaze::VEIL_MAX * lowest(DEHAZE).abs() / 100.0 < 1.0);
+        assert!((dehaze::VEIL_MAX + dehaze::VEIL_SLOPE) * lowest(DEHAZE).abs() / 100.0 < 1.0);
     }
     use crate::Stage;
     use crate::modules::{ActionInput, ToolModule};
@@ -262,15 +261,15 @@ mod tests {
                 dehaze::halo(long_side),
             )
         };
-        assert_eq!(halos(480), (4, 23, 19));
-        assert_eq!(halos(6000), (8, 199, 67));
-        assert_eq!(halos(10_000), (14, 327, 107));
-        assert_eq!(presence_halo(480), 46);
-        assert_eq!(presence_halo(6000), 274);
-        assert_eq!(presence_halo(10_000), 448);
+        assert_eq!(halos(480), (2, 23, 23));
+        assert_eq!(halos(6000), (22, 199, 79));
+        assert_eq!(halos(10_000), (36, 327, 127));
+        assert_eq!(presence_halo(480), 48);
+        assert_eq!(presence_halo(6000), 300);
+        assert_eq!(presence_halo(10_000), 490);
         // The scale cap holds the halo flat above 60 MP, so the largest stage the host accepts
         // still fits the bound.
-        assert_eq!(presence_halo(16_384), 448);
+        assert_eq!(presence_halo(16_384), 490);
         assert!(presence_halo(16_384) <= i64::from(crate::modules::MAX_SPATIAL_HALO));
 
         // And the compiled units report exactly those halos to the host.
@@ -290,8 +289,8 @@ mod tests {
         else {
             panic!("a spatial operation");
         };
-        assert_eq!(operation.halos(stage), vec![67, 8, 199]);
-        assert_eq!(operation.summed_halo(stage), 274);
+        assert_eq!(operation.halos(stage), vec![79, 22, 199]);
+        assert_eq!(operation.summed_halo(stage), 300);
     }
 }
 

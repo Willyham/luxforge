@@ -5,9 +5,30 @@ use crate::{
     render::gpu::GpuSpatialUnit,
 };
 
-const BAND_NOISE: [f64; 4] = [0.8914, 0.1992, 0.0860, 0.0417];
-const LUMINANCE_THRESHOLD: f64 = 0.10;
-const CHROMA_THRESHOLD: f64 = 0.10;
+/// A photograph's noise by level, the finest first, against that level's own: a demosaiced sensor's
+/// noise is not white, and its chroma is blotches several pixels across.
+const BAND_NOISE_LUMINANCE: [f64; 3] = [1.0, 0.40, 0.17];
+const BAND_NOISE_CHROMA: [f64; 4] = [1.0, 0.80, 0.50, 0.22];
+/// The finest level's threshold in Oklab units at strength 100, and the power of the strength.
+const LUMINANCE_THRESHOLD: f64 = 0.055;
+const LUMINANCE_POWER: f64 = 1.5;
+const CHROMA_THRESHOLD: f64 = 0.04;
+const CHROMA_POWER: f64 = 0.8;
+/// Every threshold follows the lightness under it as a photograph's noise does: scaled by
+/// `(TONE_PIVOT / L)^TONE_POWER`, held in a range, with `L` the first level's smoothed lightness.
+pub(super) const TONE_PIVOT: f32 = 0.5;
+pub(super) const TONE_POWER: f32 = 0.5;
+pub(super) const TONE_RANGE: [f32; 2] = [0.7, 3.0];
+
+/// How much every threshold is scaled by where the first level's smoothed lightness is `l`.
+pub(super) fn tone(l: f32) -> f32 {
+    if l <= 0.0 {
+        return TONE_RANGE[1];
+    }
+    (TONE_PIVOT / l)
+        .powf(TONE_POWER)
+        .clamp(TONE_RANGE[0], TONE_RANGE[1])
+}
 
 #[derive(Debug)]
 pub(super) struct Denoise {
@@ -61,7 +82,7 @@ impl Denoise {
                 colour,
                 colour_detail,
                 scale,
-                BAND_NOISE.len(),
+                BAND_NOISE_CHROMA.len(),
             )
         }
     }
@@ -87,18 +108,19 @@ impl Denoise {
                 filters::DENOISE_SAMPLED_HALO_MAX
             }
         );
-        let thresholds = BAND_NOISE
+        let strength =
+            |value: f64, threshold: f64, power: f64| threshold * (value / 100.0).powf(power);
+        let luminance_threshold = strength(luminance, LUMINANCE_THRESHOLD, LUMINANCE_POWER);
+        let chroma_threshold = strength(colour, CHROMA_THRESHOLD, CHROMA_POWER);
+        let thresholds = BAND_NOISE_CHROMA
             .iter()
             .enumerate()
             .take(levels)
-            .map(|(j, k)| {
+            .map(|(j, chroma)| {
+                let luminance = BAND_NOISE_LUMINANCE.get(j).unwrap_or(&0.0);
                 [
-                    if j < 3 {
-                        (LUMINANCE_THRESHOLD * (luminance / 100.0).powf(1.5) * k) as f32
-                    } else {
-                        0.0
-                    },
-                    (CHROMA_THRESHOLD * (colour / 100.0).powf(1.5) * k) as f32,
+                    (luminance_threshold * luminance) as f32,
+                    (chroma_threshold * chroma) as f32,
                 ]
             })
             .collect();
@@ -118,11 +140,16 @@ impl Denoise {
     /// The planes level `level` smooths: lightness (0) while this or a later level has a lightness
     /// threshold, and a and b (1 and 2) while one has a chroma threshold. A kind whose thresholds
     /// from here on are all zero changes nothing more: lightness at the chroma-only fourth level,
-    /// and a kind whose strength is zero or so small that its thresholds round to zero.
+    /// and a kind whose strength is zero or so small that its thresholds round to zero. The first
+    /// level smooths lightness for either kind, whose thresholds follow it ([`tone`]).
     fn channels(&self, level: usize) -> std::ops::Range<usize> {
         let [luminance, chroma] =
             [0, 1].map(|kind| self.thresholds[level..].iter().any(|t| t[kind] != 0.0));
-        let start = if luminance { 0 } else { 1 };
+        let start = if luminance || (level == 0 && chroma) {
+            0
+        } else {
+            1
+        };
         let end = if chroma { 3 } else { 1 };
         start..end
     }
@@ -169,7 +196,7 @@ impl SpatialUnit for Denoise {
         self.halo
     }
     fn scratch_bytes(&self, region: Stage) -> u64 {
-        filters::scratch_bytes(region, 13)
+        filters::scratch_bytes(region, 14)
     }
     fn apply(
         &self,
@@ -205,6 +232,7 @@ impl SpatialUnit for Denoise {
         let mut next = filters::take(&mut scratch, 3 * len)?;
         let temporary = filters::take(&mut scratch, len)?;
         let delta = filters::take(&mut scratch, 3 * len)?;
+        let scales = filters::take(&mut scratch, len)?;
         filters::lab(input, lab, geometry, parallelism, cancel)?;
         let first = self.channels(0);
         coarse[first.start * len..first.end * len]
@@ -230,8 +258,19 @@ impl SpatialUnit for Denoise {
             }
             // The shrinkage reads the band only where this level wrote it.
             filters::guard(next_valid, out.grown(1, stage));
+            if level == 0 {
+                let smoothed = &next[..len];
+                let first = (out.x0 - held.x0) as usize;
+                filters::rows(scales, geometry, out, parallelism, cancel, |y, row| {
+                    let l = geometry.span(smoothed, i64::from(y), first, row.len());
+                    for (scale, &l) in row.iter_mut().zip(l) {
+                        *scale = tone(l);
+                    }
+                })?;
+            }
             shrink(
                 coarse,
+                scales,
                 delta,
                 geometry,
                 out,
@@ -327,12 +366,13 @@ pub(super) fn finish(
 
 /// One level's soft shrinkage over `out`, added to `delta`: for each channel kind with a threshold,
 /// the non-negative garrote of the level's detail `band`, its threshold lowered where the band's
-/// mean energy over the 3 x 3 neighbourhood is high. `band` and `delta` are planar L, a and b over
-/// `geometry.held`. One pass over the rows computes each kind's energy and factor once per pixel,
+/// mean energy over the 3 x 3 neighbourhood is high and scaled by the pixel's own [`tone`] in
+/// `scales`. `band` and `delta` are planar L, a and b over `geometry.held`, `scales` one plane of it. One pass over the rows computes each kind's energy and factor once per pixel,
 /// and chroma's factor scales a and b alike.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn shrink(
     band: &[f32],
+    scales: &[f32],
     delta: &mut [f32],
     geometry: Geometry,
     out: Region,
@@ -377,16 +417,34 @@ pub(super) fn shrink(
         parallelism,
         cancel,
         |y, [delta_l, delta_a, delta_b]| {
+            let scales = geometry.span(
+                scales,
+                i64::from(y),
+                (out.x0 - geometry.held.x0) as usize,
+                (x1 - x0) as usize,
+            );
             if luminance != 0.0 {
                 let l = around(l, geometry, y);
                 for &(i, taps) in &edges {
                     let l = gather(l, taps);
                     let l = l.each_ref().map(|taps| &taps[..]);
-                    lightness(l, &mut delta_l[i..=i], luminance, details[0]);
+                    lightness(
+                        l,
+                        &scales[i..=i],
+                        &mut delta_l[i..=i],
+                        luminance,
+                        details[0],
+                    );
                 }
                 if let Some((taps, run)) = interior.clone() {
                     let l = l.map(|row| &row[taps.clone()]);
-                    lightness(l, &mut delta_l[run], luminance, details[0]);
+                    lightness(
+                        l,
+                        &scales[run.clone()],
+                        &mut delta_l[run],
+                        luminance,
+                        details[0],
+                    );
                 }
             }
             if chroma != 0.0 {
@@ -395,15 +453,16 @@ pub(super) fn shrink(
                     let (a, b) = (gather(a, taps), gather(b, taps));
                     let (a, b) = (a.each_ref().map(|t| &t[..]), b.each_ref().map(|t| &t[..]));
                     let (delta_a, delta_b) = (&mut delta_a[i..=i], &mut delta_b[i..=i]);
-                    colour(a, b, delta_a, delta_b, chroma, details[1]);
+                    colour(a, b, &scales[i..=i], delta_a, delta_b, chroma, details[1]);
                 }
                 if let Some((taps, run)) = interior.clone() {
                     let (a, b) = (
                         a.map(|row| &row[taps.clone()]),
                         b.map(|row| &row[taps.clone()]),
                     );
+                    let scales = &scales[run.clone()];
                     let (delta_a, delta_b) = (&mut delta_a[run.clone()], &mut delta_b[run]);
-                    colour(a, b, delta_a, delta_b, chroma, details[1]);
+                    colour(a, b, scales, delta_a, delta_b, chroma, details[1]);
                 }
             }
         },
@@ -417,12 +476,12 @@ fn around(plane: &[f32], geometry: Geometry, y: u32) -> [&[f32]; 3] {
 
 /// The shrinkage of lightness over a run of pixels: `rows` holds the band's rows above, at and
 /// below the run from the column left of its first pixel, so pixel `j` reads `j..j + 3` of each,
-/// and `delta` the run's change. The 3 x 3 energy adds the taps' squares from zero, row by row and
+/// `scales` the run's threshold scales and `delta` its change. The 3 x 3 energy adds the taps' squares from zero, row by row and
 /// left to right.
-fn lightness(rows: [&[f32]; 3], delta: &mut [f32], threshold: f32, detail: f32) {
+fn lightness(rows: [&[f32]; 3], scales: &[f32], delta: &mut [f32], threshold: f32, detail: f32) {
     let n = delta.len();
+    let scales = &scales[..n];
     let rows = rows.map(|row| &row[..n + 2]);
-    let bound = (3.0 * threshold) * (3.0 * threshold);
     for j in 0..n {
         let mut energy = 0.0;
         for row in rows {
@@ -430,36 +489,34 @@ fn lightness(rows: [&[f32]; 3], delta: &mut [f32], threshold: f32, detail: f32) 
                 energy += row[j + k] * row[j + k];
             }
         }
-        let d = rows[1][j + 1];
-        let squared = d * d;
-        let factor = factor(energy, squared, threshold, detail, bound);
-        delta[j] = shrunk(delta[j], d, factor, squared);
+        delta[j] -= rows[1][j + 1] * share(energy, threshold * scales[j], detail);
     }
 }
 
-/// How many pixels [`colour`] takes the factors of at a time, held on the stack.
+/// How many pixels [`colour`] takes the shares of at a time, held on the stack.
 const COLOUR_RUN: usize = 128;
 
 /// The shrinkage of chroma over a run of pixels, as [`lightness`] lays it out: a tap's energy is
-/// its a squared plus its b squared, and one factor scales the pixel's a and b alike. The factors
+/// its a squared plus its b squared, and one share of the pixel's a and b alike goes. The shares
 /// of up to [`COLOUR_RUN`] pixels are taken first and then applied: the compiler vectorizes these
 /// two loops and leaves one loop doing both scalar, which took 2.2 to 2.4 times as long on the M4.
 fn colour(
     a: [&[f32]; 3],
     b: [&[f32]; 3],
+    scales: &[f32],
     delta_a: &mut [f32],
     delta_b: &mut [f32],
     threshold: f32,
     detail: f32,
 ) {
     let n = delta_a.len();
-    let bound = (3.0 * threshold) * (3.0 * threshold);
-    let (mut factors, mut squares) = ([0.0; COLOUR_RUN], [0.0; COLOUR_RUN]);
+    let mut shares = [0.0; COLOUR_RUN];
     for first in (0..n).step_by(COLOUR_RUN) {
         let m = COLOUR_RUN.min(n - first);
         let [a0, a1, a2] = a.map(|row| &row[first..first + m + 2]);
         let [b0, b1, b2] = b.map(|row| &row[first..first + m + 2]);
-        let (factors, squares) = (&mut factors[..m], &mut squares[..m]);
+        let scales = &scales[first..first + m];
+        let shares = &mut shares[..m];
         for j in 0..m {
             let mut energy = 0.0;
             for (a, b) in [(a0, b0), (a1, b1), (a2, b2)] {
@@ -467,39 +524,31 @@ fn colour(
                     energy += a[j + k] * a[j + k] + b[j + k] * b[j + k];
                 }
             }
-            let (a, b) = (a1[j + 1], b1[j + 1]);
-            squares[j] = a * a + b * b;
-            factors[j] = factor(energy, squares[j], threshold, detail, bound);
+            shares[j] = share(energy, threshold * scales[j], detail);
         }
         let (a, b) = (&a1[1..m + 1], &b1[1..m + 1]);
         let delta_a = &mut delta_a[first..first + m];
         let delta_b = &mut delta_b[first..first + m];
         for j in 0..m {
-            delta_a[j] = shrunk(delta_a[j], a[j], factors[j], squares[j]);
-            delta_b[j] = shrunk(delta_b[j], b[j], factors[j], squares[j]);
+            delta_a[j] -= a[j] * shares[j];
+            delta_b[j] -= b[j] * shares[j];
         }
     }
 }
 
-/// The garrote's factor at a pixel whose 3 x 3 energy sums to `energy` and whose own is `squared`:
-/// the threshold lowered where the mean energy is high against `bound`, three thresholds squared.
+/// The share of a band taken off at a pixel whose 3 x 3 energy sums to `energy`: nearly all where
+/// the mean energy is under the threshold squared and little where it is far over, the threshold
+/// lowered where the mean is high against three thresholds squared. The pixel's own value does not
+/// decide, so noise's stray peaks go with the grain around them rather than staying as specks.
 #[inline(always)]
-fn factor(energy: f32, squared: f32, threshold: f32, detail: f32, bound: f32) -> f32 {
+fn share(energy: f32, threshold: f32, detail: f32) -> f32 {
+    let bound = (3.0 * threshold) * (3.0 * threshold);
     let energy = energy / 9.0;
     let protection = energy / (energy + bound);
     let effective = threshold * (1.0 - detail * protection);
-    (1.0 - effective * effective / squared).max(0.0)
-}
-
-/// `change` plus a band value `d` shrunk by `factor`, less `d`, unless the pixel's own energy is
-/// zero, which keeps its change.
-#[inline(always)]
-fn shrunk(change: f32, d: f32, factor: f32, squared: f32) -> f32 {
-    if squared != 0.0 {
-        change + (d * factor - d)
-    } else {
-        change
-    }
+    let effective = effective * effective;
+    let whole = energy + effective;
+    if whole > 0.0 { effective / whole } else { 0.0 }
 }
 
 #[cfg(test)]

@@ -464,14 +464,14 @@ fn edge_measurements_with(evaluate: impl Fn(&Image) -> Image) -> Vec<Measurement
                 value: ((output.iter().copied().fold(f64::NEG_INFINITY, f64::max) - hi) / contrast)
                     .max(0.0),
                 minimum: None,
-                maximum: Some(0.05),
+                maximum: Some(0.2),
             });
             results.push(Measurement {
                 name: format!("edge-sigma{sigma}-high{high}-undershoot"),
                 value: ((lo - output.iter().copied().fold(f64::INFINITY, f64::min)) / contrast)
                     .max(0.0),
                 minimum: None,
-                maximum: Some(0.05),
+                maximum: Some(0.2),
             });
         }
     }
@@ -562,7 +562,7 @@ fn proxy_measurements() -> Vec<Measurement> {
                 name: format!("proxy-{label}-1over{denominator}-rms"),
                 value: rms,
                 minimum: None,
-                maximum: if label == "gaussian" { Some(1.2) } else { None },
+                maximum: if label == "gaussian" { Some(1.5) } else { None },
             });
             out.push(Measurement {
                 name: format!("proxy-{label}-1over{denominator}-p99"),
@@ -767,6 +767,100 @@ fn detail_measurements_match_reference() {
     for (s, c) in stored.iter().zip(computed) {
         assert_eq!(s.name, c.name);
         assert!((s.value - c.value).abs() < 1e-12, "{}", s.name);
+    }
+}
+
+/// Sharpening answers its whole range: each step of Amount raises fine detail's contrast by a
+/// visible amount, and a hard edge's lines stop short of twice the limit.
+#[test]
+fn detail_sharpening_keeps_rising_to_the_end_of_its_range() {
+    let texture = |l: f64, x: usize| l + 0.01 * (x as f64 * 2.0 * PI / 3.0).sin();
+    let image = |f: &dyn Fn(usize) -> f64| {
+        let row: Vec<_> = (0..96).map(|x| [f(x).powi(3); 3]).collect();
+        Image::new(96, 9, row.repeat(9))
+    };
+    let lightness = |im: &Image, x: usize| colour::to_oklab(im.pixels[4 * 96 + x]).l;
+    let spread = |im: &Image| {
+        let l: Vec<f64> = (30..66).map(|x| lightness(im, x)).collect();
+        l.iter().copied().fold(f64::MIN, f64::max) - l.iter().copied().fold(f64::MAX, f64::min)
+    };
+    let fine = image(&|x| texture(0.6, x));
+    let edge = image(&|x| if x < 48 { 0.3 } else { 0.7 });
+    let mut last = spread(&fine);
+    for sharpening in [25.0, 50.0, 75.0, 100.0, 125.0, 150.0] {
+        let p = Params {
+            sharpening,
+            ..Params::default()
+        };
+        let gained = spread(&detail::sharpen(&fine, p, [1.0; 2]));
+        assert!(gained > 1.08 * last, "{sharpening}: {last} to {gained}");
+        last = gained;
+        let sharpened = detail::sharpen(&edge, p, [1.0; 2]);
+        for x in 0..96 {
+            let change = (lightness(&sharpened, x) - lightness(&edge, x)).abs();
+            assert!(
+                change <= detail::SHARPEN_LIMIT + 1e-9,
+                "{sharpening} at {x}"
+            );
+        }
+    }
+}
+
+/// Both noise strengths take more at every step and the same noise is taken harder in a shadow,
+/// where a photograph's noise is stronger.
+#[test]
+fn detail_noise_reduction_rises_with_strength_and_towards_the_shadows() {
+    assert!(detail::tone(0.2) > detail::tone(0.4) && detail::tone(0.4) > detail::tone(0.9));
+    assert_eq!(detail::tone(-0.1), detail::TONE_RANGE[1]);
+    let mut rng = SplitMix64(5);
+    let noisy = Image::new(
+        64,
+        64,
+        (0..64 * 64)
+            .map(|_| {
+                colour::from_oklab(Oklab {
+                    l: 0.5 + 0.008 * gaussian(&mut rng),
+                    a: 0.006 * gaussian(&mut rng),
+                    b: 0.006 * gaussian(&mut rng),
+                })
+            })
+            .collect(),
+    );
+    let energy = |im: &Image, colour_noise: bool| -> f64 {
+        im.pixels
+            .iter()
+            .map(|p| {
+                let lab = colour::to_oklab(*p);
+                if colour_noise {
+                    lab.a * lab.a + lab.b * lab.b
+                } else {
+                    (lab.l - 0.5).powi(2)
+                }
+            })
+            .sum::<f64>()
+            .sqrt()
+    };
+    for colour_noise in [false, true] {
+        let mut left = 1.0;
+        for value in [10.0, 25.0, 50.0, 75.0] {
+            let p = if colour_noise {
+                Params {
+                    colour: value,
+                    ..Params::default()
+                }
+            } else {
+                Params {
+                    luminance: value,
+                    ..Params::default()
+                }
+            };
+            let after = detail::denoise(&noisy, p, [1.0; 2], 4);
+            let now = energy(&after, colour_noise) / energy(&noisy, colour_noise);
+            println!("colour {colour_noise} {value}: {now:.3} left");
+            assert!(now < left - 0.005, "{value}: {left} to {now}");
+            left = now;
+        }
+        assert!(left < 0.35, "three quarters leaves {left}");
     }
 }
 

@@ -4,7 +4,7 @@
 //! ```text
 //! E      = encode(luminance(rgb))
 //! E_red  = downsample(E, 4)
-//! (a, b) = guided_self(E_red, r_red, EPS_CLARITY)'s smoothed coefficients
+//! (a, b) = guided_self(E_red, r_red, eps(amount))'s smoothed coefficients
 //! B      = upsample(a, 4) * E + upsample(b, 4)
 //! delta  = soft_clip(gain_clarity(amount) * (E - B), E, LIMIT_CLARITY)
 //! out    = reconstruct(rgb, L, decode(E + delta))
@@ -33,16 +33,19 @@ pub(super) const REDUCTION: i64 = 4;
 /// The base radius in full-resolution pixels at the reference long side: 1.6% of the long side, the
 /// largest round value whose halo leaves margin inside the host's 512 px bound at 60 MP.
 const R_CLARITY_6000: f64 = 96.0;
-/// The guided filter's regularization in squared encoded units: `a = 0.5` at a window standard
-/// deviation of `0.1` encoded, about 26 of 255 codes.
-pub(super) const EPS_CLARITY: f32 = 1.0e-2;
+/// The guided filter's regularization in squared encoded units, by the amount's sign: `a = 0.5` at
+/// a window standard deviation of `0.1` encoded, about 26 of 255 codes, for a positive amount. A
+/// negative amount's base follows only much stronger edges, so softening reaches the texture of a
+/// face or a landscape evenly instead of leaving its strongest detail behind.
+pub(super) const EPS_POS: f32 = 1.0e-2;
+pub(super) const EPS_NEG: f32 = 8.0e-2;
 /// The soft-clip limit on the encoded excursion, in encoded units.
 pub(super) const LIMIT_CLARITY: f32 = 0.15;
-/// `+100` doubles the broad residual; `-100` removes three quarters of it. The negative gain is
-/// deliberately not 1: removing the residual entirely replaces the image with its own base, which
-/// is a blur rather than the soft rendering a negative Clarity is reached for.
+/// `+100` doubles the broad residual; `-100` removes 0.62 of it. The negative gain is well short of
+/// 1: removing the residual entirely replaces the photograph with its own base, which is a fog
+/// rather than the soft rendering a negative Clarity is reached for.
 const GAIN_POS: f64 = 1.0;
-pub(super) const GAIN_NEG: f64 = 0.75;
+pub(super) const GAIN_NEG: f64 = 0.62;
 
 /// Clarity's guided-filter radius on its reduced grid.
 pub(super) fn reduced_radius(long_side: u32) -> i64 {
@@ -70,6 +73,7 @@ pub(super) struct Clarity {
     amount: f64,
     long_side: u32,
     gain: f32,
+    eps: f32,
     r_red: i64,
 }
 
@@ -79,14 +83,19 @@ impl Clarity {
             amount,
             long_side,
             gain: gain(amount),
+            eps: if amount >= 0.0 { EPS_POS } else { EPS_NEG },
             r_red: reduced_radius(long_side),
         }
     }
 
-    /// The base smoother's radius on the reduced grid and the residual's gain, which the GPU
-    /// description writes as its words.
+    /// The base smoother's radius on the reduced grid, its regularization and the residual's gain,
+    /// which the GPU description writes as its words.
     pub(super) fn reduced_radius(&self) -> i64 {
         self.r_red
+    }
+
+    pub(super) fn eps(&self) -> f32 {
+        self.eps
     }
 
     pub(super) fn gain(&self) -> f32 {
@@ -161,7 +170,7 @@ impl Clarity {
         guided_self_coefficients(
             &encoded_reduced.as_plane(),
             self.r_red,
-            EPS_CLARITY,
+            self.eps,
             (&mut mean_a, &mut mean_b),
             &mut scratch,
             parallelism,
@@ -244,6 +253,7 @@ impl SpatialUnit for Clarity {
                 self.amount.to_bits(),
                 u64::from(self.long_side),
                 u64::from(self.gain.to_bits()),
+                u64::from(self.eps.to_bits()),
                 self.r_red as u64,
             ],
         )

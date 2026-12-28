@@ -288,31 +288,37 @@ fn spatial(
     Ok(())
 }
 
-/// The bilinear blend the tail takes at the boundary coordinate `(u, v)`, its taps clamped to
-/// `reads`.
-fn bilinear(texels: &[[f32; 3]], width: u32, reads: Region, u: f32, v: f32) -> [f32; 3] {
+/// The Catmull-Rom blend the tail takes at the boundary coordinate `(u, v)`, its taps clamped to
+/// `reads` and its value held to their range.
+fn sampled(texels: &[[f32; 3]], width: u32, reads: Region, u: f32, v: f32) -> [f32; 3] {
     let x = u - 0.5;
     let y = v - 0.5;
     let (left, top) = (x.floor(), y.floor());
-    let (wx, wy) = (x - left, y - top);
+    let weights = |t: f32| {
+        [
+            t * (t * (2.0 - t) - 1.0) / 2.0,
+            (t * t * (3.0 * t - 5.0) + 2.0) / 2.0,
+            t * (t * (4.0 - 3.0 * t) + 1.0) / 2.0,
+            t * t * (t - 1.0) / 2.0,
+        ]
+    };
+    let (across, down) = (weights(x - left), weights(y - top));
     let clamp =
         |value: f32, low: u32, high: u32| value.max(low as f32).min((high - 1) as f32) as u32;
-    let x0 = clamp(left, reads.x0, reads.x1());
-    let x1 = clamp(left + 1.0, reads.x0, reads.x1());
-    let y0 = clamp(top, reads.y0, reads.y1());
-    let y1 = clamp(top + 1.0, reads.y0, reads.y1());
-    let at = |x: u32, y: u32| texels[(y * width + x) as usize];
-    let corners = [
-        (at(x0, y0), (1.0 - wx) * (1.0 - wy)),
-        (at(x1, y0), wx * (1.0 - wy)),
-        (at(x0, y1), (1.0 - wx) * wy),
-        (at(x1, y1), wx * wy),
-    ];
+    let columns: [u32; 4] =
+        std::array::from_fn(|i| clamp(left + i as f32 - 1.0, reads.x0, reads.x1()));
+    let rows: [u32; 4] = std::array::from_fn(|i| clamp(top + i as f32 - 1.0, reads.y0, reads.y1()));
     std::array::from_fn(|channel| {
-        corners
-            .iter()
-            .map(|(texel, weight)| texel[channel] * weight)
-            .sum()
+        let (mut sum, mut least, mut most) = (0.0_f32, f32::INFINITY, f32::NEG_INFINITY);
+        for (&y, down) in rows.iter().zip(down) {
+            for (&x, across) in columns.iter().zip(across) {
+                let value = texels[(y * width + x) as usize][channel];
+                sum += value * across * down;
+                least = least.min(value);
+                most = most.max(value);
+            }
+        }
+        sum.max(least).min(most)
     })
 }
 
@@ -416,7 +422,7 @@ pub(super) fn execute_with(
                 (None, None, Some(grid)) => grid.sample(cx, cy),
                 (None, None, None) => unreachable!("a lens warp has a grid"),
             };
-            let rgb = bilinear(&texels, stage.width, plan.geometry.reads, u, v);
+            let rgb = sampled(&texels, stage.width, plan.geometry.reads, u, v);
             let rgb = plan.output.iter().fold(rgb, |value, step| {
                 operation(units, step, value, i64::from(x), i64::from(y))
             });

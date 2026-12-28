@@ -54,14 +54,15 @@ merely in normalised `(u, v)` space.
 
 ```text
 p = 2 + 6 * (-s)                                      -- p runs from 2 (s=0) to 8 (s=-1)
-r = ((|u|^p + |v|^p) / 2) ^ (1/p)
+r = (|u|^p + |v|^p) ^ (1/p) / sqrt(2)
 ```
 
 At `p = 2` this is exactly the `s = 0` ellipse above (the two families meet with no discontinuity
-at `s = 0`). This form is homogeneous of degree 1 in `(u, v)` (`r(t*u, t*v) = t * r(u, v)` for `t
->= 0`, since `|t*u|^p = t^p |u|^p` and `((t^p X)/2)^{1/p} = t * (X/2)^{1/p}`), so it also reaches
-exactly `r = 1` at the continuous corner for every `p`, the same corner-invariance the `s >= 0`
-branch has by construction. `p = 8` is a **rounded rectangle, not a true rectangle** -- see
+at `s = 0`). It is homogeneous of degree 1 in `(u, v)`. The middle of each side, `(+-1, 0)` and
+`(0, +-1)`, keeps the ellipse's `1/sqrt(2)` for every `p`, and everywhere else `r` falls as `p`
+rises, so squaring the shape off clears the corners and never darkens the sides. Lightroom's
+exports do the same: at Amount -50 the middle of a side is encoded 0.30 at every negative
+roundness. The continuous corner falls from `1` to `2^(1/p - 1/2)`, 0.77 at `s = -1`. `p = 8` is a **rounded rectangle, not a true rectangle** -- see
 [Limitations](#limitations).
 
 ## Corner radius, in closed form
@@ -81,13 +82,13 @@ every finite `width`** -- this is the precise version of "corners approach but d
 
 | Frame | roundness=-100 | roundness=-50 | roundness=0 | roundness=50 | roundness=100 |
 | --- | --- | --- | --- | --- | --- |
-| 24x16 / 16x24 | 0.948317 | 0.948146 | 0.947974 | 0.949975 | 0.951972 |
-| 20x20 | 0.95 | 0.95 | 0.95 | 0.95 | 0.95 |
+| 24x16 / 16x24 | 0.731252 | 0.770133 | 0.947974 | 0.949975 | 0.951972 |
+| 20x20 | 0.732550 | 0.771640 | 0.95 | 0.95 | 0.95 |
 
-(20x20 is exactly 0.95 for every roundness because `a = b = 1/2` for *every* `s` on a square
+(20x20 is exactly 0.95 for every roundness from 0 up because `a = b = 1/2` for *every* `s` on a square
 frame: `(width/2)^2/hd2 = (height/2)^2/hd2 = 1/2` when `width = height`, so `a = (1-s)/2 + s/2 =
-1/2` regardless of `s`, collapsing the whole roundness family to the same ellipse on a square
-canvas.) `reference::vignette::corner_radius` computes this directly; the internal test
+1/2` regardless of `s`, collapsing that half of the roundness family to the same ellipse on a
+square canvas.) `reference::vignette::corner_radius` computes this directly; the internal test
 `corner_radius_approaches_but_never_reaches_one` checks `r_corner < 1` at these and several other
 sizes, including a synthetic 4000x3000 frame where it is far closer to 1.
 
@@ -139,8 +140,8 @@ every roundness and a `6x6` grid of `midpoint`/`feather` including this exact bo
 
 **The property is real and useful within a verified range.** For `midpoint <= 75` and `feather <=
 75`, `r1 <= 0.75 + 0.25*0.75 = 0.9375`, strictly below every `r_corner` value in the table above
-(minimum `0.947974`), so **corner mask = 1 is guaranteed** for that grid at every frozen aspect
-ratio and every roundness. This is the grid `corner_mask_is_exactly_one_for_the_frozen_default_and_moderate_extreme_grid`
+for a roundness of 0 or more (minimum `0.947974`), so **corner mask = 1 is guaranteed** for that
+grid at every frozen aspect ratio and every such roundness. This is the grid `corner_mask_is_exactly_one_for_the_frozen_default_and_moderate_extreme_grid`
 checks and `fixtures/vignette/mask-cases.json`'s `midpoint-feather/` cases record in full (`0, 25,
 50, 75` safely inside the bound; `90, 99, 100` deliberately outside it, to make the transition
 visible in the committed data rather than only in a test assertion). As the frame grows,

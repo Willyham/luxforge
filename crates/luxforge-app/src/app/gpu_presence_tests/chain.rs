@@ -159,7 +159,7 @@ fn gpu_presence_after_detail_reruns_only_the_passes_a_tick_changes() {
     let drags = [
         (
             "Clarity",
-            moved(2, json!({"texture": 40, "clarity": -10})),
+            moved(2, json!({"texture": 40, "clarity": 10})),
             0,
         ),
         (
@@ -170,11 +170,11 @@ fn gpu_presence_after_detail_reruns_only_the_passes_a_tick_changes() {
         (
             "Detail",
             moved(0, json!({"sharpening": 70, "luminance": 20})),
-            18,
+            14,
         ),
-        ("the colour between", moved(1, json!({"exposure": 0.6})), 14),
+        ("the colour between", moved(1, json!({"exposure": 0.6})), 10),
     ];
-    assert_eq!(passes, [14, 14], "Detail's passes, then Presence's");
+    assert_eq!(passes, [14, 10], "Detail's passes, then Presence's");
     for (drag, stack, wanted) in drags {
         let (then, _, _) = plan_of(&stack);
         let (after, ran) = qualifier
@@ -228,9 +228,9 @@ fn gpu_presence_after_a_drafted_noise_reduction_reruns_one_of_its_passes() {
     };
     let first = plan_of(detail(20, 50, 40));
     for (drag, then, wanted) in [
-        ("Luminance", plan_of(detail(60, 50, 40)), 1 + 4 + 14),
-        ("Luminance detail", plan_of(detail(20, 90, 40)), 1 + 4 + 14),
-        ("Sharpening", plan_of(detail(20, 50, 70)), 4 + 14),
+        ("Luminance", plan_of(detail(60, 50, 40)), 1 + 4 + 10),
+        ("Luminance detail", plan_of(detail(20, 90, 40)), 1 + 4 + 10),
+        ("Sharpening", plan_of(detail(20, 50, 70)), 4 + 10),
     ] {
         let (after, ran) = qualifier
             .evaluate_after(&first, &then)

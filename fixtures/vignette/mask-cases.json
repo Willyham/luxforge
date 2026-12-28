@@ -221,7 +221,7 @@
       "roundness": -100.0,
       "feather": 50.0
     },
-    "expected_mask": 1.0
+    "expected_mask": 0.9958876914387379
   },
   {
     "label": "roundness/24x16/-100/near-centre",
@@ -361,7 +361,7 @@
       "roundness": -100.0,
       "feather": 50.0
     },
-    "expected_mask": 1.0
+    "expected_mask": 0.9958876914387379
   },
   {
     "label": "roundness/16x24/-100/near-centre",
@@ -501,7 +501,7 @@
       "roundness": -100.0,
       "feather": 50.0
     },
-    "expected_mask": 1.0
+    "expected_mask": 0.9964310445196821
   },
   {
     "label": "roundness/20x20/-100/near-centre",

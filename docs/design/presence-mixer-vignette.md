@@ -64,9 +64,9 @@ The units, selected and frozen by the [presence study](presence-study.md) agains
 
 | Unit | Range | Candidate contract to freeze |
 | --- | --- | --- |
-| Texture | −100..+100, step 1 | A medium-frequency luminance band (about 2 to 8 pixels, scaled with image size) isolated by an edge-aware filter and scaled by a bounded gain; negative values attenuate the band. Luminance is Rec. 709 on linear sRGB, RGB is reconstructed by the luminance ratio with the tone study's near-black rule |
+| Texture | −100..+100, step 1 | Luminance detail finer than about 11 pixels at 24 MP (scaled with image size), separated by an edge-aware filter and scaled by a bounded gain; negative values attenuate it. Luminance is Rec. 709 on linear sRGB, RGB is reconstructed by the luminance ratio with the tone study's near-black rule |
 | Clarity | −100..+100, step 1 | Broad local contrast: the residual of luminance against an edge-aware base at 1.6% of the long side (the largest round value whose halo fits the bound at 60 MP), computed on a 4× reduced base, amplified through a compressive curve in the tone study's encoded working domain so that highlights do not clip and halos stay bounded |
-| Dehaze | −100..+100, step 1 | The atmospheric model `I = t·J + (1 − t)·A`: atmospheric light `A` from the global estimate, a dark-channel transmission refined by a guided filter with a transmission floor, strength scaling the estimated veil; negative values add haze through the forward model. Applied to RGB, because a veil is chromatic |
+| Dehaze | −100..+100, step 1 | The atmospheric model `I = t·J + (1 − t)·A`: atmospheric light `A` from the global estimate, a dark-channel transmission opened, refined by a guided filter and held in a range, strength scaling the estimated veil; negative values add haze through the forward model. Applied to encoded RGB, because a veil is chromatic |
 
 Guided-filter and downsampled-base candidates are preferred because they tile; a local-Laplacian candidate is rejected unless it can tile within the halo bound, which the pinned darktable source says its own path cannot.
 

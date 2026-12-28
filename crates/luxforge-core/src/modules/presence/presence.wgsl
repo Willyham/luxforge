@@ -7,8 +7,8 @@
 // - separable box means, the horizontal pass then the vertical, each a running sum along its run
 //   of outputs, reseeded by a direct sum where each run starts (`lf_presence_sum_x`,
 //   `lf_presence_sum_y`);
-// - separable box minima, by direct comparison over the window (`lf_presence_min_x` and the
-//   vertical minimum in `lf_presence_dehaze_transmission`);
+// - separable box minima and maxima, by direct comparison over the window (`lf_presence_extreme_x`,
+//   `lf_presence_min_y` and the vertical maximum in `lf_presence_dehaze_transmission`);
 // - the self-guided and guided filters' coefficients and smoothing, as finishes of the vertical
 //   pass;
 // - the 4x block reduction anchored at the stage origin, and the 16x one a global estimate is
@@ -25,10 +25,6 @@ const lf_presence_luma_r: f32 = 0.2126;
 const lf_presence_luma_g: f32 = 0.7152;
 const lf_presence_luma_b: f32 = 0.0722;
 const lf_presence_near_black: f32 = 1e-6;
-// Texture's fine smoother of the encoded luminance is held less this, so a half-float plane holds
-// it about zero, where a half's step is two to four times finer over most of its range; the band
-// adds it back before it takes the coarse smoother from it.
-const lf_presence_fine_offset: f32 = 0.5;
 // tanh is 1 to every bit an f32 holds past 9.01; the argument is held inside +-16 so no
 // implementation is asked for an exponent it cannot represent.
 const lf_presence_tanh_bound: f32 = 16.0;
@@ -42,8 +38,10 @@ const lf_presence_form_guided: u32 = 3u;
 const lf_presence_finish_mean: u32 = 0u;
 const lf_presence_finish_self: u32 = 1u;
 const lf_presence_finish_guided: u32 = 2u;
-const lf_presence_finish_smooth_offset: u32 = 3u;
-const lf_presence_finish_band: u32 = 5u;
+const lf_presence_finish_residual: u32 = 3u;
+
+// The horizontal extreme's forms.
+const lf_presence_extreme_least: u32 = 0u;
 
 // The reductions' forms.
 const lf_presence_reduce_encoded: u32 = 0u;
@@ -62,6 +60,15 @@ fn lf_presence_encode(linear: f32) -> f32 {
         return 12.92 * linear;
     }
     return 1.055 * pow(linear, 1.0f / 2.4f) - 0.055;
+}
+
+// Each channel encoded, and decoded.
+fn lf_presence_encode_rgb(rgb: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(lf_presence_encode(rgb.x), lf_presence_encode(rgb.y), lf_presence_encode(rgb.z));
+}
+
+fn lf_presence_decode_rgb(rgb: vec3<f32>) -> vec3<f32> {
+    return vec3<f32>(lf_presence_decode(rgb.x), lf_presence_decode(rgb.y), lf_presence_decode(rgb.z));
 }
 
 fn lf_presence_decode(encoded: f32) -> f32 {
@@ -105,14 +112,9 @@ fn lf_presence_soft_clip(raw: f32, encoded: f32, limit: f32) -> f32 {
     return lim * tanh(clamp(raw / lim, -lf_presence_tanh_bound, lf_presence_tanh_bound));
 }
 
-// The largest f32, the start of a minimum over finite values.
-fn lf_presence_largest() -> f32 {
-    return bitcast<f32>(0x7f7fffffu);
-}
-
 // ---- The encoded input -------------------------------------------------------------------------
 
-// The encoded luminance of the unit's input at `at`: what Texture's smoothers and band read, taken
+// The encoded luminance of the unit's input at `at`: what Texture's smoother and residual read, taken
 // from the input once a texel however many taps read it.
 fn lf_presence_encode_input(at: vec2<i32>, words: u32, block: u32) {
     lf_store(at, vec4<f32>(lf_presence_encoded(lf_source(at)), 0.0, 0.0, 0.0));
@@ -178,17 +180,9 @@ fn lf_presence_finish(finish: u32, mean: vec4<f32>, at: vec2<i32>, eps: f32) -> 
             return vec4<f32>(a, mi - a * mg, 0.0, 0.0);
         }
         case 3u: {
-            // q = mean(b) + mean(a) G, the guide in plane 1: Texture's fine smoother, held less the
-            // offset for the band to add back.
+            // Texture's residual: the guide in plane 1 less the smoother, q = mean(b) + mean(a) G.
             let guide = lf_plane(1u, at).x;
-            return vec4<f32>(mean.y + mean.x * guide - lf_presence_fine_offset, 0.0, 0.0, 0.0);
-        }
-        case 5u: {
-            // Texture's band: the fine smoother in plane 2 less this, the coarse one, of the guide
-            // in plane 1, so the coarse smoother is never held.
-            let guide = lf_plane(1u, at).x;
-            let fine = lf_plane(2u, at).x + lf_presence_fine_offset;
-            return vec4<f32>(fine - (mean.y + mean.x * guide), 0.0, 0.0, 0.0);
+            return vec4<f32>(guide - (mean.y + mean.x * guide), 0.0, 0.0, 0.0);
         }
         default: {
             return mean;
@@ -217,31 +211,49 @@ fn lf_presence_sum_y(at: vec2<i32>, words: u32, block: u32) {
     }
 }
 
-// ---- Separable box minima ----------------------------------------------------------------------
+// ---- Separable box extremes --------------------------------------------------------------------
 
-// The horizontal minimum over 2r + 1 columns of one channel of plane 0. Words: 0 the channel, 1 r.
-fn lf_presence_min_x(at: vec2<i32>, words: u32, block: u32) {
+// The horizontal minimum or maximum over 2r + 1 columns of one channel of plane 0. Words: 0 the
+// channel, 1 r, 2 which.
+fn lf_presence_extreme_x(at: vec2<i32>, words: u32, block: u32) {
     let channel = lf_word(words);
     let r = i32(lf_word(words + 1u));
-    var value = lf_presence_largest();
+    let least = lf_word(words + 2u) == lf_presence_extreme_least;
+    var value = lf_plane(0u, at)[channel];
     for (var dx = -r; dx <= r; dx++) {
-        value = min(value, lf_plane(0u, vec2<i32>(at.x + dx, at.y))[channel]);
+        let tap = lf_plane(0u, vec2<i32>(at.x + dx, at.y))[channel];
+        value = select(max(value, tap), min(value, tap), least);
     }
     lf_store(at, vec4<f32>(value, 0.0, 0.0, 0.0));
 }
 
-// Dehaze's raw transmission and guide on its reduced grid: the vertical minimum over 2r + 1 rows
-// of plane 0's horizontal minima is the dark channel, `t = 1 - omega dark`, and the guide is the
-// encoded luminance of the reduced colour in plane 1. Stores `(guide, t)`. Words: 0 r, 1 omega.
+// The vertical minimum over 2r + 1 rows of plane 0. Words: 0 r.
+fn lf_presence_min_y(at: vec2<i32>, words: u32, block: u32) {
+    let r = i32(lf_word(words));
+    var value = lf_plane(0u, at).x;
+    for (var dy = -r; dy <= r; dy++) {
+        value = min(value, lf_plane(0u, vec2<i32>(at.x, at.y + dy)).x);
+    }
+    lf_store(at, vec4<f32>(value, 0.0, 0.0, 0.0));
+}
+
+// Dehaze's raw transmission and guide on its reduced grid: the vertical maximum over 2r + 1 rows
+// of plane 0, the opening's last quarter, is the dark channel, `t = base - slope dark^exponent`,
+// and the guide is the encoded luminance of the reduced colour in plane 1. Stores `(guide, t)`.
+// Words: 0 r, 1 base, 2 slope, 3 the exponent.
 fn lf_presence_dehaze_transmission(at: vec2<i32>, words: u32, block: u32) {
     let r = i32(lf_word(words));
-    let omega = lf_f32(words + 1u);
-    var dark = lf_presence_largest();
+    var dark = lf_plane(0u, at).x;
     for (var dy = -r; dy <= r; dy++) {
-        dark = min(dark, lf_plane(0u, vec2<i32>(at.x, at.y + dy)).x);
+        dark = max(dark, lf_plane(0u, vec2<i32>(at.x, at.y + dy)).x);
+    }
+    // The power is taken only above 0, where every implementation agrees on it.
+    var veil = 0.0;
+    if dark > 0.0 {
+        veil = pow(dark, lf_f32(words + 3u));
     }
     let guide = lf_presence_encoded(lf_plane(1u, at).xyz);
-    lf_store(at, vec4<f32>(guide, 1.0 - omega * dark, 0.0, 0.0));
+    lf_store(at, vec4<f32>(guide, lf_f32(words + 1u) - lf_f32(words + 2u) * veil, 0.0, 0.0));
 }
 
 // ---- Reductions --------------------------------------------------------------------------------
@@ -277,7 +289,7 @@ fn lf_presence_turned(at: vec2<i32>, cell: i32) -> vec2<i32> {
 
 // The mean over one block of the unit's input, stored by form: the encoded luminance's mean
 // (Clarity); the colour's mean beside its dark channel normalized by the atmospheric light in plane
-// 0, `min_c clamp(mean_c / A_c, 0, 1)` (Dehaze); or, for a light link, the colour's mean beside its
+// 0, `min_c clamp(encode(mean_c) / encode(A_c), 0, 1)` (Dehaze); or, for a light link, the colour's mean beside its
 // channel minimum, which the atmospheric light is chosen by, of block `at` of the whole stage's
 // grid. Words: 0 the form, 1 s, and for the stage's grid 2 and 3 the stage's width and height and
 // 4 the side of the cells the mean takes one pixel each of, 1 for every pixel: past 1 the pixel's
@@ -316,7 +328,9 @@ fn lf_presence_reduce(at: vec2<i32>, words: u32, block: u32) {
     if form == lf_presence_reduce_encoded {
         lf_store(at, vec4<f32>(mean.x, 0.0, 0.0, 0.0));
     } else if form == lf_presence_reduce_dehaze {
-        let normalized = clamp(mean / lf_plane(0u, vec2<i32>(0)).xyz, vec3<f32>(0.0), vec3<f32>(1.0));
+        let light = lf_presence_encode_rgb(lf_plane(0u, vec2<i32>(0)).xyz);
+        let normalized =
+            clamp(lf_presence_encode_rgb(mean) / light, vec3<f32>(0.0), vec3<f32>(1.0));
         lf_store(at, vec4<f32>(mean, min(normalized.x, min(normalized.y, normalized.z))));
     } else {
         lf_store(at, vec4<f32>(mean, min(mean.x, min(mean.y, mean.z))));
@@ -462,11 +476,12 @@ fn lf_presence_upsample_guided(slot: u32, at: vec2<i32>, s: f32, guide: f32) -> 
 }
 
 // Dehaze: the transmission's refinement, its coefficients on the reduced grid in plane `planes`,
-// upsampled and applied under the pixel's own encoded luminance and held in [floor, 1], inverts
-// the veil for a positive amount and deepens it for a negative one, with the
-// atmospheric light in plane `planes + 1`, and leaves its input alone for an amount of 0, before
-// it reads either plane. Words: 0 the mode (add, remove or none), 1 the veil factor, 2 the
-// transmission floor, 3 the reduction.
+// upsampled and applied under the pixel's own encoded luminance and held in the raw map's own
+// range, inverts the veil for a positive amount and deepens it for a negative one, on encoded
+// values, with the airlight the atmospheric light in plane `planes + 1` encoded and drawn toward its
+// grey, and leaves its input alone for an amount of 0, before it reads either plane. Words: 0 the
+// mode (add, remove or none), 1 and 2 the transmission's least and most, 3 the reduction, 4 how far
+// the airlight is drawn.
 fn lf_presence_dehaze(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
     let mode = lf_word(words);
     if mode == lf_presence_dehaze_none {
@@ -474,19 +489,21 @@ fn lf_presence_dehaze(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, pla
     }
     let refined =
         lf_presence_upsample_guided(planes, at, lf_f32(words + 3u), lf_presence_encoded(rgb));
-    let t = clamp(refined, lf_f32(words + 2u), 1.0);
-    let light = lf_plane(planes + 1u, vec2<i32>(0)).xyz;
+    let t = clamp(refined, lf_f32(words + 1u), lf_f32(words + 2u));
+    let encoded = lf_presence_encode_rgb(lf_plane(planes + 1u, vec2<i32>(0)).xyz);
+    let grey = (encoded.x + encoded.y + encoded.z) / 3.0;
+    let light = encoded + lf_f32(words + 4u) * (vec3<f32>(grey) - encoded);
+    var gain = t;
     if mode == lf_presence_dehaze_remove {
-        return (rgb - light) / t + light;
+        gain = 1.0 / t;
     }
-    let veil = t * lf_f32(words + 1u);
-    return veil * rgb + (1.0 - veil) * light;
+    return lf_presence_decode_rgb((lf_presence_encode_rgb(rgb) - light) * gain + light);
 }
 
-// Texture: the band between the fine and coarse self-guided smoothers of the encoded luminance,
-// held in plane `planes`, scaled, soft-clipped and reapplied. Words: 0 the gain, 1 the limit. A
-// gain of 0, an amount-0 unit's, returns the input before the band is read, as the soft clip of a
-// finite band at that gain would: a tick need not run the passes that write it, so the plane may
+// Texture: the residual of the encoded luminance against its self-guided smoother, held in plane
+// `planes`, scaled, soft-clipped and reapplied. Words: 0 the gain, 1 the limit. A
+// gain of 0, an amount-0 unit's, returns the input before the residual is read, as the soft clip of a
+// finite one at that gain would: a tick need not run the passes that write it, so the plane may
 // hold anything.
 fn lf_presence_texture(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
     let gain = lf_f32(words);
@@ -494,8 +511,8 @@ fn lf_presence_texture(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, pl
         return rgb;
     }
     let encoded = lf_presence_encoded(rgb);
-    let band = lf_plane(planes, at).x;
-    let delta = lf_presence_soft_clip(gain * band, encoded, lf_f32(words + 1u));
+    let residual = lf_plane(planes, at).x;
+    let delta = lf_presence_soft_clip(gain * residual, encoded, lf_f32(words + 1u));
     if delta == 0.0 {
         return rgb;
     }

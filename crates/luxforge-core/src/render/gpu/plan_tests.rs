@@ -135,9 +135,12 @@ fn largest_difference(left: &[u8], right: &[u8]) -> u8 {
 /// inside a colour run), holds a stage boundary's frame at 16 bits that these tests read back at 8
 /// (`staged`), quantizes a spatial operation's output, or folds a mask in `f64`, and where a
 /// perspective warp's homography is evaluated in `f32`, as the CPU's map is in `f64`; two through a
-/// lens warp's grid.
+/// lens warp's grid, and where a perspective warp lies between a spatial operation and an output
+/// operation, since the kernel's negative lobes weigh the first's quantized codes by up to 1.6 in
+/// all before the warp's own quantization and the output's.
 pub(super) fn tolerance(plan: &GpuPlan, staged: bool) -> u8 {
-    if plan.geometry.needs_grid() {
+    let between = !plan.spatial.is_empty() && !plan.output.is_empty();
+    if plan.geometry.needs_grid() || (plan.geometry.projective().is_some() && between) {
         2
     } else if plan.geometry.clamps
         || plan.geometry.projective().is_some()
@@ -1305,8 +1308,8 @@ fn every_plane_an_apply_reads_has_one_writer() {
 }
 
 /// All three Presence units hold the planes `docs/design/gpu-preview.md` states ("Bounds"). Over a
-/// stage of whole 16-pixel blocks they take 32.75 bytes a pixel and the light's one texel, which
-/// the light link writes: Texture's 28 at full resolution, Dehaze's and Clarity's 4.75 on their 4x
+/// stage of whole 16-pixel blocks they take 28.75 bytes a pixel and the light's one texel, which
+/// the light link writes: Texture's 24 at full resolution, Dehaze's and Clarity's 4.75 on their 4x
 /// grids. The applies keep 5 of them and the light, Texture's one-channel band 4.
 #[test]
 fn presence_holds_the_planes_its_design_states() {
@@ -1341,7 +1344,7 @@ fn presence_holds_the_planes_its_design_states() {
     let (pixels, light) = (u64::from(width) * u64::from(height), 16);
     assert_eq!(
         step.plane_bytes((0, 0), (width, height)),
-        pixels * 524 / 16 + light
+        pixels * 460 / 16 + light
     );
     assert_eq!(kept, pixels * 80 / 16 + light);
     let texture = &step.applies[1];
@@ -1554,12 +1557,12 @@ fn a_plans_anchor_starts_every_run_and_block_where_the_whole_stage_does() {
         super::GpuAnchor::NONE
     );
     for (presence, expected) in [
-        (json!({"texture": 30.0}), anchor(16, 60)),
+        (json!({"texture": 30.0}), anchor(16, 30)),
         (json!({"clarity": -20.0}), anchor(64, 120)),
         (json!({"dehaze": 15.0}), anchor(64, 120)),
         (
             json!({"texture": 30.0, "clarity": -20.0, "dehaze": 15.0}),
-            anchor(64, 300),
+            anchor(64, 270),
         ),
     ] {
         let plan = plan_of(vec![Layer::new(crate::PRESENCE_EFFECT, presence.clone())]);
@@ -1577,21 +1580,21 @@ fn a_plans_anchor_starts_every_run_and_block_where_the_whole_stage_does() {
             }
         }
     }
-    assert_eq!(anchor(16, 60).join(anchor(64, 120)), anchor(64, 120));
+    assert_eq!(anchor(16, 30).join(anchor(64, 120)), anchor(64, 120));
     let window = Region {
         x0: 431,
         y0: 351,
         width: 298,
         height: 238,
     };
-    let held = super::anchored(window, anchor(64, 300));
+    let held = super::anchored(window, anchor(64, 270));
     assert_eq!(
         held,
         Region {
             x0: 128,
-            y0: 0,
+            y0: 64,
             width: 601,
-            height: 589
+            height: 525
         }
     );
     assert_eq!((held.x1(), held.y1()), (window.x1(), window.y1()));

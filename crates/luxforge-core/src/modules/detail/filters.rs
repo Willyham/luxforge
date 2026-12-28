@@ -126,19 +126,7 @@ pub(super) struct Geometry {
     pub held: Region,
 }
 impl Geometry {
-    pub fn index(self, x: i64, y: i64) -> usize {
-        let x = x.clamp(0, i64::from(self.stage.width) - 1) as u32;
-        let y = y.clamp(0, i64::from(self.stage.height) - 1) as u32;
-        assert!(
-            x >= self.held.x0 && x < self.held.x1() && y >= self.held.y0 && y < self.held.y1(),
-            "Detail read outside its declared halo"
-        );
-        ((y - self.held.y0) as usize) * self.held.width as usize + (x - self.held.x0) as usize
-    }
-    pub fn sample(self, plane: &[f32], x: i64, y: i64) -> f32 {
-        plane[self.index(x, y)]
-    }
-    /// The held row of `plane` at stage row `y`, clamped to the stage as [`Self::index`] clamps. A
+    /// The held row of `plane` at stage row `y`, clamped to the stage. A
     /// pass that reads rows checks its halo once with [`guard`] rather than once per read.
     pub fn row(self, plane: &[f32], y: i64) -> &[f32] {
         let y = y.clamp(0, i64::from(self.stage.height) - 1) as u32;
@@ -154,14 +142,6 @@ impl Geometry {
     pub fn span(self, plane: &[f32], y: i64, first: usize, n: usize) -> &[f32] {
         &self.row(plane, y)[first..][..n]
     }
-}
-
-/// The left, centre and right taps of a run of `n` pixels from `line`, which starts a column left
-/// of the run: its `n` values from its first, second and third. Each is cut in the caller, so a
-/// loop of `n` reads them with no bounds check.
-#[inline(always)]
-pub(super) fn taps(line: &[f32], n: usize) -> [&[f32]; 3] {
-    [&line[..n], &line[1..][..n], &line[2..][..n]]
 }
 
 /// Where stage columns `x0..x1` sit in a row of a unit's input ([`Planes::row`]), found once for a

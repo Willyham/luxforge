@@ -9,7 +9,7 @@
 //! written-from-the-formulas implementation that cannot depend on the core it checks. This file
 //! composes the frozen unit order — white balance and exposure, the tone's scene and rendered
 //! parts, vibrance, saturation — quantizes once at the output boundary, and implements the crop
-//! spec's rotated-box mapping and linear-light bilinear sampler from `docs/specs/single-image.md`
+//! spec's rotated-box mapping and linear-light Catmull-Rom sampler from `docs/specs/single-image.md`
 //! so a mixed stack is checked stepwise rather than against itself.
 //! The histogram reduction below is a plain serial loop written here, not `analysis::reduce`, so a
 //! reported count is compared with a second implementation.
@@ -33,7 +33,7 @@ pub(crate) const FIXTURE: &str = "fixtures/s0/orientation-1.jpg";
 const CODE_TOLERANCE: i32 = 1;
 
 /// A resampled pixel may differ by one further code: the crop spec's own declared tolerance for the
-/// linear-light bilinear sampler, on top of the Basic stage that fed it.
+/// linear-light Catmull-Rom sampler, on top of the Basic stage that fed it.
 const RESAMPLE_TOLERANCE: i32 = 2;
 
 /// Who this chapter's mutations and imports name.
@@ -193,17 +193,9 @@ impl Box {
     }
 }
 
-/// One channel of one pixel of an RGBA raster, with indices clamped to the edge.
-fn at(rgba: &[u8], width: u32, height: u32, x: i64, y: i64, channel: usize) -> u8 {
-    let x = x.clamp(0, i64::from(width) - 1) as usize;
-    let y = y.clamp(0, i64::from(height) - 1) as usize;
-    rgba[(y * width as usize + x) * 4 + channel]
-}
-
 /// The crop spec's sampler in f64: output pixel centres mapped back through the rotated box, then
-/// bilinear interpolation with the colour channels blended in linear light and alpha blended
-/// linearly. This is the stepwise reference a mixed stack is proved against; it consumes an
-/// already-quantized stage, which is the spec's "a resample quantizes before it interpolates" rule.
+/// Catmull-Rom interpolation in linear light, over opaque frames. This is the stepwise
+/// reference a mixed stack is proved against; it consumes an already-quantized stage, which is the spec's "a resample quantizes before it interpolates" rule.
 fn resample(stage: &[u8], width: u32, height: u32, payload: &Value) -> Result<(u32, u32, Vec<u8>)> {
     let number = |key: &str| -> Result<f64> {
         payload[key]
@@ -217,35 +209,20 @@ fn resample(stage: &[u8], width: u32, height: u32, payload: &Value) -> Result<(u
     let ow = (number("width")? * rect.width).round().max(1.0);
     let oh = (number("height")? * rect.height).round().max(1.0);
     let (out_w, out_h) = (ow as u32, oh as u32);
+    let linear: Vec<[f64; 3]> = stage
+        .chunks_exact(4)
+        .map(|pixel| std::array::from_fn(|channel| reference::srgb::decode(pixel[channel])))
+        .collect();
     let mut out = vec![0u8; (out_w as usize) * (out_h as usize) * 4];
     for j in 0..out_h {
         for i in 0..out_w {
             let (u, v) = rect.to_input(ox + f64::from(i) + 0.5, oy + f64::from(j) + 0.5);
-            // Pixel-center convention: index coordinates are the mapped centre minus a half pixel.
-            let (fx, fy) = (u - 0.5, v - 0.5);
-            let (x0, y0) = (fx.floor(), fy.floor());
-            let (tx, ty) = (fx - x0, fy - y0);
-            let (x0, y0) = (x0 as i64, y0 as i64);
-            let weights = [
-                (x0, y0, (1.0 - tx) * (1.0 - ty)),
-                (x0 + 1, y0, tx * (1.0 - ty)),
-                (x0, y0 + 1, (1.0 - tx) * ty),
-                (x0 + 1, y0 + 1, tx * ty),
-            ];
             let base = ((j as usize) * (out_w as usize) + i as usize) * 4;
+            let rgb = reference::geometry::cubic_linear(&linear, width, height, [u, v]);
             for channel in 0..3 {
-                let mut linear = 0.0;
-                for (x, y, weight) in weights {
-                    linear +=
-                        weight * reference::srgb::decode(at(stage, width, height, x, y, channel));
-                }
-                out[base + channel] = reference::srgb::code(linear);
+                out[base + channel] = reference::srgb::code(rgb[channel]);
             }
-            let mut alpha = 0.0;
-            for (x, y, weight) in weights {
-                alpha += weight * f64::from(at(stage, width, height, x, y, 3));
-            }
-            out[base + 3] = alpha.round().clamp(0.0, 255.0) as u8;
+            out[base + 3] = 255;
         }
     }
     Ok((out_w, out_h, out))
@@ -857,7 +834,7 @@ pub fn run(root: &Path, out: &Path) -> Result<Value> {
             "Restoring the Original left layers behind",
         )?;
 
-        // 7a. Basic then a straightened 10 degree crop, against quantize-then-bilinear.
+        // 7a. Basic then a straightened 10 degree crop, against quantize-then-resample.
         let straighten = Basic {
             exposure: 0.75,
             saturation: 30.0,
@@ -899,7 +876,7 @@ pub fn run(root: &Path, out: &Path) -> Result<Value> {
             .map(|layer| layer.payload.clone())
             .ok_or("The straightened stack holds no crop layer")?;
         let straightened = render(&source, &recipe)?;
-        // Stepwise: the f64 Basic stage quantized, then the crop spec's linear-light bilinear.
+        // Stepwise: the f64 Basic stage quantized, then the crop spec's linear-light sample.
         let (rw, rh, from_reference) = resample(&basic_stage, width, height, &crop_payload)?;
         ensure(
             (rw, rh) == (straightened.width, straightened.height),
@@ -923,7 +900,7 @@ pub fn run(root: &Path, out: &Path) -> Result<Value> {
             format!("The resample alone differs by {resample_difference} codes"),
         )?;
         record(
-            "Basic before a straightened 10 degree crop: quantize-then-bilinear, stepwise, over every output pixel",
+            "Basic before a straightened 10 degree crop: quantize-then-resample, stepwise, over every output pixel",
             json!({
                 "stack": order,
                 "output": [rw, rh],

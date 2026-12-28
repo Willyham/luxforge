@@ -430,9 +430,9 @@ pub struct GpuBoundary {
 pub struct GpuGeometry {
     /// Content is the boundary's stage, output the output stage. Output pixel `(x, y)` reads the
     /// boundary at the continuous coordinate `(u, v)` the map gives its centre `(x + ½, y + ½)`,
-    /// in pixel-edge coordinates: a bilinear blend in linear light of the texels at
-    /// `floor(u − ½)`, `floor(v − ½)` and the ones after them, weighted by the fractions and
-    /// clamped to [`Self::reads`].
+    /// in pixel-edge coordinates: a Catmull-Rom blend in linear light of the 4 × 4 texels from one
+    /// before `floor(u − ½)`, `floor(v − ½)` to two after them, each clamped to [`Self::reads`],
+    /// held within those texels' own range.
     pub map: GeometryMap,
     /// The rectangle of the boundary the CPU's resample reads, whose edge it replicates: the frame
     /// the exact steps after the boundary keep.
@@ -665,7 +665,7 @@ pub(crate) fn anchor_of(spatial: &[GpuSpatial]) -> GpuAnchor {
 /// that a frame's codes show at a pixel in a few thousand. So the origin moves first by the sum of
 /// `(span − 1) × s` over every such pass. A fixed plane, a global estimate's, is whole in every
 /// window. Presence's three units, running 16 texels a pass over the full stage and its 4x
-/// reduction, take a multiple of 64 and a lead of 300 pixels; a plan with no running sum takes 1
+/// reduction, take a multiple of 64 and a lead of 270 pixels; a plan with no running sum takes 1
 /// and 0.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GpuAnchor {

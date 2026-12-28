@@ -1188,7 +1188,7 @@ fn gpu_window_a_region_past_the_budget_draws_the_reduced_stage_scaled_to_the_vie
 /// texture of its own and an intermediate for each (`unconverted_chain_charge`), which is not an
 /// upper bound on the charge of the same plan converted (`chain_charge`). Over a 480 × 320 stage of
 /// a JPEG, for a Presence layer of Texture and Clarity after a Basic layer, which shares nothing, it
-/// is below by the 14 passes' 256-byte parameter slices alone; with three more such layers before
+/// is below by the 10 passes' 256-byte parameter slices alone; with three more such layers before
 /// the last, each through a mask, it is above by the scratch the pool holds once for all four
 /// links, less every pass's slice.
 #[test]
@@ -1238,8 +1238,8 @@ fn gpu_window_an_unconverted_plan_is_charged_every_plane_apart() {
         layers: vec![basic.clone(), presence(None)],
         ..Recipe::default()
     });
-    assert_eq!((converted.intermediates.len(), passes), (1, 14));
-    assert_eq!(alone + 14 * 256, converted.total(), "below by the slices");
+    assert_eq!((converted.intermediates.len(), passes), (1, 10));
+    assert_eq!(alone + 10 * 256, converted.total(), "below by the slices");
     let mut chained = Recipe {
         layers: vec![basic],
         ..Recipe::default()
@@ -1258,7 +1258,7 @@ fn gpu_window_an_unconverted_plan_is_charged_every_plane_apart() {
     }
     chained.layers.push(presence(None));
     let (apart, converted, passes) = charges(&chained);
-    assert_eq!((converted.intermediates.len(), passes), (4, 4 * 14));
+    assert_eq!((converted.intermediates.len(), passes), (4, 4 * 10));
     eprintln!(
         "gpu_window unconverted: one layer {alone} B, four {apart} B against {} B converted, \
          the pool {} B",
@@ -1268,7 +1268,7 @@ fn gpu_window_an_unconverted_plan_is_charged_every_plane_apart() {
     // Every link holds the same scratch, so the pool is one link's, which the figure apart counts
     // for each of the four.
     assert_eq!(
-        apart + 4 * 14 * 256,
+        apart + 4 * 10 * 256,
         converted.total() + 3 * converted.pool,
         "above by the shared scratch, less the slices"
     );

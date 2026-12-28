@@ -182,41 +182,54 @@ fn forward_rounding_reference(linear: f64) -> u8 {
     (srgb::encode_clamped(linear) * 255.0).round() as u8
 }
 
-/// One channel's linear value as `bilinear` blends it over a 2 × 2 frame whose corners, in
-/// row order, hold `codes`: each tap's weight times its decoded code, summed in tap order.
-fn bilinear_value(codes: [u8; 4], u: f64, v: f64) -> f64 {
+/// One channel's linear value as a resample blends it over a 2 × 2 frame whose corners, in row
+/// order, hold `codes`.
+fn blended_value(codes: [u8; 4], u: f64, v: f64) -> f64 {
     let table = decode_table();
-    let taps = Taps::new(u, v, 2, 2);
-    taps.corners
-        .iter()
-        .zip(taps.weights)
-        .map(|(&(x, y), weight)| {
-            weight * f64::from(table[usize::from(codes[(y * 2 + x) as usize])])
-        })
-        .sum()
+    let read = |x: u32, y: u32| f64::from(table[usize::from(codes[(y * 2 + x) as usize])]);
+    let [value, ..] = Taps::new(u, v, 2, 2)
+        .blend(|x, y| Ok([read(x, y); 3]))
+        .unwrap();
+    value
 }
 
-/// `bilinear` over a 2 × 2 frame whose three channels hold `codes`, checked channel by channel
+/// `sampled` over a 2 × 2 frame whose three channels hold `codes`, checked channel by channel
 /// against the forward rounding of the value it blends. Returns channel 0's blended value.
-fn check_bilinear(codes: [[u8; 4]; 3], u: f64, v: f64) -> f64 {
+fn check_sample(codes: [[u8; 4]; 3], u: f64, v: f64) -> f64 {
     let fetch = |x: u32, y: u32| {
         let at = (y * 2 + x) as usize;
         Ok([codes[0][at], codes[1][at], codes[2][at], 255])
     };
-    let pixel = bilinear(decode_table(), quantizer(), u, v, 2, 2, fetch).unwrap();
+    let pixel = sampled(decode_table(), quantizer(), u, v, 2, 2, fetch).unwrap();
     for channel in 0..3 {
-        let linear = bilinear_value(codes[channel], u, v);
+        let linear = blended_value(codes[channel], u, v);
         assert_eq!(
             pixel[channel],
             forward_rounding_reference(linear),
             "codes {codes:?} at ({u:?}, {v:?}), channel {channel}, value {linear:?}"
         );
     }
-    bilinear_value(codes[0], u, v)
+    blended_value(codes[0], u, v)
+}
+
+/// How far between two pixels a sample lies whose value is `share` of the way from the first to
+/// the second, where each repeats beyond the frame's edge: the inverse of `(t + 3t² − 2t³) / 2`,
+/// which rises over the whole step.
+fn part_at(share: f64) -> f64 {
+    let (mut low, mut high) = (0.0, 1.0);
+    for _ in 0..80 {
+        let t = (low + high) / 2.0;
+        if t * (1.0 + t * (3.0 - 2.0 * t)) / 2.0 < share {
+            low = t;
+        } else {
+            high = t;
+        }
+    }
+    (low + high) / 2.0
 }
 
 #[test]
-fn bilinear_samples_round_forward_at_every_code_boundary() {
+fn resampled_values_round_forward_at_every_code_boundary() {
     let table = decode_table();
     // Values this close to a threshold take the forward evaluation; the next band out is
     // answered by the threshold search alone. Both must be reached for the test to mean
@@ -242,11 +255,11 @@ fn bilinear_samples_round_forward_at_every_code_boundary() {
             // whose four products round differently.
             for v in [0.5, 0.875] {
                 for delta in [0.0, -2e-12, -1e-12, -5e-13, 5e-13, 1e-12, 2e-12] {
-                    let u = 0.5 + (threshold + delta - a) / (b - a);
+                    let u = 0.5 + part_at((threshold + delta - a) / (b - a));
                     let bits = u.to_bits();
                     for bits in bits - 32..=bits + 32 {
                         let u = f64::from_bits(bits);
-                        let blended = check_bilinear(
+                        let blended = check_sample(
                             [[low, high, low, high], [high, low, high, low], [code; 4]],
                             u,
                             v,
@@ -269,7 +282,7 @@ fn bilinear_samples_round_forward_at_every_code_boundary() {
 }
 
 #[test]
-fn bilinear_samples_round_forward_across_random_frames_and_taps() {
+fn resampled_values_round_forward_across_random_frames_and_taps() {
     let mut state = 0x0f1e_2d3c_4b5a_6978_u64;
     let mut next = || {
         state = state.wrapping_mul(6364136223846793005).wrapping_add(1);
@@ -283,7 +296,7 @@ fn bilinear_samples_round_forward_across_random_frames_and_taps() {
         // Inside the frame and past its edges, where the taps clamp.
         let u = (next() >> 11) as f64 / (1_u64 << 53) as f64 * 4.0 - 1.0;
         let v = (next() >> 11) as f64 / (1_u64 << 53) as f64 * 4.0 - 1.0;
-        check_bilinear(codes, u, v);
+        check_sample(codes, u, v);
     }
 }
 

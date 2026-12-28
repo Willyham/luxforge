@@ -1,6 +1,6 @@
 //! Exact geometry and the resample: composing and mapping exact integer steps, mapping a resample's
 //! output back into its input frame, the one rectangle a resample reads, and the byte domain's
-//! bilinear pass.
+//! resampling pass.
 
 use super::{Raster, Taps, frame_mut, parallel, zeroed_frame};
 use crate::{
@@ -159,8 +159,9 @@ impl ExactGeometry {
 }
 
 /// Pixels [`Resample::reads`] keeps beyond the taps a resample's output reads, on every side: a
-/// bilinear tap reads the pixel at `floor(u - ½)` and the one after it, and the corners of an affine
-/// image bound every interior coordinate only up to rounding, which this covers with room to spare.
+/// Catmull-Rom sample reads one pixel beyond the pair at `floor(u - ½)` and the one after it, and
+/// the corners of an affine image bound every interior coordinate only up to rounding; the second
+/// pixel covers that.
 pub(crate) const TAP_MARGIN: u32 = 2;
 
 /// Mapping the output of one resample back into its input frame is the host's too.
@@ -192,8 +193,9 @@ impl Resample {
     /// a resample, the GPU window walk and the linear driver's tap blocks alike.
     ///
     /// The mapping supplies conservative continuous bounds, including radial extrema for a warp
-    /// chain. A bilinear tap reads the pixel at `floor(u - ½)` and the one after it, clamped to the
-    /// stage edge, and [`TAP_MARGIN`] pixels on every side cover rounding with room to spare.
+    /// chain. A sample reads the pair at `floor(u - ½)` and the one after it, clamped to the
+    /// stage edge, and [`TAP_MARGIN`] pixels on every side cover the kernel's outer taps and
+    /// rounding.
     /// `None` when the window or input is empty or the mapping cannot bound finite coordinates,
     /// which a caller answers by reading everything or reading each tap on its own.
     pub(crate) fn reads(&self, origin: (u32, u32), window: Region, input: Stage) -> Option<Region> {
@@ -235,7 +237,7 @@ impl Resample {
 
 /// The input pixel one continuous input coordinate falls in, clamped to the frame exactly as the
 /// sampler clamps its own indices. A resample maps an output pixel center between input pixels, and
-/// this is the corner the bilinear blend weights most, so it is the pixel that output pixel shows.
+/// this is the pixel the blend weights most, so it is the pixel that output pixel shows.
 #[inline]
 pub(super) fn nearest_index(value: f64, limit: u32) -> u32 {
     let last = limit.saturating_sub(1);
@@ -249,7 +251,7 @@ pub(super) fn nearest_index(value: f64, limit: u32) -> u32 {
     }
 }
 
-/// One bilinear sample of a byte frame in linear light, through the taps [`Taps`] clamps to the
+/// One Catmull-Rom sample of a byte frame in linear light, through the taps [`Taps`] clamps to the
 /// frame's edge, quantized by forward rounding, `round(255 · encode(v))`, through the guarded
 /// threshold search [`Quantizer::rounded`] the RAW terminal shares: the byte domain's resample.
 ///
@@ -257,7 +259,7 @@ pub(super) fn nearest_index(value: f64, limit: u32) -> u32 {
 /// path evaluates the previous segment recursively, so both produce identical bytes. The decode
 /// table and the quantizer are the caller's, so a pass takes them once rather than per sample.
 #[inline]
-pub(super) fn bilinear(
+pub(super) fn sampled(
     table: &[f32; 256],
     quantizer: &Quantizer,
     u: f64,
@@ -266,25 +268,15 @@ pub(super) fn bilinear(
     height: u32,
     mut fetch: impl FnMut(u32, u32) -> Result<[u8; 4], Error>,
 ) -> Result<[u8; 4], Error> {
-    let taps = Taps::new(u, v, width, height);
-    let [top_left, top_right, bottom_left, bottom_right] = taps.corners;
-    let [w0, w1, w2, w3] = taps.weights;
-    let corners = [
-        (fetch(top_left.0, top_left.1)?, w0),
-        (fetch(top_right.0, top_right.1)?, w1),
-        (fetch(bottom_left.0, bottom_left.1)?, w2),
-        (fetch(bottom_right.0, bottom_right.1)?, w3),
-    ];
+    let linear = Taps::new(u, v, width, height).blend(|x, y| {
+        let pixel = fetch(x, y)?;
+        Ok(std::array::from_fn(|channel| {
+            f64::from(table[usize::from(pixel[channel])])
+        }))
+    })?;
     // Frames are opaque by contract, so a resample writes alpha rather than blending it.
-    let mut pixel = [0, 0, 0, 255];
-    for (channel, slot) in pixel.iter_mut().enumerate().take(3) {
-        let linear: f64 = corners
-            .iter()
-            .map(|(corner, weight)| weight * f64::from(table[corner[channel] as usize]))
-            .sum();
-        *slot = quantizer.rounded(linear);
-    }
-    Ok(pixel)
+    let [red, green, blue] = linear.map(|value| quantizer.rounded(value));
+    Ok([red, green, blue, 255])
 }
 
 /// One interpolating pass: the resample reads the frame it was given and writes the next one.
@@ -318,12 +310,12 @@ pub(super) fn resample_frame(
     };
     let (table, quantizer) = (decode_table(), quantizer());
     // One relaxed load per output row, ahead of that row's samples; the point sampler and the
-    // bilinear blend are untouched.
+    // blend are untouched.
     let sample_row = |out_y: usize, row: &mut [u8]| -> Result<(), Error> {
         cancel.check()?;
         for out_x in 0..width {
             let (u, v) = resample.input_from(origin, window.x0 + out_x, window.y0 + out_y as u32);
-            let pixel = bilinear(table, quantizer, u, v, input_width, input_height, fetch)?;
+            let pixel = sampled(table, quantizer, u, v, input_width, input_height, fetch)?;
             let to = out_x as usize * 4;
             row[to..to + 4].copy_from_slice(&pixel);
         }
