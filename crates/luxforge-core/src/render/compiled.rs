@@ -159,7 +159,8 @@ impl Entry {
     /// One step of the GPU window walk ([`super::window::WindowPlan::of_gpu_rect`]): the rectangle
     /// of the stage before it, a `received` stage, that `read`, a rectangle of its output stage,
     /// needs on the GPU — a resample's taps as the CPU reads them, which the geometry tail clamps
-    /// to, and a spatial operation's halo with no tile grid ([`SpatialEntry::halo_reads`]). A
+    /// to, and a spatial operation's halo with no tile grid ([`SpatialEntry::halo_reads`]),
+    /// with `masked` only around what its mask covers ([`SpatialEntry::masked_reads`]). A
     /// global estimate is never prepared from the window: the GPU computes the whole stage's from
     /// the source by its light link, so an estimate behind an earlier spatial layer cuts like any
     /// other. A repair reads `read` alone: its step holds its read set itself, every rectangle its
@@ -169,11 +170,13 @@ impl Entry {
         &self,
         read: Region,
         received: Stage,
+        masked: bool,
     ) -> Result<Region, RegionFallback> {
         match self {
             Self::Resample(entry) => entry
                 .reads(read, received)
                 .ok_or(RegionFallback::UnplannableGeometry),
+            Self::Spatial(entry) if masked => Ok(entry.masked_reads(read, received)),
             Self::Spatial(entry) => Ok(entry.halo_reads(read, received)),
             Self::Repair(_) => Ok(read),
         }

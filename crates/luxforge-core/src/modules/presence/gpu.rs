@@ -433,7 +433,9 @@ pub(super) fn dehaze_light(stage: crate::modules::Stage) -> GpuLightPasses {
         Word::U(factor),
         Word::U(stage.width),
         Word::U(stage.height),
+        Word::U(1),
     ]);
+    let cell = w + 4;
     let mut passes = vec![pass("lf_presence_reduce", &[], blocks, w, EACH, true)];
     let w = words.push(&[
         Word::U(dehaze::ATMOSPHERE_DIVISOR),
@@ -451,6 +453,7 @@ pub(super) fn dehaze_light(stage: crate::modules::Stage) -> GpuLightPasses {
     GpuLightPasses {
         program: &PRESENCE_PROGRAM,
         words: words.into_inner(),
+        cell,
         planes,
         passes,
     }
@@ -760,8 +763,8 @@ mod tests {
         );
         assert!(reduce.reads_source && !select.reads_source);
         assert_eq!(
-            link.words[reduce.words..reduce.words + 4],
-            [REDUCE_BLOCKS, 16, 1203, 801]
+            link.words[reduce.words..reduce.words + 5],
+            [REDUCE_BLOCKS, 16, 1203, 801, 1]
         );
         assert_eq!(
             (

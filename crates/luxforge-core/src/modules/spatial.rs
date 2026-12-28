@@ -131,6 +131,32 @@ impl Region {
             .saturating_mul(3 * std::mem::size_of::<f32>() as u64)
     }
 
+    /// The pixels both this region and `other` hold: empty where they do not meet.
+    pub(crate) fn intersection(self, other: Self) -> Self {
+        let (x0, y0) = (self.x0.max(other.x0), self.y0.max(other.y0));
+        let (x1, y1) = (self.x1().min(other.x1()), self.y1().min(other.y1()));
+        if x0 >= x1 || y0 >= y1 {
+            return Self::EMPTY;
+        }
+        Self {
+            x0,
+            y0,
+            width: x1 - x0,
+            height: y1 - y0,
+        }
+    }
+
+    /// The smallest region holding this one and `other`, neither empty.
+    pub(crate) fn bounding(self, other: Self) -> Self {
+        let (x0, y0) = (self.x0.min(other.x0), self.y0.min(other.y0));
+        Self {
+            x0,
+            y0,
+            width: self.x1().max(other.x1()) - x0,
+            height: self.y1().max(other.y1()) - y0,
+        }
+    }
+
     pub fn contains(self, x: u32, y: u32) -> bool {
         (self.x0..self.x1()).contains(&x) && (self.y0..self.y1()).contains(&y)
     }

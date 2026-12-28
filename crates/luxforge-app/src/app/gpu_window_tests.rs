@@ -502,6 +502,131 @@ fn gpu_window_a_spatial_step_over_a_window_draws_the_whole_boundarys_frame() {
     assert!(cut_windows >= 4, "the windows cut the stage");
 }
 
+/// Masked Presence layers widen the window only around what their masks cover
+/// (`WindowPlan::of_gpu_rect`), since outside its bounds a masked layer returns its input: over the
+/// window a crop reads through three of them, their radials inside the crop, across its edge and
+/// outside it, anchored as every window is, the frame is the whole boundary's bit for bit, codes
+/// and values, on both formats. The window is smaller than the one the
+/// same layers take under masks covering the stage.
+#[test]
+#[slow]
+fn gpu_window_a_masked_step_widens_the_window_only_where_its_mask_covers() {
+    let Some(qualifier) =
+        headless("gpu_window_a_masked_step_widens_the_window_only_where_its_mask_covers")
+    else {
+        return;
+    };
+    let registry = ModuleRegistry::builtin();
+    let presence = || {
+        Layer::new(
+            luxforge_core::PRESENCE_EFFECT,
+            json!({"texture": 40.0, "clarity": 50.0}),
+        )
+    };
+    let stage = Stage {
+        width: WIDTH,
+        height: HEIGHT,
+    };
+    let mut narrower = 0;
+    for format in [BoundaryFormat::Half, BoundaryFormat::Float] {
+        let source = source(format);
+        let pixels = whole(&source);
+        let request = GpuPlanRequest::exact(0, stage).qualifying();
+        let request = match format {
+            BoundaryFormat::Float => request.linear(),
+            BoundaryFormat::Half => request,
+        };
+        for (place, rect) in [
+            ("middle", [0.35, 0.35, 0.3, 0.3]),
+            ("top left", [0.05, 0.05, 0.3, 0.3]),
+            ("bottom right", [0.65, 0.65, 0.3, 0.3]),
+        ] {
+            let name = format!("{format:?}, {place}");
+            // The three layers, each inside its own radial, or inside one that covers the stage.
+            let windowed = |small: bool| {
+                let mut recipe = Recipe::default();
+                for (x, y, radius) in [(0.5, 0.5, 0.05), (0.36, 0.42, 0.06), (0.8, 0.75, 0.07)] {
+                    let radius = if small { radius } else { 1.0 };
+                    let mut mask = luxforge_core::Mask::new(format!("Mask at {x}, {y}"));
+                    mask.components.push(luxforge_core::Component::new(
+                        "Radial".to_owned(),
+                        luxforge_core::ComponentMode::Add,
+                        "radial",
+                        json!({"x": x, "y": y, "radius_x": radius, "radius_y": radius,
+                               "angle": 0.0, "feather": 40.0}),
+                    ));
+                    let mut layer = presence();
+                    layer.mask = Some(mask.id.clone());
+                    recipe.masks.push(mask);
+                    recipe.layers.push(layer);
+                }
+                recipe.layers.push(crop(rect));
+                let plan = match gpu_plan(&registry, &recipe, request).expect("a stack") {
+                    GpuAnswer::Plan(plan) => *plan,
+                    GpuAnswer::Fallback(reason) => panic!("{name}: {reason}"),
+                };
+                let output = plan.geometry.output();
+                let context = RenderContext::new();
+                let exact = render(
+                    &registry,
+                    source.whole().expect("a test's source is never paged"),
+                    &recipe,
+                    RenderOptions::exact(&Cancel::never()),
+                    &context,
+                )
+                .expect("the exact render");
+                let frame = luxforge_core::qualification::region_boundary(
+                    &exact,
+                    0,
+                    [0, 0, output.width, output.height],
+                    format,
+                )
+                .expect("the windowed boundary");
+                let window = luxforge_core::anchored(
+                    Region {
+                        x0: frame.origin.0,
+                        y0: frame.origin.1,
+                        width: frame.width,
+                        height: frame.height,
+                    },
+                    plan.anchor(),
+                );
+                (plan, window)
+            };
+            let (plan, window) = windowed(true);
+            let (_, covered) = windowed(false);
+            narrower += usize::from(window.pixels() < covered.pixels());
+            let draw = |window: Region| {
+                let held = boundary_as(
+                    format,
+                    window.width,
+                    window.height,
+                    1,
+                    &cut(&pixels, window),
+                )
+                .expect("a boundary");
+                let converted = surface_plan_at(&plan, held, (window.x0, window.y0), None)
+                    .expect("a runnable plan");
+                (
+                    qualifier.evaluate_codes(&converted).expect("the codes"),
+                    qualifier.evaluate(&converted).expect("the values"),
+                )
+            };
+            let (codes, values) = draw(window);
+            let (whole_codes, whole_values) = draw(Region {
+                x0: 0,
+                y0: 0,
+                width: WIDTH,
+                height: HEIGHT,
+            });
+            eprintln!("{name}: window {window:?}, covered {covered:?}");
+            assert!(codes == whole_codes, "{name}: the codes over {window:?}");
+            assert!(values == whole_values, "{name}: the values over {window:?}");
+        }
+    }
+    assert!(narrower >= 4, "the masks narrow the window");
+}
+
 // ---- At Fit, at the exact stage -----------------------------------------------------------------
 
 fn catalog(name: &str) -> std::path::PathBuf {

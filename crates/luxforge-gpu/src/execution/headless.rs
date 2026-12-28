@@ -318,8 +318,8 @@ impl HeadlessSurface {
     /// tick took from handing the source to the GPU having finished it, the queue waited on after
     /// the evaluation's submissions, so the GPU's work is counted and not only its encoding. The
     /// first plan is the drag's first tick, drawn untimed, waiting out its sequences' compile and
-    /// the source's upload; every later one is timed, one figure each. The fallback that stops a
-    /// tick otherwise.
+    /// the source's upload; every later one is timed, one figure each, a compile
+    /// it waits for included. The fallback that stops a tick otherwise.
     pub fn ticks(
         &mut self,
         source: &GpuSource,
@@ -378,8 +378,19 @@ impl HeadlessSurface {
         for (plan, change) in &plans[1..] {
             let started = std::time::Instant::now();
             self.hand(source);
-            self.pipeline
-                .evaluate_lit(slots, &self.device, &self.queue, plan, *change)?;
+            // A tick whose passes no earlier one ran, a healed stroke's longer level list, waits
+            // out their compile, and its figure holds the wait.
+            luxforge_testbase::try_wait_for("a drag's tick", || {
+                match self
+                    .pipeline
+                    .evaluate_lit(slots, &self.device, &self.queue, plan, *change)
+                {
+                    Ok(_) => Some(Ok(())),
+                    Err(GpuFallback::Compiling) => None,
+                    Err(fallback) => Some(Err(fallback)),
+                }
+            })
+            .unwrap_or(Err(GpuFallback::Compiling))?;
             self.finished()?;
             times.push(started.elapsed());
         }

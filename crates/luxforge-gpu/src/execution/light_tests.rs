@@ -165,10 +165,10 @@ fn a_light_plane_is_the_pools_whatever_link_declares_it() {
 }
 
 /// Only a light link's step, one that draws nothing, writes a light plane, which is one
-/// `rgba32float` texel; a step that draws reads it. A step reading a light is global: a change to
-/// the light changes its output everywhere.
+/// `rgba32float` texel; a step that draws reads it. Reading one does not make a step global: the
+/// light aside, its output changes only near its input's changes.
 #[test]
-fn only_a_light_link_writes_a_light_plane_and_its_readers_are_global() {
+fn only_a_light_link_writes_a_light_plane_and_its_readers_are_local() {
     validate_spatial(&reading(0)).expect("a reader");
     validate_spatial(&writing(0)).expect("a light link's step");
     let mut drawn = reading(0);
@@ -181,13 +181,7 @@ fn only_a_light_link_writes_a_light_plane_and_its_readers_are_global() {
     let mut half = reading(0);
     half.planes[0].format = PlaneFormat::Colour;
     assert!(validate_spatial(&half).is_err(), "a light is rgba32float");
-    assert!(reading(1).global());
-    let mut local = reading(0);
-    local.planes[0] = plane(
-        PlaneFormat::Quad,
-        PlaneSize::Extent(PlaneExtent::Reduced(1)),
-    );
-    assert!(!local.global());
+    assert!(!reading(1).global());
     assert_eq!(reading(4).lights().collect::<Vec<_>>(), [4]);
 }
 

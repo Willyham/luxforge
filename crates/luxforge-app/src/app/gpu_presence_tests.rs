@@ -639,7 +639,7 @@ fn gpu_presence_block_reductions_match_the_cpu() {
         &qualifier,
         (width, height),
         &values,
-        vec![REDUCE_BLOCKS, 16, width, height],
+        vec![REDUCE_BLOCKS, 16, width, height, 1],
         vec![reduced(PlaneFormat::Quad, 16)],
         vec![pass("lf_presence_reduce", &[], 0, 0, EACH)],
         show(0),
@@ -797,6 +797,7 @@ fn gpu_presence_atmospheric_light_matches_the_cpu() {
                     16,
                     width,
                     height,
+                    1,
                     1000,
                     16,
                     1.0e-3_f32.to_bits(),
@@ -814,7 +815,7 @@ fn gpu_presence_atmospheric_light_matches_the_cpu() {
                 ],
                 vec![
                     pass("lf_presence_reduce", &[], 0, 0, EACH),
-                    pass("lf_presence_atmosphere", &[0], 1, 4, PassShape::Workgroup),
+                    pass("lf_presence_atmosphere", &[0], 1, 5, PassShape::Workgroup),
                 ],
                 GpuApply {
                     function: Cow::Borrowed("lf_presence_test_show"),

@@ -459,10 +459,10 @@ impl GpuSpatial {
     }
 
     /// Whether a pass reads the whole input: a workgroup's pass, or one that writes a plane of a
-    /// fixed size. Such an operation's output may change anywhere its input does. And whether it
-    /// reads a light ([`Self::lights`]), which the whole stage decides: a change to the light, which
-    /// a change anywhere in the stage may make, changes its output everywhere, so a tick redraws
-    /// it whole, wherever its input changed.
+    /// fixed size. Such an operation's output may change anywhere its input does. An operation that
+    /// reads a light ([`Self::lights`]) is not one: the whole stage decides the light, but beside it
+    /// the operation reads only around each pixel, and a tick that changes the light draws it again
+    /// over all its mask covers.
     pub fn global(&self) -> bool {
         self.passes
             .iter()
@@ -471,7 +471,6 @@ impl GpuSpatial {
                 .planes
                 .iter()
                 .any(|plane| matches!(plane.size, PlaneSize::Extent(PlaneExtent::Fixed { .. })))
-            || self.lights().next().is_some()
     }
 
     /// The slot's light planes the step declares ([`PlaneSize::Light`]), in plane order: the
@@ -2776,7 +2775,7 @@ pub struct Schedule {
     holder: u64,
 }
 
-fn hash_of(parts: impl std::hash::Hash) -> u64 {
+pub(super) fn hash_of(parts: impl std::hash::Hash) -> u64 {
     use std::hash::Hasher;
     let mut hasher = std::hash::DefaultHasher::new();
     parts.hash(&mut hasher);

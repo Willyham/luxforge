@@ -31,7 +31,8 @@
 //!   reads the light of the stack it started from; either computes the stand-in over the source,
 //!   those layers left out, where the slot keeps no exact light. One that changes it through a
 //!   colour layer computes it every tick from the source with every spatial layer before it left
-//!   out ([`super::GpuLightRestoration::LeftOut`]; `docs/decisions.md`, "GPU-first rendering").
+//!   out, over a sixteenth of a large stage's pixels ([`super::GpuLight::sampled`],
+//!   [`super::GpuLightRestoration::LeftOut`]; `docs/decisions.md`, "GPU-first rendering").
 //! - **The boundary key** names everything the boundary's texels depend on: the source's identity
 //!   (fingerprint, development and view), the layers before the boundary and the masks they read,
 //!   the boundary's index, and the reduced-stage plan with its bounds and window, or at the exact stage at
@@ -59,7 +60,11 @@ use crate::{
     ProxyBounds, ProxyIdentity, ProxyPlan, Recipe,
     mask_field::MaskSampling,
     modules::{MAX_MASKED_SPATIAL_LAYERS, Region, Stage},
-    render::{Compiled, spatial::prefix_hash, window::WindowPlan},
+    render::{
+        Compiled,
+        spatial::prefix_hash,
+        window::{Growth, WindowPlan},
+    },
 };
 use serde_json::json;
 
@@ -687,7 +692,8 @@ fn held_before(committed: &Recipe, planned: &Recipe, layer: usize) -> Recipe {
 /// for `request` reads: each kept where the drag leaves its input as `committed` held it, the light
 /// of the stack the drag started from where it changes that input only through restoration or
 /// spatial layers ([`held_before`]), and the light over the source with every spatial layer before
-/// it left out where it changes it through a colour layer ([`LightInput`]), computed every tick.
+/// it left out where it changes it through a colour layer ([`LightInput`]), computed every tick from
+/// a sample of its pixels ([`GpuLight::sampled`]).
 /// `O(layers)` compiles for each changed light, no pixel read.
 fn drag_lights(
     registry: &ModuleRegistry,
@@ -725,7 +731,7 @@ fn drag_lights(
                     )?),
                 };
                 if let Some(found) = left_out.iter().find(|found| found.layer == light.layer) {
-                    *light = found.clone();
+                    *light = found.clone().sampled();
                 }
             }
         }
@@ -736,11 +742,12 @@ fn drag_lights(
 /// The window of the stage segment `segment` of `compiled`, a stack over a `full` source, receives
 /// that the whole output stage reads, planned by the GPU window walk
 /// (`Render::output_boundary`, [`WindowPlan::of_gpu_rect`]): `None` when the segment reads all of
-/// it or the planner cannot cut the stack. `O(segments)`, no pixel read.
+/// it or the planner cannot cut the stack. Blind to masks, so a
+/// gesture on one never moves it. `O(segments)`, no pixel read.
 pub(crate) fn output_window(compiled: &Compiled, full: Stage, segment: usize) -> Option<Region> {
     let full = (full.width, full.height);
     let output = Region::whole(compiled.stage());
-    WindowPlan::of_gpu_rect(compiled, full, output)
+    WindowPlan::of_gpu_rect_grown(compiled, full, output, Growth::Unmasked)
         .ok()
         .and_then(|windows| windows.received_cut(compiled, full, segment))
 }
@@ -1425,7 +1432,16 @@ fn plan_tiles(
     let window_of = |rect: Region| {
         WindowPlan::of_gpu_rect(compiled, source, rect)
             .map(|windows| super::anchored(windows.reads(0), anchor))
+            .map_err(|reason| {
+                format!(
+                    "the picture at rest's tile at ({}, {}): {}",
+                    rect.x0,
+                    rect.y0,
+                    reason.reason()
+                )
+            })
     };
+    let tiles_of = |side: u32| super::sweeps::cut(Region::whole(output), side, window_of);
     // What a tile's slot may take: the budget less the source the surface holds, the view plan's
     // slot and the accumulator with its rest output, at most half the budget.
     let share =
@@ -1443,9 +1459,9 @@ fn plan_tiles(
                 ))
             }
         };
-    // The longest side whose tile in the middle of the stage, its window grown on every side, the
-    // share holds by the plan's own figures, its light links with it, and whose window carries at
-    // most the work a tile may; a caller may name its own.
+    // The longest side whose every tile, its window grown by what it reads, the share holds by the
+    // plan's own figures, its light links with it, and whose windows each carry at most the work a
+    // tile may; a caller may name its own.
     let side = match sizing {
         #[cfg(any(test, feature = "qualification"))]
         RestSizing::Side(side) | RestSizing::StageFree(side) => side,
@@ -1456,52 +1472,31 @@ fn plan_tiles(
             REST_TILE_SIDES
                 .into_iter()
                 .find(|side| {
-                    let (width, height) = ((*side).min(output.width), (*side).min(output.height));
-                    let middle = Region {
-                        x0: (output.width - width) / 2,
-                        y0: (output.height - height) / 2,
-                        width,
-                        height,
-                    };
-                    window_of(middle).is_ok_and(|window| {
-                        let slot = rest_slot_bytes(&plan, window, format, (width, height), true);
-                        slot + lights <= share && window.pixels() * links <= REST_TILE_WORK
+                    tiles_of(*side).is_ok_and(|tiles| {
+                        let (slot, pixels) = super::sweeps::largest(&tiles, |tile| {
+                            let size = (tile.rect.width, tile.rect.height);
+                            rest_slot_bytes(&plan, tile.window, format, size, true)
+                        });
+                        slot + lights <= share && pixels * links <= REST_TILE_WORK
                     })
                 })
                 .unwrap_or(REST_TILE_SIDES[REST_TILE_SIDES.len() - 1])
         }
     };
-    let mut tiles = Vec::new();
-    for y0 in (0..output.height).step_by(side as usize) {
-        for x0 in (0..output.width).step_by(side as usize) {
-            let rect = Region {
-                x0,
-                y0,
-                width: side.min(output.width - x0),
-                height: side.min(output.height - y0),
-            };
-            match window_of(rect) {
-                // A repair whose source lies far from its destination reads a window the device
-                // cannot hold as one texture: the reference draws the picture, named.
-                Ok(window)
-                    if window.width > DEVICE_TEXTURE_SIDE
-                        || window.height > DEVICE_TEXTURE_SIDE =>
-                {
-                    return Ok(Err(GpuFallback::Unplannable(format!(
-                        "the picture at rest's tile at ({x0}, {y0}) reads a {}x{} window, past \
-                         the device's {DEVICE_TEXTURE_SIDE}-texel side",
-                        window.width, window.height
-                    ))));
-                }
-                Ok(window) => tiles.push(RestTile { rect, window }),
-                Err(reason) => {
-                    return Ok(Err(GpuFallback::Unplannable(format!(
-                        "the picture at rest's tile at ({x0}, {y0}): {}",
-                        reason.reason()
-                    ))));
-                }
-            }
-        }
+    let tiles = match tiles_of(side) {
+        Ok(tiles) => tiles,
+        Err(reason) => return Ok(Err(GpuFallback::Unplannable(reason))),
+    };
+    // A repair whose source lies far from its destination reads a window the device cannot hold as
+    // one texture: the reference draws the picture, named.
+    if let Some(RestTile { rect, window }) = tiles.iter().find(|tile| {
+        tile.window.width > DEVICE_TEXTURE_SIDE || tile.window.height > DEVICE_TEXTURE_SIDE
+    }) {
+        return Ok(Err(GpuFallback::Unplannable(format!(
+            "the picture at rest's tile at ({}, {}) reads a {}x{} window, past the device's \
+             {DEVICE_TEXTURE_SIDE}-texel side",
+            rect.x0, rect.y0, window.width, window.height
+        ))));
     }
     // The same stack in staged sweeps, each sweep's side chosen within the same share, or at the
     // side a caller names.
@@ -1644,6 +1639,29 @@ pub(crate) fn plan_rest(evaluation: &Evaluation, view: GpuView) -> Result<GpuRes
     })
 }
 
+/// The segments of `compiled`, `recipe`'s compilation, whose entry's layer reads a mask that differs
+/// from the one of its name in `committed`, the stack a drag started from; none at rest.
+/// `O(layers × masks)`.
+fn moved_segments(compiled: &Compiled, recipe: &Recipe, committed: Option<&Recipe>) -> Vec<usize> {
+    let Some(committed) = committed else {
+        return Vec::new();
+    };
+    let find =
+        |recipe: &'_ Recipe, id: &MaskId| recipe.masks.iter().find(|mask| &mask.id == id).cloned();
+    recipe
+        .layers
+        .iter()
+        .zip(&compiled.layers)
+        .filter(|(layer, _)| {
+            layer
+                .mask
+                .as_ref()
+                .is_some_and(|id| find(recipe, id) != find(committed, id))
+        })
+        .map(|(_, (segment, _))| *segment)
+        .collect()
+}
+
 /// The plan of `planned` from the source at `fit`'s stage, with `request`, and the boundary it
 /// starts from; over a region at 100% or more also the window the boundary will hold and, for a
 /// drafted restoration or spatial layer at `spatial_drafted`, the plan of its CPU shape. For a drag
@@ -1694,7 +1712,12 @@ fn planned_preview(
     }
     if let (GpuAnswer::Plan(_), Some((rect, _))) = (&answer, fit.region) {
         let full = (fit.full.width, fit.full.height);
-        answer = match WindowPlan::of_gpu_rect(&fit.compiled, full, rect) {
+        // A masked spatial layer widens the window only around what its mask covers; one whose mask
+        // this drag changes widens it as if the mask covered everything, so the boundary stays
+        // through the gesture.
+        let held = moved_segments(&fit.compiled, recipe, committed);
+        let growth = Growth::Masked { held: &held };
+        answer = match WindowPlan::of_gpu_rect_grown(&fit.compiled, full, rect, growth) {
             Ok(windows) => {
                 window = Some(windows.reads(position.0));
                 answer

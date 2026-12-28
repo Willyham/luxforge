@@ -139,6 +139,28 @@ pub fn written_key(input: u64, words: &[u32], blocks: u64, pipeline: u64) -> u64
     hasher.finish()
 }
 
+/// The key of what a link of `steps` reads: its input's, and the lights its spatial steps read as
+/// `pool`'s light planes hold them, so a link reading a light runs again when the light changes and
+/// no other does.
+pub fn lit_key(input: u64, steps: &[GpuStep], pool: &Pool) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let lights: Vec<Option<u64>> = steps
+        .iter()
+        .filter_map(|step| match step {
+            GpuStep::Spatial(spatial) => Some(spatial),
+            _ => None,
+        })
+        .flat_map(|spatial| spatial.lights())
+        .map(|k| pool.light_key(k))
+        .collect();
+    if lights.is_empty() {
+        return input;
+    }
+    let mut hasher = std::hash::DefaultHasher::new();
+    (input, lights).hash(&mut hasher);
+    hasher.finish()
+}
+
 /// The key of a boundary's texels, which the first link reads.
 pub fn boundary_key(version: u64) -> u64 {
     link_key(version, &[], &[], u64::MAX)
@@ -253,7 +275,8 @@ impl LinkSlot {
         dirty: Option<Rect>,
         fill: Option<&super::fill::Fill<'_>>,
     ) -> Result<(bool, u64, Option<Rect>), GpuFallback> {
-        let key = written_key(input, words, self.written_blocks.key(), pipeline);
+        let lit = lit_key(input, steps, pool);
+        let key = written_key(lit, words, self.written_blocks.key(), pipeline);
         if self.key == Some(key) {
             return Ok((false, 0, dirty.map(|_| Rect::whole((0, 0)))));
         }

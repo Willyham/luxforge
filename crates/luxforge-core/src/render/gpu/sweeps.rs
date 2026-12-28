@@ -24,7 +24,7 @@
 //!   texel a sweep writes is the whole stage's, bit for bit, whatever tile wrote it, and the last
 //!   sweep's codes are the chained tiles' own. A sweep before the last covers the bounding box of
 //!   every window the sweep after it reads.
-//! - **Sides.** Each sweep takes the longest side whose middle tile's slot ([`super::preview`]'s
+//! - **Sides.** Each sweep takes the longest side whose every tile's slot ([`super::preview`]'s
 //!   `links_bytes`) and light links fit the budget beside the stage textures and whose window
 //!   carries at most [`super::REST_TILE_WORK`]. A stack one of whose sweeps fits no side is drawn
 //!   chained, and the figures say why ([`Chained`]).
@@ -335,53 +335,42 @@ fn plan_ranges(request: &SweepRequest, ranges: Vec<Range<usize>>) -> GpuStaging 
             last,
         };
         let work = range.len().max(1) as u64;
-        // The longest side whose middle tile fits; the smallest's figures name a stack none fits.
+        // The longest side whose every tile fits, a masked operation's windows not all the middle
+        // one's; the smallest's figures name a stack none fits.
         let mut chosen = None;
         let mut smallest = 0;
+        let lights = lights_bytes(plan, range.clone(), format);
         for &side in sides {
-            let (width, height) = (side.min(covers.width), side.min(covers.height));
-            let middle = Region {
-                x0: covers.x0 + (covers.width - width) / 2,
-                y0: covers.y0 + (covers.height - height) / 2,
-                width,
-                height,
-            };
-            let window = match window_of(middle) {
-                Ok(window) => window,
+            let tiles = match cut(covers, side, window_of) {
+                Ok(tiles) => tiles,
                 Err(chained) => return GpuStaging::Chained(chained),
             };
-            let slot = links_bytes(plan, &links, window, format, (width, height), true)
-                + lights_bytes(plan, range.clone(), format);
+            let (slot, pixels) = largest(&tiles, |tile| {
+                links_bytes(
+                    plan,
+                    &links,
+                    tile.window,
+                    format,
+                    (tile.rect.width, tile.rect.height),
+                    true,
+                )
+            });
+            let slot = slot + lights;
             smallest = slot;
             let fits = budget.is_none_or(|budget| {
-                slot + stage_bytes <= budget && window.pixels() * work <= REST_TILE_WORK
+                slot + stage_bytes <= budget && pixels * work <= REST_TILE_WORK
             });
             if fits {
-                chosen = Some((side, slot));
+                chosen = Some((side, slot, tiles));
                 break;
             }
         }
-        let Some((side, slot_bytes)) = chosen else {
+        let Some((side, slot_bytes, mut tiles)) = chosen else {
             return GpuStaging::Chained(Chained::OverBudget {
                 needed: smallest + stage_bytes,
                 budget: budget.unwrap_or(0),
             });
         };
-        let mut tiles = Vec::new();
-        for y0 in (covers.y0..covers.y1()).step_by(side as usize) {
-            for x0 in (covers.x0..covers.x1()).step_by(side as usize) {
-                let rect = Region {
-                    x0,
-                    y0,
-                    width: side.min(covers.x1() - x0),
-                    height: side.min(covers.y1() - y0),
-                };
-                match window_of(rect) {
-                    Ok(window) => tiles.push(RestTile { rect, window }),
-                    Err(chained) => return GpuStaging::Chained(chained),
-                }
-            }
-        }
         if order == TileOrder::ByShape {
             tiles = super::preview::by_shape(tiles);
         }
@@ -411,6 +400,40 @@ fn plan_ranges(request: &SweepRequest, ranges: Vec<Range<usize>>) -> GpuStaging 
         textures,
         texture_bytes,
     }))
+}
+
+/// The tiles of `covers`, `side` pixels a side and cut at its right and bottom, row by row, each
+/// with the window `window_of` names for it.
+pub(super) fn cut<E>(
+    covers: Region,
+    side: u32,
+    window_of: impl Fn(Region) -> Result<Region, E>,
+) -> Result<Vec<RestTile>, E> {
+    let mut tiles = Vec::new();
+    for y0 in (covers.y0..covers.y1()).step_by(side as usize) {
+        for x0 in (covers.x0..covers.x1()).step_by(side as usize) {
+            let rect = Region {
+                x0,
+                y0,
+                width: side.min(covers.x1() - x0),
+                height: side.min(covers.y1() - y0),
+            };
+            tiles.push(RestTile {
+                rect,
+                window: window_of(rect)?,
+            });
+        }
+    }
+    Ok(tiles)
+}
+
+/// The most bytes a tile's slot takes, as `bytes` counts them, and the most pixels a window holds,
+/// over `tiles`: a masked operation grows only the windows its mask meets, so any tile's may be the
+/// largest.
+pub(super) fn largest(tiles: &[RestTile], bytes: impl Fn(&RestTile) -> u64) -> (u64, u64) {
+    tiles.iter().fold((0, 0), |(most, pixels), tile| {
+        (most.max(bytes(tile)), pixels.max(tile.window.pixels()))
+    })
 }
 
 /// The smallest rectangle holding every one of `regions`, or an empty one for none.
@@ -556,46 +579,32 @@ pub(crate) fn plan_light_sweeps(request: &SweepRequest) -> Result<Vec<GpuLightSw
         let mut chosen = None;
         let mut smallest = 0;
         for &side in sides.iter().filter(|side| *side % LIGHT_BLOCK == 0) {
-            let (width, height) = (side.min(stage.width), side.min(stage.height));
-            let middle = Region {
-                x0: (stage.width - width) / 2,
-                y0: (stage.height - height) / 2,
-                width,
-                height,
-            };
-            let window = window_of(middle)?;
-            let slot = links_bytes(plan, &links, window, format, (width, height), true)
+            let tiles = cut(Region::whole(stage), side, window_of)?;
+            let (slot, pixels) = largest(&tiles, |tile| {
+                links_bytes(
+                    plan,
+                    &links,
+                    tile.window,
+                    format,
+                    (tile.rect.width, tile.rect.height),
+                    true,
+                )
+            });
+            let slot = slot
                 + lights_bytes(plan, 0..at, format)
                 + light_sweep_link_bytes(light, format, side);
             smallest = slot;
-            if budget
-                .is_none_or(|budget| slot <= budget && window.pixels() * work <= REST_TILE_WORK)
-            {
-                chosen = Some((side, slot));
+            if budget.is_none_or(|budget| slot <= budget && pixels * work <= REST_TILE_WORK) {
+                chosen = Some((side, slot, tiles));
                 break;
             }
         }
-        let Some((side, slot_bytes)) = chosen else {
+        let Some((side, slot_bytes, tiles)) = chosen else {
             return Err(Chained::OverBudget {
                 needed: smallest,
                 budget: budget.unwrap_or(0),
             });
         };
-        let mut tiles = Vec::new();
-        for y0 in (0..stage.height).step_by(side as usize) {
-            for x0 in (0..stage.width).step_by(side as usize) {
-                let rect = Region {
-                    x0,
-                    y0,
-                    width: side.min(stage.width - x0),
-                    height: side.min(stage.height - y0),
-                };
-                tiles.push(RestTile {
-                    rect,
-                    window: window_of(rect)?,
-                });
-            }
-        }
         sweeps.push(GpuLightSweep {
             light: k,
             spatial: 0..at,

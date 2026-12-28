@@ -1032,9 +1032,9 @@ impl Executor {
     /// steps read written first ([`super::GpuPlan::lights`]): a slot not yet fitted to the plan is
     /// fitted by a first evaluation, which makes its pool hold the light planes; then every light
     /// link is encoded into its plane and submitted, encoding nothing where the plane holds its
-    /// light already ([`Executor::encode_light`]); and where any light changed, the slot
-    /// forgets what it holds, so the plan is evaluated whole and every link reading a light draws
-    /// with the new one. The surface keeps one link for each light, light `k` the `k`-th, and lets
+    /// light already ([`Executor::encode_light`]); and every link reading a light that changed
+    /// draws with the new one, over all its mask covers, the others only where their input changed
+    /// ([`super::chain::lit_key`]). The surface keeps one link for each light, light `k` the `k`-th, and lets
     /// the ones past the plan's go. Names why the frame is not the GPU's, as `evaluate` does: a
     /// light's sequence compiling, the source still uploading or not held whole among them, the
     /// source checked before anything is fitted.
@@ -1094,7 +1094,6 @@ impl Executor {
             self.fit(surface, device, queue, plan)?;
         }
         let slot = surface.gpu.as_mut().ok_or(GpuFallback::PipelineFailed)?;
-        let held: Vec<Option<u64>> = (0..count).map(|k| slot.pool.light_key(k)).collect();
         let Lights { links, tile } = &mut surface.gpu_lights;
         links.resize_with(plan.lights.len(), || None);
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1128,9 +1127,6 @@ impl Executor {
         figures.lights_restored += (after.1 - before.1) as u32;
         figures.rebinds += (after.2 - before.2) as u32;
         encoded?;
-        if (0..count).any(|k| slot.pool.light_key(k) != held[k as usize]) {
-            slot.forget_evaluation();
-        }
         self.evaluate(surface, device, queue, plan, change)
     }
 

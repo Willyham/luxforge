@@ -958,6 +958,20 @@ impl SpatialEntry {
         window.grown(self.operation.summed_halo(received), received)
     }
 
+    /// The rectangle of its `received` stage that producing `window` of it reads when what lies
+    /// outside its mask's bounds is its input unchanged, where coverage is exactly zero: `window`,
+    /// and what the mask can cover of it grown by the halo ([`Self::halo_reads`]).
+    pub(super) fn masked_reads(&self, window: Region, received: Stage) -> Region {
+        let Some(mask) = self.operation.mask() else {
+            return self.halo_reads(window, received);
+        };
+        let covered = window.intersection(mask.bounds());
+        if covered.is_empty() {
+            return window;
+        }
+        window.bounding(self.halo_reads(covered, received))
+    }
+
     /// The global estimates this entry reads: the ones it was handed, or else one preparation from
     /// `reduce`'s reduction of its stage, which every frame and every point evaluation makes for
     /// itself.
