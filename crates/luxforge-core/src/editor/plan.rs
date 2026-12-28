@@ -3764,7 +3764,7 @@ mod tests {
             (
                 "crop",
                 json!({"height":0.5,"width":0.5,"x":0.1,"y":0.1}),
-                "Crop 0°",
+                "Crop",
             ),
             (
                 "crop",

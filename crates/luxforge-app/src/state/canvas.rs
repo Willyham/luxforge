@@ -635,7 +635,7 @@ fn draft_bar(inputs: &Inputs<'_>) -> Option<DraftBar> {
                     "{} × {} px · {}°",
                     rect.width,
                     rect.height,
-                    number_text(draft.stage.angle)
+                    number_text((draft.stage.angle * 100.0).round() / 100.0)
                 ),
                 Err(error) => error.detail.clone(),
             },

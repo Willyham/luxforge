@@ -88,9 +88,6 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
             ("Camera", "NIKON Z 6"),
             ("Lens", "NIKKOR Z 24-70mm f/4 S"),
             ("Focal length", "35 mm"),
-            ("Aperture", "Unavailable"),
-            ("Shutter", "Unavailable"),
-            ("ISO", "Unavailable"),
         ] {
             ensure(
                 rows.contains(&json!([label, value])),

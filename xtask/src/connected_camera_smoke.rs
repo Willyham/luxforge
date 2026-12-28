@@ -643,7 +643,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 && photograph.is_some_and(|photo| photo["locator"] == json!(copy)),
             format!(
                 "developed: {pick} was not copied byte for byte into the originals folder, which \
-                 holds {}; the catalog holds {photo:?}",
+                 holds {}; the catalog holds {photograph:?}",
                 after["originals"]
             ),
         )?;

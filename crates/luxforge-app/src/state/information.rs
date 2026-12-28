@@ -75,7 +75,8 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> Option<Information> {
     let empty = luxforge_core::CaptureInfo::default();
     let capture = inputs.document.capture.as_ref().unwrap_or(&empty);
     let mut add = |label, value: Option<String>| {
-        rows.push((label, value.unwrap_or_else(|| "Unavailable".into())));
+        // A value the file does not carry has no row.
+        rows.extend(value.map(|value| (label, value)));
     };
     add(
         "Camera",

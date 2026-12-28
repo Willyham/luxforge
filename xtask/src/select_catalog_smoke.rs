@@ -1170,7 +1170,7 @@ pub fn verify(
     ensure(
         after["counts"]["removed"] == 0 && after["counts"]["photographs"] == photographs - 2,
         format!(
-            "The catalog left counts {}, {photos} photos before",
+            "The catalog left counts {}, {photographs} photos before",
             after["counts"]
         ),
     )?;

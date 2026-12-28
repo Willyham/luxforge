@@ -1425,7 +1425,7 @@ mod tests {
         scene.session.workspace.information = true;
         let full = information::derive(&scene.inputs()).unwrap();
         assert_eq!(full.dimensions, Some((6000, 4000)));
-        assert!(full.rows.contains(&("Aperture", "Unavailable".into())));
+        assert!(!full.rows.iter().any(|(label, _)| *label == "Aperture"));
         assert!(!full.rows.iter().any(|(label, _)| *label == "Original"));
         // A selected historical crop is the recipe's own output, independent of the preview proxy.
         scene.document.recipe.as_mut().unwrap().output_stage = Some(luxforge_core::StageSize {

@@ -1303,9 +1303,8 @@ impl Editor {
                 }
             };
         };
-        let (entry, sequence, revision) = (
+        let (entry, revision) = (
             refresh.state.current_entry.id.clone(),
-            refresh.state.current_entry.sequence,
             refresh.state.revision,
         );
         let request_id = refresh.request.clone();

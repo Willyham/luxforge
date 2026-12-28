@@ -884,7 +884,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                 used.is_some_and(|used| Path::new(used) == Path::new(copies).join(&name))
                     && pick["copied_to"].is_null()
                     && photograph["locator"] == json!(used),
-                format!("{name}: its copy was not used: {pick}, {photo}"),
+                format!("{name}: its copy was not used: {pick}, {photograph}"),
             )?;
         } else {
             // Copied into the run's originals folder, byte for byte; the catalog names the copy.
@@ -898,7 +898,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
                     && after["originals"][copy] == *card_file
                     && !card_file.is_null(),
                 format!(
-                    "{name}: not copied into the originals folder: {pick}, {photo}, the \
+                    "{name}: not copied into the originals folder: {pick}, {photograph}, the \
                      folder holds {}",
                     after["originals"]
                 ),
@@ -975,7 +975,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
             && photographs.iter().all(|photo| {
                 by_id(&photo["folder_id"]).is_some_and(|day| day["parent_id"] == place["id"])
             }),
-        format!("The place typed holds {photos:?}, its folders {folders:?}"),
+        format!("The place typed holds {photographs:?}, its folders {folders:?}"),
     )?;
     ensure(
         after["picks"] == json!([]),

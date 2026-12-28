@@ -465,7 +465,7 @@ Cards appear over the top of the canvas when something needs saying: a draft or 
 
 Press `I`, click Information in the title bar, or use Show/Hide information in the command palette to toggle the readout over the photograph. It shows the selected image's full resolution, or the live crop size while cropping, and the original size when different. The size follows history previews and stays the same when you zoom.
 
-The readout includes the camera, lens, aperture, shutter speed, ISO and focal length from the original's EXIF, plus the capture date when available. Missing fields say Unavailable. Capture information is read once when the photograph opens; edits and lens-profile choices never change it. The toggle starts off, applies to this session and changes no photograph or history. `workspace.set {"information": true}` exposes the same preference; `source.inspect {"asset_id": "…"}` reports the prepared original's fields under `capture` and `recipe.describe` reports the selected entry's output size; `render.transform` reports the output size of an open draft.
+The readout includes the camera, lens, aperture, shutter speed, ISO and focal length from the original's EXIF, plus the capture date when available. A field the file does not carry is left out. Capture information is read once when the photograph opens; edits and lens-profile choices never change it. The toggle starts off, applies to this session and changes no photograph or history. `workspace.set {"information": true}` exposes the same preference; `source.inspect {"asset_id": "…"}` reports the prepared original's fields under `capture` and `recipe.describe` reports the selected entry's output size; `render.transform` reports the output size of an open draft.
 
 ### Histogram and clipping
 
