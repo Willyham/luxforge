@@ -1,43 +1,61 @@
-# Temporary, on this branch only: klein's masked-fill shortcuts against the whole run.
+# Temporary, on this branch only: compare the klein runs' pictures and leave one sheet here.
 name: Lab
 on:
   push:
     branches: ['claude/project-thread-lcqefy']
     paths: ['lab/**', '.github/workflows/lab.yml']
 permissions:
-  contents: read
+  contents: write
+  actions: read
 jobs:
-  klein:
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ['14', '15', '4', '20', 'p58', 'p_0', 'p_33', 'p_45', 'p_22']
+  collect:
+    timeout-minutes: 10
     runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Compare
+        working-directory: lab
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          gh run download 52357326831 --dir art
+          python3 -m venv v && v/bin/pip -q install pillow==12.0.0 numpy && v/bin/python collect.py
+      - name: Keep the sheet
+        run: |
+          git add lab/sheet.jpg
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Lab, not for main: klein shortcut sheet'
+          git push
+  metal:
+    timeout-minutes: 60
+    runs-on: macos-15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - run: rustup toolchain install 1.96.0 --profile minimal
       - name: Build
         working-directory: lab
-        env: { CFLAGS: -march=native, CXXFLAGS: -march=native }
         run: cargo build --release
       - name: Fetch
         working-directory: lab
         run: |
           mkdir -p m out
           hf=https://huggingface.co
-          curl -fsSL -o m/t.gguf $hf/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf &
+          curl -fsSL -o m/t.gguf $hf/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf
           curl -fsSL -o m/vae.safetensors $hf/black-forest-labs/FLUX.2-klein-4B/resolve/e7b7dc27f91deacad38e78976d1f2b499d76a294/vae/diffusion_pytorch_model.safetensors
           curl -fsSL -o m/lora.safetensors $hf/fal/flux-2-klein-4B-object-remove-lora/resolve/0e3f58790356bf1319b263fc56b333c294b42ff7/kDEkt5q7tDLKOpQJIVMPx_pytorch_lora_weights_comfy_converted.safetensors
           curl -fsSL -o m/cond.lfsdcond https://github.com/Willyham/luxforge/releases/download/models-generative-1/klein-4b-removal-conditioning-ba26d15a.lfsdcond
-          for d in images masks; do curl -fsSL -o $d.png "$hf/datasets/BaiLing/RemovalBench/resolve/6dcd0fbe7d81755fb132f2fe8c27edfc602b9965/$d/${{ matrix.image }}.png"; done
-          wait
-          python3 -m venv v && v/bin/pip -q install pillow==12.0.0 numpy && v/bin/python crop.py ${{ matrix.image }} 512
+          for d in images masks; do curl -fsSL -o $d.png "$hf/datasets/BaiLing/RemovalBench/resolve/6dcd0fbe7d81755fb132f2fe8c27edfc602b9965/$d/p58.png"; done
+          python3 -m venv v && v/bin/pip -q install pillow==12.0.0 numpy && v/bin/python crop.py p58 512
       - name: Fill
         working-directory: lab
         run: |
-          i=in.png:mask.png; n=${{ matrix.image }}
-          target/release/klein m out $n-whole:$i:-1:0 $n-m2r:$i:2:1 $n-m4r:$i:4:1 $n-m2:$i:2:0 $n-r:$i:-1:1 2>&1 | tee out/$n.log
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with: { name: 'klein-${{ matrix.image }}', path: lab/out }
+          sysctl hw.memsize machdep.cpu.brand_string
+          i=in.png:mask.png
+          target/release/klein m out m2r:$i:2:1 whole:$i:-1:0
+          v/bin/python - <<'P'
+          import numpy as np
+          from PIL import Image
+          a, b = (np.asarray(Image.open(f"out/{n}.png"), float) for n in ("m2r", "whole"))
+          m = np.asarray(Image.open("mask.png")) > 127
+          print("region PSNR, shortcuts vs whole", 10 * np.log10(255**2 / ((a - b)[m] ** 2).mean()), "spread", b[m].std())
+          P
