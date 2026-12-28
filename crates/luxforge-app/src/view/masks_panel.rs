@@ -25,6 +25,7 @@ use crate::{
         histogram::HistogramModel,
         masks::{
             ComponentHelp, ComponentRow, DraftField, MaskDraftModel, MaskRow, MasksModel, ModelRow,
+            SIZE, SIZE_RAIL,
         },
         tools::{ControlModel, NumberControlStyle, drawn_by_range},
     },
@@ -945,7 +946,7 @@ fn model_lines<'a>(
     lines.into()
 }
 
-/// A component's menu: Rename, Edit shape or Paint more, Move up, Move down, Delete (Delete mask
+/// A component's menu: Rename, Paint more for a brush, Move up, Move down, Delete (Delete mask
 /// for a mask's only component), and its requests.
 pub(crate) fn component_menu(
     model: &MasksModel,
@@ -1620,18 +1621,24 @@ fn brush_slider(field: &DraftField, enabled: bool) -> Element<'_, Message> {
     };
     let name = field.name.clone();
     let fraction_name = name.clone();
+    // The size's rail is logarithmic, so the slider's own value is the position along it.
+    let size = name == SIZE;
     slider(
         &SliderModel {
             id: Some(brush_field_id(&name)),
             label: field.label.clone(),
-            min: spec.min,
-            max: spec.max,
-            soft_min: spec.soft_min,
-            soft_max: spec.soft_max,
-            value: field.value,
-            step: spec.step,
-            shift_step: spec.step * 10.0,
-            fine_step: spec.fine_step,
+            min: if size { 0.0 } else { spec.min },
+            max: if size { 1.0 } else { spec.max },
+            soft_min: if size { 0.0 } else { spec.soft_min },
+            soft_max: if size { 1.0 } else { spec.soft_max },
+            value: if size {
+                crate::brush::size_fraction(SIZE_RAIL, field.value)
+            } else {
+                field.value
+            },
+            step: if size { 0.01 } else { spec.step },
+            shift_step: if size { 0.1 } else { spec.step * 10.0 },
+            fine_step: if size { 0.001 } else { spec.fine_step },
             zero: None,
             rail: luxforge_ui::RailDecoration::Plain,
             over_range: None,

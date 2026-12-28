@@ -27,6 +27,21 @@ pub(crate) fn clamp(action: &ActionDescriptor, name: &str, value: f64) -> Option
     }
 }
 
+/// A brush radius as a Size rail position between `min` and `max`: logarithmic, so a fine brush and
+/// one that covers the frame are both within easy reach. Outside the rail is its nearer end.
+pub(crate) fn size_fraction((min, max): (f64, f64), radius: f64) -> f64 {
+    ((radius.max(min) / min).ln() / (max / min).ln()).clamp(0.0, 1.0)
+}
+
+/// The radius at a Size rail position: [`size_fraction`] the other way.
+pub(crate) fn size_at((min, max): (f64, f64), fraction: f64) -> f64 {
+    min * (max / min).powf(fraction.clamp(0.0, 1.0))
+}
+
+/// `[` and `]` change a brush's size by this factor, so a key moves a small brush and a large one by
+/// the same visible share.
+pub(crate) const SIZE_FACTOR: f64 = 1.1;
+
 /// The keyboard and nudge increment `name` declares, when it declares a usable one.
 pub(crate) fn step(action: &ActionDescriptor, name: &str) -> Option<f64> {
     action

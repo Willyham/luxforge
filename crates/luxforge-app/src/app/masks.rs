@@ -1068,12 +1068,16 @@ impl Editor {
             return Task::none();
         }
         let brush = self.painting_brush();
+        let size = crate::state::corrections::size_text(
+            brush.size,
+            crate::state::masks::content_size(&self.document),
+        );
         if let Some(mask) = self.held_mask_mut()
             && mask.shape.set_brush(brush)
         {
             self.status.text = format!(
-                "Brush {:.3} · feather {:.0} · flow {:.0}{}",
-                brush.size,
+                "Brush {} · feather {:.0} · flow {:.0}{}",
+                size,
                 brush.feather,
                 brush.flow,
                 if brush.erase { " · erase" } else { "" }
@@ -1255,15 +1259,6 @@ impl Editor {
             self.status.text = reason;
             return Task::none();
         }
-        // A new mask's first component is always an add. Creating one while the Add row says
-        // subtract would silently coerce the mode a person chose, so it is refused and says so, in
-        // the words the panel shows on New mask.
-        if op == MaskDraftOp::Create
-            && let Some(reason) = crate::state::masks::create_mode_reason(self.mask_panel.mode)
-        {
-            self.status.text = reason;
-            return Task::none();
-        }
         // A **typed** kind has nothing to drag: every field its geometry declares carries a
         // default, so the button creates the selection those defaults describe in one history entry
         // and the row's own number fields narrow it afterwards. That is the whole of what a range
@@ -1333,6 +1328,7 @@ impl Editor {
         // Its answer selects the component it makes, and an add to the open mask gains no new mask
         // for the create path to find.
         self.mask_panel.typed_create = self.mask_panel.command_in_flight;
+        self.mask_panel.mode = luxforge_core::ComponentMode::Add;
         sent
     }
 
@@ -1793,6 +1789,11 @@ impl Editor {
     ) -> Task<Message> {
         let created = refresh.masks.masks.last().map(|report| report.id.clone());
         let was_create = shape.mask.is_none();
+        // The Add row's mode was chosen for the component that just landed; the next one starts
+        // from Add again, as a new mask always does.
+        if matches!(shape.op, MaskDraftOp::Add(_)) {
+            self.mask_panel.mode = luxforge_core::ComponentMode::Add;
+        }
         // The components the mask held before, so a gradient this commit created or added can be
         // told apart from them below.
         let known: Vec<ComponentId> = shape

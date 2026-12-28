@@ -675,7 +675,17 @@ fn mask_draft_bar(inputs: &Inputs<'_>, draft: &MaskDraft) -> DraftBar {
         subject: Some(format!("{} \u{b7} {}", names.component, names.mode)),
         kind: Some(draft.kind()),
         icon: luxforge_core::mask::kind_icon(draft.kind()),
-        readout: draft.readout(),
+        readout: match draft.brush().filter(|stroke| !stroke.painting()) {
+            Some(stroke) => format!(
+                "{} \u{b7} {}",
+                crate::state::corrections::size_text(
+                    stroke.brush.size,
+                    crate::state::masks::content_size(inputs.document),
+                ),
+                draft.readout()
+            ),
+            None => draft.readout(),
+        },
         can_apply: done || inputs.apply_refusal.is_none(),
         conflicted: inputs.gesture_conflicted,
         apply_reason: inputs.apply_refusal.clone().filter(|_| !done),

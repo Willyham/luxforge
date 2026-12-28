@@ -18,7 +18,10 @@ use crate::{
     },
     state::{
         MenuTarget,
-        masks::{DragItem, MaskDrag, MaskTyping, TypingTarget, panel_menu, parse_number},
+        masks::{
+            DragItem, MaskDrag, MaskTyping, SIZE, SIZE_RAIL, TypingTarget, content_size,
+            panel_menu, parse_number, reason, typed_size,
+        },
     },
 };
 use iced::{Subscription, Task};
@@ -254,6 +257,18 @@ impl Editor {
                     }
                 }
             }
+            TypingTarget::Brush(name) if name == SIZE => {
+                match typed_size(&text, content_size(&self.document)) {
+                    Ok(value) => {
+                        self.mask_panel.typing = None;
+                        self.mask_message(MaskMessage::Brush(BrushEdit::Set { name, value }))
+                    }
+                    Err(reason) => {
+                        self.status.text = reason;
+                        Task::none()
+                    }
+                }
+            }
             TypingTarget::Brush(name) => {
                 let invalid = self
                     .workspace
@@ -319,8 +334,10 @@ impl Editor {
         if to == from {
             return Task::none();
         }
-        if let Err(error) = rules::position(to as u64, listing.masks.len(), "masks") {
-            self.status.text = error.detail;
+        if let Some(reason) =
+            reason(rules::position(to as u64, listing.masks.len(), "masks").map(drop))
+        {
+            self.status.text = reason;
             return Task::none();
         }
         self.mask_message(MaskMessage::Row(RowEdit::MoveMask { mask, index: to }))
@@ -342,8 +359,13 @@ impl Editor {
             return Task::none();
         }
         let modes: Vec<_> = report.components.iter().map(|known| known.mode).collect();
-        if let Err(error) = rules::reorder_component(&report.name, &modes, from, to as u64) {
-            self.status.text = error.detail;
+        if let Some(reason) = reason(rules::reorder_component(
+            &report.name,
+            &modes,
+            from,
+            to as u64,
+        )) {
+            self.status.text = reason;
             return Task::none();
         }
         self.mask_message(MaskMessage::Row(RowEdit::MoveComponent {
@@ -394,8 +416,11 @@ impl Editor {
                 MaskMessage::Row(RowEdit::DeleteMask(report.id.as_str().to_owned())),
             ),
             (MaskKey::Delete, Some(index)) => {
-                if let Err(error) = rules::delete_component(&report.name, report.components.len()) {
-                    self.status.text = error.detail;
+                if let Some(reason) = reason(rules::delete_component(
+                    &report.name,
+                    report.components.len(),
+                )) {
+                    self.status.text = reason;
                     return Task::none();
                 }
                 let component = report.components[index].id.as_str().to_owned();
@@ -447,6 +472,10 @@ impl Editor {
     /// One change to a brush number from its slider or its label.
     pub(crate) fn brush_number(&self, edit: &BrushEdit) -> Option<(String, f64)> {
         match edit {
+            BrushEdit::Fraction { name, fraction } if name == SIZE => Some((
+                name.clone(),
+                crate::brush::size_at(SIZE_RAIL, f64::from(*fraction)),
+            )),
             BrushEdit::Fraction { name, fraction } => {
                 let spec = self
                     .workspace

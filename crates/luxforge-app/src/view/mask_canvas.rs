@@ -109,20 +109,21 @@ impl<'a> MaskCanvas<'a> {
         self
     }
 
+    /// The drawn handle nearest `point`, within [`HIT_RADIUS`] of it on screen at any aspect ratio.
     fn handle_at(&self, point: Point) -> Option<MaskHandle> {
         if !self.handles_visible {
             return None;
         }
-        let content = self.placement.content_point(point)?;
-        let tolerance = self.placement.tolerance(point)?;
         self.draft
             .handles()
             .into_iter()
-            .find(|(_, (x, y))| {
-                self.placement.visible_handle(*x, *y).is_some()
-                    && (content.0 - x).hypot(content.1 - y) <= tolerance
+            .filter_map(|(handle, (x, y))| {
+                let drawn = self.placement.visible_handle(x, y)?;
+                Some((handle, drawn.distance(point)))
             })
-            .map(|(h, _)| h)
+            .filter(|(_, distance)| *distance <= HIT_RADIUS)
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(handle, _)| handle)
     }
 
     fn pointer(&self, pointer: MaskPointer) -> Action<Message> {
@@ -401,7 +402,11 @@ impl canvas::Program<Message, Theme> for MaskCanvas<'_> {
         };
         // A painted gesture draws its own cursor, so the pointer gets out of its way.
         if self.draft.paints() {
-            return mouse::Interaction::None;
+            return mouse::Interaction::Hidden;
+        }
+        // A held handle keeps the closed hand wherever the drag takes it.
+        if self.draft.held().is_some() {
+            return mouse::Interaction::Grabbing;
         }
         match self.handle_at(point) {
             // The handles that move the whole figure say so; the rest are grips.

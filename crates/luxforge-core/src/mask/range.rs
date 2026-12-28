@@ -852,12 +852,7 @@ pub(super) fn pick_colour(
     if !add {
         range.samples = vec![sample];
     } else if !range.samples.contains(&sample) {
-        super::rules::room_for_sample(
-            &component.name,
-            COLOUR_KIND,
-            range.samples.len(),
-            MAX_SAMPLES,
-        )?;
+        super::rules::room_for_sample(&component.name, range.samples.len(), MAX_SAMPLES)?;
         range.samples.push(sample);
     }
     range.refine = refine;
@@ -1249,7 +1244,7 @@ mod tests {
         let refused = pick_colour(&full, Picked::Point(picked), true).unwrap_err();
         assert_eq!(
             refused.detail,
-            super::super::rules::room_for_sample("Range 1", COLOUR_KIND, 5, MAX_SAMPLES)
+            super::super::rules::room_for_sample("Range 1", 5, MAX_SAMPLES)
                 .unwrap_err()
                 .detail
         );

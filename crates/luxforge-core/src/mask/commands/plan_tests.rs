@@ -310,7 +310,7 @@ fn a_mask_never_exists_empty_and_never_begins_by_subtracting() {
         plan(only, &recipe, &target, &Map::new(), &registry())
             .unwrap_err()
             .detail,
-        "mask Mask 1 has one component; delete the mask rather than its last component"
+        "this is the only component of Mask 1; delete the mask instead"
     );
     let mut mode = Map::new();
     mode.insert("mode".into(), json!("subtract"));
@@ -324,8 +324,7 @@ fn a_mask_never_exists_empty_and_never_begins_by_subtracting() {
         )
         .unwrap_err()
         .detail,
-        "mask Mask 1 begins with a subtract component; the first component of a mask is always \
-         add"
+        "Mask 1 would start with subtract; the first component of a mask is always add"
     );
 }
 
@@ -356,8 +355,7 @@ fn a_reorder_that_puts_a_subtract_first_is_refused_with_the_models_reason() {
     .unwrap_err();
     assert_eq!(
         error.detail,
-        "mask Mask 1 begins with a subtract component; the first component of a mask is always \
-         add"
+        "Mask 1 would start with subtract; the first component of a mask is always add"
     );
     // Deleting the leading add would leave the same unreadable mask, so it is refused too.
     let first = two.recipe.masks[0].components[0].id.clone();
@@ -374,8 +372,7 @@ fn a_reorder_that_puts_a_subtract_first_is_refused_with_the_models_reason() {
         )
         .unwrap_err()
         .detail,
-        "mask Mask 1 begins with a subtract component; the first component of a mask is always \
-         add"
+        "Mask 1 would start with subtract; the first component of a mask is always add"
     );
     // Moving it to the position it already holds changes nothing at all.
     let mut index = Map::new();
@@ -431,10 +428,7 @@ fn a_list_at_its_limit_and_a_mask_at_its_limit_are_refused_by_name() {
     assert_eq!(error.kind, ErrorKind::ResourceLimit);
     assert_eq!(
         error.detail,
-        format!(
-            "mask Mask 1 has {COMPONENTS_PER_MASK} components; the limit is \
-             {COMPONENTS_PER_MASK} components per mask"
-        )
+        format!("Mask 1 already has {COMPONENTS_PER_MASK} components, the most one mask can hold")
     );
 
     // Masks per recipe: every creating command refuses at the limit, the duplicate included, and
@@ -458,10 +452,8 @@ fn a_list_at_its_limit_and_a_mask_at_its_limit_are_refused_by_name() {
         mask: Some(recipe.masks[0].id.clone()),
         artifacts: Vec::new(),
     });
-    let full = format!(
-        "recipe already has {MASKS_PER_RECIPE} masks; the limit is {MASKS_PER_RECIPE} masks \
-         per recipe"
-    );
+    let full =
+        format!("this photo already has {MASKS_PER_RECIPE} masks, the most one photo can hold");
     for (method, target, parameters) in [
         (
             "mask.create-linear",
@@ -1013,7 +1005,7 @@ fn an_index_outside_the_list_it_addresses_is_refused_with_the_count() {
         )
         .unwrap_err()
         .detail,
-        "index 3 is outside the 1 masks of this stack"
+        "index 3 is outside this list of 1 masks"
     );
 }
 

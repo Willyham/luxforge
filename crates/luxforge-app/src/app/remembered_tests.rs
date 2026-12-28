@@ -236,7 +236,7 @@ fn remembered_brush_is_stored_on_a_change_and_coalesced_under_repeated_keys() {
     }
     let size = editor.mask_panel.brush.size;
     assert!(
-        (first - 0.21).abs() < 1e-9 && (size - 0.5).abs() < 1e-9,
+        (first - 0.22).abs() < 1e-9 && (size - 2.0).abs() < 1e-9,
         "{size}"
     );
     assert_eq!(
