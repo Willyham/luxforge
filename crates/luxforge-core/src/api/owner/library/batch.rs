@@ -268,18 +268,15 @@ fn apply(
         )));
     }
     if let Some(session) = owner.sessions.get(&client) {
-        if let Some(draft) = session
+        if session
             .draft
             .as_ref()
-            .filter(|draft| &draft.asset_id == asset)
+            .is_some_and(|draft| &draft.asset_id == asset)
         {
             return Ok(Applied::Skipped(batch::skip(
                 asset,
                 batch::DRAFT_OPEN,
-                format!(
-                    "an unapplied {} draft is open on it; apply or cancel it first",
-                    draft.action
-                ),
+                "an edit to it is still open; apply or cancel it first",
             )));
         }
         if !session.preview.can_edit(asset) {

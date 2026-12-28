@@ -107,7 +107,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         entry(
             "recomputed",
             object(ObjectStep::Recompute(Reference::name("Object 2"))),
-            "Update Model 2",
+            "Update Object 2",
         ),
     ])
 }

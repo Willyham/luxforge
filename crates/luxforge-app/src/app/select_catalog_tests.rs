@@ -1224,11 +1224,7 @@ fn catalog_browse_applies_a_preset_and_exports_the_selection_on_a_real_owner() {
     for skip in &left_out {
         assert!(sheet.sections[0].rows.contains(&(
             name_of(&skip["asset_id"]),
-            format!(
-                "{} ({})",
-                skip["reason"].as_str().unwrap(),
-                skip["code"].as_str().unwrap()
-            )
+            skip["reason"].as_str().unwrap().to_owned()
         )));
     }
     let _ = std::fs::remove_dir_all(&folder);

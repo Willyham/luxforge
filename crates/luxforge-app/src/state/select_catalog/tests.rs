@@ -1231,11 +1231,7 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
     // Ended: what it did, what it left out, and the report.
     let ended = report(
         &[0, 1, 2, 4],
-        &[(
-            3,
-            "draft-open",
-            "an unapplied set-basic draft is open on it",
-        )],
+        &[(3, "draft-open", "an edit to it is still open")],
         &[4],
     );
     state.catalog.batch = Some(batch(warm, 5, Some(BatchEnd::Done(ended))));
@@ -1261,7 +1257,7 @@ fn catalog_browse_the_develop_band_applies_presets_exports_and_reports() {
                 // The desktop held no row for the fourth photograph: it is named by its identity.
                 rows: vec![(
                     asset(3).as_str().to_owned(),
-                    "an unapplied set-basic draft is open on it (draft-open)".into()
+                    "an edit to it is still open".into()
                 )],
                 more: None,
             },

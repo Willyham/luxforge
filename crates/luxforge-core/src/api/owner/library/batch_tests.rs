@@ -429,7 +429,7 @@ fn a_batch_preset_reports_every_photograph_it_leaves_out() {
         settled["result"]["skipped"],
         json!([
             {"asset_id": removed, "code": "removed", "reason": "it is in Removed; put it back to include it"},
-            {"asset_id": drafted, "code": "draft-open", "reason": "an unapplied set-basic draft is open on it; apply or cancel it first"},
+            {"asset_id": drafted, "code": "draft-open", "reason": "an edit to it is still open; apply or cancel it first"},
             {"asset_id": previewed, "code": "history-selected", "reason": "its history is being previewed: return to current or restore the selected history entry before editing"},
             {"asset_id": unchanged, "code": "unchanged", "reason": "it already has Warm's settings"},
         ])

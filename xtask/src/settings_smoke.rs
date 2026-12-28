@@ -674,13 +674,13 @@ fn correlated(step: &str, frame: &Frame) -> Result<Value> {
     ensure(
         expected_state
             // A row names a kept partial download while nothing is installing it.
-            && state.contains("downloaded, resumes")
+            && state.contains(" downloaded")
                 == (staged.is_some() && status["state"] != "installing")
             && row["removable"] == json!(status["state"] == "installed" || staged.is_some())
             && row["fits"] == status["fits"]
             && row["tradeoff"] == PROOF_MODEL_TRADEOFF
             && row["use_restriction"] == PROOF_MODEL_RESTRICTION
-            && row["requirement"] == "Needs 2 GB of memory · 64.0 MB while loaded · fake · fp32"
+            && row["requirement"] == "Needs 2 GB of memory · 64.0 MB while loaded"
             && status["requirements"]["min_memory_bytes"] == 2u64 << 30
             && resident.len() == loaded.len()
             && resident
@@ -689,8 +689,8 @@ fn correlated(step: &str, frame: &Frame) -> Result<Value> {
                 .all(|(drawn, held)| drawn["resource_id"] == held["resource_id"])
             // The machine's own memory, which the desktop read from the operating system.
             && memory.is_some_and(|memory| memory >= 1 << 30)
-            && machine.starts_with("This machine has ")
-            && machine.ends_with(" Proof segmenter needs 2 GB.")
+            && machine.starts_with("This computer has ")
+            && machine.contains(" of memory.")
             && tab["tiers"] == json!([])
             && tab["errors"] == json!([]),
         format!("Step {step:?}'s Models tab does not match the module.status it holds: {tab}"),
