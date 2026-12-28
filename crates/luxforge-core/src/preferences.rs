@@ -1021,7 +1021,7 @@ mod tests {
         assert_eq!(before, Preferences::default());
         let reopened = PreferenceStore::new(Some(root.clone())).read().unwrap();
         assert_eq!(reopened, after);
-        assert!(!reopened.performance_expanded());
+        assert!(reopened.performance_expanded());
         assert!(!reopened.auto_collapse_history());
         assert!(!reopened.auto_lens_profile());
         assert_eq!(reopened.raw_look(), RawLook::Neutral);
@@ -1325,7 +1325,7 @@ mod tests {
         let defaults = Preferences::default();
         let mut changed = defaults.clone();
         PreferenceChange {
-            performance_expanded: Some(Some(false)),
+            performance_expanded: Some(Some(true)),
             workspace: Some(Some(WorkspacePreference {
                 thirds: true,
                 ..WorkspacePreference::default()
