@@ -37,7 +37,7 @@
 //! `LUXFORGE_DRAG_BENCH_OUTPUT=NEW_DIR cargo test --release --locked -p luxforge-app --bin luxforge
 //! app::gpu_drag_bench::drag_tick_benchmark -- --ignored --exact --nocapture`
 use super::gpu_plan::surface_plan_over;
-use super::gpu_preview::{derived_now, gpu_source_of, rest_now};
+use super::gpu_preview::{derived_now, derived_past_budget, gpu_source_of, rest_now};
 use super::gpu_qualification::{CorpusSource, Opened, fit_bounds, headless};
 use super::gpu_tiles::GpuTiles;
 use luxforge_core::{
@@ -739,7 +739,7 @@ fn still_full(
     let (GpuAnswer::Plan(plan), Some(request)) = (rest.view.answer, rest.view.boundary) else {
         return Err("no plan at 100%".to_owned());
     };
-    let (boundary, origin, grid) = derived_now(gpu, &plan, &request, 1)?;
+    let (boundary, origin, grid) = derived_past_budget(gpu, &request, 1)?;
     let mut handed =
         surface_plan_over(&plan, boundary, origin, grid.as_ref(), request.key.region())
             .map_err(|unrunnable| format!("{}: not runnable", unrunnable.code()))?;

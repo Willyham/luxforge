@@ -550,6 +550,16 @@ pub(crate) fn derived_now(
              slot to"
         ));
     }
+    derived_past_budget(gpu, request, version)
+}
+
+/// [`derived_now`] held to no budget: a still picture's, whose slot may be lean.
+#[cfg(test)]
+pub(crate) fn derived_past_budget(
+    gpu: &GpuSource,
+    request: &SourceBoundary,
+    version: u64,
+) -> Result<DerivedNow, String> {
     let grid = GridKey::of(request)
         .map(|key| grid_of(&key))
         .transpose()?
