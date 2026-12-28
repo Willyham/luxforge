@@ -747,9 +747,9 @@ fn models(run: &Run, launch: &Checked, checks: &mut Checks) -> Result {
     let (row, status) = model_rows(partial)?;
     ensure(
         status["staged_bytes"] == CUT
-            && row["state"].as_str().is_some_and(|state| {
-                state.ends_with("1000 B of 8.8 KB downloaded, resumes on the next download")
-            })
+            && row["state"]
+                .as_str()
+                .is_some_and(|state| state.ends_with("1000 B of 8.8 KB downloaded"))
             && row["removable"] == true,
         format!("The interrupted download was not kept and named: {row}"),
     )?;
