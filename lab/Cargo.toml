@@ -1,0 +1,10 @@
+[package]
+name = "lab"
+version = "0.0.0"
+edition = "2024"
+build = "build.rs"
+[workspace]
+[dependencies]
+image = { version = "=0.25.9", default-features = false, features = ["png"] }
+[build-dependencies]
+cc = { version = "=1.4.7", features = ["parallel"] }
