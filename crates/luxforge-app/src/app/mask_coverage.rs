@@ -1,7 +1,7 @@
 //! Exact mask feedback on its own bounded, sleeping worker. No photograph is rasterized to change
 //! a selection, an overlay mode or an unbound candidate. Only jobs hold evaluations: keeping one
 //! in desktop view state would pin RAW development planes and their memory gate.
-use super::{Before, Editor, message::Message, tasks};
+use super::{Before, Editor, message::Message, preview::ViewRegion, tasks};
 use iced::Task;
 use luxforge_core::{
     ErrorKind, MaskCoverage, MaskCoverageTarget, MaskOverlayColour, MaskOverlayMode,
@@ -496,11 +496,11 @@ impl Editor {
         let Some(shown) = worker.adopted.as_mut() else {
             return false;
         };
-        if worker.spec.as_ref() != Some(&shown.stamp.spec)
-            || shown.stamp.content != self.presentation.presented_content
-            || shown.generation == generation
-        {
+        if worker.spec.as_ref() != Some(&shown.stamp.spec) || shown.generation == generation {
             return false;
+        }
+        if shown.stamp.content != self.presentation.presented_content {
+            return self.hold_mask_coverage(generation, region.as_ref());
         }
         if self
             .presentation
@@ -513,6 +513,35 @@ impl Editor {
         worker.adopted = None;
         worker.requested = None;
         true
+    }
+
+    /// A committed stroke changes the photograph before its own grid is ready. The grid on screen
+    /// stays until that one arrives, so the overlay does not blink off between them. It is held
+    /// only while an answer for the same mask, view and output size is on its way, and it never
+    /// counts as the adopted grid of the new photograph.
+    fn hold_mask_coverage(&mut self, generation: u64, region: Option<&ViewRegion>) -> bool {
+        let pending = self.mask_coverage_pending();
+        let worker = &mut self.coverage_worker;
+        let (Some(shown), Some(wanted)) = (worker.adopted.as_ref(), worker.requested.as_ref())
+        else {
+            return false;
+        };
+        let (old, new) = (&shown.stamp.identity, &wanted.identity);
+        let same_view = old.asset_id == new.asset_id
+            && old.source_fingerprint == new.source_fingerprint
+            && (old.width, old.height) == (new.width, new.height);
+        if pending
+            && same_view
+            && self
+                .presentation
+                .presenter
+                .hold_coverage(generation, region)
+        {
+            return false;
+        }
+        worker.adopted = None;
+        self.presentation.presenter.clear_coverage();
+        !pending
     }
 
     /// Plan only coverage for the current entry/draft. Planning returns a source-bearing job once;
