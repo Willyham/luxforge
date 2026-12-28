@@ -1546,7 +1546,10 @@ fn gpu_rest_a_late_edit_draws_the_last_sweep_alone() {
                     .rest(gpu, &rest)
                     .unwrap_or_else(|fallback| panic!("{what}: {fallback:?}"))
             };
-            let early = Layer::new(luxforge_core::BASIC_EFFECT, json!({"exposure": 0.5}));
+            let early = Layer::new(
+                luxforge_core::CURVE_EFFECT,
+                json!({"luminance": [[0.0, 0.0], [0.5, 0.6], [1.0, 1.0]]}),
+            );
             let _ = draw(&mut surface, &gpu, &with(None, None), true);
             for vignette in [Some(-40.0), Some(30.0), None] {
                 let tiles = with(None, vignette);

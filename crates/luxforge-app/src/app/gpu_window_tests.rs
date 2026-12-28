@@ -1042,13 +1042,23 @@ fn gpu_window_a_still_region_past_the_budget_is_drawn_lean() {
     // Each release's committed stack is drawn at rest by its own plan of the region.
     let mut released = |value: f64, budget: u64| {
         editor.gpu.budget = Some(budget);
+        let log = attach_log(&mut editor);
         let _ = slide(&mut editor, "set-basic", "exposure", value);
         let _ = let_go(&mut editor, "set-basic", "exposure");
         assert!(run_commit(&mut editor));
+        let mut looks = 0;
         deliver_until(&mut editor, "the stack's plan", |editor| {
-            if std::env::var_os("LF_DBG").is_some() {
-                eprintln!("{value} {}", editor.gpu.summary());
-                std::thread::sleep(std::time::Duration::from_millis(300));
+            looks += 1;
+            if looks > 3000 {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+                let log = std::fs::read_to_string(&log).unwrap_or_default();
+                for line in log
+                    .lines()
+                    .filter(|line| line.contains("gpu") || line.contains("preview"))
+                {
+                    eprintln!("{line}");
+                }
+                panic!("{value}: {}", editor.gpu.summary());
             }
             !editor.gpu.has_drag() && editor.gpu_rest_plan().is_some()
         });
