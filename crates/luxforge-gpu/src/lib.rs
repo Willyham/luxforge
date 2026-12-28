@@ -82,6 +82,9 @@ pub struct State {
     pub tick_histogram: Option<histogram::HistogramReduction>,
     pub tick_counted: Option<(u64, u64)>,
     pub tick_counts: Option<TickCounted>,
+    /// Its lean slot is part way through its picture, a submission a frame, or waits for the budget
+    /// to hold it: its picture at rest waits ([`GpuFallback::Drawing`]).
+    pub(crate) drawing: bool,
     pub evaluation: EvaluationFigures,
     /// The minimap overviews this surface holds beside its picture ([`execution::overview`]).
     pub overview: OverviewStore,

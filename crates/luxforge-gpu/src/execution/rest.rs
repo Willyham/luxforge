@@ -1070,7 +1070,8 @@ impl Executor {
     /// within [`REST_FRAME_WORK`], [`REST_TILES_PER_FRAME`] at most; each is counted, and the last
     /// quantizes the rest output and reads the counts back. A tile the stage cannot draw
     /// yet — its sequence compiling, its source uploading — waits for a later frame; any other
-    /// fallback stops the picture at rest, naming why.
+    /// fallback stops the picture at rest, naming why. No tile is drawn while the surface's lean slot
+    /// is part way through its picture ([`GpuFallback::Drawing`]).
     pub fn prepare_rest(
         &mut self,
         surface: &mut State,
@@ -1082,6 +1083,11 @@ impl Executor {
             self.release_rest(surface);
             return;
         };
+        // While the surface's own picture is drawn a submission a frame, which takes the budget's
+        // room, the tiles wait: the frames it asks for bring the one that goes on with them.
+        if surface.drawing {
+            return;
+        }
         if surface
             .rest
             .as_ref()

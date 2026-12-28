@@ -1684,6 +1684,16 @@ impl GpuSlot {
             + self.pool.bytes()
     }
 
+    /// Whether this lean slot's output is `plan`'s whole picture, drawn before ([`GpuPlan::lean`]).
+    fn lean_drawn(&self, plan: &GpuPlan, change: Option<GpuChange>) -> bool {
+        plan.lean
+            && self.shape == Shape::of(plan)
+            && self.evaluated.is_some()
+            && change.is_some_and(|change| {
+                self.evaluated_serial == Some((change.serial, plan.boundary.version))
+            })
+    }
+
     /// Whether the slot holds boundary `version` whole in a texture a slot of `shape` would hold
     /// it in: the same size and format, whatever the output and the tail.
     fn holds(&self, shape: Shape, version: u64) -> bool {
@@ -2654,6 +2664,7 @@ impl Executor {
         if let Some(slot) = surface.gpu.take() {
             self.retire_slot(slot);
         }
+        surface.drawing = false;
         for kept in surface.repairs.iter_mut().flat_map(|kept| kept.drain(..)) {
             let bytes = kept.planes.bytes;
             self.retire_preview(Held::Planes(Box::new(kept)), bytes);
@@ -3596,7 +3607,42 @@ impl Executor {
             slot.frame_us = started.elapsed().as_micros() as u64;
             self.figures.preview.passes.fetch_add(1, Ordering::Relaxed);
         }
+        if shape.lean && change.is_some() {
+            self.trim_lean(slot, device, (shape.boundary, origin))?;
+        }
         Ok(plan.boundary.version)
+    }
+
+    /// Let go of everything a lean slot drew its picture with, once it is drawn: any other plan is
+    /// drawn whole again, so its links, planes and scratch textures would only hold the budget from
+    /// what comes next, the counts of the whole stage above all. The output and the boundary stay.
+    fn trim_lean(
+        &self,
+        slot: &mut GpuSlot,
+        device: &wgpu::Device,
+        (size, origin): ((u32, u32), (u32, u32)),
+    ) -> Result<(), GpuFallback> {
+        for link in std::mem::take(&mut slot.chain) {
+            let bytes = link.bytes();
+            self.retire_preview(Held::Link(Box::new(link)), bytes);
+        }
+        if let Some(spatial) = slot.spatial.take() {
+            let bytes = spatial.planes.bytes;
+            self.retire_preview(Held::Planes(spatial), bytes);
+        }
+        let none = chain::Chain {
+            links: Vec::new(),
+            last: &[],
+        };
+        self.fit_pool(slot, device, &none, (size, origin, true))?;
+        // Bound to the boundary again: the bindings hold the last link's intermediate otherwise.
+        slot.bindings = self.program_bindings(
+            device,
+            &slot.boundary,
+            &slot.words.buffer,
+            &slot.blocks.buffer,
+        );
+        Ok(())
     }
 
     /// A slot of `shape`, charged before anything is created, over `kept` when it is given: a

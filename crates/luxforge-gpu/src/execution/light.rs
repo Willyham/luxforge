@@ -1093,7 +1093,22 @@ impl Executor {
         plan: &super::GpuPlan,
         change: Option<super::GpuChange>,
     ) -> Result<u64, GpuFallback> {
-        self.evaluate_staged(surface, device, queue, plan, change, None)
+        let mut evaluated = self.evaluate_staged(surface, device, queue, plan, change, None);
+        // The picture on screen goes before the counts of the whole stage: a lean slot the budget
+        // refuses beside a picture at rest part way through its tiles takes that one's place, which
+        // starts again once the slot is drawn ([`Executor::prepare_rest`]).
+        if let Err(refused @ GpuFallback::BudgetExceeded { .. }) = evaluated
+            && plan.lean
+            && surface.rest.as_ref().is_some_and(|rest| rest.pending())
+        {
+            self.release_rest(surface);
+            if self.retiring_since(&refused) {
+                self.making_room = true;
+                evaluated = Err(GpuFallback::Drawing);
+            }
+        }
+        surface.drawing = evaluated == Err(GpuFallback::Drawing);
+        evaluated
     }
 
     /// [`Executor::evaluate_lit`] for a tile of a picture at rest drawn in staged sweeps,
@@ -1133,6 +1148,15 @@ impl Executor {
         stages: Option<StagesIn<'_>>,
     ) -> Result<u64, GpuFallback> {
         surface.evaluation = super::EvaluationFigures::default();
+        // A lean slot holds nothing but its output once it is drawn: its lights go with the rest.
+        if !self.gpu.lost.load(Ordering::Acquire)
+            && surface
+                .gpu
+                .as_ref()
+                .is_some_and(|slot| slot.lean_drawn(plan, change))
+        {
+            return Ok(plan.boundary.version());
+        }
         self.retire_lights(&mut surface.gpu_lights, plan.lights.len());
         if plan.lights.is_empty() {
             return self.evaluate(surface, device, queue, plan, change);
@@ -1205,7 +1229,11 @@ impl Executor {
         figures.lights_restored += (after.1 - before.1) as u32;
         figures.rebinds += (after.2 - before.2) as u32;
         encoded?;
-        self.evaluate(surface, device, queue, plan, change)
+        let evaluated = self.evaluate(surface, device, queue, plan, change)?;
+        if plan.lean {
+            self.retire_lights(&mut surface.gpu_lights, 0);
+        }
+        Ok(evaluated)
     }
 
     /// Retire every light link of `lights` past the first `keep`, through the retirement worker,
