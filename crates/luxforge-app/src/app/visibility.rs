@@ -286,6 +286,7 @@ mod tests {
     #[test]
     fn hiding_rejects_late_samples_and_restore_never_spans_hidden_time() {
         let (mut editor, catalog) = boot();
+        editor.performance.expanded = true;
         let _ = editor.performance_transition();
         let old_epoch = editor.performance.epoch;
         let late = answer(&editor);
@@ -338,6 +339,7 @@ mod tests {
     #[test]
     fn rapid_native_hide_restore_still_invalidates_the_old_epoch() {
         let (mut editor, catalog) = boot();
+        editor.performance.expanded = true;
         let _ = editor.performance_transition();
         let old_epoch = editor.performance.epoch;
         let _ = editor.adopt_visibility(Pending {
