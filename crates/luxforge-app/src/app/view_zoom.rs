@@ -7,13 +7,13 @@ use crate::{
     layout,
     state::canvas::{PhotoView, ZoomView},
     view::{
-        canvas::FIT_PADDING,
+        canvas::{CROP_FIT_PADDING, FIT_PADDING},
         canvas_view::{CanvasView, overhang, scrolled_origin},
         minimap_geometry::{self, NavStage, Viewport},
     },
 };
 use iced::{
-    Point, Rectangle, Size, Task,
+    Padding, Point, Rectangle, Size, Task,
     widget::{operation, scrollable::AbsoluteOffset},
 };
 use luxforge_core::{ClientSession, ViewState, Zoom};
@@ -30,6 +30,8 @@ struct Shown<'a> {
     scale_factor: f32,
     /// The scrollable's local offset, which a percentage view is drawn at.
     pan: (f32, f32),
+    /// The room Fit leaves around the stage: more at the top for a crop draft's.
+    fit: Padding,
 }
 
 impl Shown<'_> {
@@ -51,12 +53,12 @@ impl Shown<'_> {
                 let mut view = CanvasView::fit(
                     stage,
                     Size::new(
-                        canvas.width - FIT_PADDING.left - FIT_PADDING.right,
-                        canvas.height - FIT_PADDING.top - FIT_PADDING.bottom,
+                        canvas.width - self.fit.left - self.fit.right,
+                        canvas.height - self.fit.top - self.fit.bottom,
                     ),
                 )?;
-                view.origin.x += FIT_PADDING.left;
-                view.origin.y += FIT_PADDING.top;
+                view.origin.x += self.fit.left;
+                view.origin.y += self.fit.top;
                 Some(view)
             }
             Zoom::Percent { value } => {
@@ -323,6 +325,8 @@ impl Editor {
                 .canvas
                 .dimensions
                 .map(|(width, height)| (f64::from(width), f64::from(height))))?;
+        let cropping =
+            self.crop_gesture().is_some() && self.workspace.canvas.photo == PhotoView::Draft;
         let [left, top, right, bottom] = layout::canvas_logical(
             self.view_state.window,
             self.session.workspace.state_panel,
@@ -335,6 +339,11 @@ impl Editor {
             canvas: Rectangle::new(Point::new(left, top), Size::new(right - left, bottom - top)),
             scale_factor: self.view_state.scale_factor,
             pan: self.view_state.local_pan,
+            fit: if cropping {
+                CROP_FIT_PADDING
+            } else {
+                FIT_PADDING
+            },
         })
     }
 
@@ -454,6 +463,7 @@ mod tests {
             canvas,
             scale_factor,
             pan,
+            fit: FIT_PADDING,
         }
         .pinched(input)
     }
@@ -470,6 +480,7 @@ mod tests {
             canvas: canvas(),
             scale_factor: 1.0,
             pan: (2500.0, 1650.0),
+            fit: FIT_PADDING,
         };
         for (value, pan) in [(200.0, (5500.0, 3650.0)), (50.0, (1000.0, 650.0))] {
             let next = shown.at(value, None).unwrap();
@@ -499,6 +510,7 @@ mod tests {
             canvas: canvas(),
             scale_factor: 1.0,
             pan: (0.0, 0.0),
+            fit: FIT_PADDING,
         };
         let next = shown.at(100.0, None).unwrap();
         assert_eq!((next.pan_x, next.pan_y), (2500.0, 1650.0));

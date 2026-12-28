@@ -393,7 +393,18 @@ pub(crate) struct CaptureSync {
     /// back during the screenshot; the frame read back would then sit in another canvas than the
     /// one recorded beside it, and is retaken.
     pub(crate) layout: Option<CaptureLayout>,
+    /// `updates` as it stood when readback was requested. The window renderer holds a drawn
+    /// frame's text only as long as the widgets that laid it out, so an update handled before the
+    /// readback, which can rebuild them, leaves lines of text out of the capture though never off
+    /// the screen, where every frame is drawn anew. Such a readback is retaken.
+    pub(crate) asked: Option<u64>,
+    /// How many readbacks of this capture an update has outdated, so a window that never rests is
+    /// still captured.
+    pub(crate) retakes: u8,
 }
+
+/// The most readbacks of one capture that are retaken because an update came between.
+pub(crate) const MAX_RETAKES: u8 = 2;
 
 /// What the canvas a frame is drawn in depends on besides the window: which side panels are open
 /// and whether Develop's filmstrip sits under the canvas.
@@ -413,11 +424,27 @@ impl Default for CaptureSync {
             state: None,
             clipping_version: None,
             layout: None,
+            asked: None,
+            retakes: 0,
         }
     }
 }
 
 impl CaptureSync {
+    /// Whether an update handled since the readback was requested, other than its own answer,
+    /// changed what the window lays out, by the parts of the state a sheet, a dialog or the status
+    /// bar comes and goes with.
+    pub(crate) fn overtaken(&self, now: impl FnOnce() -> Value) -> bool {
+        self.retakes < MAX_RETAKES
+            && self.asked.is_some_and(|asked| self.updates > asked + 1)
+            && self.state.as_ref().is_some_and(|(asked_of, ..)| {
+                let now = now();
+                ["status", "notices", "select", "develop", "settings"]
+                    .iter()
+                    .any(|part| asked_of[part] != now[part])
+            })
+    }
+
     /// Whether the frame drawn last shows the state as it is now.
     pub(crate) fn current(&self) -> bool {
         self.drawn.load(Ordering::Relaxed) == self.updates
@@ -1307,6 +1334,7 @@ impl Editor {
                 let layout = self.capture_layout();
                 if let Some(evidence) = &mut self.evidence {
                     evidence.sync.layout = Some(layout);
+                    evidence.sync.asked = Some(evidence.sync.updates);
                     evidence.sync.state = Some((
                         recorded.0,
                         recorded.1,
@@ -1342,12 +1370,15 @@ impl Editor {
                         evidence.sync.clipping_version
                             != self.overlay_surface().map(luxforge_ui::Frame::version)
                             || evidence.sync.layout != Some(self.capture_layout())
+                            || evidence.sync.overtaken(|| self.snapshot())
                     });
                 if stale {
                     if let Some(evidence) = &mut self.evidence {
                         evidence.sync.state = None;
                         evidence.sync.clipping_version = None;
                         evidence.sync.layout = None;
+                        evidence.sync.asked = None;
+                        evidence.sync.retakes = evidence.sync.retakes.saturating_add(1);
                         evidence.saving = false;
                         evidence.capture_pending = true;
                     }
@@ -1357,6 +1388,8 @@ impl Editor {
                     evidence.capture_overlay = false;
                     evidence.sync.clipping_version = None;
                     evidence.sync.layout = None;
+                    evidence.sync.asked = None;
+                    evidence.sync.retakes = 0;
                 }
                 self.event(
                     "frame_captured",

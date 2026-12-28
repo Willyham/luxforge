@@ -165,7 +165,14 @@ impl Scenario {
     /// Whether a checkout can open it on this platform without anything the owner supplies.
     fn checkout(&self) -> bool {
         !matches!(self.source, Source::Supplied { .. })
-            && (![visibility::SCENARIO, histogram::HIDDEN_SCENARIO].contains(&self.name)
+            // The last needs a card: off macOS a scratch folder stands in for it, which Luxforge
+            // does not take for a removable volume, so nothing is offered to be copied.
+            && (![
+                visibility::SCENARIO,
+                histogram::HIDDEN_SCENARIO,
+                develop_picks::SCENARIO,
+            ]
+            .contains(&self.name)
                 || cfg!(target_os = "macos"))
             // It needs the reference stack, which `services/usage-statistics/test.sh --client`
             // starts; no tier depends on Docker.

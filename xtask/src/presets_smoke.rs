@@ -43,6 +43,9 @@ const TONE_FIELDS: [&str; 6] = [
 /// How far the mean luminance of the four quadrant patches must rise before this scenario calls a
 /// frame brighter. +0.35 EV lifts every quadrant by well over this.
 const BRIGHTER: f64 = 5.0;
+/// How much a hue turned by 4 of 100 moves a quadrant's rising channel, in the same codes: far
+/// less than an exposure does, and more than the capture's own error ([`SAME`]).
+const TURNED: f64 = 2.0;
 /// How close two frames of the same stack must read. Both are the same render, so this is
 /// readback noise only.
 const SAME: f64 = 1.5;
@@ -81,7 +84,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         // what it imported.
         Step::new("xmp", script::Step::preset_import(XMP))
             .commits(0)
-            .status_starts("Imported \u{201c}Soft Film\u{201d}: "),
+            .status_starts("Imported \u{201c}Soft Film\u{201d} without "),
         Step::new("document", script::Step::preset_import(DOCUMENT)).commits(0),
         Step::new(
             "hover",
@@ -561,7 +564,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         "Soft Film turns the red quadrant toward orange (green channel after, before)",
         merged_patches[0][1],
         soft_patches[0][1],
-        Tolerance::Above(BRIGHTER),
+        Tolerance::Above(TURNED),
     )?;
 
     // Undo steps over the collapsed run to the Original: its entry, its empty stack, its pixels.

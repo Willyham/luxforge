@@ -32,6 +32,11 @@ pub(crate) const FIT_INSET_BOTTOM: f32 = 56.0;
 /// The Fit padding's total horizontal and vertical inset, which is what the Fit arithmetic takes
 /// off the photo surface.
 pub(crate) const FIT_INSET: (f32, f32) = (2.0 * FIT_INSET_EDGE, FIT_INSET_EDGE + FIT_INSET_BOTTOM);
+/// The crop stage's inset from the canvas top at Fit: the draft bar, the ratio row under it and
+/// the gaps around them, so the frame's top edge and its handles are clear of both.
+pub(crate) const CROP_INSET_TOP: f32 = 104.0;
+/// [`FIT_INSET`] for the crop stage.
+pub(crate) const CROP_INSET: (f32, f32) = (2.0 * FIT_INSET_EDGE, CROP_INSET_TOP + FIT_INSET_BOTTOM);
 
 /// The photo surface's logical size for one window and panel configuration: the window minus the
 /// title bar, the status bar, whichever panels are open and the rules beside them, and the
