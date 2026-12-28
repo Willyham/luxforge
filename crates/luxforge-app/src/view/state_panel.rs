@@ -476,7 +476,7 @@ mod tests {
             can_save: true,
             revision: Some("rev 41".into()),
             history: vec![
-                row(7, Some("you"), PanelMarker::Current),
+                row(7, None, PanelMarker::Current),
                 row(4, Some("agent \u{b7} lw-assist"), PanelMarker::Previewed),
                 row(0, None, PanelMarker::Plain),
             ],

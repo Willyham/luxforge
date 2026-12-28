@@ -247,7 +247,7 @@ pub fn search_field<'a, M: Clone + 'a>(
     if let Some(hint) = &model.key_hint {
         layers = layers.push(
             container(
-                text(hint.clone())
+                text(crate::platform_shortcuts(hint.clone()))
                     .size(theme::SIZE_SMALL_CAPTION)
                     .wrapping(Wrapping::None)
                     .style(theme::ink(Token::TextTertiary)),
@@ -272,9 +272,13 @@ pub(crate) struct SearchMetrics {
     pub width: Length,
 }
 
-/// The room a key hint keeps clear at a field's trailing edge: a two-character hint at caption
-/// size and a spacing.
-const KEY_HINT_ROOM: f32 = 24.0;
+/// The room a key hint keeps clear at a field's trailing edge: `⌘F`, or `Ctrl+F` in words, at
+/// caption size and a spacing.
+const KEY_HINT_ROOM: f32 = if cfg!(target_os = "macos") {
+    24.0
+} else {
+    40.0
+};
 
 impl SearchMetrics {
     pub(crate) fn of(model: &SearchFieldModel) -> Self {

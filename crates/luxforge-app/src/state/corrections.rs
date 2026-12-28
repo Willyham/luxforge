@@ -715,7 +715,7 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CorrectionsModel {
         title: module.title.clone(),
         count,
         hint: format!(
-            "{count} {} \u{b7} Esc leaves",
+            "{count} {} \u{b7} Esc to close",
             if count == 1 {
                 "correction"
             } else {

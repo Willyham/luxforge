@@ -478,9 +478,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
         ["vignette-layer", "kept-band", "after-reset"]
             .iter()
             .all(|name| kept_frames.contains(name)),
-        format!(
-            "The Vignette photo's render is not compared across its layouts: {kept_frames:?}"
-        ),
+        format!("The Vignette photo's render is not compared across its layouts: {kept_frames:?}"),
     )?;
 
     checks.write(

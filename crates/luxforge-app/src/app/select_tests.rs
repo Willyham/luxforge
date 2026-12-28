@@ -273,10 +273,7 @@ fn workspace_keys_respect_empty_develop_set_and_text_capture() {
         ));
         assert!(editor.select_shown(), "holding must not repeat the action");
         let _ = editor.update(press("d", Status::Ignored));
-        assert!(
-            editor.select_shown(),
-            "D needs a folder or an open photo"
-        );
+        assert!(editor.select_shown(), "D needs a folder or an open photo");
         assert_eq!(editor.status.text, "Choose a catalog folder to develop");
         assert!(editor.develop.state.confirm.is_none());
         assert!(!editor.develop.state.planning);

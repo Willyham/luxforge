@@ -754,11 +754,7 @@ fn hdr_merge_job_result_has_no_original_to_check_locate_find_or_relink() {
     let check = bench.settled(&check["job_id"]);
     assert_eq!(check["status"], "ready", "{check}");
     let rows = check["result"]["rows"].as_array().unwrap();
-    assert_eq!(
-        rows.len(),
-        1,
-        "only the photo with an original: {check}"
-    );
+    assert_eq!(rows.len(), 1, "only the photo with an original: {check}");
     assert_eq!(rows[0]["asset_id"], json!(bench.photograph));
     assert_eq!(
         bench.count(&format!(

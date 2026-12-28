@@ -443,10 +443,7 @@ fn linking_refuses_any_source_but_the_photographs_own_and_keeps_the_rows() {
     assert_eq!(error.kind, ErrorKind::Validation);
     assert!(error.detail.contains("is derived from"), "{error}");
     let error = attempt(&mut service, &|tx| attach_source(tx, &jpeg, &first.id)).unwrap_err();
-    assert!(
-        error.detail.contains("is not a derived photo"),
-        "{error}"
-    );
+    assert!(error.detail.contains("is not a derived photo"), "{error}");
     // A source is recorded only with every object present at its recorded length.
     fs::remove_file(source_object_path(&root, &second.chunks[0].sha256)).unwrap();
     let error = attempt(&mut service, &|tx| record_source(tx, &root, &second)).unwrap_err();

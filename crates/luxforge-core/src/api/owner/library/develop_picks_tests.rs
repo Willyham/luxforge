@@ -2127,10 +2127,7 @@ fn develop_picks_keeps_one_files_read_for_the_preparation_that_follows() {
     let report = harness.develop_paths("kept-later", &[&paths[4]]);
     let later = asset_of(&report, "r4.jpg");
     assert_eq!(kept(&harness).unwrap().0, later, "the later Develop's");
-    assert!(
-        prepared(&harness, &first),
-        "no Develop unprepares a photo"
-    );
+    assert!(prepared(&harness, &first), "no Develop unprepares a photo");
     let answer = harness.ok(
         "asset.send-back",
         json!({"targets": {"kind": "assets", "asset_ids": [later]}, "mutation": envelope("kept-send")}),

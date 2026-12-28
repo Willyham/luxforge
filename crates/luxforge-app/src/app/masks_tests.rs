@@ -4028,7 +4028,7 @@ fn race_c_discard_during_a_commit_sends_no_racing_cancel() {
         testing::events(&records, "mask_draft_cancelled").is_empty(),
         "Discard sent a draft.cancel racing the commit"
     );
-    assert_eq!(masking.editor.status.text, "Mask committed");
+    assert_eq!(masking.editor.status.text, "Mask updated");
     assert_eq!(masking.listing().masks.len(), 1);
 }
 
@@ -5561,7 +5561,7 @@ fn a_mask_gestures_status_line_names_it_and_the_strip_keeps_mask_selected() {
     };
 
     masking.message(MaskMessage::Add(RADIAL.to_owned()));
-    let line = "Mask mode · Mask 1 · Radial · each drag is one entry";
+    let line = "Mask 1 · Radial · drag to adjust";
     assert_eq!(masking.editor.status.text, line);
     masking.open_gesture();
     masking.sweep_held((0.3, 0.3), (0.6, 0.6));
@@ -5578,10 +5578,7 @@ fn a_mask_gestures_status_line_names_it_and_the_strip_keeps_mask_selected() {
     // A brush: armed, its line says how to start; a drafted frame mid-stroke says it is painting;
     // between strokes the frames are committed strokes, which say what they committed.
     masking.message(MaskMessage::Paint(PaintTarget::NewBrush));
-    assert_eq!(
-        masking.editor.status.text,
-        "Mask mode · Mask 1 · Brush · press to paint · each stroke is one entry"
-    );
+    assert_eq!(masking.editor.status.text, "Mask 1 · Brush · drag to paint");
     masking.open_gesture();
     assert_eq!(masking.editor.mask_gesture_status(), None);
     masking.message(MaskMessage::Handle(MaskPointer::PaintBegin {
@@ -5590,7 +5587,7 @@ fn a_mask_gestures_status_line_names_it_and_the_strip_keeps_mask_selected() {
     }));
     assert_eq!(
         masking.editor.mask_gesture_status().as_deref(),
-        Some("Mask mode · Mask 1 · Brush painting · each stroke is one entry")
+        Some("Mask 1 · painting Brush")
     );
     assert!(mask_selected(&masking));
 }

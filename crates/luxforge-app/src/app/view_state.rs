@@ -58,7 +58,6 @@ impl Editor {
                 match result {
                     Ok(session) => {
                         self.adopt(session);
-                        self.status.text = "View updated".into();
                     }
                     Err(error) => self.status.text = error,
                 }
@@ -348,7 +347,6 @@ impl Editor {
             return Task::none();
         }
         self.busy = true;
-        self.status.text = format!("Running {method}…");
         session_task(self.owner.clone(), self.client, method, params)
     }
 

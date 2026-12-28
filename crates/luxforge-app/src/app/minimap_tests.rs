@@ -267,10 +267,7 @@ fn a_pinch_over_the_card_is_the_cards_and_a_changed_stage_ends_a_drag() {
         x: f64::from(card.center_x()),
         y: f64::from(card.center_y()),
     });
-    assert_eq!(
-        editor.session.preview.view, view,
-        "the photo is not zoomed"
-    );
+    assert_eq!(editor.session.preview.view, view, "the photo is not zoomed");
     // Beside the card the pinch zooms as ever.
     let _ = editor.pinch(luxforge_input::Pinch {
         delta: 0.2,

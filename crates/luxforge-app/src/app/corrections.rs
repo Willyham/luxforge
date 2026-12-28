@@ -1710,11 +1710,6 @@ impl Editor {
                 .cloned(),
             _ => None,
         };
-        let sequence = self
-            .document
-            .state
-            .as_ref()
-            .map(|state| state.current_entry.sequence);
         if self
             .corrections
             .selected
@@ -1759,11 +1754,7 @@ impl Editor {
                 }
             }
             Some(Pending::Said { lead, tail }) => {
-                let line = match sequence {
-                    Some(sequence) => format!("{lead} \u{b7} entry {sequence}{tail}"),
-                    None => format!("{lead}{tail}"),
-                };
-                self.say(line);
+                self.say(format!("{lead}{tail}"));
             }
             None => {}
         }

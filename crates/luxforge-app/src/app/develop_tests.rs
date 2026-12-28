@@ -1459,10 +1459,7 @@ fn filmstrip_the_catalog_folder_viewed_is_the_develop_folder_and_survives_browsi
     developed.sort_by_key(ToString::to_string);
     assert_eq!(held, developed);
     assert_eq!(strip.active, strip.position(&open));
-    assert!(
-        editor.develop.switch.is_none(),
-        "the open photo stays open"
-    );
+    assert!(editor.develop.switch.is_none(), "the open photo stays open");
     let folders: CatalogFolders =
         serde_json::from_value(scene.client.ok("folder.list", json!({}))).unwrap();
     let name = &folders

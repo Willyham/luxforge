@@ -27,7 +27,7 @@ impl KeyHint {
 /// One key in its cap: 10.5 pt semibold in [`Token::TextLabel`] on the tag surface.
 pub fn key_cap<'a, M: 'a>(key: impl Into<String>) -> Element<'a, M> {
     container(
-        text(key.into())
+        text(crate::platform_shortcuts(key.into()))
             .size(theme::SIZE_SECTION_LABEL)
             .line_height(LineHeight::Absolute(theme::CAPTION_LINE_HEIGHT.into()))
             .font(theme::FONT_SEMIBOLD)

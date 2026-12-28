@@ -881,10 +881,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let opened = uninstalled.at("opened")?;
     ensure(
         asset(opened) == Some(photo),
-        format!(
-            "uninstalled: the photo is {:?}, not {photo}",
-            asset(opened)
-        ),
+        format!("uninstalled: the photo is {:?}, not {photo}", asset(opened)),
     )?;
     ensure(
         opened.payload(EFFECT) == Some(&edited),

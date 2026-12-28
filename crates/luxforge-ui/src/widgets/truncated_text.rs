@@ -133,7 +133,7 @@ pub fn truncated_text(
     ink: impl Into<Ink>,
 ) -> TruncatedText {
     TruncatedText {
-        content: content.into(),
+        content: crate::platform_shortcuts(content.into()),
         size,
         font,
         ink: ink.into(),

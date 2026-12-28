@@ -31,6 +31,34 @@ pub enum ErrorKind {
     Internal,
 }
 impl ErrorKind {
+    /// Every kind, in declaration order.
+    const ALL: [Self; 19] = [
+        Self::UnsupportedInput,
+        Self::UnsupportedColor,
+        Self::UnsupportedProfile,
+        Self::FileAccess,
+        Self::Decode,
+        Self::ResourceLimit,
+        Self::Render,
+        Self::Cancelled,
+        Self::Validation,
+        Self::Conflict,
+        Self::Catalog,
+        Self::Incompatible,
+        Self::SourceUnavailable,
+        Self::PreparationRequired,
+        Self::ConsentRequired,
+        Self::Forbidden,
+        Self::NotReady,
+        Self::Protocol,
+        Self::Internal,
+    ];
+
+    /// The kind whose [`Self::code`] is `code`.
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.code() == code)
+    }
+
     pub fn code(self) -> &'static str {
         match self {
             Self::UnsupportedInput => "unsupported-input",

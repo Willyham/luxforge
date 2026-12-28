@@ -713,10 +713,7 @@ fn handles_rows_and_keys_edit_one_entry_each() {
     c.one_entry(before + 6, "Delete Heal 2");
     assert!(c.editor.corrections.selected.is_none());
     assert!(
-        c.editor
-            .status
-            .text
-            .starts_with("Deleted Heal 2 \u{b7} entry"),
+        c.editor.status.text.starts_with("Deleted Heal 2"),
         "{}",
         c.editor.status.text
     );

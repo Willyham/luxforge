@@ -958,7 +958,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         "Develop N does not count the view's picks",
     )?;
     let line = format!(
-        "Camera previews \u{b7} auto-organized \u{b7} {} in view \u{b7} {picked} picked",
+        "Camera previews \u{b7} {} in view \u{b7} {picked} picked",
         expected["first"]["count"]
     );
     ensure(

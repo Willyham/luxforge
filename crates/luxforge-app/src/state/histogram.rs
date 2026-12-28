@@ -241,7 +241,7 @@ impl HistogramModel {
     pub(crate) fn notice(&self) -> Option<String> {
         match self.status {
             HistogramStatus::Ready | HistogramStatus::Updating => None,
-            HistogramStatus::Pending => Some("No analysis yet".into()),
+            HistogramStatus::Pending => None,
             HistogramStatus::Unavailable => Some(match &self.reason {
                 Some(reason) => format!("Unavailable: {reason}"),
                 None => "Unavailable".into(),
@@ -637,10 +637,10 @@ mod tests {
     }
 
     #[test]
-    fn a_pending_model_says_so_instead_of_plotting_nothing() {
+    fn a_pending_model_plots_nothing_and_claims_nothing() {
         let model = HistogramModel::default();
         assert_eq!(model.status, HistogramStatus::Pending);
-        assert_eq!(model.notice().as_deref(), Some("No analysis yet"));
+        assert_eq!(model.notice(), None);
         assert!(model.bins.is_none());
     }
 

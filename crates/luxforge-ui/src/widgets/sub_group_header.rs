@@ -251,7 +251,7 @@ mod tests {
         }
         for (caption, accent, menu) in [
             (Some("3 components"), false, Some("Mask actions")),
-            (Some("armed \u{b7} Esc puts it down"), true, None),
+            (Some("Esc to stop"), true, None),
             (None, false, None),
         ] {
             let _: Element<'_, ()> = group_rule(

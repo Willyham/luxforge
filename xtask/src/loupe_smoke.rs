@@ -411,9 +411,7 @@ fn develop(generated: &Path, expected: &Value) -> Result<Value> {
                 "grouping": "none",
             }),
         )?;
-        let count = view["count"]
-            .as_u64()
-            .ok_or("All photos has no count")?;
+        let count = view["count"].as_u64().ok_or("All photos has no count")?;
         let rows = ask(
             &owner,
             client,

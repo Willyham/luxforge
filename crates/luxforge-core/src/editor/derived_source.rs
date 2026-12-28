@@ -402,9 +402,7 @@ impl EditorService {
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()?
-            .ok_or_else(|| {
-                Error::validation("a derived photo joins an existing photo's folder")
-            })?;
+            .ok_or_else(|| Error::validation("a derived photo joins an existing photo's folder"))?;
         let (folder, volume) = (CatalogFolderId::parse(folder)?, VolumeId::parse(volume)?);
         let asset_id = AssetId::new();
         // A derived photograph's locator, identity and fingerprint name its source, never a file.

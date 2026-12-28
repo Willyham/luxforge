@@ -2394,7 +2394,7 @@ fn picker_view<'a>(
 /// its preset chips move into the floating bar while drafting. The Angle group holds the stepper,
 /// rail and one-shot Straighten button; idle they read the committed crop, and a change to one
 /// opens the draft with it.
-/// Drafting adds the draft's exact readout and Cancel and Apply below them, every row a widget of
+/// Drafting adds the cropped size and Cancel and Apply below them, every row a widget of
 /// the library.
 fn crop_section_view<'a>(
     model: &'a CropSectionModel,
@@ -2487,26 +2487,32 @@ fn crop_section_view<'a>(
             },
         ));
     }
-    rows.push(
-        row![
-            custom_field(
-                "W",
-                &model.custom.0,
-                &model.custom_ids.0,
-                model.enabled,
-                CropMessage::CustomWidth
-            ),
-            custom_field(
-                "H",
-                &model.custom.1,
-                &model.custom_ids.1,
-                model.enabled,
-                CropMessage::CustomHeight
-            ),
-        ]
-        .spacing(theme::BUTTON_ROW_SPACING)
-        .into(),
-    );
+    // The custom ratio's fields belong to that choice alone. Return applies what was typed.
+    if let Some(index) = model.custom_preset {
+        let submit = Message::Crop(CropMessage::Preset(index));
+        rows.push(
+            row![
+                custom_field(
+                    "W",
+                    &model.custom.0,
+                    &model.custom_ids.0,
+                    model.enabled,
+                    CropMessage::CustomWidth,
+                    submit.clone(),
+                ),
+                custom_field(
+                    "H",
+                    &model.custom.1,
+                    &model.custom_ids.1,
+                    model.enabled,
+                    CropMessage::CustomHeight,
+                    submit,
+                ),
+            ]
+            .spacing(theme::BUTTON_ROW_SPACING)
+            .into(),
+        );
+    }
     rows.push(sub_group_header(
         &crop_group("Angle", model.enabled),
         None,
@@ -2597,6 +2603,7 @@ fn custom_field<'a>(
     id: &str,
     enabled: bool,
     message: fn(String) -> CropMessage,
+    submit: Message,
 ) -> Element<'a, Message> {
     let current = Message::Crop(message(value.to_owned()));
     iced::widget::container(number_field(
@@ -2613,7 +2620,7 @@ fn custom_field<'a>(
         },
         current.clone(),
         move |text| Message::Crop(message(text)),
-        current.clone(),
+        submit,
         current,
     ))
     .width(Length::Fill)

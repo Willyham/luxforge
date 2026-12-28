@@ -409,7 +409,7 @@ pub fn stroke_row<'a, M: Clone + 'a>(
 /// provenance, a refusal), in secondary ink at the small caption size, inset past the grip.
 pub fn component_note<'a, M: 'a>(content: impl Into<String>) -> Element<'a, M> {
     container(
-        text(content.into())
+        text(crate::platform_shortcuts(content.into()))
             .size(theme::SIZE_SMALL_CAPTION)
             .style(theme::ink(Token::TextSecondary)),
     )
@@ -509,7 +509,7 @@ pub fn correction_row<'a, M: Clone + 'a>(
         )
     } else {
         container(
-            text(model.trailing.clone())
+            text(crate::platform_shortcuts(model.trailing.clone()))
                 .size(theme::SIZE_CAPTION)
                 .wrapping(Wrapping::None)
                 .style(theme::ink(Token::TextSecondary)),

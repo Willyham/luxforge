@@ -14,7 +14,7 @@ use iced::{Alignment, Length};
 /// alone.
 pub fn inline_notice<'a, M: 'a>(tone: Tone, body: impl Into<String>) -> Element<'a, M> {
     let neutral = tone == Tone::Neutral;
-    let body = text(body.into())
+    let body = text(crate::platform_shortcuts(body.into()))
         .size(theme::SIZE_CAPTION)
         .line_height(LineHeight::Absolute(theme::CAPTION_LINE_HEIGHT.into()))
         .style(theme::ink(if neutral {

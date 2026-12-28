@@ -678,9 +678,7 @@ fn untouched(
 fn same_rect(a: [u32; 4], b: [u32; 4], what: &str) -> Result {
     ensure(
         a == b,
-        format!(
-            "{what}: the photo moved between the frames being compared, {a:?} against {b:?}"
-        ),
+        format!("{what}: the photo moved between the frames being compared, {a:?} against {b:?}"),
     )
 }
 

@@ -221,11 +221,7 @@ fn a_select_group_layout_becomes_days_cameras_moments_and_singles() {
                 None
             ),
             Block::Singles(2),
-            heading(
-                true,
-                "Sunday 13 September 2026",
-                "8 photos \u{b7} 1 picked"
-            ),
+            heading(true, "Sunday 13 September 2026", "8 photos \u{b7} 1 picked"),
             Block::Singles(2),
             numbered(
                 moment(
@@ -1377,10 +1373,7 @@ fn the_select_info_panel_describes_the_active_item() {
     assert_eq!(
         frame.metadata,
         vec![
-            (
-                "Captured".to_owned(),
-                "2026-09-12T16:05:12.41+02:00".to_owned()
-            ),
+            ("Captured".to_owned(), "12 Sep 2026, 16:05:12".to_owned()),
             ("Place".into(), "Konstanz".into()),
             ("Camera".into(), "Nikon Z 8".into()),
             ("Exposure".into(), "1/500 s \u{b7} f/8 \u{b7} ISO 64".into()),
@@ -1457,7 +1450,7 @@ fn the_select_title_and_status_line_sum_up_the_view() {
     assert_eq!(model.title.summary, "~/Pictures/Dumps");
     assert_eq!(model.title.picks, 0);
     assert_eq!(model.note.as_deref(), Some("Reading the view\u{2026}"));
-    assert_eq!(model.status.line, "Camera previews \u{b7} auto-organized");
+    assert_eq!(model.status.line, "Camera previews");
     assert_eq!(model.status.clients, "1 agent connected");
     assert!(model.status.agents_connected);
     // Once read: the view's count and picks.
@@ -1467,15 +1460,12 @@ fn the_select_title_and_status_line_sum_up_the_view() {
     read.picked = 18;
     state.summary = Some(read);
     let model = super::model(&state, &session(7, &[(0, 2)], Some(0)), "", None, false);
-    assert_eq!(
-        model.title.summary,
-        "1,040 photos \u{b7} ~/Pictures/Dumps"
-    );
+    assert_eq!(model.title.summary, "1,040 photos \u{b7} ~/Pictures/Dumps");
     assert_eq!(model.title.picks, 18);
     assert_eq!(model.note, None);
     assert_eq!(
         model.status.line,
-        "Camera previews \u{b7} auto-organized \u{b7} 1,040 in view \u{b7} 18 picked"
+        "Camera previews \u{b7} 1,040 in view \u{b7} 18 picked"
     );
     assert_eq!(model.selection.count, 2);
     // Over the catalog: developed photographs, counted as selected, and no picks.
@@ -2319,10 +2309,7 @@ fn connected_camera_notice_offers_a_device_connected_later() {
     };
     state.take_devices(device_list(vec![ready]));
     let notice = card_notice(&state).unwrap();
-    assert_eq!(
-        notice.body,
-        "1,240 photos. Nothing is copied or changed."
-    );
+    assert_eq!(notice.body, "1,240 photos. Nothing is copied or changed.");
     assert_eq!(
         notice.browse,
         Some(ReadSource::Device {

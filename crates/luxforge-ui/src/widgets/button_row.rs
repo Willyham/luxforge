@@ -137,7 +137,7 @@ pub fn labelled_button<'a, M: Clone + 'a>(
     if let Some(key) = &model.key_hint {
         let hint: Element<'a, M> = match key_glyph(key) {
             Some(glyph) => icon(glyph, theme::BUTTON_ICON_SIZE, hint_ink),
-            None => text(key.clone())
+            None => text(crate::platform_shortcuts(key.clone()))
                 .size(theme::SIZE_CAPTION)
                 .wrapping(Wrapping::None)
                 .style(theme::ink(hint_ink))

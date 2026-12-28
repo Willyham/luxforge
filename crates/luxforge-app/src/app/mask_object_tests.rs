@@ -785,10 +785,7 @@ fn mask_object_a_model_row_goes_stale_and_recompute_and_keep_answer_it() {
         .clone()
         .unwrap();
     assert_eq!(model.stale, None);
-    assert!(
-        model.reasons.is_empty(),
-        "recomputed against the photo now"
-    );
+    assert!(model.reasons.is_empty(), "recomputed against the photo now");
 }
 
 /// A model component's menu copies its pick, select and commit exactly as Recompute sends them.

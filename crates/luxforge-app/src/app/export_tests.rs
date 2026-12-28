@@ -38,11 +38,7 @@ fn open_sheet(editor: &mut Editor) {
 
 /// An export of the displayed entry into `/tmp/<name>` with today's full-size settings.
 fn request(editor: &Editor, name: &str) -> ExportRequest {
-    let state = editor
-        .document
-        .state
-        .as_ref()
-        .expect("a photo is open");
+    let state = editor.document.state.as_ref().expect("a photo is open");
     ExportRequest {
         asset_id: state.asset.id.clone(),
         entry_id: state.current_entry.id.clone(),
@@ -61,11 +57,7 @@ fn start(editor: &mut Editor) {
 /// The plan answered for `/tmp/<name>` and `export.write` answered `result`, as the chain's one
 /// message delivers them.
 fn sent(editor: &mut Editor, name: &str, plan: Value, result: Result<Value, CallError>) {
-    let state = editor
-        .document
-        .state
-        .as_ref()
-        .expect("a photo is open");
+    let state = editor.document.state.as_ref().expect("a photo is open");
     let choice = ExportChoice {
         asset_id: state.asset.id.clone(),
         entry_id: state.current_entry.id.clone(),

@@ -191,11 +191,7 @@ fn copy_on_develop_copies_card_picks_into_dated_folders_that_the_photographs_nam
         assert_eq!(developed["copied_to"], json!(copy));
         assert!(developed.get("used").is_none());
         let asset = harness.state(&developed["asset_id"])["asset"].clone();
-        assert_eq!(
-            asset["locator"],
-            json!(copy),
-            "the photo names the copy"
-        );
+        assert_eq!(asset["locator"], json!(copy), "the photo names the copy");
         assert_eq!(asset["fingerprint"], json!(sha(path)));
     }
     assert_eq!(listing(&originals).len(), 2, "two copies and nothing else");

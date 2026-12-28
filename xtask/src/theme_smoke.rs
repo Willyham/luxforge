@@ -253,9 +253,7 @@ fn beside_photo(frame: &Frame, photo: [u32; 4], expected: [u8; 3]) -> Result<(f6
     let [left, top, _, bottom] = photo;
     ensure(
         left >= canvas_left + 12,
-        format!(
-            "No canvas beside the photo: it starts at {left}, the canvas at {canvas_left}"
-        ),
+        format!("No canvas beside the photo: it starts at {left}, the canvas at {canvas_left}"),
     )?;
     let centre = [(canvas_left + left) / 2, (top + bottom) / 2];
     let image = frame.image()?;
@@ -644,7 +642,9 @@ fn workspace_pixels(
     let (worst, at) = beside_photo(frame, photo, canvas)?;
     checks.compare(
         frame,
-        &format!("{step}: the canvas beside the photo {at:?}, largest channel difference from {canvas:?}"),
+        &format!(
+            "{step}: the canvas beside the photo {at:?}, largest channel difference from {canvas:?}"
+        ),
         worst,
         0.0,
         Tolerance::Within(FILL_TOLERANCE),

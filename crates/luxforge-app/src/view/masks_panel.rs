@@ -124,7 +124,7 @@ fn refusable(
 /// A tertiary note at the board's `.note` size (10.5 pt), as the count under the list and the Add
 /// row's `as` read.
 fn note<'a>(content: impl Into<String>) -> Element<'a, Message> {
-    iced::widget::text(content.into())
+    iced::widget::text(luxforge_ui::platform_shortcuts(content.into()))
         .size(theme::SIZE_SMALL_CAPTION)
         .wrapping(iced::widget::text::Wrapping::None)
         .style(theme::ink(Token::TextTertiary))
@@ -159,7 +159,7 @@ pub(crate) fn masks_panel<'a>(
 ) -> Element<'a, Message> {
     let count = model.masks.len();
     let hint = format!(
-        "{count} {} \u{b7} Esc leaves Mask mode",
+        "{count} {} \u{b7} Esc to close",
         if count == 1 { "mask" } else { "masks" }
     );
     let band = band_header(
@@ -688,7 +688,7 @@ fn add_row<'a>(model: &'a MasksModel, menu: Option<&'a MenuTarget>) -> Element<'
     let mode = mode_control(
         &ModeControlModel {
             selected,
-            tooltip: format!("Add the next component as {}", selected.label()),
+            tooltip: format!("How the next component combines: {}", selected.label()),
             open,
             enabled: model.enabled && modes == CombineMode::ALL.len(),
         },
@@ -704,7 +704,7 @@ fn add_row<'a>(model: &'a MasksModel, menu: Option<&'a MenuTarget>) -> Element<'
         toggle,
     );
     container(
-        row![add, Space::new().width(Length::Fill), note("as"), mode]
+        row![add, Space::new().width(Length::Fill), mode]
             .spacing(theme::OVERLAY_SPACING)
             .align_y(Alignment::Center)
             .height(Length::Fixed(theme::ADD_ROW_HEIGHT)),
@@ -770,7 +770,7 @@ fn component_view<'a>(
             mode: choosable.then(|| ModeControlModel {
                 selected: selected_mode,
                 tooltip: format!(
-                    "{} \u{b7} how it combines with those above",
+                    "{} \u{b7} how it combines with the ones above",
                     selected_mode.label()
                 ),
                 open: mode_open,
@@ -957,7 +957,7 @@ pub(crate) fn component_menu(
     let refusal = busy(model).or_else(|| {
         (!component.available).then(|| {
             format!(
-                "This build cannot evaluate {} components; the component is kept as stored",
+                "This version of Luxforge can't draw {} components, so this one is kept but has no effect",
                 component.kind
             )
         })
@@ -1258,7 +1258,7 @@ fn strokes<'a>(
                 delete_tooltip: stroke
                     .delete_reason
                     .clone()
-                    .unwrap_or_else(|| "Delete this stroke · a new entry, not an undo".to_owned()),
+                    .unwrap_or_else(|| "Delete this stroke".to_owned()),
                 delete_enabled: deletable,
             },
             deletable.then(|| run(edit.clone())),
@@ -1560,9 +1560,7 @@ fn brush_section(model: &MasksModel) -> Element<'_, Message> {
     block = block.push(group_rule(
         &GroupRuleModel {
             label: "Brush".into(),
-            caption: brush
-                .armed
-                .then(|| "armed \u{b7} Esc puts it down".to_owned()),
+            caption: brush.armed.then(|| "Esc to stop".to_owned()),
             caption_accent: true,
             menu_tooltip: None,
             menu_open: false,
@@ -1600,8 +1598,7 @@ fn brush_section(model: &MasksModel) -> Element<'_, Message> {
     );
     block = block.push(with_tooltip(
         limit,
-        "Holds the colour under the brush where the stroke starts · a colour test, not edge detection"
-            .to_owned(),
+        "Paints only where the colour is close to where the stroke started".to_owned(),
         iced::widget::tooltip::Position::Top,
     ));
     if brush.limit {
@@ -1610,7 +1607,7 @@ fn brush_section(model: &MasksModel) -> Element<'_, Message> {
         }
     }
     if brush.erase_held {
-        block = block.push(component_note("Option held: the next stroke erases"));
+        block = block.push(component_note("The next stroke erases"));
     }
     block.into()
 }

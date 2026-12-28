@@ -461,7 +461,7 @@ pub(crate) fn gallery_labels() -> Vec<Element<'static, ()>> {
                     Some("agent \u{b7} lf-assist"),
                     None
                 ),
-                history("11", "Reset White balance", Some("you"), None),
+                history("11", "Reset White balance", None, None),
                 history("10", "Hue, saturation and luminance", None, Some("branch")),
             ]
             .spacing(theme::LIST_ROW_SPACING)

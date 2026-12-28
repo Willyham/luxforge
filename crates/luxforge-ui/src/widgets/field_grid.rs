@@ -1,5 +1,5 @@
 //! A component's fields in two columns under its row, as the mask-panels board draws `.fields`: a
-//! radial's `x 0.52  y 0.31`, `radius x 0.180  radius y 0.240`, `angle −12°  feather 60`.
+//! radial's `X 0.52  Y 0.31`, `Radius X 0.180  Radius Y 0.240`, `Angle −12°  Feather 60`.
 //!
 //! Each field is a label and a compact value box that edits exactly as a [`crate::number_field`]
 //! does — a press opens it for typing, the caller parses and commits, a double-click on the label
@@ -94,11 +94,8 @@ fn cell<'a, M: Clone + 'a>(field: GridField<'a, M>) -> Element<'a, M> {
         on_reset,
         on_menu,
     } = field;
-    // The grid is the compact form of a field list, and the design sets its labels in lower case
-    // (`radius x`) so a pair of columns reads as coordinates rather than as a stack of titles. It is
-    // display only: the label a menu, a tooltip or the evidence names is the caller's.
     let label = double_click_when(
-        text(model.label.to_lowercase())
+        text(model.label.clone())
             .size(theme::SIZE_GRID_FIELD)
             .wrapping(Wrapping::None)
             .style(theme::ink(if model.enabled {

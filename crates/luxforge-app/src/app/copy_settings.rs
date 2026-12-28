@@ -151,11 +151,7 @@ impl Editor {
                 _ => Err("Only developed photos have settings".into()),
             };
         }
-        let state = self
-            .document
-            .state
-            .as_ref()
-            .ok_or("No photo is open")?;
+        let state = self.document.state.as_ref().ok_or("No photo is open")?;
         if self.busy {
             return Err(crate::state::IN_FLIGHT.into());
         }

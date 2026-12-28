@@ -283,7 +283,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     let current = launch.at("current")?;
     let label = current.label()?;
     ensure(
-        current.status()?.starts_with("Returned to entry ")
+        current.status()?.starts_with("Back to the latest edit")
             && current.status()?.ends_with(&format!(" \u{b7} {label}")),
         format!(
             "Return to current did not say it returned to the current entry: {}",

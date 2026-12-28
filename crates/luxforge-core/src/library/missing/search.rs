@@ -210,10 +210,7 @@ pub(crate) fn search(
         } else {
             done as f64 / count.max(1) as f64
         };
-        control.set_progress(
-            Some(fraction),
-            &format!("{done} of {count} photos checked"),
-        );
+        control.set_progress(Some(fraction), &format!("{done} of {count} photos checked"));
     };
     report(0, 0);
     for (index, sought) in sought.iter().enumerate() {

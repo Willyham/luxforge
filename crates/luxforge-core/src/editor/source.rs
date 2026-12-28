@@ -1171,9 +1171,7 @@ impl EditorService {
     ) -> Result<Completion, Error> {
         let state = self.state(asset_id)?;
         let Some(interpretation) = state.asset.source.derived() else {
-            return Err(Error::incompatible(
-                "the photo is no longer a derived one",
-            ));
+            return Err(Error::incompatible("the photo is no longer a derived one"));
         };
         if fingerprint != interpretation.source_id.as_str()
             || state.asset.fingerprint != interpretation.source_id.as_str()

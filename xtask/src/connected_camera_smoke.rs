@@ -535,9 +535,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         notice["title"] == format!("{CAMERA} connected")
             && notice["body"]
-                == format!(
-                    "{count} photos. Nothing is copied or changed. {CAMERA} {SLOW_LINK}"
-                )
+                == format!("{count} photos. Nothing is copied or changed. {CAMERA} {SLOW_LINK}")
             && notice["browse"] == true,
         format!("connected: the notice is {notice}"),
     )?;

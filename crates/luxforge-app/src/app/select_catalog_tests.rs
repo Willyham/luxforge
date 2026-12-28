@@ -944,10 +944,7 @@ fn catalog_browse_the_batch_form_moves_and_collects_the_selection_on_a_real_owne
                 "library.undo",
                 "Undo Added 5 to Portfolio \u{203a} Landscapes"
             ]),
-            json!([
-                "asset.move",
-                "Moved 2 photos to Brighton \u{b7} Sep 2026"
-            ]),
+            json!(["asset.move", "Moved 2 photos to Brighton \u{b7} Sep 2026"]),
         ]
     );
     // A whole-view selection larger than the rows near the screen is read for the panel.
@@ -1219,10 +1216,7 @@ fn catalog_browse_applies_a_preset_and_exports_the_selection_on_a_real_owner() {
     );
     let left_out = record["result"]["skipped"].as_array().unwrap().clone();
     assert_eq!(left_out.len(), 5, "{record}");
-    assert_eq!(
-        editor.status.text,
-        "Exported no photos \u{b7} 5 left out"
-    );
+    assert_eq!(editor.status.text, "Exported no photos \u{b7} 5 left out");
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
     act(&mut editor, CatalogAction::Report(true));
     let sheet = editor.workspace.select.catalog.sheet.clone().unwrap();
@@ -1304,10 +1298,7 @@ fn catalog_browse_removes_puts_back_and_empties_removed_on_a_real_owner() {
     assert_eq!(counts(&editor)["photographs"], 6);
     assert_eq!(count(&editor), 6);
     assert_eq!(editor.select.state.counts.as_ref().unwrap().removed, 2);
-    assert_eq!(
-        editor.status.text,
-        "Removed 2 photos \u{b7} Undo \u{2318}Z"
-    );
+    assert_eq!(editor.status.text, "Removed 2 photos \u{b7} Undo \u{2318}Z");
     let _ = editor.update(Message::Select(SelectMessage::Undo));
     settle(&mut editor);
     assert_eq!(counts(&editor)["removed"], 0);

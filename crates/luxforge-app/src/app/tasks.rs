@@ -2920,9 +2920,7 @@ mod tests {
         )
         .unwrap();
         let (polled, calls) = poll(cursor, held);
-        let refresh = polled
-            .refresh
-            .expect("the open photo's edit is read back");
+        let refresh = polled.refresh.expect("the open photo's edit is read back");
         assert_eq!(refresh.state.revision, held + 1);
         assert!(calls.contains(&"preview_job".to_owned()));
         let (again, calls) = poll(cursor, held + 1);
@@ -3030,12 +3028,7 @@ mod tests {
         let mut cursor = editor.sync.sequence;
         let mut poll = |editor: &mut Editor| {
             let own = editor.sync.own_requests.iter().cloned().collect::<Vec<_>>();
-            let revision = editor
-                .document
-                .state
-                .as_ref()
-                .expect("a photo")
-                .revision;
+            let revision = editor.document.state.as_ref().expect("a photo").revision;
             let polled = sync_now(
                 &owner,
                 client,

@@ -384,10 +384,7 @@ fn a_candidate_draft_is_refused_what_its_accept_is_refused_and_stays_as_it_was()
         .error
         .unwrap();
     assert_eq!(elsewhere.code, "validation", "{elsewhere:?}");
-    assert!(
-        elsewhere.message.contains("another photo"),
-        "{elsewhere:?}"
-    );
+    assert!(elsewhere.message.contains("another photo"), "{elsewhere:?}");
     // Candidate 0 accepted by an API client: candidate 2 was generated against the stack without
     // it, which a new top correction no longer reads. Its draft's renders and reapply are refused
     // as its accept is, with the accept's reasons.

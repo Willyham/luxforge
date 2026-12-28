@@ -48,7 +48,7 @@ pub(crate) fn palette(model: &PaletteModel) -> Option<Element<'_, Message>> {
                         .unwrap_or_else(|| entry.detail.clone()),
                 ),
                 dimmed: entry.refusal.is_some(),
-                tag: entry.shortcut.clone(),
+                tag: entry.shortcut.clone().map(luxforge_ui::platform_shortcuts),
                 enabled: entry.refusal.is_none(),
             },
             entry

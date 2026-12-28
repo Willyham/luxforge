@@ -778,11 +778,7 @@ pub(crate) fn accepted_set(
     draft_id: &DraftId,
     fields: &Value,
 ) -> Result<(Draft, Option<PreviewJob>, RoundTrip), String> {
-    let state = editor
-        .document
-        .state
-        .as_ref()
-        .ok_or("no photo is open")?;
+    let state = editor.document.state.as_ref().ok_or("no photo is open")?;
     let gesture = editor.core_gesture().ok_or("no gesture is open")?;
     let action = gesture.kind.action().unwrap_or_default();
     let mut draft = editor

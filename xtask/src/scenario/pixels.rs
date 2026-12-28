@@ -186,9 +186,7 @@ impl Frame {
                 && 0 <= top
                 && top < bottom
                 && bottom <= i64::from(height),
-            format!(
-                "The photo's rectangle {rect:?} is not inside the {width} × {height} capture"
-            ),
+            format!("The photo's rectangle {rect:?} is not inside the {width} × {height} capture"),
         )?;
         self.drawn(rect.map(|edge| edge as u32), surround)
     }

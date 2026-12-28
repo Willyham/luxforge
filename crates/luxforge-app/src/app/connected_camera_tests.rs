@@ -280,10 +280,7 @@ fn connected_camera_browses_while_its_card_is_still_being_read() {
     let editor = &mut devices.scene.editor;
     assert!(woken(editor));
     let row = device_row(editor).expect("the camera's row");
-    assert_eq!(
-        row.secondary.as_deref(),
-        Some("2 photos so far\u{2026}")
-    );
+    assert_eq!(row.secondary.as_deref(), Some("2 photos so far\u{2026}"));
     let Some(SourcePress::Read(source)) = row.press else {
         panic!("pressable");
     };

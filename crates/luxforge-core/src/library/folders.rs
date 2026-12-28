@@ -250,9 +250,7 @@ pub(crate) fn move_assets(
         })
         .collect();
     Ok(Planned::counted(changes, move |connection, rows| {
-        let what = tree::photographs(connection, rows, |count| {
-            counted(count, "photo", "photos")
-        });
+        let what = tree::photographs(connection, rows, |count| counted(count, "photo", "photos"));
         format!("Moved {what} to {}", target.name)
     }))
 }

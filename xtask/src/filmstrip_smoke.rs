@@ -356,10 +356,7 @@ pub fn run(mut run: Run, scenario: &'static Scenario, sources: Vec<PathBuf>) -> 
         }
         let expected = read_json(&expected_file)?;
         let count = expected["rows"].as_array().map_or(0, Vec::len);
-        ensure(
-            count >= 3,
-            format!("The catalog view holds {count} photos"),
-        )?;
+        ensure(count >= 3, format!("The catalog view holds {count} photos"))?;
         run.record(
             "raw",
             match expected["raw"].as_str() {

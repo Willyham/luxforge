@@ -393,7 +393,7 @@ fn start_live_session(
     let mut server = match LocalServer::start(owner.clone(), session_file) {
         Ok(server) => server,
         Err(error) => {
-            config.live_problem = Some(format!("live API unavailable: {}", error.detail));
+            config.live_problem = Some(format!("Agents can't connect: {}", error.detail));
             return None;
         }
     };

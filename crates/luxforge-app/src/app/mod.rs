@@ -659,6 +659,9 @@ type AfterMessage = fn(&mut Editor, &Before) -> Task<Message>;
 /// a waiting reset runs before a quiet step settles, the mask selection follows the stack before
 /// the crop and the sync look at the draft, and the overlays and thumbnails refresh last, against
 /// the view and the stack everything before them left.
+/// What the status bar says while a request of this desktop's is in flight.
+pub(crate) const WORKING: &str = "Working\u{2026}";
+
 const AFTER_MESSAGE: [AfterMessage; 36] = [
     view_state::after_message,
     performance::after_message,
@@ -902,9 +905,9 @@ impl Editor {
         editor.seed_remembered();
         // A live session that could not start, or could not be registered, says why.
         if let Some(problem) = &config.live_problem {
-            editor.status.text = format!("Editor ready; {problem}");
+            editor.status.text = problem.clone();
         } else if editor.live_server.is_none() {
-            editor.status.text = "Editor ready; live API unavailable on this host".into();
+            editor.status.text = "Agents can't connect in this session".into();
         }
         // The Catalog row shows the catalog this launch opened, and a stored location whose folder
         // was missing says so here too.

@@ -520,9 +520,6 @@ mod tests {
             .unwrap()
             .find(9)
             .unwrap_err();
-        assert_eq!(
-            error.detail,
-            "no correction correction-9 in this photo"
-        );
+        assert_eq!(error.detail, "no correction correction-9 in this photo");
     }
 }

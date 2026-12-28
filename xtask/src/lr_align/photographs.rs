@@ -131,10 +131,7 @@ impl Photo {
     pub fn open(path: &Path, sha256: &str, catalog: &Path) -> Result<Self> {
         ensure(
             hash(path)? == sha256,
-            format!(
-                "{} is not the photo the manifest recorded",
-                path.display()
-            ),
+            format!("{} is not the photo the manifest recorded", path.display()),
         )?;
         fs::create_dir_all(catalog)?;
         let mut service = EditorService::open(&catalog.join("catalog.sqlite"))?;

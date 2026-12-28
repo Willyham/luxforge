@@ -38,7 +38,7 @@ fn a_palette_entry_for_transform_runs_the_same_request_as_its_button() {
     );
     assert!(editor.busy, "{}", editor.status.text);
     assert!(
-        editor.status.text.starts_with("Running edit.transform"),
+        editor.status.text == super::WORKING,
         "{}",
         editor.status.text
     );

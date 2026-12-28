@@ -587,7 +587,7 @@ fn a_draft_whose_input_stage_fails_ends_explicitly_and_keeps_the_photograph() {
         editor
             .status
             .text
-            .starts_with("The crop's input stage could not be rendered: resource-limit"),
+            .starts_with("The photo couldn't be prepared for cropping: "),
         "{}",
         editor.status.text
     );
@@ -603,7 +603,7 @@ fn a_draft_whose_input_stage_fails_ends_explicitly_and_keeps_the_photograph() {
         editor
             .status
             .text
-            .starts_with("The crop's input stage could not be rendered: resource-limit"),
+            .starts_with("The photo couldn't be prepared for cropping: "),
         "the discard keeps the reason: {}",
         editor.status.text
     );
@@ -744,7 +744,7 @@ fn a_starting_draft_whose_input_stage_a_newer_request_cancels_ends_explicitly() 
     let draft = editor
         .draft_generation()
         .expect("the draft's job was requested");
-    assert_eq!(editor.status.text, "Rendering the crop's input stage…");
+    assert_eq!(editor.status.text, "Preparing the crop…");
     assert_eq!(
         editor.presentation.queue.pending_generation(),
         None,
@@ -773,7 +773,7 @@ fn a_starting_draft_whose_input_stage_a_newer_request_cancels_ends_explicitly() 
     );
     assert_eq!(
         editor.status.text,
-        "The crop's input stage was superseded by a newer preview: start the crop again"
+        "The photo changed before the crop opened: start the crop again"
     );
 
     frame.open();

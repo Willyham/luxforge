@@ -2328,28 +2328,28 @@
         {
           "action": "mask.set-linear",
           "kind": "number",
-          "label": "X0",
+          "label": "Start X",
           "parameter": "x0",
           "style": "field"
         },
         {
           "action": "mask.set-linear",
           "kind": "number",
-          "label": "Y0",
+          "label": "Start Y",
           "parameter": "y0",
           "style": "field"
         },
         {
           "action": "mask.set-linear",
           "kind": "number",
-          "label": "X1",
+          "label": "End X",
           "parameter": "x1",
           "style": "field"
         },
         {
           "action": "mask.set-linear",
           "kind": "number",
-          "label": "Y1",
+          "label": "End Y",
           "parameter": "y1",
           "style": "field"
         },

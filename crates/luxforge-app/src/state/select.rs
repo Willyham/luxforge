@@ -2862,7 +2862,7 @@ pub(crate) fn item_info(row: &ViewRow, state: &SelectState) -> ItemInfo {
             metadata.push((label.to_owned(), value));
         }
     };
-    push("Captured", row.capture.clone());
+    push("Captured", row.capture.as_deref().map(capture_time));
     push("Place", row.place.clone());
     push("Camera", row.camera.clone());
     push("Lens", row.lens.clone());
@@ -3027,7 +3027,7 @@ fn files_line(state: &SelectState, selection: &SelectionModel) -> String {
     let files = !state.over_catalog();
     let Some(summary) = summary_of(state) else {
         return if files {
-            "Camera previews \u{b7} auto-organized".to_owned()
+            "Camera previews".to_owned()
         } else {
             String::new()
         };
@@ -3035,7 +3035,7 @@ fn files_line(state: &SelectState, selection: &SelectionModel) -> String {
     let (shown, merges) = split_merges(summary);
     if files {
         format!(
-            "Camera previews \u{b7} auto-organized \u{b7} {} in view{merges} \u{b7} {} picked",
+            "Camera previews \u{b7} {} in view{merges} \u{b7} {} picked",
             thousands(shown),
             thousands(summary.picked)
         )
@@ -3161,6 +3161,23 @@ pub(crate) fn day_title(day: Option<LocalDay>) -> String {
     // Day 0 is Thursday 1 January 1970.
     let weekday = WEEKDAYS[(day.0 + 3).rem_euclid(7) as usize];
     format!("{weekday} {date} {} {year}", month_name(month))
+}
+
+/// A capture time as a person reads it, `24 Jul 2026, 07:28:19`, from the ISO or EXIF text a photo
+/// carries. Text in another shape is shown as it is.
+pub(crate) fn capture_time(text: &str) -> String {
+    let read = || {
+        let number = |from: usize, to: usize| text.get(from..to)?.parse::<u32>().ok();
+        let day = LocalDay::from_ymd(text.get(0..4)?.parse().ok()?, number(5, 7)?, number(8, 10)?)?;
+        let time = text.get(11..19).filter(|time| {
+            time.char_indices().all(|(at, letter)| match at {
+                2 | 5 => letter == ':',
+                _ => letter.is_ascii_digit(),
+            })
+        })?;
+        Some(format!("{}, {time}", dates(Some(day), None, true)?))
+    };
+    read().unwrap_or_else(|| text.to_owned())
 }
 
 /// An event's dates: `14 Sep`, `12–13 Sep`, `30 Sep – 2 Oct`, with the year when asked for.

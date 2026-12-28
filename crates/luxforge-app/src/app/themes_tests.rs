@@ -592,10 +592,7 @@ fn another_clients_theme_change_reaches_a_window_with_no_photograph() {
 
     // The owner's wake becomes a poll with no photograph open.
     let _ = editor.update(Message::Sync(SyncMessage::Changed));
-    assert!(
-        editor.sync.poll.in_flight(),
-        "the sync polls with no photo"
-    );
+    assert!(editor.sync.poll.in_flight(), "the sync polls with no photo");
     owner_calls::take();
     let polled = tasks::sync_now(
         &editor.owner,

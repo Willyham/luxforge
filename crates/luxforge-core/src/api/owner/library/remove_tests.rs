@@ -984,11 +984,7 @@ fn remove_empty_deletes_exactly_the_removed_photographs_with_their_strokes_and_a
             "validation"
         );
     }
-    assert_eq!(
-        harness.records(k2),
-        k2_records,
-        "the other photo is whole"
-    );
+    assert_eq!(harness.records(k2), k2_records, "the other photo is whole");
     assert_eq!(harness.entries(k2), k2_entries);
     assert_eq!(
         harness.strings("SELECT id FROM strokes"),

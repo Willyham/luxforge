@@ -26,7 +26,8 @@ use luxforge_evidence::{
 use std::time::Duration;
 
 pub const METRIC: &str = "desktop.develop_switch.key_to_presented";
-pub const TARGET: &str = "Switching photos in Develop with a cached large preview: presented in the frame after the key";
+pub const TARGET: &str =
+    "Switching photos in Develop with a cached large preview: presented in the frame after the key";
 
 /// The most samples one launch takes: at most four scripted steps reach Develop, and each sample is two
 /// more, within the evidence script's 64 — the 30 a p95 needs.

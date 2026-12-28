@@ -186,9 +186,7 @@ impl ViewQuery {
         let files = self.source.over_files();
         let filter = &self.filter;
         if files && filter.edited.is_some() {
-            return Err(Error::validation(
-                "edited applies to photos, not files",
-            ));
+            return Err(Error::validation("edited applies to photos, not files"));
         }
         if !files && (filter.picked.is_some() || filter.without_pick) {
             return Err(Error::validation(

@@ -51,9 +51,8 @@ fn device_source_a_growing_listing_browses_from_its_first_files() {
     let (code, message) = rig.refused("index.refresh", Rig::source(id));
     assert_eq!(code, "source-unavailable");
     assert!(
-        message.contains(
-            "X100VI is still being read by the Mac; its photos appear as they are found"
-        ),
+        message
+            .contains("X100VI is still being read by the Mac; its photos appear as they are found"),
         "{message}"
     );
 

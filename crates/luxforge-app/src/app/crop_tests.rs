@@ -332,12 +332,7 @@ fn a_double_click_on_the_angle_rail_resets_the_angle_as_one_change() {
             .0["draft"]
             .clone()
     };
-    let revision = editor
-        .document
-        .state
-        .as_ref()
-        .expect("a photo")
-        .revision;
+    let revision = editor.document.state.as_ref().expect("a photo").revision;
     let _ = editor.update(Message::Crop(CropMessage::Start));
     step_angle(&mut editor, 1);
     assert_eq!(editor.crop().expect("a frame").stage.angle, STEP);
@@ -368,12 +363,7 @@ fn a_double_click_on_the_angle_rail_resets_the_angle_as_one_change() {
     assert_eq!(changes.len(), 1, "one draft change");
     assert_eq!(changes[0]["detail"]["angle"], json!(0.0));
     assert_eq!(
-        editor
-            .document
-            .state
-            .as_ref()
-            .expect("a photo")
-            .revision,
+        editor.document.state.as_ref().expect("a photo").revision,
         revision,
         "nothing committed"
     );
@@ -526,7 +516,7 @@ fn every_draft_change_is_reachable_as_a_message() {
     assert_eq!(
         editor.crop().expect("a draft").aspect.ratio(),
         Some(1.0),
-        "an unreadable custom extent changes nothing"
+        "an unreadable custom extent starts from the ratio on screen"
     );
 
     // The modifier and guide state the canvas reads is app state, reachable by message.
@@ -862,12 +852,7 @@ fn the_crop_draft_is_the_clients_core_draft_in_its_session() {
             .expect("a session")
             .0
     };
-    let revision = editor
-        .document
-        .state
-        .as_ref()
-        .expect("a photo")
-        .revision;
+    let revision = editor.document.state.as_ref().expect("a photo").revision;
 
     let _ = editor.update(Message::Crop(CropMessage::Start));
     step_angle(&mut editor, 1);
@@ -931,12 +916,7 @@ fn the_crop_draft_is_the_clients_core_draft_in_its_session() {
     assert!(editor.gesture.is_none());
     assert_eq!(session(client)["draft"], Value::Null);
     assert_eq!(
-        editor
-            .document
-            .state
-            .as_ref()
-            .expect("a photo")
-            .revision,
+        editor.document.state.as_ref().expect("a photo").revision,
         revision + 1
     );
     finish(editor, catalog);
@@ -1408,7 +1388,7 @@ fn cancel_while_the_stage_is_rendering_cancels_it_outright() {
     assert!(editor.gesture.is_none(), "and its core draft with it");
     assert_eq!(editor.draft_generation(), None);
     assert_eq!(editor.sync.mode.as_deref(), Some(POINTER_MODE));
-    assert_eq!(editor.status.text, "Crop draft discarded");
+    assert_eq!(editor.status.text, "Crop cancelled");
     assert_eq!(editor.document.state.as_ref().expect("a state").revision, 2);
     finish(editor, catalog);
 }
@@ -1703,10 +1683,7 @@ fn an_open_crop_draft_keeps_no_stack_once_its_stage_is_delivered() {
     )));
     assert_eq!(editor.draft_generation(), None, "nothing is rendered");
     assert!(!editor.crop_gesture().expect("a draft").frames.replanning);
-    assert_eq!(
-        editor.status.text,
-        "The crop's input stage planned again is not the one on screen"
-    );
+    assert_eq!(editor.status.text, "The photo changed while cropping");
 
     // The next zoom plans it again, and its answer is requested as a start's is and shown.
     editor.session.preview.view.zoom = Zoom::Percent { value: 200.0 };

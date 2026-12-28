@@ -121,7 +121,7 @@ fn a_drag_sends_one_draft_set_per_new_value_from_the_press_on() {
         Some((action.clone(), parameter.clone()))
     );
     assert!(
-        editor.status.text.starts_with("Drafting "),
+        editor.status.text.starts_with("Adjusting "),
         "the status bar names the gesture: {}",
         editor.status.text
     );

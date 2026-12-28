@@ -865,9 +865,16 @@ pub(super) fn geometry_controls(
         })
 }
 
-/// A stored field's name as a control shows it: `x0` is `X0`, `radius_x` is `Radius X`. Short
-/// segments stay upper case because they are axis names, not words.
+/// A stored field's name as a control shows it: `radius_x` is `Radius X`, and a gradient's two ends
+/// are its start and its end. Short segments stay upper case because they are axis names, not words.
 fn control_label(field: &str) -> String {
+    match field {
+        "x0" => return "Start X".to_owned(),
+        "y0" => return "Start Y".to_owned(),
+        "x1" => return "End X".to_owned(),
+        "y1" => return "End Y".to_owned(),
+        _ => {}
+    }
     field
         .split('_')
         .map(|word| {

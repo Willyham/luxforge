@@ -923,6 +923,8 @@ pub(crate) struct CropSectionModel {
     /// A historical preview is shown, so the draft is paused rather than discarded.
     pub(crate) paused: bool,
     pub(crate) presets: Vec<PresetChip>,
+    /// The custom ratio's position in `presets` while it is the one chosen: its two fields show.
+    pub(crate) custom_preset: Option<usize>,
     pub(crate) custom: (String, String),
     pub(crate) custom_ids: (String, String),
     pub(crate) lock_label: String,
@@ -935,8 +937,7 @@ pub(crate) struct CropSectionModel {
     /// is open, as the crop reference draws it. `None` when the action declares no number angle.
     pub(crate) angle: Option<SliderControl>,
     pub(crate) guide: bool,
-    /// The draft's own numbers, so what is on screen is observable without a debugger: each a
-    /// name and its value.
+    /// What the draft crops to: a name and its value.
     pub(crate) readout: Vec<(String, String)>,
     /// Apply can run: the app's one refusal ([`Inputs::apply_refusal`]) has nothing to say.
     pub(crate) can_apply: bool,
@@ -1207,7 +1208,7 @@ fn section(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> SectionModel {
     SectionModel {
         module_id: module.id.clone(),
         title: module.title.clone(),
-        hint: module.hint.clone(),
+        hint: None,
         expanded,
         active,
         unavailable,
@@ -2411,6 +2412,11 @@ fn curve_model(inputs: &Inputs<'_>, curve: &luxforge_core::CurveControl) -> Cont
 /// a draft is open, and the same controls reading the displayed entry's committed crop while idle.
 fn crop_section(frame: &CropFrame<'_>, inputs: &Inputs<'_>, enabled: bool) -> CropSectionModel {
     let presets = frame.presets();
+    let custom_preset = |chosen: &str| {
+        presets.iter().position(|preset| {
+            preset.kind == luxforge_core::CropAspect::Custom && preset.option == chosen
+        })
+    };
     let base = CropSectionModel {
         title: frame.title.to_owned(),
         paused: !super::at_current(inputs.document.state.as_ref(), inputs.session),
@@ -2439,6 +2445,7 @@ fn crop_section(frame: &CropFrame<'_>, inputs: &Inputs<'_>, enabled: bool) -> Cr
                 option.as_str()
             });
         return CropSectionModel {
+            custom_preset: custom_preset(chosen),
             presets: preset_chips(&presets, chosen),
             angle,
             lock_label: lock_label(locked),
@@ -2456,7 +2463,8 @@ fn crop_section(frame: &CropFrame<'_>, inputs: &Inputs<'_>, enabled: bool) -> Cr
         can_swap: enabled && draft.aspect.ratio().is_some(),
         can_apply: inputs.apply_refusal.is_none(),
         can_reapply: !inputs.busy,
-        readout: readout(draft, frame.action),
+        readout: readout(draft),
+        custom_preset: custom_preset(&draft.preset),
         angle: angle_control(frame, inputs, draft.stage.angle, true),
         ..base
     }
@@ -2595,40 +2603,13 @@ pub(crate) fn committed_crop(frame: &CropFrame<'_>, inputs: &Inputs<'_>) -> Comm
     }
 }
 
-/// The draft's own numbers, in the order the panel prints them: the input stage, the rectangle in
-/// the rotated stage's box, the whole-pixel output, and the request Apply commits.
-fn readout(draft: &CropDraft, action: &str) -> Vec<(String, String)> {
-    let (box_width, box_height) = draft.stage.bounding_box();
-    let stage = if (box_width, box_height)
-        == (f64::from(draft.stage.width), f64::from(draft.stage.height))
-    {
-        format!("{} × {}", draft.stage.width, draft.stage.height)
-    } else {
-        format!(
-            "{} × {} · box {:.0} × {:.0}",
-            draft.stage.width, draft.stage.height, box_width, box_height
-        )
-    };
-    let output = match draft.output() {
-        Ok(rect) => format!("{} × {}", rect.width, rect.height),
+/// The size the draft crops to, in whole pixels, or why it has none.
+fn readout(draft: &CropDraft) -> Vec<(String, String)> {
+    let size = match draft.output() {
+        Ok(rect) => format!("{} × {} px", rect.width, rect.height),
         Err(error) => error.detail.clone(),
     };
-    let layer = match draft.layer {
-        Some(_) => format!("layer {}", draft.layer_index + 1),
-        None => "new layer".to_owned(),
-    };
-    vec![
-        ("Input stage".to_owned(), stage),
-        (
-            "Rectangle".to_owned(),
-            format!(
-                "{:.0}, {:.0} · {:.0} × {:.0}",
-                draft.rect.x, draft.rect.y, draft.rect.width, draft.rect.height
-            ),
-        ),
-        ("Output".to_owned(), output),
-        ("Commits".to_owned(), format!("edit.{action} · {layer}")),
-    ]
+    vec![("Size".to_owned(), size)]
 }
 
 // ---- descriptor mapping ------------------------------------------------------------------------

@@ -305,7 +305,6 @@ impl Editor {
                 json!({"zoom": {"mode": "percent", "value": value}}),
             );
         };
-        self.status.text = "View updated".into();
         self.set_view(
             target,
             "view_zoomed",

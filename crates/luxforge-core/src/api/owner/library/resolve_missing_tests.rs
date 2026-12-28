@@ -756,10 +756,7 @@ fn a_cancelled_search_shows_its_progress_and_changes_nothing() {
     assert_eq!(entry["label"], "Finding originals");
     assert_eq!(
         entry["detail"],
-        format!(
-            "3 photos in {}",
-            search.canonicalize().unwrap().display()
-        )
+        format!("3 photos in {}", search.canonicalize().unwrap().display())
     );
     assert_eq!(entry["phase"], "verifying");
     assert_eq!(entry["progress"]["message"], "1 of 3 photos checked");

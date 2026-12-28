@@ -357,7 +357,7 @@ fn select_views_selects_and_follows_another_clients_pick_on_a_real_owner() {
     assert!(editor.select.state.facets.is_some());
     assert_eq!(
         editor.workspace.select.status.line,
-        "Camera previews \u{b7} auto-organized \u{b7} 12 in view \u{b7} 0 picked"
+        "Camera previews \u{b7} 12 in view \u{b7} 0 picked"
     );
     // The rows for the visible window, which here is the whole view.
     read_rows(&mut editor);

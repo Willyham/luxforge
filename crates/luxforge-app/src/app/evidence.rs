@@ -7783,12 +7783,7 @@ mod tests {
         );
         let log = crate::app::testing::attach_log(&mut editor);
         let (owner, client) = (editor.owner.clone(), editor.client);
-        let held = editor
-            .document
-            .state
-            .as_ref()
-            .expect("a photo")
-            .revision;
+        let held = editor.document.state.as_ref().expect("a photo").revision;
         let requested = editor.activity.requested;
 
         let _ = editor.next_step();

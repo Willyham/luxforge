@@ -355,9 +355,7 @@ fn beside_photo(frame: &Frame, expected: [u8; 3]) -> Result<(f64, [u32; 2])> {
     let [left, top, _, bottom] = frame.photo()?;
     ensure(
         left >= canvas_left + 12,
-        format!(
-            "No canvas beside the photo: it starts at {left}, the canvas at {canvas_left}"
-        ),
+        format!("No canvas beside the photo: it starts at {left}, the canvas at {canvas_left}"),
     )?;
     let centre = [(canvas_left + left) / 2, (top + bottom) / 2];
     let image = frame.image()?;
@@ -1046,10 +1044,7 @@ fn general_preferences(run: &Run, launch: &Checked, checks: &mut Checks) -> Resu
         Tolerance::Within(0.0),
     )?;
     let photo = grey.photo()?;
-    ensure(
-        photo == closed.photo()?,
-        "The grey canvas moved the photo",
-    )?;
+    ensure(photo == closed.photo()?, "The grey canvas moved the photo")?;
     let changed = photo_changed(closed, grey, photo)?;
     checks.compare(
         grey,

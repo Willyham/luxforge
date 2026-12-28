@@ -373,23 +373,17 @@ impl Happened {
             Self::Pasted(sentence) => sentence.clone(),
             Self::Opened { file } => format!("Opened {file}"),
             Self::Applied {
-                label,
-                sequence,
-                agent: None,
-            } => format!("Applied {label} \u{b7} entry {sequence}"),
+                label, agent: None, ..
+            } => label.clone(),
             Self::Applied {
                 label,
-                sequence,
                 agent: Some(agent),
-            } => format!("Agent {agent} applied {label} \u{b7} entry {sequence}"),
-            Self::Undid { label } => format!("Undid {label}"),
-            Self::Collapsed { label, sequence } => {
-                format!("Back to entry {sequence} \u{b7} collapsed {label}")
-            }
-            Self::Redid { label, sequence } => format!("Redid {label} \u{b7} entry {sequence}"),
-            Self::Returned { label, sequence } => {
-                format!("Returned to entry {sequence} \u{b7} {label}")
-            }
+                ..
+            } => format!("{agent}: {label}"),
+            Self::Undid { label } => format!("Undid: {label}"),
+            Self::Collapsed { .. } => "Back to the value it started from".to_owned(),
+            Self::Redid { label, .. } => format!("Redid: {label}"),
+            Self::Returned { label, .. } => format!("Back to the latest edit \u{b7} {label}"),
             Self::NothingApplied => "Nothing applied".to_owned(),
         }
     }
@@ -423,24 +417,19 @@ pub(crate) fn showing(sequence: u64, label: &str) -> String {
 /// While Compare holds the Original on screen.
 pub(crate) const COMPARING: &str = "Comparing with the original";
 
-/// What the status bar says while a mask gesture is open in Mask mode: the mode, the mask, the
-/// component and how the gesture becomes history. Each drag of a gradient is one draft that its
-/// release commits as one entry, as each stroke of a brush is. `painting` is `None` for a shape, and for a brush whether its stroke is down.
+/// What the status bar says while a mask gesture is open in Mask mode: the mask, the component and
+/// what to do next. `painting` is `None` for a shape, and for a brush whether its stroke is down.
 pub(crate) fn mask_gesture(
     names: &crate::state::canvas::GestureNames,
     painting: Option<bool>,
 ) -> String {
     let (mask, component) = (&names.mask, &names.component);
     match painting {
-        None => format!("Mask mode \u{b7} {mask} \u{b7} {component} \u{b7} each drag is one entry"),
+        None => format!("{mask} \u{b7} {component} \u{b7} drag to adjust"),
         Some(true) => {
-            format!(
-                "Mask mode \u{b7} {mask} \u{b7} {component} painting \u{b7} each stroke is one entry"
-            )
+            format!("{mask} \u{b7} painting {component}")
         }
-        Some(false) => format!(
-            "Mask mode \u{b7} {mask} \u{b7} {component} \u{b7} press to paint \u{b7} each stroke is one entry"
-        ),
+        Some(false) => format!("{mask} \u{b7} {component} \u{b7} drag to paint"),
     }
 }
 
@@ -509,12 +498,12 @@ pub(crate) fn stale_notice(recipe: Option<&luxforge_core::RecipeDescription>) ->
     })
 }
 
-/// "1 agent connected", "2 agents connected" or "No agents connected"; the desktop is not one of
+/// "1 agent connected", "2 agents connected" or nothing while none is; the desktop is not one of
 /// them. `None` when the local server could not start, so nothing can connect.
 pub(crate) fn clients_text(clients: Option<usize>) -> String {
     match clients {
-        None => "Live API unavailable".into(),
-        Some(0) => "No agents connected".into(),
+        None => "Agent access unavailable".into(),
+        Some(0) => String::new(),
         Some(1) => "1 agent connected".into(),
         Some(count) => format!("{count} agents connected"),
     }
@@ -547,9 +536,25 @@ pub(crate) fn view_text(zoom: &Zoom, effective: Option<f32>, scale: f32) -> Stri
     }
 }
 
+/// `status` as a person reads it: without the stable error code a refusal leads with, which is for
+/// programs. Copy keeps the whole text.
+pub(crate) fn plain(status: &str) -> String {
+    let coded = status.split_once(": ").filter(|(code, detail)| {
+        !detail.is_empty() && luxforge_core::ErrorKind::from_code(code).is_some()
+    });
+    let Some((_, detail)) = coded else {
+        return status.to_owned();
+    };
+    let mut letters = detail.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => status.to_owned(),
+    }
+}
+
 pub(crate) fn derive(inputs: &Inputs<'_>) -> StatusBarModel {
     StatusBarModel {
-        message: inputs.status.to_owned(),
+        message: plain(inputs.status),
         clients: clients_text(inputs.clients),
         agents_connected: inputs.clients.is_some_and(|count| count > 0),
         // A cached preview drawn while its photograph's original prepares says so first, even
@@ -875,7 +880,11 @@ mod tests {
 
     #[test]
     fn the_clients_caption_counts_agents_and_says_when_none_can_connect() {
-        assert_eq!(clients_text(Some(0)), "No agents connected");
+        assert_eq!(
+            clients_text(Some(0)),
+            "",
+            "nothing is said until one connects"
+        );
         assert_eq!(clients_text(Some(1)), "1 agent connected");
         assert_eq!(clients_text(Some(2)), "2 agents connected");
         assert_eq!(clients_text(None), "Live API unavailable");
@@ -936,7 +945,7 @@ mod tests {
         clarity.actor = ACTOR.into();
         let applied = open_at(&asset, clarity);
         let mine = Happened::between(Some(&opened), &applied, false, false).expect("a change");
-        assert_eq!(mine.sentence(), "Applied Clarity +18 \u{b7} entry 7");
+        assert_eq!(mine.sentence(), "Clarity +18");
 
         let mut theirs = applied.clone();
         theirs.current_entry.actor = "lw-assist".into();
@@ -944,10 +953,7 @@ mod tests {
             Happened::between(Some(&opened), &theirs, false, false)
                 .expect("a change")
                 .sentence(),
-            format!(
-                "Agent lw-assist applied Clarity +18 \u{b7} entry {}",
-                applied.current_entry.sequence
-            )
+            "lw-assist: Clarity +18"
         );
 
         // Back to the older entry is an undo of the newer one's label; forward to one already
@@ -956,16 +962,13 @@ mod tests {
             Happened::between(Some(&applied), &opened, true, false)
                 .expect("a change")
                 .sentence(),
-            "Undid Clarity +18"
+            "Undid: Clarity +18"
         );
         assert_eq!(
             Happened::between(Some(&opened), &applied, true, false)
                 .expect("a change")
                 .sentence(),
-            format!(
-                "Redid Clarity +18 \u{b7} entry {}",
-                applied.current_entry.sequence
-            )
+            "Redid: Clarity +18"
         );
         // Back to the older entry because this desktop's edit returned a control to where its
         // chain began is a collapse, not an undo.
@@ -973,7 +976,7 @@ mod tests {
             Happened::between(Some(&applied), &opened, true, true)
                 .expect("a change")
                 .sentence(),
-            "Back to entry 0 \u{b7} collapsed Clarity +18"
+            "Back to the value it started from"
         );
         assert_eq!(
             Happened::Returned {
@@ -981,7 +984,7 @@ mod tests {
                 sequence: 3
             }
             .sentence(),
-            "Returned to entry 3 \u{b7} Crop 4:5"
+            "Back to the latest edit \u{b7} Crop 4:5"
         );
         assert_eq!(
             previewing(Some((3, "Crop 4:5"))),
@@ -998,10 +1001,9 @@ mod tests {
         ));
     }
 
-    /// A mask gesture's line names the mode, the mask and the component, and says how the gesture
-    /// becomes history: a shape on Apply or Enter, a brush one entry per stroke.
+    /// A mask gesture's line names the mask and the component, and says what to do next.
     #[test]
-    fn a_mask_gestures_line_names_the_mask_and_how_it_commits() {
+    fn a_mask_gestures_line_names_the_mask_and_what_to_do() {
         let names = crate::state::canvas::GestureNames {
             mask: "Face".into(),
             component: "Radial 1".into(),
@@ -1009,7 +1011,7 @@ mod tests {
         };
         assert_eq!(
             mask_gesture(&names, None),
-            "Mask mode \u{b7} Face \u{b7} Radial 1 \u{b7} each drag is one entry"
+            "Face \u{b7} Radial 1 \u{b7} drag to adjust"
         );
         let brush = crate::state::canvas::GestureNames {
             component: "Brush 1".into(),
@@ -1017,11 +1019,11 @@ mod tests {
         };
         assert_eq!(
             mask_gesture(&brush, Some(true)),
-            "Mask mode \u{b7} Face \u{b7} Brush 1 painting \u{b7} each stroke is one entry"
+            "Face \u{b7} painting Brush 1"
         );
         assert_eq!(
             mask_gesture(&brush, Some(false)),
-            "Mask mode \u{b7} Face \u{b7} Brush 1 \u{b7} press to paint \u{b7} each stroke is one entry"
+            "Face \u{b7} Brush 1 \u{b7} drag to paint"
         );
     }
 }

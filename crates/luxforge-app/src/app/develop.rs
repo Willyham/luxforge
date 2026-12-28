@@ -1057,8 +1057,7 @@ impl Editor {
                 if let Some(strip) = &mut self.develop.state.strip {
                     strip.reading = false;
                 }
-                self.status.text =
-                    format!("Could not find the photo's catalog folder: {error}");
+                self.status.text = format!("Could not find the photo's catalog folder: {error}");
             }
         }
     }

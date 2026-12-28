@@ -294,10 +294,7 @@ fn a_zoom_step_asks_for_the_next_stop_and_shows_the_stops() {
     let (mut editor, catalog) = boot();
     let _ = editor.update(Message::View(ViewMessage::ZoomStep(1)));
     assert!(!editor.busy);
-    assert_eq!(
-        editor.workspace.title.zoom_reveal, 0,
-        "no photo, no stops"
-    );
+    assert_eq!(editor.workspace.title.zoom_reveal, 0, "no photo, no stops");
     finish(editor, catalog);
 
     let (mut editor, catalog, _, _) = opened(Vec::new(), 1);

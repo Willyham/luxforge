@@ -975,10 +975,7 @@ fn gpu_window_a_region_past_the_budget_draws_the_reduced_stage_scaled_to_the_vie
     // Every region plan carries its reduced stage, as one past the core's figure does.
     editor.gpu.reduce_after = Some(0);
     at_100(&mut editor);
-    let stage = editor
-        .presentation
-        .dimensions
-        .expect("the photo's stage");
+    let stage = editor.presentation.dimensions.expect("the photo's stage");
     let wanted = editor.desired_view_for(stage).expect("a visible region");
     assert!(
         wanted.width < stage.0 && wanted.height < stage.1,

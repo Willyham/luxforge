@@ -617,11 +617,7 @@ fn device_develop_copies_device_picks_into_dated_folders_by_ranged_reads() {
         assert_eq!(developed["outcome"], "created");
         let asset =
             rig.ok("asset.state", json!({"asset_id": developed["asset_id"]}))["asset"].clone();
-        assert_eq!(
-            asset["locator"],
-            json!(copy),
-            "the photo names the copy"
-        );
+        assert_eq!(asset["locator"], json!(copy), "the photo names the copy");
         assert_eq!(asset["fingerprint"], json!(sha(&file.bytes)));
     }
     assert_eq!(listing(&originals).len(), files.len(), "the copies alone");

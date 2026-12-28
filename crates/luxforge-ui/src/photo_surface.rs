@@ -3782,9 +3782,7 @@ mod tests {
             .expect("a frame")
         };
         let drawn = |surface: PhotoSurface| {
-            let visible = surface
-                .visible(bounds, window)
-                .expect("a visible photo");
+            let visible = surface.visible(bounds, window).expect("a visible photo");
             let (_, destination) = physical_rects(visible.clip, visible.offset, visible.size, 2.0);
             snapped(destination).map(|edge| edge as i64)
         };

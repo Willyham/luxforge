@@ -1063,10 +1063,7 @@ pub(super) fn zoomed(editor: &mut Editor) -> luxforge_core::Region {
         editor.presentation.dimensions.is_some() && !editor.presentation.queue.is_busy()
     });
     editor.session.preview.view.zoom = luxforge_core::Zoom::Percent { value: 400.0 };
-    let stage = editor
-        .presentation
-        .dimensions
-        .expect("the photo's stage");
+    let stage = editor.presentation.dimensions.expect("the photo's stage");
     let wanted = editor.desired_view_for(stage).expect("a visible region");
     assert!(
         wanted.width < stage.0 && wanted.height < stage.1,
@@ -1474,10 +1471,7 @@ fn gpu_preview_presence_drags_at_100_percent() {
     // each gesture sets it, as the zoom control does.
     let at_100 = |editor: &mut Editor| {
         editor.session.preview.view.zoom = luxforge_core::Zoom::Percent { value: 100.0 };
-        let stage = editor
-            .presentation
-            .dimensions
-            .expect("the photo's stage");
+        let stage = editor.presentation.dimensions.expect("the photo's stage");
         editor.desired_view_for(stage).expect("a visible region")
     };
     at_100(&mut editor);
@@ -1526,10 +1520,7 @@ fn gpu_preview_dehaze_behind_detail_draws_its_region_on_the_gpu() {
     });
     let zoomed = |editor: &mut Editor| {
         editor.session.preview.view.zoom = luxforge_core::Zoom::Percent { value: 400.0 };
-        let stage = editor
-            .presentation
-            .dimensions
-            .expect("the photo's stage");
+        let stage = editor.presentation.dimensions.expect("the photo's stage");
         editor.desired_view_for(stage).expect("a visible region")
     };
     zoomed(&mut editor);

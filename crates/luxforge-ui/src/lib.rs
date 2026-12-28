@@ -16,6 +16,7 @@
 pub mod empty_canvas;
 pub mod geometry;
 pub mod photo_surface;
+mod shortcut;
 pub mod theme;
 mod widgets;
 
@@ -32,6 +33,7 @@ pub use photo_surface::{
     ViewDrawn, mips_admissible, overview_image, photo_surface, set_surface_waker, stage_surface,
     surface_diagnostics, surface_retirement_pending, viewport_surface,
 };
+pub use shortcut::platform_shortcuts;
 pub use widgets::*;
 
 mod gallery;

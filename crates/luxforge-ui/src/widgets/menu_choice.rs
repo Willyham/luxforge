@@ -41,7 +41,8 @@ pub fn menu_choice<'a, M: Clone + 'a>(
             .position(|candidate| candidate == &option)
             .unwrap_or(0);
         on_select(index)
-    });
+    })
+    .text_size(theme::SIZE_CONTROL);
     row![
         text(model.label.clone())
             .size(theme::SIZE_CONTROL)

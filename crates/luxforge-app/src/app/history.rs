@@ -276,7 +276,7 @@ impl Editor {
         }
         let asset = state.asset.id.clone();
         self.busy = true;
-        self.status.text = format!("Running {method}…");
+        self.status.text = WORKING.into();
         versions_task(self.owner.clone(), self.client, asset, method, params)
     }
 }

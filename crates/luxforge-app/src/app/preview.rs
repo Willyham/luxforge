@@ -1707,12 +1707,18 @@ impl Editor {
         if self.crop_stage() == Some(crate::app::crop::StageView::Shown) {
             // The stage on screen stays under the frame; only its other phase failed, and says so.
             self.set_draft_generation(None);
-            self.status.text = format!("The crop's input stage could not be rendered: {error}");
+            self.status.text = format!(
+                "The photo couldn't be prepared for cropping: {}",
+                error.detail
+            );
             self.outcome(Outcome::CropStage);
             return;
         }
         self.end_pending_draft(
-            format!("The crop's input stage could not be rendered: {error}"),
+            format!(
+                "The photo couldn't be prepared for cropping: {}",
+                error.detail
+            ),
             error.kind.code(),
             &error.detail,
             None,
@@ -1739,9 +1745,7 @@ impl Editor {
         };
         let again = if reapply { "reapply" } else { "start" };
         self.end_pending_draft(
-            format!(
-                "The crop's input stage was superseded by a newer preview: {again} the crop again"
-            ),
+            format!("The photo changed before the crop opened: {again} the crop again"),
             luxforge_core::ErrorKind::Cancelled.code(),
             "superseded by a newer preview",
             generation,

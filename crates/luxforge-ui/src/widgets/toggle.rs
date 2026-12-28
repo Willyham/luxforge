@@ -38,7 +38,7 @@ pub fn compact_toggle<'a, M: Clone + 'a>(
         .width(Length::Fill);
     if let Some(hint) = hint {
         labelled = labelled.push(
-            text(hint)
+            text(crate::platform_shortcuts(hint))
                 .size(theme::SIZE_SMALL_CAPTION)
                 .wrapping(Wrapping::None)
                 .style(theme::ink(Token::TextTertiary)),
