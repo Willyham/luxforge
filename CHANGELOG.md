@@ -2,6 +2,10 @@
 
 Each release's notes include its section here. A pre-release such as `v0.2.0-rc.1` uses the section of its version, `0.2.0`.
 
+## 0.3.1
+
+- Switching to Fit and quickly back to 100% keeps the photograph on the GPU, where it could hand that picture to the processor and take several seconds to turn sharp.
+
 ## 0.3.0
 
 ### Some of your edited photographs will look different
