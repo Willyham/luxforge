@@ -785,9 +785,11 @@ impl Editor {
         // does anything else that applies a preference.
         let preferences = tasks::call(&owner, client, "preferences.read", json!({}))
             .and_then(|(value, _)| state::preferences::parse(value));
-        let expanded = preferences
-            .as_ref()
-            .map_or(true, |preferences| preferences.performance_expanded);
+        // An evidence run starts with the section open, so its frames record the figures.
+        let expanded = evidence.is_some()
+            || preferences
+                .as_ref()
+                .is_ok_and(|preferences| preferences.performance_expanded);
         let failed = preferences.as_ref().err().cloned();
         let mut editor = Self {
             owner: owner.clone(),

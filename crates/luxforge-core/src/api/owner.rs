@@ -3537,7 +3537,7 @@ pub(super) fn flags_set(
 
 host_params! {
     pub(super) struct PreferencesSet {
-        performance_expanded: Option<Option<bool>> = boolean().notes("null resets it to expanded"),
+        performance_expanded: Option<Option<bool>> = boolean().notes("null resets it to closed"),
         auto_collapse_history: Option<Option<bool>> = boolean().notes("null resets it to on"),
         auto_lens_profile: Option<Option<bool>> = boolean().notes("null resets it to on"),
         raw_look: Option<Option<RawLook>> = enumeration(RawLook::ALL.map(RawLook::as_str)).notes("the look a new RAW photograph's Original starts from, for photographs created from now on; null resets it to standard"),

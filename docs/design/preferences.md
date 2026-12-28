@@ -21,7 +21,7 @@ The person's preferences live outside every catalog, in the host's `preferences.
 
 | Field | Value | Default | Shown | Takes effect |
 | --- | --- | --- | --- | --- |
-| `performance_expanded` | boolean | `true` | Performance disclosure | at once |
+| `performance_expanded` | boolean | `false` | Performance disclosure | at once |
 | `auto_collapse_history` | boolean | `true` | General: **Auto collapse history** | next edit |
 | `auto_lens_profile` | boolean | `true` | General: **Correct lens distortion on new RAW photos** | next first preparation |
 | `raw_look` | `standard` or `neutral` | `standard` | General: **Starting look for new RAW photos** | photographs created from then on |

@@ -482,9 +482,17 @@ mod tests {
     };
     use crate::app::{
         tasks::call,
-        testing::{boot, finish},
+        testing::{self, finish},
     };
     use crate::state::palette::PaletteAction;
+
+    /// An editor whose section was left open.
+    fn boot() -> (Editor, std::path::PathBuf) {
+        let (mut editor, catalog) = testing::boot();
+        editor.performance.expanded = true;
+        editor.rederive();
+        (editor, catalog)
+    }
 
     /// Model work only: compare the former full derivation route with the idle sampler's
     /// scoped refresh. Import/decoding, owner calls, widgets, layout and GPU work are not timed.
@@ -584,7 +592,9 @@ mod tests {
         };
         let catalog = root.with_extension("sqlite");
         let mut editor = launch(&catalog);
-        assert!(editor.performance.expanded);
+        assert!(!editor.performance.expanded, "closed until opened");
+        assert!(timer_tick(&editor).is_none(), "closed, there is no timer");
+        assert_eq!(editor.performance.requested(), 0);
         let (schemas, _) = call(&editor.owner, editor.client, "schema.list", json!({})).unwrap();
         let schemas = schemas.to_string();
         assert!(
@@ -593,14 +603,14 @@ mod tests {
                 && schemas.contains("performance_expanded")
         );
         let _ = editor.update(Message::Performance(PerformanceMessage::Toggle));
-        assert!(!editor.performance_sampling());
+        assert!(editor.performance_sampling());
         // The toggle's write goes through the desktop's one preference writer.
         let params = editor
             .preferences
             .writing()
             .expect("a write in flight")
             .params();
-        assert_eq!(params, json!({"performance_expanded": false}));
+        assert_eq!(params, json!({"performance_expanded": true}));
         let answer =
             crate::app::tasks::call_own(&editor.owner, editor.client, "preferences.set", params)
                 .and_then(|(saved, request)| {
@@ -610,23 +620,15 @@ mod tests {
             crate::app::message::preferences::PreferenceMessage::Saved(answer),
         ));
         assert!(editor.preferences.idle());
-        assert!(!editor.preferences.stored().unwrap().performance_expanded);
+        assert!(editor.preferences.stored().unwrap().performance_expanded);
         assert!(
             editor.document.state.is_none(),
             "a user preference requires no photo or history"
         );
         finish(editor, catalog.clone());
         let reopened = launch(&catalog);
-        assert!(!reopened.performance.expanded);
-        assert!(
-            timer_tick(&reopened).is_none(),
-            "collapsed, there is no timer"
-        );
-        assert_eq!(
-            reopened.performance.requested(),
-            0,
-            "a saved collapse creates no timer/read"
-        );
+        assert!(reopened.performance.expanded, "open as it was left");
+        assert!(timer_tick(&reopened).is_some());
         finish(reopened, catalog);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -672,8 +674,7 @@ mod tests {
     /// An editor whose section was collapsed before its first message, so it has started nothing:
     /// the state a test that opens the section itself begins from.
     fn boot_collapsed() -> (Editor, std::path::PathBuf) {
-        let (mut editor, catalog) = boot();
-        let _ = editor.update(Message::Performance(PerformanceMessage::Toggle));
+        let (editor, catalog) = testing::boot();
         assert!(!editor.performance.expanded);
         assert_eq!(editor.performance.requested(), 0);
         (editor, catalog)
@@ -687,7 +688,6 @@ mod tests {
         assert!(!sampling(false, false));
 
         let (mut editor, catalog) = boot();
-        assert!(editor.performance.expanded, "open at start");
         assert!(editor.performance_sampling());
         let _ = editor.update(Message::Performance(PerformanceMessage::Toggle));
         assert!(!editor.performance_sampling(), "collapsed");

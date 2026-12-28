@@ -835,7 +835,7 @@ mod tests {
     /// The answer `preferences.read` gives with nothing stored.
     fn defaults() -> Preferences {
         parse(json!({
-            "performance_expanded": true,
+            "performance_expanded": false,
             "auto_collapse_history": true,
             "auto_lens_profile": true,
             "raw_look": "standard",
