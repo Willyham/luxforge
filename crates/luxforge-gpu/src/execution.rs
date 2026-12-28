@@ -1130,6 +1130,21 @@ pub struct SpatialSlot {
     /// the same input and words, which reads them alone: no read set is filled and no pass runs
     /// ([`SpatialSlot::solved`]).
     solved: bool,
+    /// What a repair step's planes are kept under from one plan to the next ([`tiles::repair_key`]),
+    /// on a surface that keeps them; `None` for every other link.
+    repair: Option<u64>,
+}
+
+/// What the solved planes of the repair step at the head of `steps`, a link of `plan`, are kept
+/// under ([`tiles::repair_key`]): `None` for every other link, and over a boundary that is not cut
+/// from the source at its own scale.
+fn repair_of(plan: &GpuPlan, steps: &[GpuStep]) -> Option<u64> {
+    match &plan.boundary.derived {
+        Some((version, Derivation::Cut { .. })) => {
+            tiles::repair_key(*version, plan.boundary.format, steps)
+        }
+        _ => None,
+    }
 }
 
 impl SpatialSlot {
@@ -1146,6 +1161,7 @@ impl SpatialSlot {
             filled: None,
             fill_buffers: None,
             solved: false,
+            repair: None,
             own: None,
         }
     }
@@ -2619,7 +2635,87 @@ impl Executor {
         if let Some(slot) = surface.gpu.take() {
             self.retire_slot(slot);
         }
+        for kept in surface.repairs.iter_mut().flat_map(|kept| kept.drain(..)) {
+            let bytes = kept.planes.bytes;
+            self.retire_preview(Held::Planes(kept), bytes);
+        }
         self.retire_lights(&mut surface.gpu_lights, 0);
+    }
+
+    /// Take what `surface`'s slot solved of its last plan's repair steps out of it, for `next`, a
+    /// plan over another window, to read: each solved once for all of a picture's tiles. A
+    /// surface that keeps none is left as it is; planes `next` does not read retire with their
+    /// charge, so what is held is at most what the slot reading them is charged.
+    pub(crate) fn keep_repairs(&self, surface: &mut State, next: &GpuPlan) {
+        let Some(kept) = surface.repairs.as_mut() else {
+            return;
+        };
+        if let Some(slot) = surface.gpu.as_mut() {
+            let drawn = slot.evaluated.is_some();
+            let links = slot.chain.iter_mut().map(|link| &mut link.spatial);
+            for held in links.chain(std::iter::once(&mut slot.spatial)) {
+                if let Some(mut spatial) =
+                    held.take_if(|held| held.repair.is_some() && (held.solved || drawn))
+                {
+                    // The groups and the schedule are the slot's pool's, which may not outlive it.
+                    spatial.solved = true;
+                    spatial.groups = None;
+                    kept.push(spatial);
+                }
+            }
+        }
+        let chain = chain::chain(&next.steps);
+        let read: Vec<u64> = chain
+            .links
+            .iter()
+            .copied()
+            .chain(std::iter::once(chain.last))
+            .filter_map(|steps| repair_of(next, steps))
+            .collect();
+        let (reads, unread): (Vec<_>, Vec<_>) = kept
+            .drain(..)
+            .partition(|kept| kept.repair.is_some_and(|key| read.contains(&key)));
+        *kept = reads;
+        for planes in unread {
+            let bytes = planes.planes.bytes;
+            self.retire_preview(Held::Planes(planes), bytes);
+        }
+    }
+
+    /// [`Self::fit_spatial`] for a surface that keeps its repair steps' solved planes in `kept`:
+    /// those of `repair`'s key are put in the link's place, to be read as they are.
+    #[allow(clippy::too_many_arguments)]
+    fn fit_repaired(
+        &self,
+        held: &mut Option<Box<SpatialSlot>>,
+        kept: Option<&mut Vec<Box<SpatialSlot>>>,
+        repair: Option<u64>,
+        pool: &mut spatial::Pool,
+        device: &wgpu::Device,
+        steps: &[GpuStep],
+        over: ((u32, u32), (u32, u32), bool),
+    ) -> Result<bool, GpuFallback> {
+        let Some((kept, repair)) = kept.zip(repair) else {
+            return self.fit_spatial(held, pool, device, steps, over);
+        };
+        if held
+            .as_ref()
+            .is_some_and(|held| held.solved && held.repair == Some(repair))
+        {
+            return Ok(false);
+        }
+        if let Some(at) = kept.iter().position(|kept| kept.repair == Some(repair)) {
+            if let Some(old) = held.replace(kept.swap_remove(at)) {
+                let bytes = old.planes.bytes;
+                self.retire_preview(Held::Planes(old), bytes);
+            }
+            return Ok(true);
+        }
+        let changed = self.fit_spatial(held, pool, device, steps, over)?;
+        if let Some(held) = held.as_mut() {
+            held.repair = Some(repair);
+        }
+        Ok(changed)
     }
 
     /// Make the pipeline hold `source`, which a surface hands this frame ([`source`]): another
@@ -3014,8 +3110,12 @@ impl Executor {
             slot.written_blocks.forget();
             slot.evaluated = None;
         }
-        if self.fit_spatial(
+        let keeps = surface.repairs.is_some();
+        let repair = |steps: &[GpuStep]| keeps.then(|| repair_of(plan, steps)).flatten();
+        if self.fit_repaired(
             &mut slot.spatial,
+            surface.repairs.as_mut(),
+            repair(chain.last),
             &mut slot.pool,
             device,
             chain.last,
@@ -3204,8 +3304,10 @@ impl Executor {
             let link = &mut slot.chain[index];
             let update = link.write(queue, link_words, steps);
             self.figures.preview.blocks_updated(&update);
-            if self.fit_spatial(
+            if self.fit_repaired(
                 &mut link.spatial,
+                surface.repairs.as_mut(),
+                repair(steps),
                 &mut slot.pool,
                 device,
                 steps,

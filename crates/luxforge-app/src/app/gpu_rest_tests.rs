@@ -753,7 +753,11 @@ fn gpu_rest_the_picture_at_rest_is_the_same_at_every_side_and_order() {
     };
     // Each family's layers, made fresh for each evaluation.
     type Layers = fn() -> Vec<Layer>;
-    let families: [(&str, Layers); 5] = [
+    let families: [(&str, Layers); 6] = [
+        // Its spots are solved once for all its tiles, whatever their windows.
+        ("Clone and Heal", || {
+            vec![super::gpu_tiles_tests::corrections()]
+        }),
         ("Presence", || {
             vec![Layer::new(
                 PRESENCE_EFFECT,
@@ -803,6 +807,7 @@ fn gpu_rest_the_picture_at_rest_is_the_same_at_every_side_and_order() {
                 },
             );
             let mut drawn = Vec::new();
+            let mut passes = Vec::new();
             if let Some(grid) = evaluation_grid(&evaluation) {
                 assert!(
                     !grid.spacing.is_power_of_two(),
@@ -828,6 +833,7 @@ fn gpu_rest_the_picture_at_rest_is_the_same_at_every_side_and_order() {
                             as usize,
                         "{what}"
                     );
+                    passes.push(rest.figures.evaluation.spatial_passes);
                     // The stage at full resolution, tile by tile, besides its reduction.
                     version += 1;
                     let stage = stage_codes(&mut surface, &gpu, &tiles, version);
@@ -839,6 +845,13 @@ fn gpu_rest_the_picture_at_rest_is_the_same_at_every_side_and_order() {
                         rest.counts,
                     ));
                 }
+            }
+            if family == "Clone and Heal" {
+                assert!(passes[0] > 0, "{what}: the repair's passes");
+                assert!(
+                    passes.iter().all(|ran| *ran == passes[0]),
+                    "{what}: solved once, not for every tile: {passes:?}"
+                );
             }
             let (_, _, _, codes, counts) = &drawn[0];
             for (side, order, count, other, counted) in &drawn {

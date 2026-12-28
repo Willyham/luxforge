@@ -2905,7 +2905,7 @@ fn repair_keys(plan: &GpuPlan, source: &GpuSource, input: TileInput) -> Vec<Opti
         .copied()
         .chain(std::iter::once(chain.last))
         .map(|steps| match input {
-            TileInput::Source => repair_key(source, plan.boundary.format(), steps),
+            TileInput::Source => repair_key(source.version(), plan.boundary.format(), steps),
             TileInput::Stage(_) => None,
         })
         .collect()
@@ -2916,11 +2916,11 @@ fn repair_keys(plan: &GpuPlan, source: &GpuSource, input: TileInput) -> Vec<Opti
 /// size, no pass reading its input but through that set, and no mask. Its planes then hold a
 /// function of the read set's contents — the source's pixels at the rectangles, as its cut
 /// derives them, bit for bit wherever the boundary holds them ([`super::fill`]) — and of the
-/// step's own words and blocks alone. So the key is the source's version and kind, the boundary's
-/// format, the rectangles and the step: its program, words and blocks, its resident blocks' key,
+/// step's own words and blocks alone. So the key is the source's version, the boundary's
+/// format, which follows its kind, the rectangles and the step: its program, words and blocks, its resident blocks' key,
 /// its clamp, planes, passes and applies. Never the window, the boundary's version or the texel
 /// map, which only the frame's apply reads.
-fn repair_key(source: &GpuSource, format: BoundaryFormat, steps: &[GpuStep]) -> Option<u64> {
+pub(super) fn repair_key(version: u64, format: BoundaryFormat, steps: &[GpuStep]) -> Option<u64> {
     use std::hash::{Hash, Hasher};
     let Some(GpuStep::Spatial(step)) = steps.first() else {
         return None;
@@ -2940,7 +2940,7 @@ fn repair_key(source: &GpuSource, format: BoundaryFormat, steps: &[GpuStep]) -> 
         return None;
     }
     let mut hasher = std::hash::DefaultHasher::new();
-    ("repair", source.version(), source.kind(), format, reads).hash(&mut hasher);
+    ("repair", version, format, reads).hash(&mut hasher);
     let program = &step.program;
     (
         program.entry.as_ref(),
