@@ -297,8 +297,7 @@ fn a_multi_parameter_actions_slider_sends_nothing_until_release() {
 
     let _ = testing::let_go(&mut editor, &action, &parameter);
     assert_eq!(
-        editor.status.text,
-        format!("Running edit.{action}…"),
+        editor.status.text, "Working…",
         "release submits the whole action once"
     );
     assert!(editor.busy, "and exactly one request is in flight");
@@ -412,7 +411,7 @@ fn a_reset_during_a_gesture_commit_waits_and_names_the_revision_the_commit_produ
             sent[0]["field"],
             json!({"action": action, "parameter": parameter})
         );
-        assert_eq!(editor.status.text, format!("Running edit.{reset}…"));
+        assert_eq!(editor.status.text, "Working…");
         assert!(editor.busy && editor.controls.pending_reset.is_none());
         finish(editor, catalog);
     }
@@ -515,7 +514,7 @@ fn a_double_click_on_a_raw_white_balance_field_returns_to_as_shot() {
         assert_eq!(sent.len(), 1, "{parameter}: {records:?}");
         assert_eq!(sent[0]["action"], as_shot["action"]);
         assert_eq!(sent[0]["preset"], as_shot["preset"]);
-        assert_eq!(editor.status.text, "Running edit.set-raw…");
+        assert_eq!(editor.status.text, "Working…");
         assert!(editor.controls.editing.is_none());
         assert_eq!(
             editor
@@ -737,8 +736,7 @@ fn the_double_click_reset_of_a_single_parameter_action_sends_its_declared_defaul
         "the field returns to its default"
     );
     assert_eq!(
-        editor.status.text,
-        format!("Running edit.{action}…"),
+        editor.status.text, "Working…",
         "and the reset runs once as that action"
     );
     finish(editor, catalog);
@@ -975,10 +973,7 @@ fn a_gesture_and_a_json_client_send_the_same_one_field_patch() {
         parameter: Some(parameter.clone()),
     }));
     assert!(
-        editor
-            .status
-            .text
-            .starts_with(&format!("Running edit.{action}")),
+        editor.status.text.starts_with("Working"),
         "{}",
         editor.status.text
     );
@@ -1267,7 +1262,7 @@ fn a_slider_drag_of_many_moves_and_one_release_sends_exactly_one_request() {
         let _ = testing::slide(&mut editor, &action, &x, f64::from(step));
         assert!(!editor.busy, "a drag never starts a request");
         assert!(
-            !editor.status.text.starts_with("Running edit."),
+            !editor.status.text.starts_with("Working"),
             "a drag never runs the action: {}",
             editor.status.text
         );
@@ -1275,10 +1270,7 @@ fn a_slider_drag_of_many_moves_and_one_release_sends_exactly_one_request() {
     let _ = testing::let_go(&mut editor, &action, &x);
     assert!(editor.busy, "release submits exactly one request");
     assert!(
-        editor
-            .status
-            .text
-            .starts_with(&format!("Running edit.{action}")),
+        editor.status.text.starts_with("Working"),
         "{}",
         editor.status.text
     );

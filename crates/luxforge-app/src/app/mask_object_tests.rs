@@ -616,7 +616,7 @@ fn mask_object_each_pick_commits_one_entry_into_the_same_mask() {
     assert_eq!(method, "mask.add-model");
     assert_eq!(params["mask"], json!(mask));
     assert_eq!(params["mode"], json!("subtract"));
-    assert_eq!(picking.labels(), vec!["Add object", "Add subtract object"]);
+    assert_eq!(picking.labels(), vec!["Add object", "Subtract object"]);
     assert_eq!(picking.listing().masks.len(), 1);
 }
 

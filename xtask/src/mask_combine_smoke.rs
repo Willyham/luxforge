@@ -207,7 +207,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         "subtract",
         "subtract",
         &S,
-        "Add subtract radial",
+        "Subtract radial",
         &FINISHED[..2],
     ));
     // 10-13: an intersect.
@@ -215,7 +215,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         "intersect",
         "intersect",
         &I,
-        "Add intersect radial",
+        "Intersect radial",
         &FINISHED[..3],
     ));
     // 14-17: a second add, over the region the subtraction took out.

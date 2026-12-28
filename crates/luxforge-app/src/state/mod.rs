@@ -3365,7 +3365,7 @@ mod tests {
         let mut inputs = scene.inputs();
         inputs.clients = Some(0);
         workspace.derive(&inputs);
-        assert_eq!(workspace.status.clients, "No agents connected");
+        assert_eq!(workspace.status.clients, "");
         assert!(!workspace.status.agents_connected);
 
         // No local server is a stated fact, never a client count of zero.
@@ -3373,7 +3373,7 @@ mod tests {
         inputs.clients = None;
         inputs.render = None;
         workspace.derive(&inputs);
-        assert_eq!(workspace.status.clients, "Live API unavailable");
+        assert_eq!(workspace.status.clients, "Agent access unavailable");
         assert!(!workspace.status.agents_connected);
         assert_eq!(workspace.status.render, "Idle");
     }

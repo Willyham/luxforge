@@ -846,7 +846,7 @@ fn mask_is_a_canvas_mode_and_leaving_it_with_an_open_gesture_is_refused() {
     // The tools panel shows the Masks panel in place of the module list.
     assert_eq!(
         masking.editor.workspace.masks.caption.as_deref(),
-        Some("No masks yet · New mask draws one on the photo")
+        Some("No masks yet")
     );
     // New mask names the kinds it can create, from the host's own table.
     let kinds: Vec<&str> = masking
@@ -2173,7 +2173,7 @@ fn a_typed_kind_is_created_by_its_button_with_no_gesture() {
         ComponentMode::Intersect,
     )));
     let added = masking.run(MaskMessage::Add("colour-range".to_owned()));
-    assert_eq!(added["label"], json!("Add intersect colour range"));
+    assert_eq!(added["label"], json!("Intersect colour range"));
     assert!(masking.editor.mask_shape().is_none());
     let listing = masking.listing();
     let component = &listing.masks[0].components[1];
@@ -3591,7 +3591,7 @@ fn deleting_a_stroke_is_a_forward_edit_the_panel_names_as_its_own() {
         rows.iter()
             .map(|row| row.summary.as_str())
             .collect::<Vec<_>>(),
-        ["add \u{b7} 0.100 \u{b7} f50"; 3]
+        ["size 0.100 \u{b7} feather 50"; 3]
     );
     let edit = RowEdit::DeleteStroke {
         component: component.as_str().to_owned(),

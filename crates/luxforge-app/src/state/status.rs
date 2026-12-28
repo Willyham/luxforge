@@ -891,7 +891,7 @@ mod tests {
         );
         assert_eq!(clients_text(Some(1)), "1 agent connected");
         assert_eq!(clients_text(Some(2)), "2 agents connected");
-        assert_eq!(clients_text(None), "Live API unavailable");
+        assert_eq!(clients_text(None), "Agent access unavailable");
     }
 
     #[test]

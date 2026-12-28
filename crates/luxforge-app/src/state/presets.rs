@@ -432,7 +432,7 @@ pub(crate) fn presets_model(
                 inputs.modules,
                 &preset.settings,
             ))
-            .then(|| "Hover preview unavailable: this preset contains analysis steps".into()),
+            .then(|| "Auto adapts to each photo, so there is no preview on hover".into()),
             id: preset.id.as_str().to_owned(),
             name: preset.name.clone(),
             group: preset.group.clone(),

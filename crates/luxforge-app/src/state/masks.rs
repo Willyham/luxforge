@@ -505,7 +505,7 @@ pub(crate) struct StrokeRow {
     /// it.
     pub(crate) label: String,
     /// What the row reads: the settings the stroke was drawn with, as `mask.list` reports them from
-    /// the stroke store — `add · 0.060 · f50`, `erase · 0.040 · f30 · colour-held` — with the size
+    /// the stroke store — `size 0.060 · feather 50`, `erase · size 0.040 · feather 30 · one colour` — with the size
     /// at the brush size's own display precision and the feather whole.
     pub(crate) summary: String,
     /// Why this stroke cannot be removed, when it cannot: a component with no stroke covers nothing,
@@ -1990,7 +1990,7 @@ mod tests {
         };
         assert_eq!(
             stroke_summary(Some(&add), size.as_ref()),
-            "add \u{b7} 0.060 \u{b7} f50"
+            "size 0.060 \u{b7} feather 50"
         );
         let erase = StrokeSettings {
             erase: true,
@@ -2004,7 +2004,8 @@ mod tests {
         };
         assert_eq!(
             stroke_summary(Some(&erase), size.as_ref()),
-            "erase \u{b7} 0.040 \u{b7} f30 \u{b7} flow 80 \u{b7} colour-held"
+            "erase \u{b7} size 0.040 \u{b7} feather 30 \u{b7} flow 80 \
+             \u{b7} one colour"
         );
         assert_eq!(stroke_summary(None, size.as_ref()), "stroke data missing");
     }

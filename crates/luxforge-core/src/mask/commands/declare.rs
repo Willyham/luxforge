@@ -641,7 +641,7 @@ static COMMANDS: LazyLock<Vec<MaskCommand>> = LazyLock::new(|| {
     // `mask.add-stroke` is one command over three edits because painting is one gesture: where the
     // brush lands decides whether the stroke drew a mask, put a second brush on one, or added to the
     // brush already there, and the identities it names say which. The history label follows that — `Add brush`,
-    // `Add subtract brush`, `Update Brush 1` — so undo walks back one stroke at a time while
+    // `Subtract brush`, `Update Brush 1` — so undo walks back one stroke at a time while
     // rendering still sees one component whose strokes are already combined.
     commands.push(MaskCommand {
         method: ADD_STROKE,

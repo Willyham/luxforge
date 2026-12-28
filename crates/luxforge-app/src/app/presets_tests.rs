@@ -482,7 +482,7 @@ fn a_rows_click_sends_exactly_the_apply_request_and_commits_one_entry() {
         preset: fields,
     }));
     assert!(library.editor.busy, "the command was sent");
-    assert_eq!(library.editor.status.text, "Running edit.apply-settings…");
+    assert_eq!(library.editor.status.text, "Working…");
     // The same request, sent as the task sends it, commits one entry labelled by the preset.
     let (outcome, _) = call(
         &library.owner(),

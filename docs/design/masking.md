@@ -265,7 +265,7 @@ A component is the durable object; a stroke, a handle drag and a slider are edit
 | First brush stroke on a new mask | `Add brush` | A mask, a brush component named `Brush 1`, one stroke |
 | Second stroke on the same component | `Update Brush 1` | One stroke appended to `Brush 1` |
 | Drag a radial's handle | `Update Radial 1` | That component's geometry |
-| Add a subtract brush to the same mask | `Add subtract brush` | A second component, `Brush 2`, mode `subtract` |
+| Add a subtract brush to the same mask | `Subtract brush` | A second component, `Brush 2`, mode `subtract` |
 | Change `Brush 2` to intersect | `Brush 2 intersect` | That component's mode |
 | Raise exposure through the mask | `Mask 1 · Exposure +0.45 EV` | The masked Basic layer's payload |
 

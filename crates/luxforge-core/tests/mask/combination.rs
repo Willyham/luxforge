@@ -550,7 +550,7 @@ fn a_radial_is_created_added_patched_and_rendered_end_to_end() {
         [
             "Add radial",
             "Mask 1 · Exposure -2.00 EV",
-            "Add subtract linear",
+            "Subtract linear",
             "Update Radial 1",
         ],
         "each command is one entry with a readable label"

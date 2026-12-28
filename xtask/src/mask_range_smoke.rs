@@ -380,7 +380,7 @@ pub fn launch1_plan(_: &[PathBuf]) -> Plan {
         ),
         Step::new("gradient-applied", MaskStep::Release)
             .commits(1)
-            .label("Add intersect linear")
+            .label("Intersect linear")
             .no_draft()
             .components(&BANDED[..2]),
         // Applying selects the gradient, whose handles then rest over the patches the probes read,
@@ -399,7 +399,7 @@ pub fn launch1_plan(_: &[PathBuf]) -> Plan {
         Step::new("colour-mode", MaskStep::Mode("intersect".into())).commits(0),
         Step::new("colour-added", MaskStep::Add(COLOUR_RANGE.into()))
             .commits(1)
-            .label("Add intersect colour range")
+            .label("Intersect colour range")
             .components(&BANDED)
             .selected_component(Some("Colour range 1"))
             .picker(Some(COLOUR_RANGE)),

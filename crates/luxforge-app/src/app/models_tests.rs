@@ -232,7 +232,7 @@ fn the_models_tab_is_listed_only_with_a_model_and_shows_it_against_this_machine(
     );
     assert_eq!(
         row.requirement.as_deref(),
-        Some("Needs 2 GB of memory · 64.0 MB while loaded · fake · fp32")
+        Some("Needs 2 GB of memory · 64.0 MB while loaded")
     );
     assert_eq!(row.fits, Some(true));
     assert!(!row.removable);

@@ -214,7 +214,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         entry(
             "stroke-1",
             MaskStep::stroke([[0.44, 0.47], [0.60, 0.49]], true),
-            "Face · Add subtract brush",
+            "Face · Subtract brush",
         ),
         face_open(entry(
             "stroke-2",
@@ -242,7 +242,7 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         entry(
             "luminance-added",
             MaskStep::Add(LUMINANCE.into()),
-            "Face · Add intersect luminance range",
+            "Face · Intersect luminance range",
         ),
         // 20: the name the board gives it, through the rename field's own request.
         face(through_face(

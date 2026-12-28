@@ -434,7 +434,7 @@ fn an_unreadable_crop_payload_refuses_the_draft_and_keeps_the_layer() {
     );
     assert_eq!(editor.sync.mode, None, "the mode did not change");
     assert!(
-        editor.status.text.contains("cannot be read"),
+        editor.status.text.contains("can't be read"),
         "{}",
         editor.status.text
     );

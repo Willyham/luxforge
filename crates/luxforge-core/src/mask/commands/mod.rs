@@ -237,7 +237,7 @@ impl PickMethod {
 }
 
 /// A kind as a label or a title says it: `linear`, `luminance range`. Lower case, because the
-/// design's history rows read `Add brush` and `Add subtract brush`.
+/// design's history rows read `Add brush` and `Subtract brush`.
 fn spoken(kind: &str) -> String {
     kind.replace('-', " ")
 }
