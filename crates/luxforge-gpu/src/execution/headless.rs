@@ -216,6 +216,13 @@ impl HeadlessSurface {
         })
     }
 
+    /// Let go of the stage texture the last picture at rest left for the next ([`super::KEPT_STAGE_BYTES`]),
+    /// so the next is drawn whole.
+    pub fn forget_kept_stage(&mut self) {
+        self.pipeline.release_kept_stage();
+        self.retired();
+    }
+
     /// The pipeline's overview storage charged now, resident, in progress and retiring: zero once
     /// a picture at rest's overview is read and retired.
     pub fn overview_bytes(&self) -> u64 {
@@ -284,7 +291,11 @@ impl HeadlessSurface {
                 .evaluate_lit(&mut slots, &self.device, &self.queue, plan, None)
             {
                 Ok(_) => Some(Ok(())),
-                Err(waiting @ (GpuFallback::Compiling | GpuFallback::SourceUploading { .. })) => {
+                Err(
+                    waiting @ (GpuFallback::Compiling
+                    | GpuFallback::SourceUploading { .. }
+                    | GpuFallback::Drawing),
+                ) => {
                     waited = waiting;
                     None
                 }
@@ -365,7 +376,11 @@ impl HeadlessSurface {
                 .evaluate_lit(slots, &self.device, &self.queue, first, None)
             {
                 Ok(_) => Some(Ok(())),
-                Err(waiting @ (GpuFallback::Compiling | GpuFallback::SourceUploading { .. })) => {
+                Err(
+                    waiting @ (GpuFallback::Compiling
+                    | GpuFallback::SourceUploading { .. }
+                    | GpuFallback::Drawing),
+                ) => {
                     waited = waiting;
                     None
                 }

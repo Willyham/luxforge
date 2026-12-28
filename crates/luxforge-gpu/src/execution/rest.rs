@@ -1262,7 +1262,11 @@ impl Executor {
             });
             match evaluated {
                 Ok(_) => {}
-                Err(GpuFallback::Compiling | GpuFallback::SourceUploading { .. }) => {
+                Err(
+                    GpuFallback::Compiling
+                    | GpuFallback::SourceUploading { .. }
+                    | GpuFallback::Drawing,
+                ) => {
                     slot.waiting = true;
                     return;
                 }

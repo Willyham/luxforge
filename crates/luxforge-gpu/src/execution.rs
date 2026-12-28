@@ -687,7 +687,8 @@ pub enum GpuFallback {
     LightPending,
     /// The plan's lean slot ([`GpuPlan::lean`]) is being drawn a submission a frame, so that a heavy
     /// stack over a 100% window does not hold every other frame up behind it. The frame on screen
-    /// stays, and the frame that runs the last link draws the plan.
+    /// stays, and the frame that runs the last link draws the plan. Also a plan waiting for the
+    /// stage texture kept between pictures at rest to retire and leave it room.
     Drawing,
 }
 

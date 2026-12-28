@@ -1493,6 +1493,97 @@ fn gpu_rest_staged_sweeps_draw_the_chained_tiles_codes() {
     }
 }
 
+/// A picture at rest whose stack differs from the one before only after its last sweep's first
+/// operation — here a vignette added, then changed — draws that sweep alone, from the stage texture
+/// the one before left: the codes and counts of the same picture drawn whole. One whose stack
+/// differs before it, or whose source is another, is drawn whole again; and a plan the budget has
+/// no room for beside the kept texture takes its room.
+#[test]
+#[slow]
+fn gpu_rest_a_late_edit_draws_the_last_sweep_alone() {
+    let test = "gpu_rest_a_late_edit_draws_the_last_sweep_alone";
+    let Some((backend, name)) = super::gpu_tiles_tests::host_adapter(test) else {
+        return;
+    };
+    assert!(super::gpu_plan::install_output_encoding());
+    let window = crate::adapters::open(&backend, &name)
+        .unwrap_or_else(|unopened| panic!("{test}: the surface's device: {unopened:?}"));
+    let mut surface = luxforge_gpu::headless::HeadlessSurface::new(&window.device, &window.queue);
+    let bounds = luxforge_core::ProxyBounds {
+        width: 160,
+        height: 120,
+    };
+    let mut version = 0;
+    for (index, format) in [BoundaryFormat::Half, BoundaryFormat::Float]
+        .into_iter()
+        .enumerate()
+    {
+        let photograph = source(format);
+        let source_version = index as u64 * 2 + 1;
+        let gpu = super::gpu_tiles_tests::gpu_source(source_version, &photograph);
+        let other = super::gpu_tiles_tests::gpu_source(source_version + 1, &photograph);
+        for (family, recipe) in staged_families() {
+            let what = format!("{format:?} {family}");
+            let with = |first: Option<Layer>, vignette: Option<f64>| {
+                let mut recipe = recipe.clone();
+                recipe.layers.splice(0..0, first);
+                recipe.layers.extend(vignette.map(|amount| {
+                    Layer::new(luxforge_core::VIGNETTE_EFFECT, json!({"amount": amount}))
+                }));
+                let evaluation = committed(photograph.clone(), recipe);
+                luxforge_core::qualification::rest_tiles(&evaluation, bounds, 96).unwrap()
+            };
+            let mut draw =
+                |gpu: &luxforge_gpu::GpuSource, tiles: &luxforge_core::RestTiles, whole: bool| {
+                    version += 1;
+                    if whole {
+                        surface.forget_kept_stage();
+                    }
+                    let rest = super::gpu_preview::rest_now(gpu, tiles, version).unwrap();
+                    surface
+                        .rest(gpu, &rest)
+                        .unwrap_or_else(|fallback| panic!("{what}: {fallback:?}"))
+                };
+            let early = Layer::new(luxforge_core::BASIC_EFFECT, json!({"exposure": 0.5}));
+            let _ = draw(&gpu, &with(None, None), true);
+            for vignette in [Some(-40.0), Some(30.0), None] {
+                let tiles = with(None, vignette);
+                let resumed = draw(&gpu, &tiles, false);
+                assert!(resumed.figures.resumed, "{what}: {vignette:?} resumes");
+                assert_eq!(resumed.figures.sweeps, 1, "{what}: its last sweep");
+                let whole = draw(&gpu, &tiles, true);
+                assert!(!whole.figures.resumed && whole.figures.sweeps > 1, "{what}");
+                assert!(
+                    resumed.codes == whole.codes,
+                    "{what}: {vignette:?} resumed is another picture"
+                );
+                assert_eq!(resumed.counts, whole.counts, "{what}: the counts");
+            }
+            let early = with(Some(early), None);
+            let drawn = draw(&gpu, &early, false);
+            assert!(!drawn.figures.resumed, "{what}: an edit before it");
+            assert!(drawn.codes == draw(&gpu, &early, true).codes, "{what}");
+            assert!(
+                !draw(&other, &early, false).figures.resumed,
+                "{what}: another source"
+            );
+            // The kept texture is charged, and goes when a plan needs its room.
+            let kept = surface.preview_bytes();
+            let tiles = with(None, None);
+            let plan = super::gpu_preview::rest_now(&other, &tiles, 0)
+                .unwrap()
+                .tiles[0]
+                .clone();
+            surface.leave_budget(Some(1));
+            surface
+                .draw(&other, &plan)
+                .unwrap_or_else(|fallback| panic!("{what}: in the kept room: {fallback:?}"));
+            surface.leave_budget(None);
+            assert!(surface.preview_bytes() < kept, "{what}: the room it took");
+        }
+    }
+}
+
 /// `evaluation`'s picture at rest as the editor plans it at Fit, drawn by `surface` in staged
 /// sweeps and chained: the reason they differ, `None` when they draw the same codes and counts or
 /// the stack is chained. Prints what each drawing's tiles did.

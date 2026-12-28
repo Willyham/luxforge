@@ -823,6 +823,7 @@ fn rest(
     let handed = rest_now(gpu, &tiles, 1)?;
     let mut passes = 0;
     let mut draw = || {
+        surface.forget_kept_stage();
         let started = Instant::now();
         surface
             .rest(gpu, &handed)
@@ -840,14 +841,53 @@ fn rest(
     } else {
         (0..runs).map(|_| draw()).collect::<Result<_, _>>()?
     };
+    let late = late_edit(surface, evaluation, gpu, runs)?;
     Ok(json!({
         "status": "measured",
+        "late_edit": late,
         "tiles": handed.tiles.len(),
         "staging": staging,
         "spatial_passes": passes,
         "first_includes_compile": first > ms(LONG),
         "drawn": summary(&drawn_ms),
     }))
+}
+
+/// The picture at rest again after each of `runs` changes to the stack's vignette, over what the one
+/// before left; `null` for a stack without one.
+fn late_edit(
+    surface: &mut luxforge_gpu::headless::HeadlessSurface,
+    evaluation: &luxforge_core::Evaluation,
+    gpu: &luxforge_gpu::GpuSource,
+    runs: usize,
+) -> Result<Value, String> {
+    let mut recipe = evaluation.recipe().clone();
+    let mut drawn = Vec::new();
+    let mut resumed = 0;
+    for run in 0..runs {
+        let Some(vignette) = recipe
+            .layers
+            .iter_mut()
+            .find(|layer| layer.effect_id == luxforge_core::VIGNETTE_EFFECT)
+        else {
+            return Ok(Value::Null);
+        };
+        vignette.payload["amount"] = json!(-30.0 - run as f64);
+        let edited = super::gpu_rest_tests::committed(evaluation.source().clone(), recipe.clone());
+        let rest = luxforge_core::qualification::rest_plan(&edited, GpuView::Fit(fit_bounds()))
+            .map_err(|error| error.to_string())?;
+        let Some(Ok(tiles)) = rest.tiles else {
+            return Err("no tiles after a late edit".to_owned());
+        };
+        let handed = rest_now(gpu, &tiles, 2 + run as u64)?;
+        let started = Instant::now();
+        let picture = surface
+            .rest(gpu, &handed)
+            .map_err(|fallback| format!("after a late edit: {fallback:?}"))?;
+        drawn.push(ms(started.elapsed()));
+        resumed += u32::from(picture.figures.resumed);
+    }
+    Ok(json!({"drawn": summary(&drawn), "resumed": resumed}))
 }
 
 /// `evaluation`'s output stage streamed through `worker`, the time it took and the bands taken.
@@ -1005,9 +1045,10 @@ fn measure(
     let (still, at_rest, exported, reference) = if stack.still {
         let at_rest = rest(&mut surface, &evaluation, &gpu, 3).unwrap_or_else(gap);
         eprintln!(
-            "{} at rest: {}, {} passes, {}",
+            "{} at rest: {}, late {}, {} passes, {}",
             stack.id,
             brief(&at_rest["drawn"]),
+            at_rest["late_edit"],
             at_rest["spatial_passes"],
             at_rest["staging"]
         );

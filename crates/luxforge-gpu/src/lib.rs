@@ -124,6 +124,8 @@ pub struct Executor {
     pub kept_lights: light::LightCache,
     /// The stage texture the last picture at rest's last sweep read, for the next to start from.
     pub(crate) kept_stage: Option<execution::KeptStage>,
+    /// The kept stage was let go for a plan the budget refused, which waits for it to retire.
+    pub(crate) making_room: bool,
 }
 impl Executor {
     pub fn with_figures(
@@ -157,6 +159,7 @@ impl Executor {
             gpu,
             kept_lights: light::LightCache::default(),
             kept_stage: None,
+            making_room: false,
         }
     }
     pub fn new_surface(&self) -> State {

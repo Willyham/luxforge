@@ -1111,10 +1111,15 @@ impl Executor {
     ) -> Result<u64, GpuFallback> {
         let evaluated = self.evaluate_with_lights(surface, device, queue, plan, change, stages);
         // The stage texture kept between pictures at rest is the first thing the budget lets go:
-        // the plan it refused is drawn once that has retired.
-        if let Err(GpuFallback::BudgetExceeded { .. }) = &evaluated {
+        // the plan it refused waits, a frame at a time, until that has retired.
+        if let Err(refused @ GpuFallback::BudgetExceeded { .. }) = &evaluated {
+            self.making_room |= self.kept_stage.is_some();
             self.release_kept_stage();
+            if self.making_room && self.retiring_since(refused) {
+                return Err(GpuFallback::Drawing);
+            }
         }
+        self.making_room = false;
         evaluated
     }
 
