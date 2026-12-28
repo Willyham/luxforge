@@ -821,11 +821,15 @@ fn rest(
         }),
     };
     let handed = rest_now(gpu, &tiles, 1)?;
+    let mut passes = 0;
     let mut draw = || {
         let started = Instant::now();
         surface
             .rest(gpu, &handed)
-            .map(|_| ms(started.elapsed()))
+            .map(|drawn| {
+                passes = drawn.figures.evaluation.spatial_passes;
+                ms(started.elapsed())
+            })
             .map_err(|fallback| format!("the picture at rest: {fallback:?}"))
     };
     // A first draw that compiles; one past [`LONG`] is the figure itself, its compile a small
@@ -840,6 +844,7 @@ fn rest(
         "status": "measured",
         "tiles": handed.tiles.len(),
         "staging": staging,
+        "spatial_passes": passes,
         "first_includes_compile": first > ms(LONG),
         "drawn": summary(&drawn_ms),
     }))
@@ -998,16 +1003,18 @@ fn measure(
     }
     let shared = || json!({"status": "shared"});
     let (still, at_rest, exported, reference) = if stack.still {
+        let at_rest = rest(&mut surface, &evaluation, &gpu, 3).unwrap_or_else(gap);
+        eprintln!(
+            "{} at rest: {}, {} passes, {}",
+            stack.id,
+            brief(&at_rest["drawn"]),
+            at_rest["spatial_passes"],
+            at_rest["staging"]
+        );
+        // After the picture at rest, whose sweeps compute a light behind a spatial layer.
         let still =
             still_full(qualifier, &mut surface, &evaluation, &gpu, stage, 3).unwrap_or_else(gap);
         eprintln!("{} still at 100%: {still}", stack.id);
-        let at_rest = rest(&mut surface, &evaluation, &gpu, 3).unwrap_or_else(gap);
-        eprintln!(
-            "{} at rest: {}, {}",
-            stack.id,
-            brief(&at_rest["drawn"]),
-            at_rest["staging"]
-        );
         drop(surface);
         let exported = match exporter {
             None => gap("no adapter for the GPU tile worker".to_owned()),
