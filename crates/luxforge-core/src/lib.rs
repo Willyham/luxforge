@@ -63,6 +63,7 @@ mod preview;
 /// The preview lane and cache of files and developed photographs.
 mod previews;
 mod profile;
+mod proof;
 mod proxy;
 mod render;
 mod repair;
@@ -101,8 +102,8 @@ pub use api::{
     LiveSessionEntry, LocalServer, LocalSessionInfo, MASK_MODE, MAX_EVENT_WAIT_MS,
     MAX_REQUEST_BYTES, MAX_VIEW_SELECTIONS, MaskOverlayColour, MaskOverlayMode, OwnerHandle,
     PIXEL_READ_REQUIRED, POINTER_MODE, PROTOCOL, PreviewRenderIntent, PreviewRequest,
-    PreviewSelection, PreviewStack, Renderer, RendererReason, RendererRecord, RevisionOf,
-    RunningSession, SourceRelease, ViewSelection, WorkspaceState, live_session_file,
+    PreviewSelection, PreviewStack, ReferencePhoto, Renderer, RendererReason, RendererRecord,
+    RevisionOf, RunningSession, SourceRelease, ViewSelection, WorkspaceState, live_session_file,
     running_sessions, schemas, serve_json_lines_with,
 };
 pub use artifacts::{
@@ -195,6 +196,7 @@ pub use preview::{
     PreviewIntent, PreviewJob, PreviewPhase, PreviewProgress, PreviewQueue, PreviewResult,
     PreviewSession, PreviewSource, Queued, SourceWindow, ViewState, Zoom,
 };
+pub use proof::{Proof, ProofState};
 pub use proxy::{ProxyBounds, ProxyCoverage, ProxyIdentity, ProxyPlan, area_coverage};
 pub use render::gpu::{
     BoundaryKey, Chained, CoordinateGrid, GPU_PASS_INPUTS, GPU_PLAN_LINKS, GPU_PREVIEW_BYTES,

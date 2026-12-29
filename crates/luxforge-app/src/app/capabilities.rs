@@ -24,7 +24,7 @@ use crate::{
     state::{
         capabilities::{
             Consent, ModuleStatus, OpenConsent, Operation, SetupConsent, TaskPhase, TaskRun,
-            declares, task_profile,
+            declares, missing_resource, task_profile,
         },
         fields,
         fill_setup::SetupAction,
@@ -34,11 +34,12 @@ use crate::{
 };
 use iced::{Subscription, Task, futures::stream::BoxStream};
 use luxforge_core::{
-    AssetId, ClientId, ModuleDescriptor, OwnerHandle, ParameterKind,
+    AssetId, ClientId, Control, ModuleDescriptor, OwnerHandle, ParameterKind,
     capabilities::{
         grants,
         host::{self, TASK_PREFIX},
-        resources, runtime,
+        resources::{self, ResourceState},
+        runtime,
         settings::{self, SettingsRead},
     },
     jobs::{JOB_CANCEL, JOB_READ, JobRecord},
@@ -539,6 +540,22 @@ pub(crate) fn capability_pass(
     }
 }
 
+/// The next step of a one-step control's run.
+enum Step {
+    Run,
+    Apply,
+    Stop,
+    Fail(String),
+}
+
+/// Whether the module declares its control of `task` as one step.
+fn is_one_step(module: &ModuleDescriptor, task: &str) -> bool {
+    module
+        .controls
+        .iter()
+        .any(|control| matches!(control, Control::Task(held) if held.one_step && held.task == task))
+}
+
 impl Editor {
     /// Start one owner round trip for a module. Nothing runs on the update loop but this.
     pub(crate) fn capability_op(&mut self, module_id: &str, op: Operation) -> Task<Message> {
@@ -563,7 +580,15 @@ impl Editor {
             .workspace
             .tools
             .all()
-            .filter(|section| section.expanded && section.capability.is_some())
+            .filter(|section| {
+                // A one-step section shows no block, yet its button's note and first step read
+                // the status as a block would.
+                section.expanded
+                    && (section.capability.is_some()
+                        || section.controls.iter().any(|control| {
+                            matches!(control, tools::ControlModel::Task(task) if task.one_step.is_some())
+                        }))
+            })
             .map(|section| section.module_id.clone())
             .filter(|module| {
                 let state = self.capabilities.module(module);
@@ -766,11 +791,18 @@ impl Editor {
                         let Operation::RunTask { asset, profile, .. } = &op else {
                             return Task::none();
                         };
+                        // A one-step control fetches what its task lacks first.
+                        let missing = self.one_step_missing(&module_id, &task);
                         let run = TaskRun {
                             asset: asset.clone(),
                             profile: profile.clone(),
-                            phase: TaskPhase::Requesting,
+                            phase: match &missing {
+                                Some(resource) => TaskPhase::Installing(resource.clone()),
+                                None => TaskPhase::Requesting,
+                            },
+                            applied: false,
                         };
+                        let op = missing.map_or(op, |resource| Operation::Install { resource });
                         self.capabilities
                             .module_mut(&module_id)
                             .tasks
@@ -851,8 +883,21 @@ impl Editor {
                     },
                 );
             }
-            CapabilityMessage::Answered(answer) => self.capability_answered(*answer),
-            CapabilityMessage::Polled(polled) => return self.capability_polled(polled),
+            CapabilityMessage::Answered(answer) => {
+                let module_id = answer.module_id.clone();
+                self.capability_answered(*answer);
+                return self.continue_one_step(&module_id);
+            }
+            CapabilityMessage::Polled(polled) => {
+                let modules: Vec<String> =
+                    polled.iter().map(|(module, ..)| module.clone()).collect();
+                let refreshed = self.capability_polled(polled);
+                let next = modules
+                    .iter()
+                    .map(|module| self.continue_one_step(module))
+                    .collect::<Vec<_>>();
+                return Task::batch([refreshed, Task::batch(next)]);
+            }
         }
         Task::none()
     }
@@ -896,6 +941,88 @@ impl Editor {
             asset,
             profile,
         })
+    }
+
+    /// The missing resource a press on the module's one-step control for `task` downloads first.
+    fn one_step_missing(&self, module_id: &str, task: &str) -> Option<String> {
+        let module = self.capability_module(module_id)?;
+        is_one_step(module, task).then_some(())?;
+        let state = self.capabilities.module(module_id);
+        missing_resource(module, module.task(task)?, state).map(|row| row.id.clone())
+    }
+
+    /// Take each run of a one-step control to its next step, as the requests a client sends one by
+    /// one: its task once the download is installed, and its apply action once the task has a
+    /// result. A download that was declined or stopped ends the run, and one that failed fails it.
+    pub(super) fn continue_one_step(&mut self, module_id: &str) -> Task<Message> {
+        let Some(module) = self.capability_module(module_id) else {
+            return Task::none();
+        };
+        let state = self.capabilities.module(module_id);
+        let asking = self
+            .capabilities
+            .consent
+            .as_ref()
+            .is_some_and(|open| open.consent.module_id == module_id);
+        let mut next = None;
+        for (task, run) in &state.tasks {
+            if !is_one_step(module, task) {
+                continue;
+            }
+            match &run.phase {
+                TaskPhase::Installing(resource) if state.pending == 0 && !asking => {
+                    let row = state
+                        .status
+                        .as_ref()
+                        .and_then(|status| status.resources.iter().find(|row| row.id == *resource));
+                    let step = match row.map(|row| row.state) {
+                        Some(ResourceState::Installing) => continue,
+                        Some(ResourceState::Installed) => Step::Run,
+                        Some(ResourceState::Failed) => Step::Fail(
+                            row.and_then(|row| row.error.as_ref())
+                                .map_or("the download failed".into(), |error| {
+                                    error.message.clone()
+                                }),
+                        ),
+                        // Declined or stopped, unless the request itself failed.
+                        _ => state.message.clone().map_or(Step::Stop, Step::Fail),
+                    };
+                    next = Some((task.clone(), step));
+                }
+                TaskPhase::Succeeded { .. } if !run.applied && !self.busy => {
+                    next = Some((task.clone(), Step::Apply));
+                }
+                _ => continue,
+            }
+            break;
+        }
+        let Some((task, step)) = next else {
+            return Task::none();
+        };
+        let module_id = module_id.to_owned();
+        let tasks = &mut self.capabilities.module_mut(&module_id).tasks;
+        match step {
+            Step::Run => self.capability_update(CapabilityMessage::RunTask { module_id, task }),
+            Step::Apply => {
+                if let Some(run) = tasks.get_mut(&task) {
+                    run.applied = true;
+                }
+                self.capability_update(CapabilityMessage::Apply { module_id, task })
+            }
+            Step::Stop => {
+                tasks.remove(&task);
+                Task::none()
+            }
+            Step::Fail(message) => {
+                if let Some(run) = tasks.get_mut(&task) {
+                    run.phase = TaskPhase::Failed {
+                        code: "download".into(),
+                        message,
+                    };
+                }
+                Task::none()
+            }
+        }
     }
 
     /// The action and preset Apply commits: the task's declared apply action with its artifact.

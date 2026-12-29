@@ -12,30 +12,18 @@ use crate::{
 };
 use iced::{
     Alignment, Length,
-    widget::{Column, button, container, mouse_area, row},
+    widget::{Column, container, mouse_area, row},
 };
 use luxforge_ui::Element;
 use luxforge_ui::{
-    NumberFieldModel, SegmentedModel, ToggleModel, ValueEdit, caption, error_caption, inline_menu,
-    label, number_field, segmented, theme, toggle, value_input,
+    ButtonSize, ButtonTone, NumberFieldModel, SegmentedModel, ToggleModel, ValueEdit, WorkProgress,
+    WorkRowModel, caption, error_caption, inline_menu, label, number_field, segmented, text_button,
+    theme, toggle, value_input, work_row,
 };
 use serde_json::Value;
 
 fn capability(message: CapabilityMessage) -> Message {
     Message::Capability(message)
-}
-
-/// A small text button in the panel's plain or accent style.
-fn text_button<'a>(text: &str, accent: bool, press: Option<Message>) -> Element<'a, Message> {
-    button(label(text.to_owned()))
-        .padding([4.0, 10.0])
-        .style(if accent {
-            theme::button_accent
-        } else {
-            theme::button_plain
-        })
-        .on_press_maybe(press)
-        .into()
 }
 
 /// The block above a capability module's controls: a row per resource, the settings form, and
@@ -103,7 +91,7 @@ fn resource_view<'a>(
             row![
                 container(caption(format!("{} · {}", resource.detail, resource.state)))
                     .width(Length::Fill),
-                text_button(text, false, press),
+                text_button(text, ButtonTone::Control, ButtonSize::Compact, press),
             ]
             .spacing(theme::SPACING / 2.0)
             .align_y(Alignment::Center),
@@ -204,17 +192,46 @@ fn field_view<'a>(module_id: &str, field: &'a FieldModel, enabled: bool) -> Elem
 }
 
 /// A task control: the button, and the newest run's state with Cancel while it runs and Apply once
-/// it has succeeded. A right-click offers the `task.<id>` request the button sends.
+/// it has succeeded. A one-step control says what its press does and shows its progress in the
+/// button's place. A right-click offers the `task.<id>` request the button sends.
 pub(crate) fn task_view<'a>(
     task: &'a TaskControl,
     enabled: bool,
     menu: Option<&MenuTarget>,
 ) -> Element<'a, Message> {
     let module_id = task.module_id.clone();
-    let mut body = Column::new().spacing(theme::SPACING / 2.0);
+    let cancel = |job: &String| {
+        capability(CapabilityMessage::Cancel {
+            module_id: module_id.clone(),
+            job: job.clone(),
+        })
+    };
+    if let (
+        Some(_),
+        TaskControlState::Running {
+            text,
+            fraction,
+            job,
+        },
+    ) = (&task.one_step, &task.state)
+    {
+        return work_row(
+            &WorkRowModel {
+                label: text.clone(),
+                estimate: None,
+                progress: WorkProgress {
+                    count: fraction.map(|fraction| format!("{:.0}%", fraction * 100.0)),
+                    fraction: fraction.map(|fraction| fraction as f32),
+                },
+            },
+            Some(cancel(job)),
+        );
+    }
+    let mut body = Column::new().spacing(theme::SPACING);
     let run = text_button(
         &task.label,
-        true,
+        ButtonTone::Primary,
+        ButtonSize::Regular,
         (enabled && task.runnable).then(|| {
             capability(CapabilityMessage::RunTask {
                 module_id: module_id.clone(),
@@ -227,17 +244,16 @@ pub(crate) fn task_view<'a>(
         TaskControlState::Running { job, .. } => {
             buttons = buttons.push(text_button(
                 "Cancel",
-                false,
-                Some(capability(CapabilityMessage::Cancel {
-                    module_id: module_id.clone(),
-                    job: job.clone(),
-                })),
+                ButtonTone::Control,
+                ButtonSize::Regular,
+                Some(cancel(job)),
             ));
         }
         TaskControlState::Succeeded { apply: Some(_), .. } => {
             buttons = buttons.push(text_button(
                 "Apply",
-                false,
+                ButtonTone::Control,
+                ButtonSize::Regular,
                 enabled.then(|| {
                     capability(CapabilityMessage::Apply {
                         module_id: module_id.clone(),
@@ -268,9 +284,10 @@ pub(crate) fn task_view<'a>(
             ("Cancel".to_owned(), Message::View(ViewMessage::CloseMenu)),
         ]));
     }
+    let note = task.one_step.as_ref().map(|step| step.note.clone());
     let line: Option<Element<'a, Message>> = match &task.state {
-        TaskControlState::Idle => None,
-        TaskControlState::Requesting => Some(caption("Sending…")),
+        TaskControlState::Idle => note.filter(|note| !note.is_empty()).map(caption),
+        TaskControlState::Requesting => Some(caption("Starting\u{2026}")),
         TaskControlState::Consent => Some(caption("Waiting for your answer above the photo")),
         TaskControlState::Running { text, .. } => Some(caption(text.clone())),
         TaskControlState::Succeeded { summary, .. } => Some(caption(summary.clone())),

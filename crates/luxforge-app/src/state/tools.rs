@@ -1302,7 +1302,9 @@ fn module_controls(
     match headerless_group(module) {
         Some(children) => {
             for (index, control) in children.iter().enumerate() {
-                if !offered(inputs.modules, control, inputs.target) {
+                if !offered(inputs.modules, control, inputs.target)
+                    || capabilities::waits_for_task(module, control, inputs)
+                {
                     continue;
                 }
                 controls.push(control_model(
@@ -1331,7 +1333,9 @@ fn module_controls(
         }
         None => {
             for (index, control) in module.controls.iter().enumerate() {
-                if !offered(inputs.modules, control, inputs.target) {
+                if !offered(inputs.modules, control, inputs.target)
+                    || capabilities::waits_for_task(module, control, inputs)
+                {
                     continue;
                 }
                 controls.push(control_model(
@@ -2044,13 +2048,7 @@ fn resolved_model(
             let Some(module) = owner.descriptor() else {
                 return ControlModel::Unsupported("a task needs a declaring module".into());
             };
-            ControlModel::Task(capabilities::task_control(
-                module,
-                &task.task,
-                &task.label,
-                inputs,
-                enabled,
-            ))
+            ControlModel::Task(capabilities::task_control(module, task, inputs, enabled))
         }
         Control::Stored(stored) => {
             let held = inputs.fields.get(&stored.action, &stored.parameter);

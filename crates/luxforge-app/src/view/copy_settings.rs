@@ -352,10 +352,24 @@ pub(crate) fn card(model: &CopyModel) -> Element<'_, Message> {
 
 pub(crate) fn cell_menu(model: &CopyModel) -> Option<Element<'_, Message>> {
     let (at, source, targets) = model.menu.as_ref()?;
-    use crate::app::message::develop::DevelopMessage;
+    use crate::app::message::{develop::DevelopMessage, view::ViewMessage};
+    let is_reference = model.reference.as_ref() == Some(&source.asset);
     let items = vec![
         (
-            format!("Paste settings to {} photos", targets.count()),
+            if is_reference {
+                "Hide reference photo".into()
+            } else {
+                "Show as reference photo".into()
+            },
+            Message::View(ViewMessage::Reference(
+                (!is_reference).then(|| source.asset.clone()),
+            )),
+        ),
+        (
+            match targets.count() {
+                1 => "Paste settings to this photo".into(),
+                count => format!("Paste settings to {count} photos"),
+            },
             msg(C::PasteTo(targets.clone())),
         ),
         (
@@ -411,7 +425,7 @@ pub(crate) fn cell_menu(model: &CopyModel) -> Option<Element<'_, Message>> {
             .on_right_press(msg(C::Cancel))
             .interaction(iced::mouse::Interaction::Idle),
             container(luxforge_ui::menu_list(entries)).padding(iced::Padding {
-                top: (at.1 - 190.0).max(0.0),
+                top: (at.1 - 190.0 - luxforge_ui::theme::MENU_ITEM_HEIGHT).max(0.0),
                 left: at.0.max(0.0),
                 ..iced::Padding::default()
             }),

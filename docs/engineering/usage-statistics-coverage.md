@@ -40,7 +40,7 @@ Recorded by the desktop when the gesture completes, because no command records t
 | Switch to Select or Develop | the workspace switcher; opening a photograph from Select | `workspace.enter` |
 | Fit, 100%, a zoom stop, a typed zoom | title bar, `F`, `1`, `⌘+`/`⌘−`, palette | `interaction` `zoom`, with the image |
 | Pinch zoom, scroll and Space pan | trackpad, scroll, Space drag | none: no completion signal exists, and a timer would wake an idle desktop (open) |
-| State or tools panel shown or hidden; Select's sources panel or both panels; the filmstrip collapsed | panel buttons, shortcuts, palette, Performance's open | `interaction` `panel-toggle` |
+| State or tools panel shown or hidden; Select's sources panel or both panels; the filmstrip collapsed; the reference photo shown or hidden | panel buttons, shortcuts, palette, Performance's open | `interaction` `panel-toggle` |
 | Develop's information overlay, Select's Info panel | title bar, `I`, palette, Select's panel button | `interaction` `information-panel` |
 | Clipping overlay or one clipping triangle | the Clipping button, `J`, a clipping triangle | `interaction` `clipping-overlay` |
 | Select's loupe opened or closed | opening or closing the loupe | `interaction` `loupe-toggle` |
@@ -294,6 +294,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `query.full-upright` | Exempt (read) | A pixel query (Full upright); its commit is `edit.full-upright`. |
 | `query.lens-profiles` | Exempt (read) | Lists lens profiles. |
 | `query.mixer-range-sample` | Exempt (read) | A pixel query (the Colour mixer's drag on photo); its commit is `edit.set-mixer`. |
+| `query.lens-blur-focus` | Exempt (read) | A read of the depth map (the focus picker); its commit is `edit.set-lens-blur`. |
 | `query.neutral-sample` | Exempt (read) | A pixel query (the neutral picker); its commit is `edit.set-basic`/`edit.set-raw`. |
 | `query.point-colour-sample` | Exempt (read) | A pixel query (the point colour picker); its commit is `edit.set-point-colour`. |
 | `query.pick-object` | Exempt (read) | Picks objects from a cached analysis, per hover move; the selection or removal that uses one is the commit. |
@@ -318,6 +319,8 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `source.prepare` | `operation.end` source-preparation | The job's terminal outcome (completed, cancelled, refused, failed) and duration from queueing, with the image when it prepared one; recorded only in the generation it was queued in. |
 | `source.relink` | `interaction` originals-relink | When it changed something (announced in the event log): never for a no-op, a refusal or a retry. |
 | `stack.inspect` | Exempt (read) | Reads an HDR stack. |
+| `proof.set` | Exempt (internal) | How this client's canvas is drawn: session view state, as `view.set` and `workspace.set` are. |
+| `proof.clear` | Exempt (internal) | As `proof.set`. |
 | `stack.set-expanded` | Exempt (internal) | How a view shows an HDR stack: session view state, as `view.set` and `workspace.set` are; changes no library item. |
 | `task.analyse` | Exempt (internal) | Prepares the analysis `query.pick-object` reads while the `ai.analysis` experiment is on, and edits nothing. |
 | `task.fill-generative` | Exempt (internal) | Generates candidates, and edits nothing; accepting one is `edit.accept-correction-patch`, which records the commit. |

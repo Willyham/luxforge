@@ -1327,6 +1327,13 @@ impl StageQuestions for HostStage<'_> {
         Some(&self.recipe.strokes)
     }
 
+    fn artifact(
+        &self,
+        id: &crate::ArtifactId,
+    ) -> Option<std::sync::Arc<crate::artifacts::PreparedArtifact>> {
+        self.recipe.artifacts.get(id).cloned()
+    }
+
     fn previewing(&self) -> bool {
         self.service.previewing.get()
     }

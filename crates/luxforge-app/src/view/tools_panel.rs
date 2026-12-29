@@ -779,6 +779,9 @@ fn control_rows<'a>(
         }
     };
     for control in controls {
+        if matches!(control, ControlModel::Task(task) if task.settled()) {
+            continue;
+        }
         // A field a band draws under itself is drawn there and not again.
         if drawn_by_range(controls, control)
             || (under_header

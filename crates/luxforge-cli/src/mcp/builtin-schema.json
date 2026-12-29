@@ -5378,7 +5378,7 @@
         "sharpen-masking": "Takes effect when Amount is above 0",
         "sharpening": "capture-sharpening gain; zero is off",
         "vignetting": "Gives back the light the lens loses toward the picture's corners before the crop; positive brightens them, by two stops at 100, and negative darkens them; zero is off",
-        "vignetting-midpoint": "Takes effect when Amount is not 0: low reaches toward the centre, high keeps to the corners"
+        "vignetting-midpoint": "Takes effect when Vignetting is not 0: low reaches toward the centre, high keeps to the corners"
       },
       "parameters": [
         {
@@ -5555,7 +5555,7 @@
           "max": 100.0,
           "min": 0.0,
           "name": "vignetting-midpoint",
-          "notes": "Takes effect when Amount is not 0: low reaches toward the centre, high keeps to the corners",
+          "notes": "Takes effect when Vignetting is not 0: low reaches toward the centre, high keeps to the corners",
           "precision": 0,
           "required": false,
           "step": 1.0,
@@ -13433,7 +13433,7 @@
     },
     "preset.groups": {
       "mutates": false,
-      "notes": "{groups, analysis, photo?}: the settings groups a preset or Copy settings carries, derived from the registered modules' controls in registry order, and the analysis steps a set may carry. A group is {id, module, module_title, label, title, fields, per_photo, default_checked, unavailable?, kinds, overwritten_by?}: id is <module id>/<the group's id, or its label as a slug> (luxforge.basic/tone), or the module id for its controls outside any group; fields is the preset.capture fields value naming its controls; per_photo is the module's declaration that its values usually belong to one photograph (white balance), so default_checked is false for it and true for every other group; unavailable is the registry's refusal; kinds is, per source kind, {kind, captures, refused?, skipped?}: what capture reads for the group on a photo of that kind (a field a control variant supersedes there is captured as the variant's action, whole: {set-raw: true} for White balance on RAW), why capture refuses it there, and, per other target kind, {kind, all, reasons} for what applying a set captured there skips, by the apply rule (a module that does not apply to the target, a field superseded on it). overwritten_by names the analysis steps writing one of its fields. An analysis step is {id, module, module_title, label, title, writes, overwrites, unavailable?}, overwrites naming the groups a set carrying it cannot carry. With asset_id, photo is {asset_id, entry_id, kind} and each group adds state custom (a captured field differs from its declared default), original or refused, with reason, captured as preset.capture would capture its fields from that entry, and each step adds reason when capture would refuse it; reads stored payloads only, so it opens no source and renders nothing",
+      "notes": "{groups, analysis, photo?}: the settings groups a preset or Copy settings carries, derived from the registered modules' controls in registry order, and the analysis steps a set may carry. A group is {id, module, module_title, label, title, fields, per_photo, default_checked, unavailable?, kinds, overwritten_by?}: id is <module id>/<group label as a slug> (luxforge.basic/tone), or the module id for its controls outside any group; fields is the preset.capture fields value naming its controls; per_photo is the module's declaration that its values usually belong to one photograph (white balance), so default_checked is false for it and true for every other group; unavailable is the registry's refusal; kinds is, per source kind, {kind, captures, refused?, skipped?}: what capture reads for the group on a photo of that kind (a field a control variant supersedes there is captured as the variant's action, whole: {set-raw: true} for White balance on RAW), why capture refuses it there, and, per other target kind, {kind, all, reasons} for what applying a set captured there skips, by the apply rule (a module that does not apply to the target, a field superseded on it). overwritten_by names the analysis steps writing one of its fields. An analysis step is {id, module, module_title, label, title, writes, overwrites, unavailable?}, overwrites naming the groups a set carrying it cannot carry. With asset_id, photo is {asset_id, entry_id, kind} and each group adds state custom (a captured field differs from its declared default), original or refused, with reason, captured as preset.capture would capture its fields from that entry, and each step adds reason when capture would refuse it; reads stored payloads only, so it opens no source and renders nothing",
       "optional": {
         "asset_id": "describe each group on this photograph's entry; default no photograph",
         "entry_id": "entry to read, with asset_id; default the session's selection"
@@ -13912,6 +13912,51 @@
       "reversible": true,
       "session_scoped": true
     },
+    "proof.clear": {
+      "mutates": false,
+      "notes": "stop drawing this client's previews as a print (proof.set); nothing happens without one; returns the session",
+      "optional": {},
+      "parameters": [],
+      "read_only": false,
+      "required": [],
+      "reversible": true,
+      "session_scoped": true
+    },
+    "proof.set": {
+      "mutates": false,
+      "notes": "soft proof: draws this client's previews as a printer's or press's ICC profile prints them, by relative colorimetric intent with black point compensation, until proof.clear or the session ends; paper also shows the paper's white and the ink's black. RGB and CMYK profiles with conversions both ways, at most 16 MiB; the canvas shows sRGB, so a print's colours outside it are cut off. Changes no recipe, history, sample, analysis.request report or export, and stores nothing; returns the session, whose proof is {name, paper}; reads the file off the catalog owner",
+      "optional": {
+        "paper": "show the paper's white and the ink's black; left out, as this client has it now, or false",
+        "path": "an absolute path to an ICC profile (.icc or .icm) of a printer, a press or an RGB space; left out, the profile this client proofs through now"
+      },
+      "parameters": [
+        {
+          "default": null,
+          "kind": "text",
+          "max_bytes": 4096,
+          "name": "path",
+          "notes": "an absolute path to an ICC profile (.icc or .icm) of a printer, a press or an RGB space; left out, the profile this client proofs through now",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "boolean",
+          "name": "paper",
+          "notes": "show the paper's white and the ink's black; left out, as this client has it now, or false",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        }
+      ],
+      "read_only": false,
+      "required": [],
+      "reversible": true,
+      "session_scoped": true
+    },
     "query.auto-black-and-white": {
       "mutates": false,
       "notes": "Finds the black and white mix that keeps the photograph's different colours apart as greys, without committing: returns the eight mix fields. It reads the stage the Colour mixer layer receives, so the answer does not depend on the values already set. A photograph without colour gives zeros.",
@@ -14133,6 +14178,45 @@
       "read_only": true,
       "required": [
         "asset_id"
+      ]
+    },
+    "query.lens-blur-focus": {
+      "mutates": false,
+      "notes": "reads how near the photo's depth map says a content pixel is and returns it as focus, for set-lens-blur. Refused without a lens blur and outside the photo; nothing is committed",
+      "optional": {
+        "entry_id": "entry to ask about; default the session's selection"
+      },
+      "parameters": [
+        {
+          "default": null,
+          "kind": "integer",
+          "max": 16383,
+          "min": 0,
+          "name": "x",
+          "notes": "the x coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+          "precision": null,
+          "required": true,
+          "step": null,
+          "unit": "px"
+        },
+        {
+          "default": null,
+          "kind": "integer",
+          "max": 16383,
+          "min": 0,
+          "name": "y",
+          "notes": "the y coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+          "precision": null,
+          "required": true,
+          "step": null,
+          "unit": "px"
+        }
+      ],
+      "read_only": true,
+      "required": [
+        "asset_id",
+        "x",
+        "y"
       ]
     },
     "query.lens-profiles": {
@@ -15975,7 +16059,7 @@
     },
     "workspace.set": {
       "mutates": false,
-      "notes": "per-client screen preference: panels, canvas mode, the thirds guide, overlays and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session",
+      "notes": "per-client screen preference: panels, canvas mode, the thirds guide, overlays, the photograph shown for reference and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session",
       "optional": {
         "clip_highlights": "show the highlight clipping overlay",
         "clip_shadows": "show the shadow clipping overlay",
@@ -15984,6 +16068,7 @@
         "mask_overlay": "what the canvas draws of the selected mask",
         "mask_overlay_colour": "the tint the mask overlay is drawn in",
         "mode": "pointer or an available module id that declares a canvas interaction",
+        "reference": "the photograph to show beside the one being edited, for comparison; null shows none; the session answers {asset_id, name}; a client that draws it reads its large preview with preview.read",
         "state_panel": "",
         "thirds": "",
         "tools_panel": "",
@@ -16106,6 +16191,17 @@
           "kind": "json",
           "name": "views",
           "notes": "[{module, group?, view}]: the view each named tab row shows, by id; module is a registered module id, group the id of its group that declares layout: tabs (omitted for the module's own tabs, as module.list's layout says), view the id of one of that row's tabs, a child group or a view; each entry replaces that row's choice, others keep theirs, a row with no choice shows its first view, and a session holds at most 64 choices; an unknown module, group or view is refused by name and nothing is written; presentation state only: no recipe field, history entry or frame",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "identity",
+          "name": "reference",
+          "notes": "the photograph to show beside the one being edited, for comparison; null shows none; the session answers {asset_id, name}; a client that draws it reads its large preview with preview.read",
+          "of": "asset",
           "precision": null,
           "required": false,
           "step": null,
@@ -18085,7 +18181,7 @@
           ],
           "id": "tone-curve",
           "kind": "group",
-          "label": "Curve",
+          "label": "Tone curve",
           "reset": {
             "action": "set-curve",
             "preset": {
@@ -18183,7 +18279,7 @@
           ],
           "id": "region",
           "kind": "group",
-          "label": "Regions",
+          "label": "Region",
           "reset": {
             "action": "set-curve",
             "preset": {
@@ -18311,6 +18407,859 @@
         "preset": {}
       },
       "title": "Tone curve",
+      "toolset": "adjustments"
+    },
+    {
+      "actions": [
+        {
+          "id": "set-detail",
+          "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes lens vignetting, which precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
+          "parameters": [
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 150.0,
+              "min": 0.0,
+              "name": "sharpening",
+              "notes": "capture-sharpening gain; zero is off",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 1.0,
+              "kind": "number",
+              "max": 3.0,
+              "min": 0.5,
+              "name": "radius",
+              "notes": "Takes effect when Amount is above 0",
+              "precision": 1,
+              "required": false,
+              "step": 0.1,
+              "unit": "px"
+            },
+            {
+              "default": 25.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "sharpen-detail",
+              "notes": "Takes effect when Amount is above 0",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "sharpen-masking",
+              "notes": "Takes effect when Amount is above 0",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "luminance",
+              "notes": "lightness-noise suppression; zero is off",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 50.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "luminance-detail",
+              "notes": "Takes effect when Luminance is above 0",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "colour",
+              "notes": "chroma-noise suppression; zero is off",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 50.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "colour-detail",
+              "notes": "Takes effect when Colour is above 0",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 30.0,
+              "min": -30.0,
+              "name": "red-shift",
+              "notes": "How far red lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
+              "precision": 1,
+              "required": false,
+              "step": 0.1,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 30.0,
+              "min": -30.0,
+              "name": "red-shift-curve",
+              "notes": "How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
+              "precision": 1,
+              "required": false,
+              "step": 0.1,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 30.0,
+              "min": -30.0,
+              "name": "blue-shift",
+              "notes": "How far blue lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
+              "precision": 1,
+              "required": false,
+              "step": 0.1,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 30.0,
+              "min": -30.0,
+              "name": "blue-shift-curve",
+              "notes": "How far blue's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
+              "precision": 1,
+              "required": false,
+              "step": 0.1,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": -100.0,
+              "name": "vignetting",
+              "notes": "Gives back the light the lens loses toward the picture's corners before the crop; positive brightens them, by two stops at 100, and negative darkens them; zero is off",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 50.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "vignetting-midpoint",
+              "notes": "Takes effect when Vignetting is not 0: low reaches toward the centre, high keeps to the corners",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 20.0,
+              "min": 0.0,
+              "name": "purple-fringe",
+              "notes": "Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 30.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "purple-fringe-from",
+              "notes": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            },
+            {
+              "default": 70.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "purple-fringe-to",
+              "notes": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 20.0,
+              "min": 0.0,
+              "name": "green-fringe",
+              "notes": "Fades green fringes within 3 pixels of a strong edge; zero is off",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 40.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "green-fringe-from",
+              "notes": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            },
+            {
+              "default": 60.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "green-fringe-to",
+              "notes": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            }
+          ],
+          "patch": true,
+          "title": "Set Detail"
+        },
+        {
+          "id": "reset-detail",
+          "notes": "returns the stack's one Detail layer to its neutral payload, keeping its identity and position; a no-op without one and when it is already neutral",
+          "parameters": [],
+          "patch": false,
+          "title": "Reset Detail"
+        },
+        {
+          "analysis": {
+            "query": "auto-colour-fringes",
+            "writes": {
+              "set-detail": [
+                "red-shift",
+                "red-shift-curve",
+                "blue-shift",
+                "blue-shift-curve"
+              ]
+            }
+          },
+          "id": "auto-colour-fringes",
+          "notes": "Sets Red-cyan, Blue-yellow and their curves absolutely on the global Detail layer to the lens's lateral colour fringing as measured from the photograph, in one undoable entry, and leaves the other Detail fields unchanged. A photograph without fringes gives 0. Analysis runs off the catalog owner. Refuses mask targets, drafts, historical selection and a photograph with too little fine detail to measure.",
+          "parameters": [],
+          "patch": false,
+          "title": "Auto colour fringes"
+        }
+      ],
+      "availability": {
+        "kind": "available"
+      },
+      "canvas": null,
+      "collapsed": true,
+      "controls": [
+        {
+          "controls": [
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Amount",
+              "parameter": "sharpening"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Radius",
+              "parameter": "radius"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Detail",
+              "parameter": "sharpen-detail"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Masking",
+              "parameter": "sharpen-masking"
+            }
+          ],
+          "kind": "group",
+          "label": "Sharpening",
+          "reset": {
+            "action": "set-detail",
+            "preset": {
+              "radius": 1.0,
+              "sharpen-detail": 25.0,
+              "sharpen-masking": 0.0,
+              "sharpening": 0.0
+            }
+          }
+        },
+        {
+          "controls": [
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Luminance",
+              "parameter": "luminance"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Luminance detail",
+              "parameter": "luminance-detail"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Colour",
+              "parameter": "colour"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Colour detail",
+              "parameter": "colour-detail"
+            }
+          ],
+          "kind": "group",
+          "label": "Noise reduction",
+          "reset": {
+            "action": "set-detail",
+            "preset": {
+              "colour": 0.0,
+              "colour-detail": 50.0,
+              "luminance": 0.0,
+              "luminance-detail": 50.0
+            }
+          }
+        },
+        {
+          "controls": [
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Red–cyan",
+              "parameter": "red-shift"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Red–cyan curve",
+              "parameter": "red-shift-curve"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Blue–yellow",
+              "parameter": "blue-shift"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Blue–yellow curve",
+              "parameter": "blue-shift-curve"
+            },
+            {
+              "action": "auto-colour-fringes",
+              "kind": "action",
+              "label": "Auto",
+              "preset": {},
+              "style": "group-header"
+            }
+          ],
+          "kind": "group",
+          "label": "Colour fringes",
+          "per_photo": true,
+          "reset": {
+            "action": "set-detail",
+            "preset": {
+              "blue-shift": 0.0,
+              "blue-shift-curve": 0.0,
+              "red-shift": 0.0,
+              "red-shift-curve": 0.0
+            }
+          }
+        },
+        {
+          "controls": [
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Vignetting",
+              "parameter": "vignetting"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Vignetting midpoint",
+              "parameter": "vignetting-midpoint"
+            }
+          ],
+          "kind": "group",
+          "label": "Lens vignetting",
+          "per_photo": true,
+          "reset": {
+            "action": "set-detail",
+            "preset": {
+              "vignetting": 0.0,
+              "vignetting-midpoint": 50.0
+            }
+          }
+        },
+        {
+          "controls": [
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Purple",
+              "parameter": "purple-fringe"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Purple from",
+              "parameter": "purple-fringe-from"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Purple to",
+              "parameter": "purple-fringe-to"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Green",
+              "parameter": "green-fringe"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Green from",
+              "parameter": "green-fringe-from"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Green to",
+              "parameter": "green-fringe-to"
+            },
+            {
+              "action": "set-detail",
+              "high": "purple-fringe-to",
+              "kind": "range",
+              "label": "Purple hues",
+              "low": "purple-fringe-from",
+              "rail": {
+                "gradient": {
+                  "stops": [
+                    [
+                      4,
+                      125,
+                      241
+                    ],
+                    [
+                      96,
+                      105,
+                      255
+                    ],
+                    [
+                      144,
+                      79,
+                      254
+                    ],
+                    [
+                      190,
+                      5,
+                      244
+                    ],
+                    [
+                      214,
+                      2,
+                      189
+                    ],
+                    [
+                      228,
+                      1,
+                      135
+                    ]
+                  ]
+                }
+              }
+            },
+            {
+              "action": "set-detail",
+              "high": "green-fringe-to",
+              "kind": "range",
+              "label": "Green hues",
+              "low": "green-fringe-from",
+              "rail": {
+                "gradient": {
+                  "stops": [
+                    [
+                      254,
+                      106,
+                      0
+                    ],
+                    [
+                      199,
+                      150,
+                      8
+                    ],
+                    [
+                      134,
+                      176,
+                      9
+                    ],
+                    [
+                      8,
+                      186,
+                      135
+                    ],
+                    [
+                      13,
+                      179,
+                      193
+                    ],
+                    [
+                      31,
+                      166,
+                      255
+                    ]
+                  ]
+                }
+              }
+            }
+          ],
+          "kind": "group",
+          "label": "Defringe",
+          "reset": {
+            "action": "set-detail",
+            "preset": {
+              "green-fringe": 0.0,
+              "green-fringe-from": 40.0,
+              "green-fringe-to": 60.0,
+              "purple-fringe": 0.0,
+              "purple-fringe-from": 30.0,
+              "purple-fringe-to": 70.0
+            }
+          }
+        }
+      ],
+      "developer": false,
+      "effects": [
+        {
+          "format": 1,
+          "id": "luxforge.detail.adjust",
+          "maskable": true,
+          "order": 0,
+          "single": true,
+          "stage": "restoration"
+        }
+      ],
+      "hint": "Judge fine detail at 100%",
+      "id": "luxforge.detail",
+      "layout": "stacked",
+      "queries": [
+        {
+          "id": "auto-colour-fringes",
+          "notes": "Measures the lens's lateral colour fringing from the photograph, without committing: returns red-shift, red-shift-curve, blue-shift and blue-shift-curve. It reads the stage the Detail layer receives, so the answer does not depend on the values already set. Refuses a photograph with too little fine detail to measure.",
+          "parameters": [],
+          "patch": false,
+          "title": "Auto colour fringes"
+        }
+      ],
+      "reset": {
+        "action": "reset-detail",
+        "preset": {}
+      },
+      "title": "Detail",
+      "toolset": "adjustments"
+    },
+    {
+      "actions": [
+        {
+          "id": "set-lens-blur",
+          "notes": "blurs what is away from the focus by its distance, in the photo's one lens blur layer. Needs a depth map: run task.find-depth and send its artifact as depth once. A field not sent keeps its stored value; a set that changes nothing is a reported no-op",
+          "parameters": [
+            {
+              "default": null,
+              "kind": "artifact",
+              "name": "depth",
+              "notes": "the depth map task.find-depth published of this photograph",
+              "precision": null,
+              "required": false,
+              "step": null,
+              "unit": null
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "amount",
+              "notes": "how much blur what is farthest from the focus takes: at 100 a disc of 1.5% of the photo's diagonal in radius. A depth applied without an amount is at 50",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            },
+            {
+              "default": 50.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "focus",
+              "notes": "the nearness that is sharp, from 0 the farthest to 100 the nearest; 50 is the subject found in the middle of the frame",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            },
+            {
+              "default": 10.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "range",
+              "notes": "how much of the depth around the focus stays sharp",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            }
+          ],
+          "patch": true,
+          "preset": false,
+          "title": "Set lens blur"
+        },
+        {
+          "id": "reset-lens-blur",
+          "notes": "takes the lens blur and its depth map off, keeping its layer's identity; a no-op without one",
+          "parameters": [],
+          "patch": false,
+          "preset": false,
+          "title": "Reset lens blur"
+        }
+      ],
+      "availability": {
+        "kind": "available"
+      },
+      "canvas": {
+        "action": "set-lens-blur",
+        "kind": "sample-apply",
+        "query": "lens-blur-focus",
+        "shortcut": null,
+        "title": "Pick focus",
+        "x": "x",
+        "y": "y"
+      },
+      "capabilities": [
+        {
+          "id": "download-depth-anything-v2-small",
+          "kind": "download-artifact",
+          "purpose": "Set up Lens blur: this downloads the model that finds how far away each part of a photo is. It runs on this computer, so your photos stay on it",
+          "resource": "depth-anything-v2-small"
+        },
+        {
+          "backends": [
+            "cpu"
+          ],
+          "id": "run-depth-anything-v2-small",
+          "kind": "local-runtime",
+          "model": "session",
+          "precision": "fp32",
+          "purpose": "Find the depth of a photo for Lens blur",
+          "resident_bytes": 536870912,
+          "resource": "depth-anything-v2-small"
+        }
+      ],
+      "collapsed": true,
+      "controls": [
+        {
+          "kind": "task",
+          "label": "Add lens blur",
+          "one_step": true,
+          "task": "find-depth"
+        },
+        {
+          "action": "set-lens-blur",
+          "enabled_when": {
+            "parameter": "depth",
+            "values": []
+          },
+          "kind": "number",
+          "label": "Amount",
+          "parameter": "amount"
+        },
+        {
+          "action": "set-lens-blur",
+          "enabled_when": {
+            "parameter": "depth",
+            "values": []
+          },
+          "kind": "number",
+          "label": "Focus",
+          "parameter": "focus"
+        },
+        {
+          "action": "set-lens-blur",
+          "enabled_when": {
+            "parameter": "depth",
+            "values": []
+          },
+          "kind": "number",
+          "label": "Focus range",
+          "parameter": "range"
+        },
+        {
+          "kind": "picker",
+          "label": "Pick focus"
+        }
+      ],
+      "developer": false,
+      "effects": [
+        {
+          "artifacts": true,
+          "format": 1,
+          "id": "luxforge.lensblur.depth",
+          "order": 10,
+          "single": true,
+          "stage": "restoration"
+        }
+      ],
+      "hint": "Blur what is in front of and behind the subject",
+      "id": "luxforge.lensblur",
+      "layout": "stacked",
+      "queries": [
+        {
+          "id": "lens-blur-focus",
+          "notes": "reads how near the photo's depth map says a content pixel is and returns it as focus, for set-lens-blur. Refused without a lens blur and outside the photo; nothing is committed",
+          "parameters": [
+            {
+              "default": null,
+              "kind": "integer",
+              "max": 16383,
+              "min": 0,
+              "name": "x",
+              "notes": "the x coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+              "precision": null,
+              "required": true,
+              "step": null,
+              "unit": "px"
+            },
+            {
+              "default": null,
+              "kind": "integer",
+              "max": 16383,
+              "min": 0,
+              "name": "y",
+              "notes": "the y coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+              "precision": null,
+              "required": true,
+              "step": null,
+              "unit": "px"
+            }
+          ],
+          "patch": false,
+          "title": "Focus at a point"
+        }
+      ],
+      "reset": {
+        "action": "reset-lens-blur",
+        "preset": {}
+      },
+      "resources": [
+        {
+          "bytes": 99060839,
+          "format": "onnx",
+          "id": "depth-anything-v2-small",
+          "license": "Apache-2.0",
+          "provenance": "Depth Anything V2 Small, ONNX export as published in onnx-community/depth-anything-v2-small@4472b736 (onnx/model.onnx)",
+          "redirect_origins": [
+            "https://us.aws.cdn.hf.co",
+            "https://eu.aws.cdn.hf.co",
+            "https://us.gcp.cdn.hf.co",
+            "https://cas-bridge.xethub.hf.co",
+            "https://cdn-lfs.hf.co"
+          ],
+          "sha256": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+          "title": "Lens blur: depth (Depth Anything V2 Small)",
+          "tradeoff": "Finds how far away each part of a photo is; about 99 MB",
+          "url": "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx",
+          "version": "depth-anything-v2-small-4472b736"
+        }
+      ],
+      "tasks": [
+        {
+          "apply": {
+            "action": "set-lens-blur",
+            "parameter": "depth"
+          },
+          "asset": true,
+          "id": "find-depth",
+          "notes": "Finds how far away each part of this photograph is with a depth model that runs on this computer, over the repair stage's output reduced to at most 1024 px on its long side, and publishes it as a depth-map artifact: 16-bit nearness, row-major, the subject in the middle of the frame at one half. Apply it with edit.set-lens-blur as depth. The photograph is not locked. Result: {artifact, width, height}.",
+          "parameters": [],
+          "profile": false,
+          "reads": "repair-output",
+          "title": "Find depth",
+          "uses": [
+            "run-depth-anything-v2-small"
+          ]
+        }
+      ],
+      "title": "Lens blur",
       "toolset": "adjustments"
     },
     {
@@ -20011,19 +20960,7 @@
               "parameter": "black-and-white"
             },
             {
-              "action": "auto-black-and-white",
-              "kind": "action",
-              "label": "Auto mix",
-              "preset": {}
-            },
-            {
               "action": "set-mixer",
-              "enabled_when": {
-                "parameter": "black-and-white",
-                "values": [
-                  "true"
-                ]
-              },
               "kind": "number",
               "label": "Red",
               "parameter": "red-grey",
@@ -20051,12 +20988,6 @@
             },
             {
               "action": "set-mixer",
-              "enabled_when": {
-                "parameter": "black-and-white",
-                "values": [
-                  "true"
-                ]
-              },
               "kind": "number",
               "label": "Orange",
               "parameter": "orange-grey",
@@ -20084,12 +21015,6 @@
             },
             {
               "action": "set-mixer",
-              "enabled_when": {
-                "parameter": "black-and-white",
-                "values": [
-                  "true"
-                ]
-              },
               "kind": "number",
               "label": "Yellow",
               "parameter": "yellow-grey",
@@ -20117,12 +21042,6 @@
             },
             {
               "action": "set-mixer",
-              "enabled_when": {
-                "parameter": "black-and-white",
-                "values": [
-                  "true"
-                ]
-              },
               "kind": "number",
               "label": "Green",
               "parameter": "green-grey",
@@ -20150,12 +21069,6 @@
             },
             {
               "action": "set-mixer",
-              "enabled_when": {
-                "parameter": "black-and-white",
-                "values": [
-                  "true"
-                ]
-              },
               "kind": "number",
               "label": "Aqua",
               "parameter": "aqua-grey",
@@ -20183,12 +21096,6 @@
             },
             {
               "action": "set-mixer",
-              "enabled_when": {
-                "parameter": "black-and-white",
-                "values": [
-                  "true"
-                ]
-              },
               "kind": "number",
               "label": "Blue",
               "parameter": "blue-grey",
@@ -20216,12 +21123,6 @@
             },
             {
               "action": "set-mixer",
-              "enabled_when": {
-                "parameter": "black-and-white",
-                "values": [
-                  "true"
-                ]
-              },
               "kind": "number",
               "label": "Purple",
               "parameter": "purple-grey",
@@ -20249,12 +21150,6 @@
             },
             {
               "action": "set-mixer",
-              "enabled_when": {
-                "parameter": "black-and-white",
-                "values": [
-                  "true"
-                ]
-              },
               "kind": "number",
               "label": "Magenta",
               "parameter": "magenta-grey",
@@ -20281,13 +21176,19 @@
               }
             },
             {
+              "action": "auto-black-and-white",
+              "kind": "action",
+              "label": "Auto mix",
+              "preset": {}
+            },
+            {
               "kind": "picker",
               "label": "Drag on photo"
             }
           ],
           "id": "black-and-white",
           "kind": "group",
-          "label": "B&W",
+          "label": "Black & white",
           "reset": {
             "action": "set-mixer",
             "preset": {
@@ -20942,10 +21843,6 @@
         {
           "controls": [
             {
-              "kind": "picker",
-              "label": "Pick colour"
-            },
-            {
               "controls": [
                 {
                   "controls": [
@@ -20972,6 +21869,27 @@
                       "kind": "number",
                       "label": "Range",
                       "parameter": "point-1-range"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour hue",
+                      "parameter": "point-1-colour-hue",
+                      "style": "field"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour chroma",
+                      "parameter": "point-1-colour-chroma",
+                      "style": "field"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour lightness",
+                      "parameter": "point-1-colour-lightness",
+                      "style": "field"
                     }
                   ],
                   "id": "point-1",
@@ -20988,12 +21906,6 @@
                       "point-1-range": 50.0,
                       "point-1-saturation": 0.0
                     }
-                  },
-                  "swatch": {
-                    "action": "set-point-colour",
-                    "chroma": "point-1-colour-chroma",
-                    "hue": "point-1-colour-hue",
-                    "lightness": "point-1-colour-lightness"
                   }
                 },
                 {
@@ -21021,6 +21933,27 @@
                       "kind": "number",
                       "label": "Range",
                       "parameter": "point-2-range"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour hue",
+                      "parameter": "point-2-colour-hue",
+                      "style": "field"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour chroma",
+                      "parameter": "point-2-colour-chroma",
+                      "style": "field"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour lightness",
+                      "parameter": "point-2-colour-lightness",
+                      "style": "field"
                     }
                   ],
                   "id": "point-2",
@@ -21037,12 +21970,6 @@
                       "point-2-range": 50.0,
                       "point-2-saturation": 0.0
                     }
-                  },
-                  "swatch": {
-                    "action": "set-point-colour",
-                    "chroma": "point-2-colour-chroma",
-                    "hue": "point-2-colour-hue",
-                    "lightness": "point-2-colour-lightness"
                   }
                 },
                 {
@@ -21070,6 +21997,27 @@
                       "kind": "number",
                       "label": "Range",
                       "parameter": "point-3-range"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour hue",
+                      "parameter": "point-3-colour-hue",
+                      "style": "field"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour chroma",
+                      "parameter": "point-3-colour-chroma",
+                      "style": "field"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour lightness",
+                      "parameter": "point-3-colour-lightness",
+                      "style": "field"
                     }
                   ],
                   "id": "point-3",
@@ -21086,12 +22034,6 @@
                       "point-3-range": 50.0,
                       "point-3-saturation": 0.0
                     }
-                  },
-                  "swatch": {
-                    "action": "set-point-colour",
-                    "chroma": "point-3-colour-chroma",
-                    "hue": "point-3-colour-hue",
-                    "lightness": "point-3-colour-lightness"
                   }
                 },
                 {
@@ -21119,6 +22061,27 @@
                       "kind": "number",
                       "label": "Range",
                       "parameter": "point-4-range"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour hue",
+                      "parameter": "point-4-colour-hue",
+                      "style": "field"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour chroma",
+                      "parameter": "point-4-colour-chroma",
+                      "style": "field"
+                    },
+                    {
+                      "action": "set-point-colour",
+                      "kind": "number",
+                      "label": "Colour lightness",
+                      "parameter": "point-4-colour-lightness",
+                      "style": "field"
                     }
                   ],
                   "id": "point-4",
@@ -21135,12 +22098,6 @@
                       "point-4-range": 50.0,
                       "point-4-saturation": 0.0
                     }
-                  },
-                  "swatch": {
-                    "action": "set-point-colour",
-                    "chroma": "point-4-colour-chroma",
-                    "hue": "point-4-colour-hue",
-                    "lightness": "point-4-colour-lightness"
                   }
                 }
               ],
@@ -21181,6 +22138,10 @@
                   "point-4-saturation": 0.0
                 }
               }
+            },
+            {
+              "kind": "picker",
+              "label": "Pick colour"
             }
           ],
           "id": "point-colour",
@@ -21274,624 +22235,6 @@
         "preset": {}
       },
       "title": "Point colour",
-      "toolset": "adjustments"
-    },
-    {
-      "actions": [
-        {
-          "id": "set-detail",
-          "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes lens vignetting, which precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
-          "parameters": [
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 150.0,
-              "min": 0.0,
-              "name": "sharpening",
-              "notes": "capture-sharpening gain; zero is off",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 1.0,
-              "kind": "number",
-              "max": 3.0,
-              "min": 0.5,
-              "name": "radius",
-              "notes": "Takes effect when Amount is above 0",
-              "precision": 1,
-              "required": false,
-              "step": 0.1,
-              "unit": "px"
-            },
-            {
-              "default": 25.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "sharpen-detail",
-              "notes": "Takes effect when Amount is above 0",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "sharpen-masking",
-              "notes": "Takes effect when Amount is above 0",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "luminance",
-              "notes": "lightness-noise suppression; zero is off",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 50.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "luminance-detail",
-              "notes": "Takes effect when Luminance is above 0",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "colour",
-              "notes": "chroma-noise suppression; zero is off",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 50.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "colour-detail",
-              "notes": "Takes effect when Colour is above 0",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 30.0,
-              "min": -30.0,
-              "name": "red-shift",
-              "notes": "How far red lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
-              "precision": 1,
-              "required": false,
-              "step": 0.1,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 30.0,
-              "min": -30.0,
-              "name": "red-shift-curve",
-              "notes": "How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
-              "precision": 1,
-              "required": false,
-              "step": 0.1,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 30.0,
-              "min": -30.0,
-              "name": "blue-shift",
-              "notes": "How far blue lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
-              "precision": 1,
-              "required": false,
-              "step": 0.1,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 30.0,
-              "min": -30.0,
-              "name": "blue-shift-curve",
-              "notes": "How far blue's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
-              "precision": 1,
-              "required": false,
-              "step": 0.1,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": -100.0,
-              "name": "vignetting",
-              "notes": "Gives back the light the lens loses toward the picture's corners before the crop; positive brightens them, by two stops at 100, and negative darkens them; zero is off",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 50.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "vignetting-midpoint",
-              "notes": "Takes effect when Amount is not 0: low reaches toward the centre, high keeps to the corners",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 20.0,
-              "min": 0.0,
-              "name": "purple-fringe",
-              "notes": "Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 30.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "purple-fringe-from",
-              "notes": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null
-            },
-            {
-              "default": 70.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "purple-fringe-to",
-              "notes": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 20.0,
-              "min": 0.0,
-              "name": "green-fringe",
-              "notes": "Fades green fringes within 3 pixels of a strong edge; zero is off",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null,
-              "zero": 0.0
-            },
-            {
-              "default": 40.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "green-fringe-from",
-              "notes": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null
-            },
-            {
-              "default": 60.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "green-fringe-to",
-              "notes": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null
-            }
-          ],
-          "patch": true,
-          "title": "Set Detail"
-        },
-        {
-          "id": "reset-detail",
-          "notes": "returns the stack's one Detail layer to its neutral payload, keeping its identity and position; a no-op without one and when it is already neutral",
-          "parameters": [],
-          "patch": false,
-          "title": "Reset Detail"
-        },
-        {
-          "analysis": {
-            "query": "auto-colour-fringes",
-            "writes": {
-              "set-detail": [
-                "red-shift",
-                "red-shift-curve",
-                "blue-shift",
-                "blue-shift-curve"
-              ]
-            }
-          },
-          "id": "auto-colour-fringes",
-          "notes": "Sets Red-cyan, Blue-yellow and their curves absolutely on the global Detail layer to the lens's lateral colour fringing as measured from the photograph, in one undoable entry, and leaves the other Detail fields unchanged. A photograph without fringes gives 0. Analysis runs off the catalog owner. Refuses mask targets, drafts, historical selection and a photograph with too little fine detail to measure.",
-          "parameters": [],
-          "patch": false,
-          "title": "Auto colour fringes"
-        }
-      ],
-      "availability": {
-        "kind": "available"
-      },
-      "canvas": null,
-      "collapsed": true,
-      "controls": [
-        {
-          "controls": [
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Amount",
-              "parameter": "sharpening"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Radius",
-              "parameter": "radius"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Detail",
-              "parameter": "sharpen-detail"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Masking",
-              "parameter": "sharpen-masking"
-            }
-          ],
-          "kind": "group",
-          "label": "Sharpening",
-          "reset": {
-            "action": "set-detail",
-            "preset": {
-              "radius": 1.0,
-              "sharpen-detail": 25.0,
-              "sharpen-masking": 0.0,
-              "sharpening": 0.0
-            }
-          }
-        },
-        {
-          "controls": [
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Luminance",
-              "parameter": "luminance"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Luminance detail",
-              "parameter": "luminance-detail"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Colour",
-              "parameter": "colour"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Colour detail",
-              "parameter": "colour-detail"
-            }
-          ],
-          "kind": "group",
-          "label": "Noise reduction",
-          "reset": {
-            "action": "set-detail",
-            "preset": {
-              "colour": 0.0,
-              "colour-detail": 50.0,
-              "luminance": 0.0,
-              "luminance-detail": 50.0
-            }
-          }
-        },
-        {
-          "controls": [
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Red–cyan",
-              "parameter": "red-shift"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Red–cyan curve",
-              "parameter": "red-shift-curve"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Blue–yellow",
-              "parameter": "blue-shift"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Blue–yellow curve",
-              "parameter": "blue-shift-curve"
-            },
-            {
-              "action": "auto-colour-fringes",
-              "kind": "action",
-              "label": "Auto",
-              "preset": {},
-              "style": "group-header"
-            }
-          ],
-          "kind": "group",
-          "label": "Colour fringes",
-          "per_photo": true,
-          "reset": {
-            "action": "set-detail",
-            "preset": {
-              "blue-shift": 0.0,
-              "blue-shift-curve": 0.0,
-              "red-shift": 0.0,
-              "red-shift-curve": 0.0
-            }
-          }
-        },
-        {
-          "controls": [
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Amount",
-              "parameter": "vignetting"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Midpoint",
-              "parameter": "vignetting-midpoint"
-            }
-          ],
-          "kind": "group",
-          "label": "Lens vignetting",
-          "per_photo": true,
-          "reset": {
-            "action": "set-detail",
-            "preset": {
-              "vignetting": 0.0,
-              "vignetting-midpoint": 50.0
-            }
-          }
-        },
-        {
-          "controls": [
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Purple",
-              "parameter": "purple-fringe"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Purple from",
-              "parameter": "purple-fringe-from"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Purple to",
-              "parameter": "purple-fringe-to"
-            },
-            {
-              "action": "set-detail",
-              "high": "purple-fringe-to",
-              "kind": "range",
-              "label": "Purple hues",
-              "low": "purple-fringe-from",
-              "rail": {
-                "gradient": {
-                  "stops": [
-                    [
-                      4,
-                      125,
-                      241
-                    ],
-                    [
-                      96,
-                      105,
-                      255
-                    ],
-                    [
-                      144,
-                      79,
-                      254
-                    ],
-                    [
-                      190,
-                      5,
-                      244
-                    ],
-                    [
-                      214,
-                      2,
-                      189
-                    ],
-                    [
-                      228,
-                      1,
-                      135
-                    ]
-                  ]
-                }
-              }
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Green",
-              "parameter": "green-fringe"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Green from",
-              "parameter": "green-fringe-from"
-            },
-            {
-              "action": "set-detail",
-              "kind": "number",
-              "label": "Green to",
-              "parameter": "green-fringe-to"
-            },
-            {
-              "action": "set-detail",
-              "high": "green-fringe-to",
-              "kind": "range",
-              "label": "Green hues",
-              "low": "green-fringe-from",
-              "rail": {
-                "gradient": {
-                  "stops": [
-                    [
-                      254,
-                      106,
-                      0
-                    ],
-                    [
-                      199,
-                      150,
-                      8
-                    ],
-                    [
-                      134,
-                      176,
-                      9
-                    ],
-                    [
-                      8,
-                      186,
-                      135
-                    ],
-                    [
-                      13,
-                      179,
-                      193
-                    ],
-                    [
-                      31,
-                      166,
-                      255
-                    ]
-                  ]
-                }
-              }
-            }
-          ],
-          "kind": "group",
-          "label": "Defringe",
-          "reset": {
-            "action": "set-detail",
-            "preset": {
-              "green-fringe": 0.0,
-              "green-fringe-from": 40.0,
-              "green-fringe-to": 60.0,
-              "purple-fringe": 0.0,
-              "purple-fringe-from": 30.0,
-              "purple-fringe-to": 70.0
-            }
-          }
-        }
-      ],
-      "developer": false,
-      "effects": [
-        {
-          "format": 1,
-          "id": "luxforge.detail.adjust",
-          "maskable": true,
-          "order": 0,
-          "single": true,
-          "stage": "restoration"
-        }
-      ],
-      "hint": "Judge fine detail at 100%",
-      "id": "luxforge.detail",
-      "layout": "stacked",
-      "queries": [
-        {
-          "id": "auto-colour-fringes",
-          "notes": "Measures the lens's lateral colour fringing from the photograph, without committing: returns red-shift, red-shift-curve, blue-shift and blue-shift-curve. It reads the stage the Detail layer receives, so the answer does not depend on the values already set. Refuses a photograph with too little fine detail to measure.",
-          "parameters": [],
-          "patch": false,
-          "title": "Auto colour fringes"
-        }
-      ],
-      "reset": {
-        "action": "reset-detail",
-        "preset": {}
-      },
-      "title": "Detail",
       "toolset": "adjustments"
     },
     {
@@ -22169,29 +22512,6 @@
         {
           "controls": [
             {
-              "action": "auto-upright",
-              "kind": "action",
-              "label": "Auto",
-              "preset": {}
-            },
-            {
-              "action": "full-upright",
-              "kind": "action",
-              "label": "Full",
-              "preset": {}
-            },
-            {
-              "kind": "picker",
-              "label": "Guided"
-            }
-          ],
-          "kind": "group",
-          "label": "Upright",
-          "reset": null
-        },
-        {
-          "controls": [
-            {
               "action": "set-perspective",
               "kind": "number",
               "label": "Horizontal",
@@ -22208,10 +22528,26 @@
               "kind": "number",
               "label": "Rotate",
               "parameter": "rotate"
+            },
+            {
+              "action": "auto-upright",
+              "kind": "action",
+              "label": "Auto upright",
+              "preset": {}
+            },
+            {
+              "action": "full-upright",
+              "kind": "action",
+              "label": "Full upright",
+              "preset": {}
+            },
+            {
+              "kind": "picker",
+              "label": "Guided upright"
             }
           ],
           "kind": "group",
-          "label": "Transform",
+          "label": "Perspective",
           "reset": {
             "action": "set-perspective",
             "preset": {
@@ -22256,195 +22592,6 @@
         "preset": {}
       },
       "title": "Perspective",
-      "toolset": "adjustments"
-    },
-    {
-      "actions": [
-        {
-          "id": "set-lens-blur",
-          "notes": "blurs what is away from the focus by its distance, in the photo's one lens blur layer. Needs a depth map: run task.find-depth and send its artifact as depth once. A field not sent keeps its stored value; a set that changes nothing is a reported no-op",
-          "parameters": [
-            {
-              "default": null,
-              "kind": "artifact",
-              "name": "depth",
-              "notes": "the depth map task.find-depth published of this photograph",
-              "precision": null,
-              "required": false,
-              "step": null,
-              "unit": null
-            },
-            {
-              "default": 0.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "amount",
-              "notes": "how much blur what is farthest from the focus takes: at 100 a disc of 1.5% of the photo's diagonal in radius. A depth applied without an amount is at 50",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null
-            },
-            {
-              "default": 50.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "focus",
-              "notes": "the nearness that is sharp, from 0 the farthest to 100 the nearest; 50 is the subject found in the middle of the frame",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null
-            },
-            {
-              "default": 10.0,
-              "kind": "number",
-              "max": 100.0,
-              "min": 0.0,
-              "name": "range",
-              "notes": "how much of the depth around the focus stays sharp",
-              "precision": 0,
-              "required": false,
-              "step": 1.0,
-              "unit": null
-            }
-          ],
-          "patch": true,
-          "preset": false,
-          "title": "Set lens blur"
-        },
-        {
-          "id": "reset-lens-blur",
-          "notes": "takes the lens blur and its depth map off, keeping its layer's identity; a no-op without one",
-          "parameters": [],
-          "patch": false,
-          "preset": false,
-          "title": "Reset lens blur"
-        }
-      ],
-      "availability": {
-        "kind": "available"
-      },
-      "canvas": null,
-      "capabilities": [
-        {
-          "id": "download-depth-anything-v2-small",
-          "kind": "download-artifact",
-          "purpose": "Set up Lens blur: this downloads the model that finds how far away each part of a photo is. It runs on this computer, so your photos stay on it",
-          "resource": "depth-anything-v2-small"
-        },
-        {
-          "backends": [
-            "cpu"
-          ],
-          "id": "run-depth-anything-v2-small",
-          "kind": "local-runtime",
-          "model": "session",
-          "precision": "fp32",
-          "purpose": "Find the depth of a photo for Lens blur",
-          "resident_bytes": 536870912,
-          "resource": "depth-anything-v2-small"
-        }
-      ],
-      "collapsed": true,
-      "controls": [
-        {
-          "kind": "task",
-          "label": "Find depth",
-          "task": "find-depth"
-        },
-        {
-          "action": "set-lens-blur",
-          "enabled_when": {
-            "parameter": "depth",
-            "values": []
-          },
-          "kind": "number",
-          "label": "Amount",
-          "parameter": "amount"
-        },
-        {
-          "action": "set-lens-blur",
-          "enabled_when": {
-            "parameter": "depth",
-            "values": []
-          },
-          "kind": "number",
-          "label": "Focus",
-          "parameter": "focus"
-        },
-        {
-          "action": "set-lens-blur",
-          "enabled_when": {
-            "parameter": "depth",
-            "values": []
-          },
-          "kind": "number",
-          "label": "Focus range",
-          "parameter": "range"
-        }
-      ],
-      "developer": false,
-      "effects": [
-        {
-          "artifacts": true,
-          "format": 1,
-          "id": "luxforge.lensblur.depth",
-          "order": 10,
-          "single": true,
-          "stage": "restoration"
-        }
-      ],
-      "hint": "Blur what is in front of and behind the subject",
-      "id": "luxforge.lensblur",
-      "layout": "stacked",
-      "queries": [],
-      "reset": {
-        "action": "reset-lens-blur",
-        "preset": {}
-      },
-      "resources": [
-        {
-          "bytes": 99060839,
-          "format": "onnx",
-          "id": "depth-anything-v2-small",
-          "license": "Apache-2.0",
-          "provenance": "Depth Anything V2 Small, ONNX export as published in onnx-community/depth-anything-v2-small@4472b736 (onnx/model.onnx)",
-          "redirect_origins": [
-            "https://us.aws.cdn.hf.co",
-            "https://eu.aws.cdn.hf.co",
-            "https://us.gcp.cdn.hf.co",
-            "https://cas-bridge.xethub.hf.co",
-            "https://cdn-lfs.hf.co"
-          ],
-          "sha256": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
-          "title": "Lens blur: depth (Depth Anything V2 Small)",
-          "tradeoff": "Finds how far away each part of a photo is; about 99 MB",
-          "url": "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx",
-          "version": "depth-anything-v2-small-4472b736"
-        }
-      ],
-      "tasks": [
-        {
-          "apply": {
-            "action": "set-lens-blur",
-            "parameter": "depth"
-          },
-          "asset": true,
-          "id": "find-depth",
-          "notes": "Finds how far away each part of this photograph is with a depth model that runs on this computer, over the repair stage's output reduced to at most 1024 px on its long side, and publishes it as a depth-map artifact: 16-bit nearness, row-major, the subject in the middle of the frame at one half. Apply it with edit.set-lens-blur as depth. The photograph is not locked. Result: {artifact, width, height}.",
-          "parameters": [],
-          "profile": false,
-          "reads": "repair-output",
-          "title": "Find depth",
-          "uses": [
-            "run-depth-anything-v2-small"
-          ]
-        }
-      ],
-      "title": "Lens blur",
       "toolset": "adjustments"
     },
     {

@@ -794,6 +794,7 @@ fn a_stack_that_cannot_be_held_ready_at_once_is_a_resource_limit() {
         strokes: Default::default(),
         artifacts: Default::default(),
         scene_white: None,
+        proof: None,
     };
     let error = service.bind_artifacts(&mut recipe).unwrap_err();
     assert_eq!(error.kind, ErrorKind::ResourceLimit);
@@ -845,6 +846,7 @@ fn a_held_patch_counts_against_the_budget_its_committed_entry_binds_within() {
         strokes: Default::default(),
         artifacts: Default::default(),
         scene_white: None,
+        proof: None,
     };
     // The recorded artifact alone is within the budget: binding goes on to its object file.
     let alone = service

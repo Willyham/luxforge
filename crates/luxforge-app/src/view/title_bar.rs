@@ -7,6 +7,7 @@
 //! Export sits beside Open and drops the Export menu under itself. Where
 //! the bar is the window's own title bar ([`crate::window_frame`]), its empty area drags the
 //! window; every control in it answers its own press first.
+use crate::app::proof::ProofMessage;
 use crate::state::palette::Panel;
 use crate::{
     app::message::{
@@ -16,8 +17,9 @@ use crate::{
     state::{
         Workspace,
         title::{
-            EXPORT_SHORTCUTS, EXPORT_TOOLTIP, ExportMenuModel, SEGMENT_FIT, SEGMENT_HUNDRED,
-            SEGMENT_PERCENT, SETTINGS_TOOLTIP, TitleBarModel, ZOOM_STOPS, percent_text,
+            EXPORT_SHORTCUTS, EXPORT_TOOLTIP, ExportMenuModel, PROOF_CHOOSE, PROOF_OTHER,
+            PROOF_STOP, SEGMENT_FIT, SEGMENT_HUNDRED, SEGMENT_PERCENT, SETTINGS_TOOLTIP,
+            TitleBarModel, ZOOM_STOPS, percent_text, proof_paper,
         },
     },
     window_frame,
@@ -188,6 +190,25 @@ fn export_menu(menu: &ExportMenuModel) -> Element<'_, Message> {
                 reason: None,
             })
         }));
+    }
+    entries.push(MenuEntry::Separator);
+    entries.push(MenuEntry::Heading("Soft proof".to_owned()));
+    let proof = |label: &str, trailing: Option<String>, message: ProofMessage| {
+        MenuEntry::Item(MenuItem {
+            icon: None,
+            label: label.to_owned(),
+            trailing,
+            on_press: Some(Message::Export(ExportMessage::Proof(message))),
+            reason: None,
+        })
+    };
+    match &menu.proof {
+        None => entries.push(proof(PROOF_CHOOSE, None, ProofMessage::Choose)),
+        Some((name, paper)) => entries.extend([
+            proof(PROOF_STOP, Some(name.clone()), ProofMessage::Stop),
+            proof(proof_paper(*paper), None, ProofMessage::Paper),
+            proof(PROOF_OTHER, None, ProofMessage::Choose),
+        ]),
     }
     menu_list_with_width(entries, EXPORT_MENU_WIDTH)
 }
