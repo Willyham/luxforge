@@ -3,7 +3,7 @@
 //! (`docs/design/ai-denoise.md`, "Cleaning a photo").
 use super::frame::{self, FRAME_KIND, each};
 use crate::{
-    ArtifactId, Error,
+    ArtifactId, Cancel, Error,
     artifacts::ArtifactMeta,
     capabilities::{
         context::ModuleContext,
@@ -173,7 +173,7 @@ fn matrices(cam_xyz: &[[f32; 3]; 4]) -> (Matrix, Matrix) {
 /// Run one tile and scale its answer to the tile's own mean, which the models leave free.
 fn answer(
     session: &dyn Session,
-    context: &ModuleContext,
+    cancel: &Cancel,
     planes: Vec<f32>,
     channels: usize,
     side: usize,
@@ -189,7 +189,7 @@ fn answer(
         vec![1, channels as u64, TILE as u64, TILE as u64],
         TensorData::F32(planes),
     )?;
-    let outputs = session.run(std::slice::from_ref(&input), context.cancel())?;
+    let outputs = session.run(std::slice::from_ref(&input), cancel)?;
     let wrong = || Error::incompatible("the noise reduction model answered no picture");
     let output = outputs.into_iter().next().ok_or_else(wrong)?;
     if output.shape() != [1, 3, side as u64, side as u64] {
@@ -197,9 +197,9 @@ fn answer(
     }
     let mut values = output.f32().ok_or_else(wrong)?.to_vec();
     let answered = values.iter().sum::<f32>() / values.len() as f32;
-    // RawNIND's scale is thousands of times its input's. A tile with no light has none to match.
-    let gain = mean / answered;
-    if gain.is_finite() && gain > 0.0 {
+    // RawNIND's scale is thousands of times its input's, and Okeinla's is negative.
+    let gain = mean.abs() / answered;
+    if gain.is_finite() {
         values.iter_mut().for_each(|value| *value *= gain);
     } else {
         values.fill(mean);
@@ -467,7 +467,7 @@ pub(super) fn cleaned(context: &ModuleContext, model: &Model) -> Result<PlanarRg
                     }
                 }
                 let side = 2 * TILE;
-                let values = answer(&*session, context, planes, 4, side)?;
+                let values = answer(&*session, context.cancel(), planes, 4, side)?;
                 place(&mut frame, &values, (side, 2 * OVERLAP), (x0, y0), |v| v);
             }
         }
@@ -496,7 +496,7 @@ pub(super) fn cleaned(context: &ModuleContext, model: &Model) -> Result<PlanarRg
                         }
                     }
                 }
-                let values = answer(&*session, context, planes, 3, TILE)?;
+                let values = answer(&*session, context.cancel(), planes, 3, TILE)?;
                 place(&mut frame, &values, (TILE, OVERLAP), (x0, y0), |v| {
                     turned(&back, v)
                 });
@@ -548,6 +548,77 @@ pub(super) fn clean(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::inference::{Device, ModelIdentity, Placement, TensorSpec};
+
+    /// A model whose answer is its input's first site times `scale`, everywhere.
+    struct Scaled {
+        scale: f32,
+        model: ModelIdentity,
+        placement: Placement,
+    }
+
+    impl Session for Scaled {
+        fn model(&self) -> &ModelIdentity {
+            &self.model
+        }
+
+        fn placement(&self) -> &Placement {
+            &self.placement
+        }
+
+        fn inputs(&self) -> &[TensorSpec] {
+            &[]
+        }
+
+        fn outputs(&self) -> &[TensorSpec] {
+            &[]
+        }
+
+        fn run(&self, inputs: &[Tensor], _: &Cancel) -> Result<Vec<Tensor>, Error> {
+            let value = inputs[0].f32().unwrap()[0] * self.scale;
+            let shape = vec![1, 3, TILE as u64, TILE as u64];
+            Ok(vec![Tensor::new(
+                "output",
+                shape,
+                TensorData::F32(vec![value; 3 * TILE * TILE]),
+            )?])
+        }
+    }
+
+    /// RawNIND answers thousands of times its input and Okeinla a negative of it, and a model may
+    /// answer nothing at all.
+    #[test]
+    fn a_tile_comes_back_at_its_own_brightness_whatever_the_models_scale() {
+        for (scale, value) in [
+            (5000.0, 0.02),
+            (1.0, 0.4),
+            (-70.0, 0.4),
+            (1e-4, 0.4),
+            (0.0, 0.3),
+        ] {
+            let session = Scaled {
+                scale,
+                model: ModelIdentity {
+                    id: "scaled".into(),
+                    version: "1".into(),
+                    sha256: "0".repeat(64),
+                },
+                placement: Placement {
+                    backend: "test".into(),
+                    device: Device::Cpu,
+                    precision: Precision::Fp32,
+                    partitions: None,
+                },
+            };
+            let planes = vec![value; 3 * TILE * TILE];
+            let answered = answer(&session, &Cancel::new(), planes, 3, TILE).unwrap();
+            assert!(
+                answered.iter().all(|got| (got / value - 1.0).abs() < 0.02),
+                "{scale}: {}",
+                answered[0]
+            );
+        }
+    }
 
     #[test]
     fn a_mirrored_site_keeps_its_colour() {

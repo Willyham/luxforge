@@ -1468,6 +1468,62 @@ mod tests {
         (samples, meta)
     }
 
+    /// The demosaic's own planes put back as a cleaned frame develop to what the mosaic does, and
+    /// another frame takes its gains, its share and the highlight rebuild.
+    #[test]
+    fn a_cleaned_frame_develops_in_place_of_the_demosaic() {
+        let live = AtomicBool::new(false);
+        let near = |a: &PlanarRgb, b: &PlanarRgb| {
+            for (a, b) in a.data.iter().zip(&b.data) {
+                assert!((a - b).abs() <= 2e-5 * b.abs().max(1.0), "{a} {b}");
+            }
+        };
+        for (samples, meta) in [
+            synthetic_bayer(97, 80, [1, 2, 0, 1]),
+            synthetic_xtrans(126, 90),
+        ] {
+            let raw = layout_tests::mosaic_source(samples, &meta);
+            assert_eq!(
+                raw.mosaic_kind(),
+                Some(if meta.cfa_width == 6 {
+                    MosaicKind::XTrans
+                } else {
+                    MosaicKind::Bayer { red: (0, 1) }
+                })
+            );
+            let unit = [1.0; 3];
+            let plain = raw.develop(unit, &live).unwrap();
+            for amount in [0.4, 1.0] {
+                let same = raw.demosaiced(unit, &live).unwrap();
+                near(
+                    &raw.develop_cleaned(unit, same, amount, &live).unwrap(),
+                    &plain,
+                );
+            }
+            let grey = |level: f32| PlanarRgb {
+                width: meta.width,
+                height: meta.height,
+                data: vec![level; plain.data.len()],
+            };
+            let gains = [2.0, 1.0, 1.5];
+            let cleaned = raw.develop_cleaned(gains, grey(0.25), 1.0, &live).unwrap();
+            for (plane, gain) in cleaned.data.chunks(cleaned.plane_len()).zip(gains) {
+                assert!(plane.iter().all(|value| (value - 0.25 * gain).abs() < 1e-6));
+            }
+            let white = raw.develop_cleaned(gains, grey(1.0), 1.0, &live).unwrap();
+            assert!(white.data.iter().all(|value| (value - 2.0).abs() < 1e-5));
+            for (frame, amount) in [(grey(0.2), 0.0), (grey(0.2), 1.5)] {
+                assert!(raw.develop_cleaned(gains, frame, amount, &live).is_err());
+            }
+            let mut short = grey(0.2);
+            short.width -= 1;
+            assert!(raw.develop_cleaned(gains, short, 1.0, &live).is_err());
+        }
+        let linear = layout_tests::source(RawLayout::LinearRgb, vec![200; 27], 3, 3);
+        assert_eq!(linear.mosaic_kind(), None);
+        assert!(linear.normalized_mosaic(&live).is_err());
+    }
+
     /// Wraps the production executor to record, for its latest call, how
     /// often each job ran, where, and how many ran at once. With a `fault_job`,
     /// that job's callback fails instead of running its native job, and the

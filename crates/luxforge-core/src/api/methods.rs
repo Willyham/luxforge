@@ -4440,21 +4440,22 @@ mod tests {
                 "{name}"
             );
         }
-        let method = find(&service, &tasks[4]).unwrap();
+        let proof = "task.generate-proof-tint";
+        let method = find(&service, proof).unwrap();
         // The method carries the task's identity, which the owner hands the capability host.
         assert!(matches!(method.route(), Route::Task("generate-proof-tint")));
         assert!(method.mutates(), "the request queues a job");
         assert!(method.envelope() == Envelope::Request);
-        assert_eq!(listed[&tasks[4]]["mutates"], json!(true));
-        assert_eq!(listed[&tasks[4]]["mutation"], json!("request"));
-        assert_eq!(listed[&tasks[4]]["required"][0], json!("mutation"));
+        assert_eq!(listed[proof]["mutates"], json!(true));
+        assert_eq!(listed[proof]["mutation"], json!("request"));
+        assert_eq!(listed[proof]["required"][0], json!("mutation"));
         // The service never answers it: the catalog owner holds the capability host.
         let refused = method
             .serve(&mut service, &mut session, &json!({}))
             .unwrap_err();
         assert_eq!(refused.kind, ErrorKind::Internal);
         assert_eq!(
-            listed[&tasks[4]]["parameters"],
+            listed[proof]["parameters"],
             json!([]),
             "its declared parameters"
         );
