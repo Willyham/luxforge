@@ -8,7 +8,7 @@
 //! never one query per file.
 
 use super::{
-    EventCache, copied,
+    EventCache, copied, facts,
     filter::Filter,
     json_list, local_day, places,
     stacks::{self, Stacks},
@@ -58,7 +58,7 @@ pub(super) struct Extra {
 }
 
 /// The folders, bodies, lenses and places of a source's items, each stored once.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Names {
     pub tables: FrameTables,
     folder_index: HashMap<String, FolderIndex>,
@@ -204,6 +204,9 @@ pub(super) struct Candidates {
     /// Every item, ascending; `extras` is aligned with it.
     keys: Vec<ViewItem>,
     extras: Vec<Extra>,
+    /// Where each item is in `keys`, by its row less the first item's, [`NOWHERE`] for a row that
+    /// is no item; empty until [`Self::index`], and for a source whose rows are too sparse for it.
+    at: Vec<u32>,
     /// Aligned with `keys` as read; views reorder them.
     pub facts: Vec<FrameFacts>,
     pub names: Names,
@@ -211,7 +214,59 @@ pub(super) struct Candidates {
     pub stacks: Stacks,
 }
 
+/// A row [`Candidates::at`] knows no item of.
+const NOWHERE: u32 = u32::MAX;
+
 impl Candidates {
+    /// No items yet, with room for `capacity`.
+    pub fn new(over_files: bool, names: Names, capacity: usize) -> Self {
+        Self {
+            over_files,
+            keys: Vec::with_capacity(capacity),
+            extras: Vec::with_capacity(capacity),
+            at: Vec::new(),
+            facts: Vec::with_capacity(capacity),
+            names,
+            stacks: Stacks::default(),
+        }
+    }
+
+    /// Add an item, which follows every one added before it.
+    pub fn push(&mut self, fact: FrameFacts, extra: Extra) {
+        self.keys.push(fact.item);
+        self.extras.push(extra);
+        self.facts.push(fact);
+    }
+
+    /// Every item's [`Extra`], in the order of the items.
+    pub fn extras(&self) -> &[Extra] {
+        &self.extras
+    }
+
+    /// Index the items by row, once they are all read: an evaluation asks for each item's facts
+    /// several times in view order, and a search of 100,000 items each time is most of its cost.
+    /// Rows spread over more than four times as many numbers as there are items are searched.
+    fn index(&mut self) {
+        let row = |item: ViewItem| match item {
+            ViewItem::File(file) => Some(file.0),
+            ViewItem::Photo(row) if !self.over_files => Some(row.0),
+            _ => None,
+        };
+        let rows = self.keys.iter().map_while(|item| row(*item));
+        let (Some(first), Some(last)) = (rows.clone().next(), rows.clone().last()) else {
+            return;
+        };
+        let span = last.saturating_sub(first).saturating_add(1);
+        if span > 4 * self.keys.len() as i64 {
+            return;
+        }
+        let mut at = vec![NOWHERE; span as usize];
+        for (index, row) in rows.enumerate() {
+            at[(row - first) as usize] = index as u32;
+        }
+        self.at = at;
+    }
+
     /// Add the provenance rows a view's expanded stacks show: originals no source item is. Every
     /// such item sorts after every file and photograph, so they keep the items in order.
     pub fn push_inputs(&mut self, mut inputs: Vec<(ViewItem, Extra)>) {
@@ -234,6 +289,14 @@ impl Candidates {
     }
 
     fn position(&self, item: ViewItem) -> usize {
+        if let (Some(ViewItem::File(FileId(first))), ViewItem::File(FileId(row)))
+        | (Some(ViewItem::Photo(AssetRowId(first))), ViewItem::Photo(AssetRowId(row))) =
+            (self.keys.first(), item)
+            && let Some(at) = self.at.get(row.wrapping_sub(*first) as usize)
+            && self.keys.get(*at as usize) == Some(&item)
+        {
+            return *at as usize;
+        }
         self.keys
             .binary_search(&item)
             .expect("a candidate's facts belong to one of its items")
@@ -319,6 +382,7 @@ pub(super) fn read(
             });
         }
     }
+    candidates.index();
     Ok(candidates)
 }
 
@@ -660,21 +724,22 @@ pub(super) fn file_row(
     })
 }
 
-/// Read the files of `scopes`, each once, and what the catalog and the index say about them.
-fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candidates, Error> {
-    let service = reader.service;
-    let index = service.index()?;
-    let connection = index.connection();
+/// The files `key`'s statements read, each once, and each one's path: what the index alone says of
+/// them, nothing picked, in the catalog or offline yet.
+fn read_file_rows(
+    connection: &rusqlite::Connection,
+    key: &facts::Key,
+    limit: usize,
+) -> Result<(Candidates, Vec<Box<str>>), Error> {
     let places = places();
     let mut names = Names::default();
     let mut read: Vec<(FrameFacts, Extra, Box<str>)> = Vec::new();
-    for scope in scopes {
-        let (sql, parameters) = scope.statement(FILE_COLUMNS);
-        let mut statement = connection.prepare_cached(&sql)?;
+    for (sql, parameters) in &key.read {
+        let mut statement = connection.prepare_cached(sql)?;
         let mut rows = statement.query(rusqlite::params_from_iter(parameters.iter()))?;
         while let Some(row) = rows.next()? {
-            if read.len() == reader.limit {
-                return Err(too_many(reader.limit));
+            if read.len() == limit {
+                return Err(too_many(limit));
             }
             let file = file_row(row, &mut names, places)?;
             read.push((
@@ -696,10 +761,41 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
             ));
         }
     }
-    if scopes.len() > 1 {
+    if key.read.len() > 1 {
         read.sort_unstable_by_key(|(fact, _, _)| fact.item);
         read.dedup_by_key(|(fact, _, _)| fact.item);
     }
+    let mut candidates = Candidates::new(true, names, read.len());
+    let mut paths = Vec::with_capacity(read.len());
+    for (fact, extra, path) in read {
+        candidates.push(fact, extra);
+        paths.push(path);
+    }
+    Ok((candidates, paths))
+}
+
+/// Read the files of `scopes`, each once, and what the catalog and the index say about them.
+fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candidates, Error> {
+    let service = reader.service;
+    let index = service.index()?;
+    let connection = index.connection();
+    let key = facts::Key {
+        read: scopes
+            .iter()
+            .map(|scope| scope.statement(FILE_COLUMNS))
+            .collect(),
+        at: (reader.index_revision, 0),
+    };
+    let (mut candidates, paths) = match reader.events.facts.get(true, &key) {
+        Some((held, _)) if held.facts.len() > reader.limit => return Err(too_many(reader.limit)),
+        Some(held) => held,
+        None => {
+            let read = read_file_rows(connection, &key, reader.limit)?;
+            reader.events.facts.keep(key, &read.0, &read.1);
+            read
+        }
+    };
+    let names = &candidates.names;
     // Offline roots, by folder.
     let offline: Vec<String> = connection
         .prepare_cached("SELECT path FROM roots WHERE offline = 1")?
@@ -745,27 +841,27 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
     drop(picks);
     drop(originals);
     let mut inputs: HashMap<String, ViewItem> = HashMap::new();
-    let mut candidates = Candidates {
-        over_files: true,
-        keys: Vec::with_capacity(read.len()),
-        extras: Vec::with_capacity(read.len()),
-        facts: Vec::with_capacity(read.len()),
-        names,
-        stacks: Stacks::default(),
-    };
     // A card's files no photograph names, matched to the photographs made of their copies.
-    let wanted: Vec<copied::CopyKey> = read
+    let wanted: Vec<copied::CopyKey> = candidates
+        .facts
         .iter()
-        .filter(|(fact, extra, path)| {
+        .zip(&candidates.extras)
+        .zip(&paths)
+        .filter(|((fact, extra), path)| {
             folder_card[fact.folder.0 as usize]
                 && extra.len.is_some()
-                && !developed.contains(&**path)
+                && !developed.contains(&***path)
         })
-        .map(|(fact, extra, _)| copied::key(&fact.name, extra.len.unwrap_or(0), fact.instant_ms))
+        .map(|((fact, extra), _)| copied::key(&fact.name, extra.len.unwrap_or(0), fact.instant_ms))
         .collect();
     let copies = copied::photographs(&service.connection, &wanted)?;
     drop(wanted);
-    for (fact, mut extra, path) in read {
+    for ((fact, extra), path) in candidates
+        .facts
+        .iter()
+        .zip(&mut candidates.extras)
+        .zip(paths)
+    {
         extra.picked = picked.contains(&*path);
         extra.in_catalog = developed.contains(&*path)
             || (folder_card[fact.folder.0 as usize]
@@ -780,9 +876,6 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
         if claimed.contains_key(&*path) {
             inputs.insert(path.into(), fact.item);
         }
-        candidates.keys.push(fact.item);
-        candidates.extras.push(extra);
-        candidates.facts.push(fact);
     }
     if !inputs.is_empty() {
         let mut merges: Vec<_> = inputs
@@ -841,6 +934,22 @@ enum PhotoScope<'a> {
 }
 
 impl PhotoScope<'_> {
+    /// What names this scope among the sources whose facts are held; none for one whose rows move
+    /// with the clock, and for the few rows of a view of files.
+    fn key(&self) -> Option<String> {
+        Some(match self {
+            Self::All => "all".into(),
+            Self::Folder {
+                folder_id,
+                subfolders,
+            } => format!("folder {folder_id} subfolders={subfolders}"),
+            Self::Collection(collection) => format!("collection {collection}"),
+            Self::Missing => "missing".into(),
+            Self::Removed => "removed".into(),
+            Self::Since(_) | Self::Rows(_) => return None,
+        })
+    }
+
     /// A leading common table expression, the condition on `assets a`, and the one parameter.
     fn condition(&self) -> (&'static str, &'static str, Option<Box<dyn ToSql + '_>>) {
         match self {
@@ -895,15 +1004,24 @@ fn read_photos(
     scope: PhotoScope<'_>,
     needs: Needs,
 ) -> Result<Candidates, Error> {
-    let mut candidates = Candidates {
-        over_files: false,
-        keys: Vec::new(),
-        extras: Vec::new(),
-        facts: Vec::new(),
-        names: Names::default(),
-        stacks: Stacks::default(),
+    let Some(source) = scope.key() else {
+        let mut candidates = Candidates::new(false, Names::default(), 0);
+        append_photos(reader, scope, needs, &mut candidates)?;
+        return Ok(candidates);
     };
+    let key = facts::Key {
+        read: vec![(format!("{source} edits={}", needs.edits), Vec::new())],
+        at: facts::written(&reader.service.connection)?,
+    };
+    if let Some((held, _)) = reader.events.facts.get(false, &key) {
+        if held.facts.len() > reader.limit {
+            return Err(too_many(reader.limit));
+        }
+        return Ok(held);
+    }
+    let mut candidates = Candidates::new(false, Names::default(), 0);
     append_photos(reader, scope, needs, &mut candidates)?;
+    reader.events.facts.keep(key, &candidates, &[]);
     Ok(candidates)
 }
 
@@ -974,8 +1092,7 @@ fn append_photos(
         let place = names.place(optional_text(row, 21)?);
         let last_edit: Option<i64> = row.get(22)?;
         let item = ViewItem::Photo(AssetRowId(row_id));
-        candidates.keys.push(item);
-        candidates.extras.push(Extra {
+        let extra = Extra {
             kind,
             len: None,
             lens,
@@ -987,8 +1104,8 @@ fn append_photos(
             last_edited_ms: last_edit.unwrap_or(developed_ms),
             availability,
             decided: false,
-        });
-        candidates.facts.push(FrameFacts {
+        };
+        let fact = FrameFacts {
             merged: kind == SourceTag::Derived,
             item,
             folder,
@@ -998,7 +1115,8 @@ fn append_photos(
             position,
             body,
             exposure,
-        });
+        };
+        candidates.push(fact, extra);
     }
     Ok(())
 }

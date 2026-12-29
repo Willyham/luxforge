@@ -130,7 +130,7 @@ pub(crate) const REGION_STRIP_ROWS: usize = 16;
 
 /// Callers that may wait for the one running RAW development; one more is refused
 /// `resource-limit`. Each is a lane worker holding a region or preview job.
-pub(crate) const MAX_DEVELOPMENT_WAITERS: usize = 4;
+pub(crate) const MAX_DEVELOPMENT_WAITERS: usize = 8;
 
 /// The quality a region's answer JPEG is written at, with 4:4:4 chroma so fine detail — what a
 /// focus check looks for — is not averaged away.

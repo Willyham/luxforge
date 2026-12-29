@@ -79,11 +79,11 @@ pub(crate) use bracket::{PreviewProbe, bracket_probe};
 pub(crate) use cache::{CacheBytes, cache_bytes, grid_states};
 pub(crate) use cache::{Store, file_tiers, grid_rows, grids_wanted, intact, touch};
 pub(crate) use camera::{CameraSource, recorded_signature};
-pub use display::{DecodedPreview, decode_preview};
+pub use display::{DecodedPreview, decode_preview, decode_previews};
 #[cfg(test)]
 pub(crate) use lane::DevelopHook;
 pub(crate) use lane::{
-    Failures, Outcome, PREVIEW_WORKERS, Post, Queue, Task, TaskKey, WorkerEvent, Workers,
+    Failures, Outcome, Post, Queue, Task, TaskKey, WorkerEvent, Workers, preview_workers,
 };
 pub(crate) use photos::{
     fallbacks, forget as forget_photos, grid_rows as photo_grid_rows, remove_files,

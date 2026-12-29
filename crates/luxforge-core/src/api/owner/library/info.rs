@@ -36,17 +36,20 @@ pub(in crate::api) fn catalog_info(
 
 fn counts(service: &EditorService) -> Result<CatalogCounts, Error> {
     let recent_since = now_ms() - i64::from(DEFAULT_RECENT_DAYS) * 24 * 60 * 60 * 1000;
+    // `+removed_ms` keeps SQLite from walking every photograph that is not removed, nearly all of
+    // them, where the other condition's index finds the few it counts.
     Ok(service
         .connection
         .prepare_cached(
             "SELECT
              (SELECT count(*) FROM assets WHERE removed_ms IS NULL),
-             (SELECT count(*) FROM assets WHERE removed_ms IS NULL AND developed_ms >= ?1),
+             (SELECT count(*) FROM assets WHERE +removed_ms IS NULL AND developed_ms >= ?1),
              (SELECT count(*) FROM assets WHERE removed_ms IS NOT NULL),
              (SELECT count(*) FROM merges m JOIN assets a ON a.id = m.result_asset_id
-                 WHERE a.removed_ms IS NOT NULL),
+                 WHERE +a.removed_ms IS NOT NULL),
              (SELECT count(*) FROM assets
-                 WHERE removed_ms IS NULL AND availability <> 'available'),
+                 WHERE +removed_ms IS NULL
+                 AND (availability < 'available' OR availability > 'available')),
              (SELECT count(*) FROM catalog_folders),
              (SELECT count(*) FROM collections),
              (SELECT count(*) FROM picks),

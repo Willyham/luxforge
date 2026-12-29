@@ -1,7 +1,7 @@
 //! Shared decoded-preview mechanics. Grid/loupe owners keep their wanted sets, roles, retry,
 //! ordering, byte/count ceilings and distinct Latest cancellation policies.
 use iced::widget::image::Handle;
-use luxforge_core::{Cancel, DecodedPreview, ErrorKind, decode_preview};
+use luxforge_core::{Cancel, DecodedPreview, ErrorKind, decode_preview, decode_previews};
 use std::{path::Path, sync::mpsc::SyncSender};
 
 pub(super) trait SourceKey {
@@ -89,7 +89,21 @@ pub(super) fn decode(
     side: u32,
     cancel: &Cancel,
 ) -> Option<Result<DecodedPreview, String>> {
-    match decode_preview(path, side, cancel) {
+    settled(decode_preview(path, side, cancel))
+}
+
+/// [`decode`] of each of `wanted` together on the shared pool, in their order.
+pub(super) fn decode_together(
+    wanted: &[(&Path, u32)],
+    cancel: &Cancel,
+) -> impl Iterator<Item = Option<Result<DecodedPreview, String>>> {
+    decode_previews(wanted, cancel).into_iter().map(settled)
+}
+
+fn settled(
+    result: Result<DecodedPreview, luxforge_core::Error>,
+) -> Option<Result<DecodedPreview, String>> {
+    match result {
         Err(error) if error.kind == ErrorKind::Cancelled => None,
         result => Some(result.map_err(|error| error.to_string())),
     }

@@ -27,7 +27,8 @@
 //! its rows ([`ViewStamp`]), so a change made while it was read marks it stale rather than hiding.
 //!
 //! Files: `candidates.rs` (reading a source's rows), `filter.rs` (a filter as per-item predicates),
-//! `view.rs` (evaluation, ordering and the held item list), `rows.rs` (windows), `facets.rs`,
+//! `facts.rs` (the
+//! facts of the last large sources, held), `view.rs` (evaluation, ordering and the held item list), `rows.rs` (windows), `facets.rs`,
 //! `select.rs` (the selection and its carry-over), `events.rs` (events and `event.list`) and
 //! `previews.rs` (the preview-state seam to the preview lane).
 
@@ -35,6 +36,7 @@ mod candidates;
 mod copied;
 mod events;
 mod facets;
+mod facts;
 mod filter;
 mod previews;
 mod rows;
@@ -124,9 +126,7 @@ pub(crate) fn source_files(
 /// Two names compared ignoring case, allocating nothing: the order file names sort and tie-break
 /// by, as `organize` compares them.
 pub(crate) fn caseless(a: &str, b: &str) -> Ordering {
-    a.chars()
-        .flat_map(char::to_lowercase)
-        .cmp(b.chars().flat_map(char::to_lowercase))
+    crate::organize::caseless(a, b)
 }
 
 /// The camera-local day of a capture stored as its instant and offset (`local = instant + offset`).

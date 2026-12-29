@@ -98,8 +98,8 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 ## Library
 
 **Browse, pick, develop** ([design](design/catalog.md)). The Select workspace, events and moments, picks, developing picks into the catalog, catalog folders and collections, Locate and resolving missing originals, removal and batch preset and export are implemented on the design's recorded defaults ([feature status](features.md)). What remains ([outstanding](design/catalog.md#outstanding)):
-- Owner decisions on the design's proposals, P13's choice of how to meet the photographs view's time among them
-- Recording quiet-host `catalog-measure` figures (the recorded loaded runs are not baselines), including the first browse from a card reader; meeting `browse.view`'s 50 ms p95 target over 100,000 photographs (107–188 ms measured); measuring a Develop drag beside a backlog of GPU-rendered developed tiers, beyond the camera-preview backlog workload
+- Owner decisions on the design's proposals, P13's table of held facts among them
+- Recording quiet-host `catalog-measure` figures (the recorded loaded runs are not baselines), including the first browse from a card reader; measuring `browse.view` over 100,000 photographs against its 50 ms p95 target now that its facts are held (107–188 ms before); measuring a Develop drag beside a backlog of GPU-rendered developed tiers, beyond the camera-preview backlog workload
 - A labelled corpus of real trips, bursts and brackets from several makes, to check events and moments against
 - Native Linux and Windows runs of the folder and volume watchers
 - In the desktop: dragging photographs onto a catalog folder, moving collections between groups, changing a smart collection's query, previews in Missing originals' rows, and Locate original… in export's refusal
