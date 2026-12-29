@@ -998,11 +998,57 @@ pub struct GroupControl {
     /// `default_checked`). A hint: the host accepts and applies the group's fields either way.
     #[serde(default, skip_serializing_if = "is_default")]
     pub per_photo: bool,
+    /// The colour the group works on, named by the fields that hold it, for a client to show as a
+    /// swatch on the group's tab or header in place of those numbers. A hint: the fields stay
+    /// parameters of the action like any other. Listed only when declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub swatch: Option<GroupSwatch>,
     /// The group reset another module provides on a photo of one source kind: each variant
     /// carries a `reset` and applies on the global target of a photo of its kind
     /// ([`resolve_group_reset`]). Listed only when declared.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<ControlVariant>,
+}
+
+/// The Oklab colour a group works on ([`GroupControl::swatch`]): three number parameters of one
+/// action, the hue in degrees and the chroma and lightness in hundredths.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GroupSwatch {
+    pub action: String,
+    pub hue: String,
+    pub chroma: String,
+    pub lightness: String,
+}
+
+impl GroupSwatch {
+    /// The colour as sRGB codes, its hue in degrees and its chroma and lightness in hundredths,
+    /// held inside sRGB by easing its chroma and never its hue or lightness.
+    pub fn srgb(hue: f64, chroma: f64, lightness: f64) -> [u8; 3] {
+        use crate::colour::{oklab, srgb};
+        let (sin, cos) = hue.to_radians().sin_cos();
+        let code = |chroma: f64| {
+            oklab::from_oklab(oklab::Oklab {
+                l: (lightness / 100.0) as f32,
+                a: (chroma / 100.0 * cos) as f32,
+                b: (chroma / 100.0 * sin) as f32,
+            })
+        };
+        let inside = |rgb: [f32; 3]| rgb.iter().all(|value| (-0.0005..=1.0005).contains(value));
+        let (mut low, mut high) = (0.0, chroma);
+        if !inside(code(high)) {
+            for _ in 0..12 {
+                let middle = (low + high) / 2.0;
+                if inside(code(middle)) {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
+            }
+            high = low;
+        }
+        srgb::quantize_pixel(code(high))
+    }
 }
 
 impl GroupControl {
@@ -1030,6 +1076,11 @@ impl GroupControl {
     /// The group's values usually belong to one photograph ([`Self::per_photo`]).
     pub(crate) fn per_photo(self, per_photo: bool) -> Self {
         Self { per_photo, ..self }
+    }
+
+    /// The colour the group works on ([`Self::swatch`]).
+    pub(crate) fn swatch(self, swatch: Option<GroupSwatch>) -> Self {
+        Self { swatch, ..self }
     }
 
     /// A replacement reset for one source kind ([`ControlVariant::reset`]).
@@ -1074,8 +1125,8 @@ pub struct NumberControl {
     /// (`ControlVariant`). Listed only when declared.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<ControlVariant>,
-    /// When the field can be edited at all: only while another `enum` parameter of the same action
-    /// holds one of the listed values, as the look's Amount only while the look is Standard. A
+    /// When the field can be edited at all: only while another `enum` or boolean parameter of the same
+    /// action holds one of the listed values, as the look's Amount only while the look is Standard. A
     /// client draws the field disabled otherwise. A hint that mirrors the module's own refusal of
     /// the field in that state: the host still validates every request. Listed only when declared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1083,7 +1134,7 @@ pub struct NumberControl {
 }
 
 /// A number control's [`NumberControl::enabled_when`]: the field is editable while the action's
-/// `enum` parameter `parameter` holds one of `values` — the value its module's current layer
+/// `enum` or boolean parameter `parameter` holds one of `values` — the value its module's current layer
 /// reports or, without a layer, the parameter's declared default.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1648,6 +1699,7 @@ impl Control {
             collapsed: false,
             layout: ModuleLayout::Stacked,
             per_photo: false,
+            swatch: None,
             variants: Vec::new(),
         }
     }

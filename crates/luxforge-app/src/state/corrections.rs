@@ -730,16 +730,17 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CorrectionsModel {
         new_kind,
         source_set,
         source_note: if source_set {
-            "used until Auto or esc".into()
+            "Used for each new one until you press Esc".into()
         } else {
-            "Picked from the surroundings on release \u{b7} \u{2325} click sets one".into()
+            "\u{2325}-click the photo to choose where from".into()
         },
         source_offset,
         rows,
         drafting,
         footer: match limit {
-            Some(limit) => format!("{count} of {limit}"),
-            None => String::new(),
+            // The limit is news only to someone close to it.
+            Some(limit) if count + 10 >= limit => format!("{count} of {limit}"),
+            _ => String::new(),
         },
         waiting: active && listing.is_none(),
         drag_from,

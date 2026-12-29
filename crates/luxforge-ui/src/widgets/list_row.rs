@@ -93,7 +93,7 @@ pub fn list_row<'a, M: Clone + 'a>(
     let control = button(content.height(Length::Fill))
         .padding([0.0, theme::SPACING])
         .height(Length::Fixed(theme::LIST_ROW_HEIGHT))
-        .style(if current {
+        .style(if current || model.marker == Marker::Previewed {
             theme::list_row_current
         } else {
             theme::button_plain

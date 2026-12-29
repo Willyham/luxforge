@@ -599,14 +599,8 @@ fn open_mask<'a>(
     let rule = group_rule(
         &GroupRuleModel {
             label: open.name.clone(),
-            caption: Some(format!(
-                "{components} {}",
-                if components == 1 {
-                    "component"
-                } else {
-                    "components"
-                }
-            )),
+            // One component is the usual mask and says nothing.
+            caption: (components != 1).then(|| format!("{components} components")),
             caption_accent: false,
             menu_tooltip: Some(format!("{} actions", open.name)),
             menu_open: matches!(
@@ -710,7 +704,7 @@ fn add_row<'a>(model: &'a MasksModel, menu: Option<&'a MenuTarget>) -> Element<'
         toggle,
     );
     container(
-        row![add, Space::new().width(Length::Fill), mode]
+        row![add, Space::new().width(Length::Fill), note("as"), mode]
             .spacing(theme::OVERLAY_SPACING)
             .align_y(Alignment::Center)
             .height(Length::Fixed(theme::ADD_ROW_HEIGHT)),

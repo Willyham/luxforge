@@ -662,6 +662,11 @@ pub(crate) struct GroupControl {
     pub(crate) selected: Option<usize>,
     /// A presentation-only view, drawn as one tab of its parent's row.
     pub(crate) view: bool,
+    /// The colour the group works on, drawn on its tab in place of its label.
+    pub(crate) swatch: Option<[u8; 3]>,
+    /// The group draws a header row. A tab row that is all its section holds is named by the
+    /// section's band, so it draws none and is always open.
+    pub(crate) header: bool,
 }
 
 impl GroupControl {
@@ -994,6 +999,9 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> ToolsModel {
         if !super::settings::module_offered(inputs.settings.flags.as_ref(), module) {
             continue;
         }
+        if holds_nothing_stored(module, inputs) {
+            continue;
+        }
         // A brush workspace has no section: its band is shown in its mode and nowhere else.
         if crate::state::corrections::is_brush_mode(inputs.modules, &module.id) {
             continue;
@@ -1071,6 +1079,25 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> ToolsModel {
         off_footer,
         customize: manager,
     }
+}
+
+/// Whether the module's section only shows something set elsewhere and nothing is set: Profile on a
+/// photo without one. There is nothing to read or change there until a preset or an import puts one
+/// on, so the panel leaves the section out.
+fn holds_nothing_stored(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> bool {
+    let mut stored = walk(&module.controls).filter_map(|control| match control {
+        Control::Stored(stored) => Some(stored),
+        _ => None,
+    });
+    let Some(stored) = stored.next() else {
+        return false;
+    };
+    module.is_available()
+        && inputs
+            .fields
+            .get(&stored.action, &stored.parameter)
+            .is_none_or(str::is_empty)
+        && edited_rows(module, inputs).is_empty()
 }
 
 /// The band of a module the person turned off whose layer the displayed photo keeps: at its place,
@@ -1164,7 +1191,13 @@ pub(crate) struct SectionControls<'a> {
 
 /// How much the geometry stages together enlarge the photo to leave no empty edge, as the host
 /// reports it.
+///
+/// Only a section that edits the geometry says it, so an untouched section never reports what
+/// another one did.
 fn geometry_summary(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> Option<String> {
+    if !edits(module, inputs) {
+        return None;
+    }
     if !module
         .effects
         .iter()
@@ -1275,6 +1308,16 @@ fn module_controls(
             // it, so it draws no label line of its own.
             if let [ControlModel::Curve(curve)] = controls.as_mut_slice() {
                 curve.label_shown = false;
+            }
+            // So is a tab row that is its only group: the tabs are the section.
+            let mut groups = controls.iter_mut().filter_map(|control| match control {
+                ControlModel::Group(group) => Some(group),
+                _ => None,
+            });
+            if let (Some(row), None) = (groups.next(), groups.next())
+                && row.selected.is_some()
+            {
+                row.header = false;
             }
         }
         None => {
@@ -1652,11 +1695,22 @@ fn resolved_model(
                 id: group.id.clone(),
                 selected,
                 view: false,
+                swatch: group.swatch.as_ref().and_then(|swatch| {
+                    let read = |name: &String| -> Option<f64> {
+                        inputs.fields.get(&swatch.action, name)?.parse().ok()
+                    };
+                    Some(luxforge_core::GroupSwatch::srgb(
+                        read(&swatch.hue)?,
+                        read(&swatch.chroma)?,
+                        read(&swatch.lightness)?,
+                    ))
+                }),
+                header: true,
             })
         }
         // A view is one tab of its parent's row: no reset, collapse or state of its own.
         Control::View(view) => {
-            let controls: Vec<ControlModel> = view
+            let mut controls: Vec<ControlModel> = view
                 .controls
                 .iter()
                 .enumerate()
@@ -1667,6 +1721,21 @@ fn resolved_model(
                     control_model(owner, child, inputs, enabled, &child_path)
                 })
                 .collect();
+            // The tab names what the view is about, so `Shadows hue` on Shadows reads `Hue`.
+            for control in &mut controls {
+                if let ControlModel::Slider(slider) = control
+                    && let Some(rest) = slider
+                        .label
+                        .strip_prefix(view.label.as_str())
+                        .and_then(|rest| rest.strip_prefix(' '))
+                {
+                    let mut letters = rest.chars();
+                    slider.label = letters
+                        .next()
+                        .map(|first| first.to_uppercase().chain(letters).collect())
+                        .unwrap_or_default();
+                }
+            }
             ControlModel::Group(GroupControl {
                 enabled,
                 unavailable: None,
@@ -1679,6 +1748,8 @@ fn resolved_model(
                 id: Some(view.id.clone()),
                 selected: None,
                 view: true,
+                swatch: None,
+                header: true,
             })
         }
         Control::Wheel(wheel) => {

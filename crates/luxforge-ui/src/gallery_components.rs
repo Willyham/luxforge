@@ -323,14 +323,17 @@ pub(crate) fn gallery_labels() -> Vec<Element<'static, ()>> {
                     Tab {
                         label: "Hue".into(),
                         custom: true,
+                        swatch: None,
                     },
                     Tab {
                         label: "Saturation".into(),
                         custom: true,
+                        swatch: None,
                     },
                     Tab {
                         label: "Luminance".into(),
                         custom: false,
+                        swatch: None,
                     },
                 ],
                 selected,

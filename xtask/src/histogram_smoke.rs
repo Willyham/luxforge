@@ -493,15 +493,19 @@ fn expect_counts(frame: &Value, report: &analysis::Report, what: &str) -> Result
             ),
         )?;
     }
-    // The plot's shared scale is the largest count in any channel, which is checkable too.
-    let max = report
-        .r
-        .iter()
-        .chain(report.g.iter())
-        .chain(report.b.iter())
-        .copied()
-        .max()
-        .unwrap_or(0);
+    // The plot's shared scale is the largest count in any channel between the end codes, or at them
+    // when nothing lies between, which is checkable too.
+    let tallest = |codes: std::ops::RangeInclusive<usize>| {
+        [&report.r, &report.g, &report.b]
+            .iter()
+            .flat_map(|channel| channel[codes.clone()].iter().copied())
+            .max()
+            .unwrap_or(0)
+    };
+    let max = match tallest(1..=254) {
+        0 => tallest(0..=255),
+        inner => inner,
+    };
     // A bin the GPU counts differently moves the tallest: held here to the clipping counts'
     // tolerance, which this fixture's tallest bin meets.
     ensure(

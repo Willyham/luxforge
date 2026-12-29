@@ -157,8 +157,8 @@ pub(crate) use curve::CurveModule;
 pub use descriptor::{
     ActionControl, ActionDescriptor, ActionStyle, AnalysisAction, Availability, CanvasInteraction,
     ChoiceStyle, ColorStyle, Control, CurveBackground, CurveChannel, CurveControl,
-    EffectDescriptor, EffectStage, GroupControl, ModuleDescriptor, ModuleLayout, NumberControl,
-    NumberStyle, ParameterDescriptor, ParameterKind, PickerControl, PresetsControl,
+    EffectDescriptor, EffectStage, GroupControl, GroupSwatch, ModuleDescriptor, ModuleLayout,
+    NumberControl, NumberStyle, ParameterDescriptor, ParameterKind, PickerControl, PresetsControl,
     QueryChoiceControl, RailDecoration, ResetAction, StoredControl, check_parameters, check_value,
     resolve_control, resolve_group_reset,
 };

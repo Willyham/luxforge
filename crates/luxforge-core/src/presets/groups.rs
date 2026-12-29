@@ -412,6 +412,7 @@ fn scope_or_loose(
             drafts.push(Draft {
                 label: None,
                 per_photo: false,
+                swatch: None,
                 fields: Vec::new(),
             });
             drafts.len() - 1

@@ -309,6 +309,12 @@ impl Editor {
             .is_some_and(|frame| frame.module.id == mode)
             && self.crop_gesture().is_none();
         self.sync.mode = None;
+        // The mode's standing instructions go with it.
+        if self.corrections_active()
+            && self.correction_status().as_deref() == Some(&self.status.text)
+        {
+            self.status.text.clear();
+        }
         if opens_draft {
             // The crop mode is the draft's: a start asks the session to enter it, through
             // `sync_mode`, only once the draft has started, so a refused start sends

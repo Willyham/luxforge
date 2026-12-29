@@ -10,12 +10,12 @@
 //! caller's view state; the widget only draws it.
 
 use super::focus_control::{ControlKey, ControlKeyEvent, focus_control};
-use super::icon_button::{Icon, IconButtonModel, header_icon_button};
+use super::icon_button::{Icon, IconButtonModel, header_icon_button, with_tooltip};
 use super::section_header::accent_dot;
 use crate::theme;
 use crate::{Element, Theme, Token};
 use iced::widget::text::Wrapping;
-use iced::widget::{Row, button, container, row, text};
+use iced::widget::{Row, Space, button, container, row, text};
 use iced::{Alignment, Border, Length, Padding};
 
 /// One tab.
@@ -24,6 +24,9 @@ pub struct Tab {
     pub label: String,
     /// The tab's group differs from its defaults: an accent dot.
     pub custom: bool,
+    /// The colour the tab's group works on, as sRGB codes: drawn in place of the label, which
+    /// becomes the tab's tooltip.
+    pub swatch: Option<[u8; 3]>,
 }
 
 /// Plain data for one tab row.
@@ -40,15 +43,20 @@ pub struct TabRowModel {
 pub const EQUAL_TABS: usize = 4;
 /// The most characters the labels of such a row hold together.
 pub const EQUAL_LABELS: usize = 30;
+/// The most characters its longest label takes times its tabs: past that an equal share leaves the
+/// longest label no room for its accent dot.
+const EQUAL_LONGEST: usize = 40;
 
 /// Whether the row sizes its tabs to their labels.
 fn crowded(tabs: &[Tab]) -> bool {
-    tabs.len() > EQUAL_TABS
-        || tabs
-            .iter()
+    let lengths = || {
+        tabs.iter()
+            .filter(|tab| tab.swatch.is_none())
             .map(|tab| tab.label.chars().count())
-            .sum::<usize>()
-            > EQUAL_LABELS
+    };
+    tabs.len() > EQUAL_TABS
+        || lengths().sum::<usize>() > EQUAL_LABELS
+        || lengths().max().unwrap_or(0) * tabs.len() > EQUAL_LONGEST
 }
 
 /// A tab's share of a crowded row's width: its label's length, plus the room its padding and an
@@ -74,9 +82,10 @@ pub fn tab_row<'a, M: Clone + 'a>(
     let crowded = crowded(&model.tabs);
     for (index, tab) in model.tabs.iter().enumerate() {
         let selected = index == model.selected;
-        let mut label = row![
+        let name: Element<'a, M> = match tab.swatch {
+            Some(colour) => swatch(colour, selected),
             // Semibold, as colour-mixer.webp draws every tab: its stems are a semibold's width.
-            text(tab.label.clone())
+            None => text(tab.label.clone())
                 .size(if crowded {
                     theme::SIZE_CAPTION
                 } else {
@@ -89,9 +98,11 @@ pub fn tab_row<'a, M: Clone + 'a>(
                 } else {
                     Token::TextSecondary
                 }))
-        ]
-        .spacing(theme::MODULE_HEADER_SPACING)
-        .align_y(Alignment::Center);
+                .into(),
+        };
+        let mut label = row![name]
+            .spacing(theme::MODULE_HEADER_SPACING)
+            .align_y(Alignment::Center);
         if tab.custom {
             label = label.push(accent_dot());
         }
@@ -111,7 +122,7 @@ pub fn tab_row<'a, M: Clone + 'a>(
                 theme::button_bare
             })
             .on_press_maybe(press);
-        tabs = tabs.push(focus_control(control.into(), key.is_some(), move |event| {
+        let control = focus_control(control.into(), key.is_some(), move |event| {
             matches!(
                 event,
                 ControlKeyEvent::Pressed {
@@ -121,7 +132,15 @@ pub fn tab_row<'a, M: Clone + 'a>(
             )
             .then(|| key.clone())
             .flatten()
-        }));
+        });
+        tabs = tabs.push(match tab.swatch {
+            Some(_) => with_tooltip(
+                control,
+                tab.label.clone(),
+                iced::widget::tooltip::Position::Top,
+            ),
+            None => control,
+        });
     }
     let track = container(tabs)
         .padding(theme::TAB_INSET)
@@ -161,6 +180,28 @@ pub fn tab_row<'a, M: Clone + 'a>(
         .into()
 }
 
+/// A tab's colour: a rounded chip, ringed while its tab is the selected one.
+fn swatch<'a, M: 'a>(colour: [u8; 3], selected: bool) -> Element<'a, M> {
+    let [r, g, b] = colour;
+    container(Space::new())
+        .width(Length::Fixed(theme::TAB_SWATCH.0))
+        .height(Length::Fixed(theme::TAB_SWATCH.1))
+        .style(move |theme: &Theme| {
+            container::Style::default()
+                .background(iced::Color::from_rgb8(r, g, b))
+                .border(Border {
+                    radius: (theme::RADIUS / 2.0).into(),
+                    width: 1.0,
+                    color: if selected {
+                        theme.palette().text
+                    } else {
+                        iced::Color::TRANSPARENT
+                    },
+                })
+        })
+        .into()
+}
+
 fn tab_selected(theme: &Theme, _status: button::Status) -> button::Style {
     button::Style {
         background: Some(iced::Background::Color(theme.palette().tab_selected)),
@@ -188,6 +229,7 @@ mod tests {
                     .map(|label| Tab {
                         label: (*label).into(),
                         custom: false,
+                        swatch: None,
                     })
                     .collect::<Vec<_>>(),
             )
@@ -212,6 +254,7 @@ mod tests {
                 .map(|(index, label)| Tab {
                     label: (*label).into(),
                     custom: index < 2,
+                    swatch: None,
                 })
                 .collect(),
             selected,

@@ -647,6 +647,7 @@ fn tab_rows<'a>(
                 .map(|child| Tab {
                     label: child.label.clone(),
                     custom: !child.view && child.state == Some(GroupState::Custom),
+                    swatch: child.swatch,
                 })
                 .collect(),
             selected,
@@ -979,13 +980,14 @@ fn presets_view<'a>(model: &'a PresetsModel, menu: Option<&'a MenuTarget>) -> El
     let preset = |message: PresetMessage| Message::Preset(message);
     let header = row![
         Space::new().width(Length::Fill),
-        icon_button(
-            &IconButtonModel {
-                icon: Icon::Plus,
-                tooltip: "New preset from the displayed settings".into(),
-                enabled: model.can_manage,
-                selected: model.form.open,
+        text_button(
+            "Save current…",
+            if model.form.open {
+                ButtonTone::Selected
+            } else {
+                ButtonTone::Control
             },
+            ButtonSize::Compact,
             model
                 .can_manage
                 .then_some(preset(PresetMessage::ToggleForm)),
@@ -1000,38 +1002,41 @@ fn presets_view<'a>(model: &'a PresetsModel, menu: Option<&'a MenuTarget>) -> El
     .spacing(theme::SPACING / 2.0)
     .align_y(Alignment::Center);
     let mut body = column![header].spacing(theme::SPACING / 2.0);
-    body = body.push(slider(
-        &SliderModel {
-            id: Some("preset-amount".into()),
-            label: "Amount".into(),
-            min: 0.0,
-            max: 200.0,
-            soft_min: 0.0,
-            soft_max: 200.0,
-            value: model.amount,
-            step: 1.0,
-            shift_step: 10.0,
-            fine_step: 1.0,
-            zero: Some(100.0),
-            rail: RailDecoration::Plain,
-            over_range: None,
-            unit: Some("%".into()),
-            display: format!("{:.0}", model.amount),
-            edit: ui_edit(
-                &model.amount_edit,
-                &format!("{:.0}", model.amount),
-                &model.amount_invalid,
-            ),
-            dragging: model.amount_dragging,
-            enabled: model.amount_enabled,
-        },
-        |fraction| Message::Preset(PresetMessage::Amount((fraction * 200.0).round())),
-        preset(PresetMessage::AmountReleased),
-        preset(PresetMessage::AmountEdit),
-        |text| Message::Preset(PresetMessage::AmountText(text)),
-        preset(PresetMessage::AmountSubmit),
-        preset(PresetMessage::AmountReset),
-    ));
+    // Amount scales a preset, so a library without one has nothing for it to do.
+    if !model.empty {
+        body = body.push(slider(
+            &SliderModel {
+                id: Some("preset-amount".into()),
+                label: "Amount".into(),
+                min: 0.0,
+                max: 200.0,
+                soft_min: 0.0,
+                soft_max: 200.0,
+                value: model.amount,
+                step: 1.0,
+                shift_step: 10.0,
+                fine_step: 1.0,
+                zero: Some(100.0),
+                rail: RailDecoration::Plain,
+                over_range: None,
+                unit: Some("%".into()),
+                display: format!("{:.0}", model.amount),
+                edit: ui_edit(
+                    &model.amount_edit,
+                    &format!("{:.0}", model.amount),
+                    &model.amount_invalid,
+                ),
+                dragging: model.amount_dragging,
+                enabled: model.amount_enabled,
+            },
+            |fraction| Message::Preset(PresetMessage::Amount((fraction * 200.0).round())),
+            preset(PresetMessage::AmountReleased),
+            preset(PresetMessage::AmountEdit),
+            |text| Message::Preset(PresetMessage::AmountText(text)),
+            preset(PresetMessage::AmountSubmit),
+            preset(PresetMessage::AmountReset),
+        ));
+    }
     if let Some(reason) = &model.amount_reason {
         body = body.push(caption(reason.clone()));
     }
@@ -1046,7 +1051,7 @@ fn presets_view<'a>(model: &'a PresetsModel, menu: Option<&'a MenuTarget>) -> El
     }
     if model.empty {
         body = body.push(caption(
-            "No presets yet. Import a Lightroom or Luxforge preset, or keep the displayed settings with +.",
+            "No presets yet. Import Lightroom or Luxforge presets, or save this photo's settings as one.",
         ));
     }
     for group in &model.groups {
@@ -2175,9 +2180,12 @@ fn group_rows<'a>(
         None => header,
     };
     let marked = matches!(mark, Some(RevealKey::Group(path)) if *path == group.path);
-    let mut rows = vec![PanelRow::Plain(revealable(header, marked))];
-    if !group.expanded {
-        return rows;
+    let mut rows = Vec::new();
+    if group.header {
+        rows.push(PanelRow::Plain(revealable(header, marked)));
+        if !group.expanded {
+            return rows;
+        }
     }
     // A group that declares `layout: tabs` draws its tab row flush under its header.
     let tabbed = group.selected.and_then(|selected| {

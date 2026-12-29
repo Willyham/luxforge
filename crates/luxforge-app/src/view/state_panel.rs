@@ -38,7 +38,7 @@ const LABEL_INSET: f32 =
     ROW_INSET + theme::LIST_LEADING_WIDTH + theme::SPACING + theme::MARKER_SIZE + theme::SPACING;
 
 /// Versions and History scroll above a 1 px rule, and the Performance section stays pinned under
-/// it, so the section never scrolls out of view and never pushes History off the panel. The rule is
+/// it with, while an earlier state is on the canvas, what to do about it, so the section never scrolls out of view and never pushes History off the panel. The rule is
 /// inset by the panel's padding.
 pub(crate) fn state_panel<'a>(
     model: &'a StatePanelModel,
@@ -55,13 +55,47 @@ pub(crate) fn state_panel<'a>(
             .style(theme::band_border_surface),
     )
     .padding([0.0, theme::PANEL_PADDING_X]);
-    column![
-        scrollable(content).height(Length::Fill),
-        rule,
-        performance(performance_model, model.can_interact),
-    ]
+    column![scrollable(content).height(Length::Fill)]
+        .push(model.preview.map(preview_controls))
+        .push(rule)
+        .push(performance(performance_model, model.can_interact))
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+/// What to do with the earlier state on the canvas: pinned under the scrolled list, so it is on
+/// screen however long the history is and no row moves under the pointer when it appears.
+fn preview_controls<'a>(preview: PreviewControls) -> Element<'a, Message> {
+    container(
+        column![
+            text("Viewing an earlier state")
+                .size(theme::SIZE_CAPTION)
+                .style(theme::ink(Token::TextSecondary)),
+            row![
+                text_button(
+                    "Return to current",
+                    ButtonTone::Control,
+                    ButtonSize::Compact,
+                    preview
+                        .can_return
+                        .then_some(Message::History(HistoryMessage::ReturnCurrent)),
+                ),
+                text_button(
+                    "Restore",
+                    ButtonTone::Primary,
+                    ButtonSize::Compact,
+                    preview
+                        .can_restore
+                        .then_some(Message::History(HistoryMessage::Restore)),
+                ),
+            ]
+            .spacing(theme::BUTTON_ROW_SPACING),
+        ]
+        .spacing(theme::SPACING),
+    )
+    .padding([theme::SPACING, theme::PANEL_PADDING_X + ROW_INSET])
     .width(Length::Fill)
-    .height(Length::Fill)
     .into()
 }
 
@@ -337,29 +371,6 @@ fn history(model: &StatePanelModel) -> Element<'_, Message> {
                     .then_some(Message::History(HistoryMessage::LoadOlder)),
             ),
         );
-    }
-    if let Some(preview) = model.preview {
-        block = block.push(inset(
-            row![
-                text_button(
-                    "Return to current",
-                    ButtonTone::Control,
-                    ButtonSize::Compact,
-                    preview
-                        .can_return
-                        .then_some(Message::History(HistoryMessage::ReturnCurrent)),
-                ),
-                text_button(
-                    "Restore",
-                    ButtonTone::Primary,
-                    ButtonSize::Compact,
-                    preview
-                        .can_restore
-                        .then_some(Message::History(HistoryMessage::Restore)),
-                ),
-            ]
-            .spacing(theme::BUTTON_ROW_SPACING),
-        ));
     }
     block.into()
 }

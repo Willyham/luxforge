@@ -808,8 +808,22 @@ impl ModuleDescriptor {
                 controls,
                 reset,
                 layout,
+                swatch,
                 ..
             }) => {
+                if let Some(swatch) = swatch {
+                    let action = self.declared_action(&swatch.action)?;
+                    for name in [&swatch.hue, &swatch.chroma, &swatch.lightness] {
+                        let declared = self.declared_parameter(action, name)?;
+                        if !matches!(declared.kind, ParameterKind::Number { .. }) {
+                            return Err(Error::validation(format!(
+                                "group {label} of module {} shows {name}, which is not a number, \
+                                 in its swatch",
+                                self.id
+                            )));
+                        }
+                    }
+                }
                 if label.trim().is_empty() {
                     return Err(Error::validation(format!(
                         "module {} has an unlabelled group",
@@ -873,8 +887,8 @@ impl ModuleDescriptor {
                 let declared_action = self.declared_action(action)?;
                 let declared = self.declared_parameter(declared_action, parameter)?;
                 // A condition names another parameter of the same action: an enum and only its
-                // options, or a string or an artifact and no values, which holds while it is not
-                // empty.
+                // options, a boolean and `true` or `false`, or a string or an artifact and no values,
+                // which holds while it is not empty.
                 if let Some(condition) = enabled_when {
                     let other = (condition.parameter != *parameter)
                         .then(|| declared_action.parameter(&condition.parameter))
@@ -884,12 +898,15 @@ impl ModuleDescriptor {
                         ParameterKind::Enum { options } => {
                             !values.is_empty() && values.iter().all(|value| options.contains(value))
                         }
+                        ParameterKind::Boolean => {
+                            matches!(values.as_slice(), [value] if value == "true" || value == "false")
+                        }
                         ParameterKind::String { .. } | ParameterKind::Artifact => values.is_empty(),
                         _ => false,
                     }) {
                         return Err(Error::validation(format!(
                             "number control for {parameter} of action {action} is enabled by {} \
-                             {:?}, which is not another enum parameter of the action and its options",
+                             {:?}, which is not another parameter of the action and the values that enable it",
                             condition.parameter, condition.values
                         )));
                     }

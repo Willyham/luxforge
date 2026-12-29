@@ -415,6 +415,8 @@ pub const TAB_ROW_HEIGHT: f32 = 24.0;
 pub const TAB_ROW_MARGIN: f32 = 4.0;
 /// The inset between a tab row's track and its selected pill.
 pub const TAB_INSET: f32 = 2.0;
+/// The colour chip of a tab that stands for a colour, width by height.
+pub const TAB_SWATCH: (f32, f32) = (28.0, 12.0);
 /// The tools panel's scrollbar. It overlays the section padding's right edge, so it is thin
 /// enough to clear a band's reset and a slider's value.
 pub const PANEL_SCROLLBAR_WIDTH: f32 = 4.0;
