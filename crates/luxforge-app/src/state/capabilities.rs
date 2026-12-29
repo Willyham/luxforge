@@ -20,7 +20,7 @@ use luxforge_core::{
     AssetId, EditorState, ModuleDescriptor, ParameterKind,
     capabilities::{
         consent::Disclosure,
-        descriptor::{AdapterCost, ResourceDescriptor},
+        descriptor::{AdapterCost, CapabilityKind, ResourceDescriptor, TaskDescriptor},
         grants::{GrantKind, PermissionCounts},
         resources::{ResourceRow, ResourceState},
         settings::{FieldRead, ProfileStatus, SettingsRead, SettingsState},
@@ -797,6 +797,38 @@ fn short(value: &str) -> &str {
     value.get(..value.len().min(14)).unwrap_or(value)
 }
 
+struct MissingResource<'a> {
+    title: &'a str,
+    state: ResourceState,
+}
+
+/// The first resource `task` uses that the module's status says is not installed. A resource with a
+/// row of its own in the section is downloaded there.
+fn missing_resource<'a>(
+    module: &'a ModuleDescriptor,
+    task: &TaskDescriptor,
+    state: &ModuleCapabilities,
+) -> Option<MissingResource<'a>> {
+    let status = state.status.as_ref()?;
+    module
+        .capabilities
+        .iter()
+        .filter(|capability| task.uses.contains(&capability.id))
+        .find_map(|capability| {
+            let (CapabilityKind::LocalRuntime { resource, .. }
+            | CapabilityKind::DownloadArtifact { resource }) = &capability.kind
+            else {
+                return None;
+            };
+            let row = status.resources.iter().find(|row| row.id == *resource)?;
+            let declared = module.resources.iter().find(|held| held.id == *resource)?;
+            (row.state != ResourceState::Installed).then_some(MissingResource {
+                title: &declared.title,
+                state: row.state,
+            })
+        })
+}
+
 /// The task control of one declared `task` control: the button and the state of its newest run on
 /// the open asset.
 pub(crate) fn task_control(
@@ -884,6 +916,11 @@ pub(crate) fn task_control(
         Some(format!(
             "No {label} profile yet: create one with module.profile.create"
         ))
+    } else if let Some(missing) = declared.and_then(|task| missing_resource(module, task, state)) {
+        Some(match missing.state {
+            ResourceState::Installing => "Available once the download finishes".into(),
+            _ => format!("Download {} first", missing.title),
+        })
     } else if matches!(
         state_model,
         TaskControlState::Requesting | TaskControlState::Running { .. } | TaskControlState::Consent

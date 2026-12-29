@@ -114,6 +114,7 @@ const SCENE_PURPOSE: &str = "Set up Select: this downloads a model that finds th
 pub(crate) const HUGGING_FACE_REDIRECTS: &[&str] = &[
     "https://us.aws.cdn.hf.co",
     "https://eu.aws.cdn.hf.co",
+    "https://us.gcp.cdn.hf.co",
     "https://cas-bridge.xethub.hf.co",
     "https://cdn-lfs.hf.co",
 ];

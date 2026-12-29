@@ -127,6 +127,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.reset-curve` | `tool.commit` curve | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-detail` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-grain` | `tool.commit` grain | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.reset-lens-blur` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-lens-profile` | `tool.commit` lens | One commit when the lens group changed. |
 | `edit.reset-look` | `tool.commit` look | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-mixer` | `tool.commit` mixer | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
@@ -140,6 +141,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.set-curve` | `tool.commit` curve | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-detail` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-grain` | `tool.commit` grain | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.set-lens-blur` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-look` | `tool.commit` look | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-mixer` | `tool.commit` mixer | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-perspective` | `tool.commit` perspective | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
@@ -319,6 +321,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `stack.set-expanded` | Exempt (internal) | How a view shows an HDR stack: session view state, as `view.set` and `workspace.set` are; changes no library item. |
 | `task.analyse` | Exempt (internal) | Prepares the analysis `query.pick-object` reads while the `ai.analysis` experiment is on, and edits nothing. |
 | `task.fill-generative` | Exempt (internal) | Generates candidates, and edits nothing; accepting one is `edit.accept-correction-patch`, which records the commit. |
+| `task.find-depth` | Exempt (internal) | Publishes a photograph's depth map and edits nothing; the `edit.set-lens-blur` that applies it records the commit. |
 | `task.select-object` | Exempt (internal) | Publishes a picked object's selection raster and edits nothing; the `mask.create-model` or `mask.add-model` that uses it records the commit. |
 | `theme.delete` | `interaction` theme-delete | When it changed something (announced in the event log): never for a no-op, a refusal or a retry. |
 | `theme.export` | `interaction` `theme-export` | When it answers: the desktop writes the file it returns. |

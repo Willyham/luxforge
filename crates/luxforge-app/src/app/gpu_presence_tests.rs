@@ -69,8 +69,8 @@ fn gpu_presence_the_program_passes_the_surfaces_own_convention() {
             .iter()
             .map(|program| program.entry)
             .collect::<Vec<_>>(),
-        ["lf_detail", "lf_presence", "lf_repair"],
-        "Detail's (`gpu_detail`), Presence's and the repair's (`gpu_repair`) are the spatial \
+        ["lf_detail", "lf_lens_blur", "lf_presence", "lf_repair"],
+        "Detail's (`gpu_detail`), lens blur's (`gpu_lens_blur`), Presence's and the repair's (`gpu_repair`) are the spatial \
          programs"
     );
     let registry = ModuleRegistry::builtin();

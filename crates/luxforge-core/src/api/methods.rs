@@ -4353,6 +4353,7 @@ mod tests {
         assert_eq!(
             tasks,
             [
+                "task.find-depth",
                 "task.fill-generative",
                 "task.analyse",
                 "task.select-object",

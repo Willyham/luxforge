@@ -19089,6 +19089,7 @@
           "redirect_origins": [
             "https://us.aws.cdn.hf.co",
             "https://eu.aws.cdn.hf.co",
+            "https://us.gcp.cdn.hf.co",
             "https://cas-bridge.xethub.hf.co",
             "https://cdn-lfs.hf.co"
           ],
@@ -22931,6 +22932,7 @@
           "redirect_origins": [
             "https://us.aws.cdn.hf.co",
             "https://eu.aws.cdn.hf.co",
+            "https://us.gcp.cdn.hf.co",
             "https://cas-bridge.xethub.hf.co",
             "https://cdn-lfs.hf.co",
             "https://release-assets.githubusercontent.com",
@@ -22960,6 +22962,7 @@
           "redirect_origins": [
             "https://us.aws.cdn.hf.co",
             "https://eu.aws.cdn.hf.co",
+            "https://us.gcp.cdn.hf.co",
             "https://cas-bridge.xethub.hf.co",
             "https://cdn-lfs.hf.co"
           ],
@@ -22979,6 +22982,7 @@
           "redirect_origins": [
             "https://us.aws.cdn.hf.co",
             "https://eu.aws.cdn.hf.co",
+            "https://us.gcp.cdn.hf.co",
             "https://cas-bridge.xethub.hf.co",
             "https://cdn-lfs.hf.co"
           ],
@@ -22998,6 +23002,7 @@
           "redirect_origins": [
             "https://us.aws.cdn.hf.co",
             "https://eu.aws.cdn.hf.co",
+            "https://us.gcp.cdn.hf.co",
             "https://cas-bridge.xethub.hf.co",
             "https://cdn-lfs.hf.co"
           ],

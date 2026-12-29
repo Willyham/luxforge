@@ -7,8 +7,8 @@ use luxforge_reference::{SplitMix64, lens_blur as reference};
 use luxforge_test_macros::slow;
 
 const STAGE: Stage = Stage {
-    width: 181,
-    height: 122,
+    width: 121,
+    height: 82,
 };
 
 /// A near subject over a far ground that rises, and noise for a photo.
@@ -71,7 +71,7 @@ fn the_unit_matches_the_reference() {
     let photo: Vec<[f64; 3]> = pixels.iter().map(|p| p.map(f64::from)).collect();
     for values in [[60.0, 80.0, 10.0], [100.0, 10.0, 0.0]] {
         // The second on a larger share of the diagonal, so its radius needs two levels.
-        for radius in [None, Some(40.0)] {
+        for radius in [None, Some(30.0)] {
             let mut unit = unit(values, STAGE);
             if let Some(radius) = radius {
                 unit.set_radius(radius);
@@ -107,7 +107,7 @@ fn a_tile_is_the_same_bits_as_the_whole_frame() {
     held.set_radius(18.0);
     let expected = whole(&held, &pixels);
     let operation = SpatialOperation::new(vec![Arc::new(held)]).unwrap();
-    let plan = SpatialPlan::new(&operation, STAGE, Tiling::Fixed(50)).unwrap();
+    let plan = SpatialPlan::new(&operation, STAGE, Tiling::Fixed(40)).unwrap();
     let mut scratch = TileScratch::for_plan(&plan);
     for tile in plan.tiles() {
         let (region, values) = run_tile(
@@ -140,8 +140,8 @@ fn what_is_in_focus_is_untouched() {
     let (pixels, ..) = scene();
     let out = whole(&unit([100.0, 79.3, 10.0], STAGE), &pixels);
     let at = |x: u32, y: u32| (y * STAGE.width + x) as usize;
-    assert_eq!(out[at(82, 90)], pixels[at(82, 90)]);
-    assert_ne!(out[at(20, 10)], pixels[at(20, 10)]);
+    assert_eq!(out[at(55, 60)], pixels[at(55, 60)]);
+    assert_ne!(out[at(14, 7)], pixels[at(14, 7)]);
 }
 
 #[test]

@@ -165,7 +165,9 @@ impl LensBlur {
     fn read(&self, level: Level, out: Region) -> Cells {
         let axis = |from: u32, to: u32, size: u32| {
             let last = size.div_ceil(level.step) as i32 - 1;
-            let at = |p: u32| ((p as f32 + 0.5) / level.step as f32 - 0.5).floor() as i32;
+            // The block whose centre is at or before the pixel's.
+            let step = level.step as i32;
+            let at = |p: u32| (2 * p as i32 + 1 - step).div_euclid(2 * step);
             let first = at(from).clamp(0, last);
             (first, (at(to - 1) + 1).clamp(0, last) - first + 1)
         };
