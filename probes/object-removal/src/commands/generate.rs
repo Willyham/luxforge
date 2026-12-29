@@ -24,7 +24,7 @@ use crate::score;
 
 pub const USAGE: &str = "  generate --candidate lama|moebius|klein-q4|klein-q8|klein-q4-lora|klein-q8-lora
            (--case ID[,ID...]|all | --image IMG --mask MASK.png) --out DIR [--size N] [--seeds N] [--seed S]
-           [--prompt TEXT] [--encoder q4|q8 | --condition FILE] [--record-condition FILE] [--steps N]
+           [--prompt TEXT] [--encoder q4|q8 | --condition FILE] [--record-condition FILE] [--steps N] [--shortcut-margin N]
            [--lora-strength F] [--reference none|outlined|masked] [--reference-size N] [--tag T] [--backend B] [--threads N] [--margin F] [--no-blend]
            [--models DIR] [--gen-models DIR] [--corpus DIR] [--public DIR] [--dump-input]
                                            fill each case with N candidates in sequence (seeds S, S+1, ...)
@@ -152,6 +152,7 @@ pub fn run(mut a: Args) -> Result<(), String> {
     let condition = a.path("--condition")?;
     let record = a.path("--record-condition")?;
     let steps: Option<i32> = a.parsed("--steps")?;
+    let shortcut_margin: Option<u32> = a.parsed("--shortcut-margin")?;
     let lora_strength: f32 = a.parsed("--lora-strength")?.unwrap_or(1.0);
     let reference: Option<generative::Reference> = a.parsed("--reference")?;
     let tag = a.opt("--tag")?;
@@ -294,6 +295,7 @@ pub fn run(mut a: Args) -> Result<(), String> {
             if let Some(s) = steps {
                 k.steps = s;
             }
+            k.shortcut_margin = shortcut_margin;
             if lora {
                 k.lora = Some((models::KLEIN_REMOVE_LORA.verified(&gen_dir)?, lora_strength));
                 k.reference = generative::Reference::Outlined;
@@ -407,6 +409,7 @@ pub fn run(mut a: Args) -> Result<(), String> {
         "klein": match &model {
             Model::Klein(k) => json!({
                 "steps": k.steps,
+                "shortcut_margin": k.shortcut_margin,
                 "reference": k.reference.name(),
                 "reference_size": k.reference_size,
                 "lora": k.lora.as_ref().map(|(p, m)| json!({"file": p.file_name().map(|f| f.to_string_lossy().into_owned()), "multiplier": m})),
