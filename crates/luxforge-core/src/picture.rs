@@ -141,7 +141,10 @@ fn check_size(width: u32, height: u32) -> Result<(), Error> {
     Ok(())
 }
 
-fn open_png(bytes: &[u8]) -> Result<(PngDecoder<Cursor<&[u8]>>, Header), Error> {
+type OpenPng<'a> = (PngDecoder<Cursor<&'a [u8]>>, Header);
+type OpenTiff<'a> = (Decoder<Cursor<&'a [u8]>>, Header, ColorType);
+
+fn open_png(bytes: &[u8]) -> Result<OpenPng<'_>, Error> {
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(MAX_ALLOCATION);
     let mut decoder = PngDecoder::with_limits(Cursor::new(bytes), limits).map_err(png_failed)?;
@@ -164,7 +167,7 @@ fn open_png(bytes: &[u8]) -> Result<(PngDecoder<Cursor<&[u8]>>, Header), Error> 
     Ok((decoder, header))
 }
 
-fn open_tiff(bytes: &[u8]) -> Result<(Decoder<Cursor<&[u8]>>, Header, ColorType), Error> {
+fn open_tiff(bytes: &[u8]) -> Result<OpenTiff<'_>, Error> {
     let mut limits = tiff::decoder::Limits::default();
     limits.decoding_buffer_size = MAX_ALLOCATION as usize;
     limits.intermediate_buffer_size = MAX_ALLOCATION as usize;
