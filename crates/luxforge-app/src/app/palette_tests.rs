@@ -138,6 +138,7 @@ fn a_module_query_opens_the_section_ahead_of_its_controls_and_reset() {
     assert_eq!(
         entries[0].action,
         PaletteAction::Reveal(crate::state::palette::RevealTarget {
+            section: "luxforge.detail".into(),
             module_id: "luxforge.detail".into(),
             control: None,
         })
@@ -147,10 +148,11 @@ fn a_module_query_opens_the_section_ahead_of_its_controls_and_reset() {
         .position(|entry| entry.label == "Detail \u{b7} Reset")
         .expect("Detail's reset is still offered");
     assert!(
-        !entries[reset..]
-            .iter()
-            .any(|entry| matches!(entry.action, PaletteAction::Reveal(_))),
-        "every reveal comes before the reset: {:?}",
+        !entries[reset..].iter().any(
+            |entry| matches!(&entry.action, PaletteAction::Reveal(target)
+                if target.section == "luxforge.detail")
+        ),
+        "every reveal of the section comes before the reset: {:?}",
         entries.iter().map(|entry| &entry.label).collect::<Vec<_>>()
     );
     let _ = editor.update(Message::Palette(PaletteMessage::Run));

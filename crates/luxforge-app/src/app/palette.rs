@@ -164,7 +164,7 @@ impl Editor {
         for module in &self.modules {
             self.controls
                 .expanded
-                .insert(module.id.clone(), module.id == target.module_id);
+                .insert(module.id.clone(), module.id == target.section);
         }
         if let (Some((path, key)), Some(module)) = (
             &target.control,

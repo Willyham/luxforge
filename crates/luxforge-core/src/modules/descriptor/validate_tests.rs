@@ -242,6 +242,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
             id: None,
             variants: Vec::new(),
             per_photo: false,
+            section: None,
             swatch: None,
         })],
         ..sample_descriptor()
@@ -593,6 +594,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
                     id: None,
                     variants: Vec::new(),
                     per_photo: false,
+                    section: None,
                     swatch: None,
                 })],
                 ..descriptor()
@@ -613,6 +615,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
                     id: None,
                     variants: Vec::new(),
                     per_photo: false,
+                    section: None,
                     swatch: None,
                 })],
                 ..descriptor()
@@ -833,6 +836,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
                         id: None,
                         variants: Vec::new(),
                         per_photo: false,
+                        section: None,
                         swatch: None,
                     }),
                 ],
@@ -961,6 +965,7 @@ fn a_presets_control_needs_its_own_action_with_exactly_the_preset_parameters() {
             id: None,
             variants: Vec::new(),
             per_photo: false,
+            section: None,
             swatch: None,
         })],
         ..presets_descriptor()

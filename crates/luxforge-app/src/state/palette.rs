@@ -32,6 +32,8 @@ pub(crate) struct Palette {
 /// A section or control a palette entry opens in the tools panel.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct RevealTarget {
+    /// The section that draws it, which is another module's for a group that module's section shows.
+    pub(crate) section: String,
     pub(crate) module_id: String,
     /// The control's declared path in its module and its key, or `None` for the section itself.
     pub(crate) control: Option<(Vec<usize>, RevealKey)>,
@@ -537,6 +539,7 @@ mod tests {
     fn an_exact_label_then_sections_then_controls_then_commands_then_detail_matches() {
         let reveal = |module: &str, control: bool| {
             PaletteAction::Reveal(RevealTarget {
+                section: "x".into(),
                 module_id: module.to_owned(),
                 control: control.then(|| (vec![0], RevealKey::Group(vec![0]))),
             })

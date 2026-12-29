@@ -262,8 +262,9 @@ impl Editor {
                 self.controls.expanded.insert(module_id, !expanded);
             }
             ControlMessage::ResetModule(module_id) => {
+                let inputs = self.inputs();
                 let Some(reset) = tools::module_of(&self.modules, &module_id)
-                    .and_then(|module| module.reset.clone())
+                    .and_then(|module| tools::band_reset(module, &tools::Homes::of(&inputs)))
                 else {
                     self.status.text = format!("{module_id} declares no reset action");
                     return Task::none();
@@ -406,11 +407,19 @@ impl Editor {
     /// A section that draws no controls holds none, so a group named in one is resolved from the
     /// controls its module would show, built now by the function the derive uses.
     fn group_reset_of(&self, module_id: &str, path: &[usize]) -> Option<tools::ResetRef> {
+        // A group another section draws is read off that section.
+        let inputs = self.inputs();
+        let drawn_in = tools::module_of(&self.modules, module_id)
+            .and_then(|module| {
+                let control = module.controls.get(*path.first()?)?;
+                tools::home_of(module, control, &tools::Homes::of(&inputs))
+            })
+            .map_or(module_id, |home| home.id.as_str());
         let section = self
             .workspace
             .tools
             .all()
-            .find(|section| section.module_id == module_id)?;
+            .find(|section| section.module_id == drawn_in)?;
         section.group_reset(path).cloned().or_else(|| {
             if section.shows_controls() {
                 return None;

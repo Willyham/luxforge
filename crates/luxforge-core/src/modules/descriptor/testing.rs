@@ -251,6 +251,7 @@ pub(super) fn descriptor() -> ModuleDescriptor {
             id: None,
             variants: Vec::new(),
             per_photo: false,
+            section: None,
             swatch: None,
         })],
         reset: Some(ResetAction {
@@ -406,6 +407,7 @@ pub(super) fn presets_cases() -> Vec<(&'static str, ModuleDescriptor, &'static s
                         id: None,
                         variants: Vec::new(),
                         per_photo: false,
+                        section: None,
                         swatch: None,
                     }),
                 ],
@@ -523,6 +525,7 @@ pub(super) fn controls_descriptor() -> ModuleDescriptor {
             id: None,
             variants: Vec::new(),
             per_photo: false,
+            section: None,
             swatch: None,
         }),
     ];
@@ -577,6 +580,7 @@ pub(super) fn two_group_descriptor() -> ModuleDescriptor {
             layout: ModuleLayout::Stacked,
             variants: Vec::new(),
             per_photo: false,
+            section: None,
             swatch: None,
         })
     };

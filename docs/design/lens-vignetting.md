@@ -2,7 +2,7 @@
 
 Status: implemented on the reference renderer and the GPU. Its strength is not fitted to Lightroom, and its M4 qualification is open.
 
-Lenses pass less light to the corners than to the centre, most of all wide open. Two sliders in [Detail](detail.md)'s **Lens vignetting** group give it back: **Vignetting** (`vignetting` of `edit.set-detail`, −100 to 100, default 0) and **Vignetting midpoint** (`vignetting-midpoint`, 0 to 100, default 50). They stand for the Vignetting sliders of Lightroom's Lens Corrections. The [Vignette](presence-mixer-vignette.md) section is the creative one: it follows the crop, and this one stays with the lens.
+Lenses pass less light to the corners than to the centre, most of all wide open. Two sliders in the **Lens vignetting** group, which [Detail](detail.md) declares and the [Lens correction](lens-and-perspective.md) section draws, give it back: **Vignetting** (`vignetting` of `edit.set-detail`, −100 to 100, default 0) and **Vignetting midpoint** (`vignetting-midpoint`, 0 to 100, default 50). They stand for the Vignetting sliders of Lightroom's Lens Corrections. The [Vignette](presence-mixer-vignette.md) section is the creative one: it follows the crop, and this one stays with the lens.
 
 ## Processing
 

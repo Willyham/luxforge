@@ -615,21 +615,20 @@ mod tests {
                 "Basic \u{00b7} White balance",
                 "Basic \u{00b7} Tone",
                 "Basic \u{00b7} Colour",
-                "Presence \u{00b7} Presence",
-                "Tone curve \u{00b7} Curve",
-                "Tone curve \u{00b7} Regions",
+                "Presence",
+                "Tone curve",
                 "Colour mixer \u{00b7} HSL",
                 "Colour mixer \u{00b7} Grading",
                 "Colour mixer \u{00b7} B&W",
                 "Colour mixer \u{00b7} Calibration",
-                "Point colour \u{00b7} Point colour",
+                "Point colour",
                 "Detail \u{00b7} Sharpening",
                 "Detail \u{00b7} Noise reduction",
-                "Detail \u{00b7} Colour fringes",
-                "Detail \u{00b7} Lens vignetting",
-                "Detail \u{00b7} Defringe",
-                "Vignette \u{00b7} Vignette",
-                "Grain \u{00b7} Grain",
+                "Lens correction \u{00b7} Colour fringes",
+                "Lens correction \u{00b7} Lens vignetting",
+                "Lens correction \u{00b7} Defringe",
+                "Vignette",
+                "Grain",
             ],
             "RAW, transforms and crop declare no field patch; Perspective's patch is not presettable"
         );
@@ -637,7 +636,7 @@ mod tests {
         let off = settings_groups(&modules, false, None);
         assert_eq!(
             off.groups.last().map(|group| group.title.as_str()),
-            Some("Vignette \u{00b7} Vignette"),
+            Some("Vignette"),
             "with the grain flag off the form offers no Grain group"
         );
         assert_eq!(off.groups.len(), ordinary.groups.len() - 1);

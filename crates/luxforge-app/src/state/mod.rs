@@ -4227,8 +4227,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 "Basic \u{00b7} White balance",
-                "Detail \u{00b7} Colour fringes",
-                "Detail \u{00b7} Lens vignetting"
+                "Lens correction \u{00b7} Colour fringes",
+                "Lens correction \u{00b7} Lens vignetting"
             ],
             "what belongs to one photograph or lens is left out by default"
         );
@@ -4537,6 +4537,57 @@ mod tests {
                 .collect(),
         });
         scene
+    }
+
+    /// Lens correction draws the lens groups Detail declares, after its own controls. Detail keeps
+    /// Sharpening and Noise reduction, and its band resets those alone. Inside a mask, where Lens
+    /// correction has no section to edit through, Detail draws them all.
+    #[test]
+    fn lens_correction_draws_details_lens_groups_except_inside_a_mask() {
+        let labels = |workspace: &Workspace, id: &str| -> Vec<String> {
+            section(workspace, id)
+                .controls
+                .iter()
+                .filter_map(|control| match control {
+                    ControlModel::Group(group) if group.module == "luxforge.detail" => {
+                        Some(group.label.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let face = MaskId::new();
+        let mut scene = masked_scene(&[(&face, "Face")]).all_expanded();
+        let workspace = scene.derive();
+        assert_eq!(
+            labels(&workspace, "luxforge.lens"),
+            ["Colour fringes", "Lens vignetting", "Defringe"]
+        );
+        assert_eq!(
+            labels(&workspace, "luxforge.detail"),
+            ["Sharpening", "Noise reduction"]
+        );
+        assert_eq!(
+            section(&workspace, "luxforge.lens")
+                .reset
+                .as_ref()
+                .map(|reset| reset.action.as_str()),
+            Some("reset-lens-correction")
+        );
+        let band = section(&workspace, "luxforge.detail")
+            .reset
+            .clone()
+            .expect("Detail's band resets");
+        assert_eq!(band.action, "set-detail");
+        assert_eq!(band.preset.len(), 8);
+        assert!(!band.preset.contains_key("purple-fringe"));
+
+        scene.mask_panel.selected_mask = Some(face);
+        scene.session.workspace.mode = luxforge_core::MASK_MODE.into();
+        let masked = scene.derive();
+        let inside = labels(&masked, "luxforge.detail");
+        assert_eq!(inside[..2], ["Sharpening", "Noise reduction"]);
+        assert!(inside.contains(&"Defringe".to_owned()), "{inside:?}");
     }
 
     /// The open mask's name is the scope chip on every maskable module's band while Mask mode has a

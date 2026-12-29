@@ -665,6 +665,9 @@ pub(crate) struct GroupControl {
     pub(crate) enabled: bool,
     pub(crate) unavailable: Option<String>,
     pub(crate) label: String,
+    /// The module that declares it, which is not the section's for a group another module lends
+    /// ([`home_of`]).
+    pub(crate) module: String,
     pub(crate) reset: Option<ResetRef>,
     /// The group's position inside its module's controls, so a reset names it without a search.
     pub(crate) path: Vec<usize>,
@@ -1304,7 +1307,7 @@ fn section(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> SectionModel {
         // preview, a request in flight, a missing provider) dims it with the rest of its controls
         // rather than dropping it, because a header that loses its icon changes height and every
         // control under it moves on each commit round trip. The disabled header offers no press.
-        reset: ResetRef::of(module.reset.as_ref()),
+        reset: band_reset(module, &Homes::of(inputs)),
         headerless_reset,
         capability: capabilities::section(module, inputs),
         controls,
@@ -1318,7 +1321,7 @@ fn section(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> SectionModel {
             .palette
             .revealed
             .as_ref()
-            .filter(|revealed| revealed.target.module_id == module.id)
+            .filter(|revealed| revealed.target.section == module.id)
             .map(|revealed| match &revealed.target.control {
                 Some((_, key)) => SectionMark::Control(key.clone()),
                 None => SectionMark::Section,
@@ -1379,7 +1382,8 @@ fn module_controls(
         }
         None => {
             for (index, control) in module.controls.iter().enumerate() {
-                if !offered(inputs.modules, control, inputs.target)
+                if home_of(module, control, &Homes::of(inputs)).is_some()
+                    || !offered(inputs.modules, control, inputs.target)
                     || capabilities::waits_for_task(module, control, inputs)
                 {
                     continue;
@@ -1404,6 +1408,17 @@ fn module_controls(
             }
         }
     }
+    controls.extend(
+        guests(module, &Homes::of(inputs)).map(|(lender, index, group)| {
+            control_model(
+                ControlOwner::Module(lender),
+                group,
+                inputs,
+                enabled,
+                &[index],
+            )
+        }),
+    );
     // A choice named as its section, the Look's, does not say it twice.
     if let Some(ControlModel::Enum(choice)) = controls.first_mut()
         && choice.label == module.title
@@ -1602,10 +1617,131 @@ fn disabled_reason(unavailable: Option<&str>, inputs: &Inputs<'_>) -> Option<Str
 ///
 /// A section reads every module its resolved controls edit ([`providers`]): on a RAW photo's global
 /// target that is Basic and the RAW development, so a custom white balance lights Basic's dot.
+///
+/// A group drawn in another module's section ([`home_of`]) lights that section's dot, not its own
+/// module's.
 fn active(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> bool {
+    let homes = Homes::of(inputs);
+    let moved = |lender: &ModuleDescriptor, groups: &[&Control]| {
+        edited_rows(lender, inputs).iter().any(|row| {
+            groups
+                .iter()
+                .filter_map(|group| group_defaults(group))
+                .flatten()
+                .any(|(name, default)| row.values.get(name).is_some_and(|value| value != default))
+        })
+    };
+    if guests(module, &homes).any(|(lender, _, group)| moved(lender, &[group])) {
+        return true;
+    }
+    let (away, own): (Vec<&Control>, Vec<&Control>) = module
+        .controls
+        .iter()
+        .partition(|group| home_of(module, group, &homes).is_some());
+    if !away.is_empty() {
+        return moved(module, &own);
+    }
     providers(module, inputs)
         .into_iter()
         .any(|provider| edits(provider, inputs))
+}
+
+/// What decides which section draws a group: the modules, the person's layout, the open photo and
+/// the bound target.
+pub(crate) struct Homes<'a> {
+    pub(crate) modules: &'a [ModuleDescriptor],
+    pub(crate) layout: &'a EffectiveLayout,
+    pub(crate) state: Option<&'a EditorState>,
+    pub(crate) target: Option<&'a MaskId>,
+}
+
+impl<'a> Homes<'a> {
+    pub(crate) fn of(inputs: &Inputs<'a>) -> Self {
+        Self {
+            modules: inputs.modules,
+            layout: inputs.layout,
+            state: inputs.document.state.as_ref(),
+            target: inputs.target,
+        }
+    }
+
+    /// `module` has a section here that can show its controls.
+    fn draws(&self, module: &ModuleDescriptor) -> bool {
+        module.is_available()
+            && self.layout.enabled(&module.id)
+            && self.layout.placed(module, Toolset::Adjustments)
+            && applies(module, self.state)
+    }
+}
+
+/// The module in whose section `control`, a top-level control of `module`, is drawn when that is
+/// another one's: the one its group names ([`luxforge_core::GroupControl::section`]), while the
+/// panel edits the whole photo and both draw a section.
+pub(crate) fn home_of<'a>(
+    module: &ModuleDescriptor,
+    control: &Control,
+    homes: &Homes<'a>,
+) -> Option<&'a ModuleDescriptor> {
+    let Control::Group(group) = control else {
+        return None;
+    };
+    let named = group
+        .section
+        .as_deref()
+        .filter(|_| homes.target.is_none())?;
+    module_of(homes.modules, named)
+        .filter(|home| home.id != module.id && homes.draws(home) && homes.draws(module))
+}
+
+/// The groups other modules lend `module`'s section, each with its module and its place there.
+pub(crate) fn guests<'a>(
+    module: &'a ModuleDescriptor,
+    homes: &'a Homes<'a>,
+) -> impl Iterator<Item = (&'a ModuleDescriptor, usize, &'a Control)> {
+    homes.modules.iter().flat_map(move |lender| {
+        lender
+            .controls
+            .iter()
+            .enumerate()
+            .filter(move |(_, control)| {
+                home_of(lender, control, homes).is_some_and(|home| home.id == module.id)
+            })
+            .map(move |(index, control)| (lender, index, control))
+    })
+}
+
+/// A group's fields at their defaults, as its reset sends them.
+fn group_defaults(control: &Control) -> Option<&serde_json::Map<String, Value>> {
+    match control {
+        Control::Group(group) => Some(&group.reset.as_ref()?.preset),
+        _ => None,
+    }
+}
+
+/// What the reset on `module`'s band runs: the reset it declares, or, while another section draws
+/// some of its groups, one patch of the groups it still draws to their defaults, so nothing changes
+/// that the section does not show.
+pub(crate) fn band_reset(module: &ModuleDescriptor, homes: &Homes<'_>) -> Option<ResetRef> {
+    let (away, own): (Vec<&Control>, Vec<&Control>) = module
+        .controls
+        .iter()
+        .partition(|group| home_of(module, group, homes).is_some());
+    let first = own.iter().find_map(|group| match group {
+        Control::Group(group) => group.reset.as_ref(),
+        _ => None,
+    });
+    match first {
+        Some(first) if !away.is_empty() => Some(ResetRef {
+            action: first.action.clone(),
+            preset: own
+                .iter()
+                .filter_map(|group| group_defaults(group))
+                .flatten()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
+        }),
+        _ => ResetRef::of(module.reset.as_ref()),
+    }
 }
 
 /// The current recipe holds a non-neutral layer of one of `module`'s effects for the bound target.
@@ -1747,6 +1883,7 @@ fn resolved_model(
                 enabled,
                 unavailable,
                 label: group.label.clone(),
+                module: owner.id().to_owned(),
                 reset,
                 path: path.to_vec(),
                 expanded: inputs
@@ -1805,6 +1942,7 @@ fn resolved_model(
                 enabled,
                 unavailable: None,
                 label: view.label.clone(),
+                module: owner.id().to_owned(),
                 reset: None,
                 path: path.to_vec(),
                 expanded: true,
@@ -3515,8 +3653,14 @@ pub(crate) fn palette_entries(
         .filter(|module| !module.developer || developer)
         .filter(|module| layout.enabled(&module.id))
     {
-        collect_actions(modules, module, kind, target, &mut entries);
-        if let Some(reset) = &module.reset {
+        let homes = Homes {
+            modules,
+            layout,
+            state,
+            target,
+        };
+        collect_actions(module, kind, &homes, &mut entries);
+        if let Some(reset) = band_reset(module, &homes) {
             entries.push((
                 format!("{} · Reset", module.title),
                 format!("edit.{}", reset.action),
@@ -3578,6 +3722,7 @@ pub(crate) fn reveal_entries(
             section.title.clone(),
             "section".to_owned(),
             PaletteAction::Reveal(RevealTarget {
+                section: module.id.clone(),
                 module_id: module.id.clone(),
                 control: None,
             }),
@@ -3599,7 +3744,24 @@ pub(crate) fn reveal_entries(
             let Some((key, label)) = RevealKey::of_declared(control, &path) else {
                 continue;
             };
-            let mut name = section.title.clone();
+            // A group another section draws is named and opened there.
+            let home = module
+                .controls
+                .get(path[0])
+                .and_then(|control| match control {
+                    Control::Group(group) if target.is_none() => {
+                        let named = group.section.as_deref()?;
+                        tools.all().find(|section| {
+                            section.module_id == named
+                                && section.unavailable.is_none()
+                                && section.kept.is_none()
+                        })
+                    }
+                    _ => None,
+                });
+            let drawn = home.unwrap_or(section);
+            let section = drawn.module_id.clone();
+            let mut name = drawn.title.clone();
             for group in groups.iter().filter(|group| !group.is_empty()) {
                 name.push_str(" \u{b7} ");
                 name.push_str(group);
@@ -3619,6 +3781,7 @@ pub(crate) fn reveal_entries(
                 name,
                 detail,
                 PaletteAction::Reveal(RevealTarget {
+                    section,
                     module_id: module.id.clone(),
                     control: Some((path, key)),
                 }),
@@ -3629,28 +3792,36 @@ pub(crate) fn reveal_entries(
 }
 
 fn collect_actions(
-    modules: &[ModuleDescriptor],
     module: &ModuleDescriptor,
     kind: Option<SourceTag>,
-    target: Option<&MaskId>,
+    homes: &Homes<'_>,
     entries: &mut Vec<(String, String, PaletteAction)>,
 ) {
-    for declared in walk(&module.controls) {
-        let Some((_, control)) = resolved(modules, module, declared, kind, target) else {
-            continue;
+    let (modules, target) = (homes.modules, homes.target);
+    for top in &module.controls {
+        // A group another section draws is named there, with its own label: "Auto" alone would not
+        // say what it sets among that section's controls.
+        let place = match (home_of(module, top, homes), top) {
+            (Some(home), Control::Group(group)) => format!("{} · {}", home.title, group.label),
+            _ => module.title.clone(),
         };
-        if !offered(modules, control, target) {
-            continue;
-        }
-        if let Control::Action(button) = control {
-            entries.push((
-                format!("{} · {}", module.title, button.label),
-                format!("edit.{}", button.action),
-                PaletteAction::Run {
-                    action: button.action.clone(),
-                    preset: button.preset.clone(),
-                },
-            ));
+        for declared in walk(std::slice::from_ref(top)) {
+            let Some((_, control)) = resolved(modules, module, declared, kind, target) else {
+                continue;
+            };
+            if !offered(modules, control, target) {
+                continue;
+            }
+            if let Control::Action(button) = control {
+                entries.push((
+                    format!("{place} · {}", button.label),
+                    format!("edit.{}", button.action),
+                    PaletteAction::Run {
+                        action: button.action.clone(),
+                        preset: button.preset.clone(),
+                    },
+                ));
+            }
         }
     }
 }

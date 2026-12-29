@@ -809,7 +809,7 @@ fn control_rows<'a>(
         flush_wheels(&mut rows, &mut wheels);
         match control {
             ControlModel::Group(group) => {
-                rows.extend(group_rows(module_id, enabled, group, menu, plot, mark));
+                rows.extend(group_rows(&group.module, enabled, group, menu, plot, mark));
             }
             other => rows.push(PanelRow::Plain(revealable(
                 control_view(module_id, enabled, other, menu, plot),

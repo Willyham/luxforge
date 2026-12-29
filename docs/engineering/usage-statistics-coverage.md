@@ -128,6 +128,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.reset-detail` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-grain` | `tool.commit` grain | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-lens-blur` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.reset-lens-correction` | `tool.commit` lens | One commit when the lens profile or a lens group of Detail changed. |
 | `edit.reset-lens-profile` | `tool.commit` lens | One commit when the lens group changed. |
 | `edit.reset-look` | `tool.commit` look | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-mixer` | `tool.commit` mixer | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |

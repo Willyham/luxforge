@@ -8244,7 +8244,8 @@
                 "red-shift": 0.0,
                 "red-shift-curve": 0.0
               }
-            }
+            },
+            "section": "luxforge.lens"
           },
           {
             "controls": [
@@ -8270,7 +8271,8 @@
                 "vignetting": 0.0,
                 "vignetting-midpoint": 50.0
               }
-            }
+            },
+            "section": "luxforge.lens"
           },
           {
             "controls": [
@@ -8409,7 +8411,8 @@
                 "purple-fringe-from": 30.0,
                 "purple-fringe-to": 70.0
               }
-            }
+            },
+            "section": "luxforge.lens"
           }
         ],
         "developer": false,
@@ -8499,6 +8502,14 @@
             "parameters": [],
             "patch": false,
             "preset": false,
+            "title": "Clear lens profile"
+          },
+          {
+            "id": "reset-lens-correction",
+            "notes": "clears the selected profile, and the colour fringe, lens vignetting and defringe fields of the global Detail layer, as one entry; every other Detail field keeps its value",
+            "parameters": [],
+            "patch": false,
+            "preset": false,
             "title": "Reset Lens correction"
           }
         ],
@@ -8532,7 +8543,7 @@
           }
         ],
         "enabled": true,
-        "hint": "Profile distortion correction",
+        "hint": "What the lens did to the photo, undone",
         "id": "luxforge.lens",
         "layout": "stacked",
         "origin": "built-in",
@@ -8598,7 +8609,7 @@
           }
         ],
         "reset": {
-          "action": "reset-lens-profile",
+          "action": "reset-lens-correction",
           "preset": {}
         },
         "title": "Lens correction",
@@ -10922,6 +10933,21 @@
         "mutates": true,
         "mutation": "revision",
         "notes": "takes the lens blur and its depth map off, keeping its layer's identity; a no-op without one",
+        "optional": {},
+        "parameters": [],
+        "patch": false,
+        "read_only": false,
+        "required": [
+          "asset_id",
+          "mutation"
+        ],
+        "reversible": true,
+        "revision_of": "asset"
+      },
+      "edit.reset-lens-correction": {
+        "mutates": true,
+        "mutation": "revision",
+        "notes": "clears the selected profile, and the colour fringe, lens vignetting and defringe fields of the global Detail layer, as one entry; every other Detail field keeps its value",
         "optional": {},
         "parameters": [],
         "patch": false,

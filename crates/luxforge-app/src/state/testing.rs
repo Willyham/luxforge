@@ -315,6 +315,7 @@ pub(crate) fn crop_descriptor() -> ModuleDescriptor {
             layout: luxforge_core::ModuleLayout::Stacked,
             id: None,
             per_photo: false,
+            section: None,
             swatch: None,
             controls: vec![Control::Action(luxforge_core::ActionControl {
                 action: "crop-reset".into(),

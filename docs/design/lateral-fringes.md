@@ -2,7 +2,7 @@
 
 Status: implemented on the reference renderer and the GPU. Its M4 qualification is open, and it is not compared with Lightroom's.
 
-A lens focuses red and blue at slightly different sizes from green, so edges toward the corners carry a red-cyan or blue-yellow line, one to four pixels wide on the RAW photographs measured. [Detail](detail.md)'s **Colour fringes** group puts the planes back on one another, as Lightroom's Remove Chromatic Aberration does. It moves colour to where it belongs, where [Defringe](defringe.md) fades the colour that remains; the two work together.
+A lens focuses red and blue at slightly different sizes from green, so edges toward the corners carry a red-cyan or blue-yellow line, one to four pixels wide on the RAW photographs measured. The **Colour fringes** group, which [Detail](detail.md) declares and the [Lens correction](lens-and-perspective.md) section draws, puts the planes back on one another, as Lightroom's Remove Chromatic Aberration does. It moves colour to where it belongs, where [Defringe](defringe.md) fades the colour that remains; the two work together.
 
 ## Controls and commands
 

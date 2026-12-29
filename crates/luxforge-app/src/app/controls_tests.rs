@@ -910,7 +910,7 @@ fn group_module_and_field_resets_each_run_one_declared_action() {
                 editor.status.text
             );
         }
-        let Some(reset) = &module.reset else {
+        let Some(reset) = tools::band_reset(module, &tools::Homes::of(&editor.inputs())) else {
             continue;
         };
         editor.busy = false;
@@ -1220,7 +1220,7 @@ fn every_generated_action_control_matches_its_declared_schema() {
 
     // Every module's own header reset (`ControlMessage::ResetModule`) is the same round trip.
     for module in &modules {
-        let Some(reset) = &module.reset else {
+        let Some(reset) = tools::band_reset(module, &tools::Homes::of(&editor.inputs())) else {
             continue;
         };
         assert!(
@@ -1805,7 +1805,7 @@ fn a_collapsed_sections_snapshot_equals_its_open_sections() {
 }
 
 #[test]
-fn detail_controls_generate_three_groups_with_editable_zero_strength_fields() {
+fn detail_controls_generate_two_groups_with_editable_zero_strength_fields() {
     let (mut editor, catalog) = opened_with_modules(descriptors(), 4);
     editor.rederive();
     let section = editor
@@ -1831,14 +1831,12 @@ fn detail_controls_generate_three_groups_with_editable_zero_strength_fields() {
         .find(|section| section.module_id == "luxforge.detail")
         .unwrap();
     assert!(section.expanded);
-    assert_eq!(section.controls.len(), 5);
-    for (control, (label, sliders)) in section.controls.iter().zip([
-        ("Sharpening", 4),
-        ("Noise reduction", 4),
-        ("Colour fringes", 4),
-        ("Lens vignetting", 2),
-        ("Defringe", 6),
-    ]) {
+    assert_eq!(section.controls.len(), 2, "Lens correction draws the rest");
+    for (control, (label, sliders)) in section
+        .controls
+        .iter()
+        .zip([("Sharpening", 4), ("Noise reduction", 4)])
+    {
         let tools::ControlModel::Group(group) = control else {
             panic!("expected generated group");
         };
