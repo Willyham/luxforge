@@ -171,7 +171,7 @@ fn seed_controls(owner: ControlOwner<'_>, controls: &[Control], fields: &mut Fie
                 }
             }
             // A one-step task reads which result, and which version of it, the photo holds.
-            Control::Task(control) if control.one_step.is_some() => {
+            Control::Task(control) if control.one_step => {
                 if let ControlOwner::Module(module) = owner
                     && let Some(apply) = module
                         .task(&control.task)
