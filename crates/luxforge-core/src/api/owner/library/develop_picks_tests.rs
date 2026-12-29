@@ -951,8 +951,6 @@ fn develop_picks_takes_a_new_file_with_a_deleted_originals_identity_as_new() {
     fs::copy(&a, &kept).unwrap();
     let kept = kept.canonicalize().unwrap();
     fs::remove_file(&a).unwrap();
-    // Birth times are as coarse as the kernel's tick, and the catalog's are milliseconds.
-    std::thread::sleep(std::time::Duration::from_millis(12));
     let new = photo(&shoot.join("new.jpg"), &Shot::at("2026:09:12 09:55:00"));
     let give_identity = |path: &Path| {
         let (_, signature) = crate::EditorService::request_signature(path).unwrap();
@@ -980,6 +978,12 @@ fn develop_picks_takes_a_new_file_with_a_deleted_originals_identity_as_new() {
     let refused = harness.develop_paths("develop-older", &[&older]);
     assert_eq!(refused["failed"][0]["code"], "conflict", "{refused}");
 
+    // Developed long before the new file was born, whatever the clocks' resolutions.
+    harness.arrange(|tx| {
+        tx.execute("UPDATE assets SET developed_ms = 1", [])
+            .map(|_| ())
+            .map_err(Into::into)
+    });
     give_identity(&new);
     let shared = identity_of_a();
     let created = harness.develop_paths("develop-new", &[&new]);
