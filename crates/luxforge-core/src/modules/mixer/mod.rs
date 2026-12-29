@@ -1,6 +1,7 @@
 //! The colour mixer module: one colour-stage layer holding hue, saturation and luminance for each
-//! of eight colour ranges, and the colour grading of Shadows, Midtones, Highlights and Global with
-//! Blending and Balance, edited by one field-patch action.
+//! of eight colour ranges, black and white with a mix of the same ranges, and the colour grading of
+//! Shadows, Midtones, Highlights and Global with Blending and Balance, edited by one field-patch
+//! action.
 //!
 //! This is a field-patch module (`docs/design/modules-and-api.md`'s field-patch contract, shared in
 //! [`super::field_patch`]): a payload is a JSON object whose keys are the implemented parameter
@@ -10,7 +11,8 @@
 //! Basic layer in the colour run (`docs/design/presence-mixer-vignette.md`, "Placement and stage
 //! order"). The layer compiles to one colour unit, [`unit::Mixer`]: one Oklab round trip around
 //! the HSL stage, whose equations are frozen in `docs/design/mixer-study.md` and implemented in
-//! [`unit::Hsl`], followed by the grading stage (`docs/design/colour-grading.md`, implemented in
+//! [`unit::Hsl`], or in black and white the monochrome stage [`unit::Monochrome`]
+//! (`docs/design/black-and-white.md`) in its place, followed by the grading stage (`docs/design/colour-grading.md`, implemented in
 //! [`grade::Grade`]); each stage is omitted when it would change nothing. This file owns only the
 //! field table, the controls' rails and the compilation into that unit.
 mod grade;
@@ -21,8 +23,8 @@ mod unit;
 pub(crate) use unit::PROGRAM as MIXER_PROGRAM;
 
 use super::{
-    ColorOperation, EffectStage, NumberStyle, PointwiseColor, Processing, RailDecoration,
-    WheelStyle,
+    ColorOperation, EffectStage, NumberStyle, ParameterDescriptor, PointwiseColor, Processing,
+    RailDecoration, WheelStyle,
     descriptor::title_case,
     field_patch::{
         Field, FieldControl, FieldPatch, FieldPatchModule, Group, Spec, Values, View, Wheel,
@@ -128,12 +130,30 @@ impl GradeWheel {
 /// The group label a patch that returns every one of a property's eight fields to neutral takes in
 /// history, and the label the group's own control carries.
 const HUE_GROUP: &str = "Hue";
+const MONOCHROME_GROUP: &str = "Black & white";
 const SATURATION_GROUP: &str = "Saturation";
 const LUMINANCE_GROUP: &str = "Luminance";
 const GRADING_GROUP: &str = "Grading";
 const HSL_GROUP: &str = "HSL";
 
-/// The neutral value of every mixer field.
+/// The switch that renders the photograph in black and white: the mix below takes the HSL sliders'
+/// place, and grading then tones the greys.
+const MONOCHROME: &str = "black-and-white";
+
+/// The black and white mix in range order: how light each colour's grey is. Named apart from the
+/// HSL luminance fields, whose values a switch to black and white keeps and does not read.
+const GREY_FIELDS: [&str; unit::RANGE_COUNT] = [
+    "red-grey",
+    "orange-grey",
+    "yellow-grey",
+    "green-grey",
+    "aqua-grey",
+    "blue-grey",
+    "purple-grey",
+    "magenta-grey",
+];
+
+/// The neutral value of every slider.
 const NEUTRAL: f64 = 0.0;
 
 /// A declared field's range index and property, parsed from its `<range>-<property>` name.
@@ -228,6 +248,33 @@ fn hsl_field(name: &'static str) -> Field {
         .rail(rail)
 }
 
+/// The black and white switch, then the mix's eight sliders.
+fn monochrome_fields() -> Vec<Field> {
+    let mut fields = vec![
+        Field::new(
+            ParameterDescriptor::boolean(MONOCHROME)
+                .default(false)
+                .notes("renders the photograph in black and white: each colour becomes a grey of its own lightness, moved by the black and white mix. The HSL sliders are kept and not read while it is on; colour grading still applies and tones the greys"),
+            "Convert to black & white",
+        )
+        .history("Black & white"),
+    ];
+    fields.extend(GREY_FIELDS.iter().enumerate().map(|(range, name)| {
+        let label = title_case(unit::RANGE_NAMES[range]);
+        Field::slider(
+            name,
+            label.as_str(),
+            format!(
+                "how light the {label} range is in black and white: negative darkens its greys and positive lightens them, by more the more colourful a pixel is. Greys do not move, and nothing changes while black-and-white is off"
+            ),
+        )
+        .history(format!("B&W {label}"))
+        .zero(NEUTRAL)
+        .rail(luminance_rail(range))
+    }));
+    fields
+}
+
 /// The colour mixer's table and compilation.
 #[derive(Debug, Default)]
 pub(crate) struct Mixer;
@@ -240,18 +287,19 @@ impl FieldPatch for Mixer {
         Spec::new(
             "luxforge.mixer",
             "Colour mixer",
-            "Hue, saturation and luminance by range, and colour grading",
+            "Hue, saturation and luminance by range, black and white, and colour grading",
             MIXER_EFFECT,
             EffectStage::Color,
         )
         .format(MIXER_EFFECT_FORMAT)
         .order(10)
         .maskable()
-        .set_notes("merges the named mixer fields into the stack's one Colour mixer layer, which the host places after Basic by declared order on the first value away from its default and updates in place afterwards; omitted fields keep their stored values and a patch that changes nothing is a reported no-op. A grading hue, Blending or Balance with every grading saturation and luminance at 0 is kept as a setting but changes no pixel")
-        .reset_notes("returns the stack's one Colour mixer layer to its all-default payload, HSL and grading together (Blending 50), keeping its identity and position; a no-op without one and when it is already all default")
+        .set_notes("merges the named mixer fields into the stack's one Colour mixer layer, which the host places after Basic by declared order on the first value away from its default and updates in place afterwards; omitted fields keep their stored values and a patch that changes nothing is a reported no-op. A grading hue, Blending or Balance with every grading saturation and luminance at 0 is kept as a setting but changes no pixel, and so are the black and white mix while black-and-white is off and the HSL fields while it is on")
+        .reset_notes("returns the stack's one Colour mixer layer to its all-default payload, HSL, black and white and grading together (Blending 50), keeping its identity and position; a no-op without one and when it is already all default")
         .fields(HSL_FIELDS.map(hsl_field))
         .fields(grade_fields())
-        // HSL and Grading are the band's two tabs, each its own reset and preset-capture scope.
+        .fields(monochrome_fields())
+        // HSL, Grading and Black & white are the band's tabs, each its own reset and preset-capture scope.
         // HSL's Hue, Saturation and Luminance are three parallel subgroups over the same eight
         // ranges, drawn as nested tabs and each resetting its own eight fields.
         .group(
@@ -267,6 +315,13 @@ impl FieldPatch for Mixer {
                 ),
         )
         .group(grading_group())
+        .group(
+            Group::new(
+                MONOCHROME_GROUP,
+                std::iter::once(MONOCHROME).chain(GREY_FIELDS),
+            )
+            .id("black-and-white"),
+        )
         .collapsed()
         .layout(crate::ModuleLayout::Tabs)
     }
@@ -282,6 +337,8 @@ impl FieldPatch for Mixer {
     /// existed. In the GPU shape the unit is compiled even with neither stage, as the identity, so
     /// a drag that leaves or returns to neutral keeps one program sequence
     /// (`CompileStage::gpu_shape`); no CPU compile asks for it.
+    ///
+    /// In black and white the monochrome stage stands in the HSL stage's place.
     fn compile(&self, values: &Values<'_>, at: crate::CompileStage) -> Result<Processing, Error> {
         // HSL_FIELDS is hue, then saturation, then luminance, each over the eight ranges in order.
         let property = |offset: usize| -> [f64; unit::RANGE_COUNT] {
@@ -299,12 +356,18 @@ impl FieldPatch for Mixer {
             .iter()
             .flatten()
             .any(|value| *value != NEUTRAL);
-        let hsl = hsl_moved.then(|| unit::Hsl::new(hue, saturation, luminance));
+        let colour = if values.boolean(MONOCHROME) {
+            Some(unit::Colour::Monochrome(unit::Monochrome::new(
+                GREY_FIELDS.map(|name| values.number(name)),
+            )))
+        } else {
+            hsl_moved.then(|| unit::Colour::Hsl(unit::Hsl::new(hue, saturation, luminance)))
+        };
         let grading = grading(values);
         let grade = grading.is_active().then(|| grade::Grade::new(grading));
         let mut units: Vec<Arc<dyn PointwiseColor>> = Vec::new();
-        if at.gpu_shape || hsl.is_some() || grade.is_some() {
-            units.push(Arc::new(unit::Mixer::new(hsl, grade)));
+        if at.gpu_shape || colour.is_some() || grade.is_some() {
+            units.push(Arc::new(unit::Mixer::new(colour, grade)));
         }
         Ok(Processing::Color(ColorOperation::new(units)))
     }

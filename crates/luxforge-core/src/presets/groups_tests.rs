@@ -41,6 +41,7 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             "luxforge.detail/noise-reduction",
             "luxforge.mixer/hsl",
             "luxforge.mixer/grading",
+            "luxforge.mixer/black-white",
             "luxforge.vignette/vignette",
             "luxforge.grain/grain",
         ]

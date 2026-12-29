@@ -211,6 +211,8 @@ pub(crate) struct CropSection {
     pub(crate) previous_expanded: Option<BTreeMap<String, bool>>,
     /// The one-shot Straighten tool: a drag draws a levelling line, then returns to crop handles.
     pub(crate) guide: bool,
+    /// The entry an angle has been asked for with Auto, until the answer arrives.
+    pub(crate) levelling: Option<luxforge_core::EntryId>,
     /// Option (Alt) is held, so a handle scales uniformly about the centre.
     pub(crate) option: bool,
     /// Space is held, so a drag pans instead of touching the draft.
@@ -223,6 +225,7 @@ impl Default for CropSection {
             custom: ("5".into(), "4".into()),
             previous_expanded: None,
             guide: false,
+            levelling: None,
             option: false,
             space: false,
         }

@@ -1056,11 +1056,15 @@ fn a_preset_carrying_set_curve_captures_applies_and_round_trips() {
     let with_curve = client::recipe(&owner, editor, &asset).unwrap();
     assert_eq!(with_curve.layers.len(), 2);
 
-    // Captured from the curve layer, whole or by its one field.
+    // Captured from the curve layer, whole or by its one moved field.
     let settings = json!({"set-curve": {"luminance": points}});
-    for fields in [
-        json!({"set-curve": true}),
-        json!({"set-curve": ["luminance"]}),
+    let straight = json!([[0.0, 0.0], [1.0, 1.0]]);
+    let whole = json!({"set-curve": {
+        "luminance": points, "red": straight, "green": straight, "blue": straight,
+    }});
+    for (fields, settings) in [
+        (json!({"set-curve": true}), &whole),
+        (json!({"set-curve": ["luminance"]}), &settings),
     ] {
         let captured = call(
             &owner,
@@ -1069,7 +1073,7 @@ fn a_preset_carrying_set_curve_captures_applies_and_round_trips() {
             json!({"asset_id": asset, "fields": fields}),
         )
         .unwrap();
-        assert_eq!(captured["settings"], settings, "{fields}");
+        assert_eq!(&captured["settings"], settings, "{fields}");
     }
 
     // Validated: a curve the kind refuses is refused by name, and nothing is stored.

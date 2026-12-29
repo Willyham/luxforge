@@ -937,6 +937,10 @@ pub(crate) struct CropSectionModel {
     /// is open, as the crop reference draws it. `None` when the action declares no number angle.
     pub(crate) angle: Option<SliderControl>,
     pub(crate) guide: bool,
+    /// The frame's module suggests an angle, so the section offers Auto.
+    pub(crate) level: bool,
+    /// A suggestion is being worked out.
+    pub(crate) levelling: bool,
     /// What the draft crops to: a name and its value.
     pub(crate) readout: Vec<(String, String)>,
     /// Apply can run: the app's one refusal ([`Inputs::apply_refusal`]) has nothing to say.
@@ -2429,6 +2433,8 @@ fn crop_section(frame: &CropFrame<'_>, inputs: &Inputs<'_>, enabled: bool) -> Cr
             field_id(frame.fit_action, "custom-height", None),
         ),
         guide: inputs.crop_section.guide,
+        level: frame.level.is_some(),
+        levelling: inputs.crop_section.levelling.is_some(),
         enabled,
         ..CropSectionModel::default()
     };
@@ -3102,6 +3108,7 @@ pub(crate) struct CropFrame<'a> {
     height: &'a str,
     pub(crate) fit_action: &'a str,
     aspect: &'a str,
+    pub(crate) level: Option<&'a str>,
     pub(crate) title: &'a str,
 }
 
@@ -3184,6 +3191,7 @@ pub(crate) fn crop_frame(modules: &[ModuleDescriptor]) -> Option<CropFrame<'_>> 
             height,
             fit_action,
             aspect,
+            level,
             title,
             ..
         }) if module.is_available() => Some(CropFrame {
@@ -3197,6 +3205,7 @@ pub(crate) fn crop_frame(modules: &[ModuleDescriptor]) -> Option<CropFrame<'_>> 
             height,
             fit_action,
             aspect,
+            level: level.as_deref(),
             title,
         }),
         _ => None,

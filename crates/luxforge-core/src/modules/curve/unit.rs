@@ -265,7 +265,7 @@ impl ToneCurve {
     /// and otherwise the later segment whose left knot is at or below `x`, with `t` clamped to
     /// `[0, 1]` so a collapsed segment keeps `C` within its knot values.
     #[inline]
-    fn curve(&self, x: f32) -> f32 {
+    pub(super) fn curve(&self, x: f32) -> f32 {
         let n = self.x32.len();
         if x < 0.0 {
             return self.first + x;
@@ -283,6 +283,30 @@ impl ToneCurve {
         let t = ((x - self.x32[i]) * self.inv_h[i]).clamp(0.0, 1.0);
         let [c0, c1, c2, c3] = self.coefficients[i];
         c0 + t * (c1 + t * (c2 + t * c3))
+    }
+
+    /// The checked points' bits, which every coefficient is a pure function of.
+    pub(super) fn point_words(&self) -> Vec<u64> {
+        self.points.iter().flatten().map(|v| v.to_bits()).collect()
+    }
+
+    /// The knot count, the curve's ends and its black level, as the GPU programs read them.
+    pub(super) fn words(&self) -> [u32; 4] {
+        [
+            self.x32.len() as u32,
+            self.first.to_bits(),
+            self.last.to_bits(),
+            self.floor.to_bits(),
+        ]
+    }
+
+    /// The knots, inverse widths and per-segment coefficients, as the GPU programs read them.
+    pub(super) fn block(&self) -> impl Iterator<Item = u32> + '_ {
+        self.x32
+            .iter()
+            .chain(&self.inv_h)
+            .chain(self.coefficients.iter().flatten())
+            .map(|value| value.to_bits())
     }
 }
 
@@ -338,25 +362,8 @@ impl PointwiseColor for ToneCurve {
     /// pure functions of the points the description writes. The block is built here, `O(points)`,
     /// so a compile that never plans for the GPU builds nothing.
     fn gpu(&self) -> Option<GpuDescription> {
-        let block: Vec<u32> = self
-            .x32
-            .iter()
-            .chain(&self.inv_h)
-            .chain(self.coefficients.iter().flatten())
-            .map(|value| value.to_bits())
-            .collect();
-        Some(
-            GpuDescription::new(
-                &PROGRAM,
-                vec![
-                    self.x32.len() as u32,
-                    self.first.to_bits(),
-                    self.last.to_bits(),
-                    self.floor.to_bits(),
-                ],
-            )
-            .with_block(Arc::from(block)),
-        )
+        let block: Vec<u32> = self.block().collect();
+        Some(GpuDescription::new(&PROGRAM, self.words().to_vec()).with_block(Arc::from(block)))
     }
 }
 

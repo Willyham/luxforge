@@ -128,25 +128,6 @@ pub(super) fn boolean(value: &RawValue) -> Option<bool> {
     }
 }
 
-/// Whether a curve maps every point to itself: a non-empty list of `"x, y"` points with `x == y`.
-pub(super) fn identity_curve(value: &RawValue) -> bool {
-    let RawValue::List(points) = value else {
-        return false;
-    };
-    !points.is_empty()
-        && points.iter().all(|point| {
-            point
-                .text()
-                .and_then(|point| point.split_once(','))
-                .and_then(|(x, y)| {
-                    let x = number(&RawValue::Text(x.to_owned()))?;
-                    let y = number(&RawValue::Text(y.to_owned()))?;
-                    Some(x == y)
-                })
-                .unwrap_or(false)
-        })
-}
-
 /// Text that stops growing past the report limit, so a 1 MiB list is never joined in full.
 #[derive(Default)]
 pub(super) struct Bounded {
@@ -291,17 +272,6 @@ mod tests {
         ] {
             assert_eq!(boolean(&written), expected, "{written:?}");
         }
-    }
-
-    #[test]
-    fn a_curve_is_identity_only_when_every_point_lies_on_the_diagonal() {
-        let curve =
-            |points: &[&str]| RawValue::List(points.iter().map(|point| text(point)).collect());
-        assert!(identity_curve(&curve(&["0, 0", "128,128", "255, 255"])));
-        assert!(!identity_curve(&curve(&["0, 0", "64, 56", "255, 255"])));
-        assert!(!identity_curve(&curve(&[])));
-        assert!(!identity_curve(&curve(&["0, 0", "oops"])));
-        assert!(!identity_curve(&text("0, 0")));
     }
 
     #[test]

@@ -117,6 +117,7 @@ These limits gate **enabling** a program, against the CPU frame it stands in for
     | `lf_basic_tone` | `modules/basic/tone.rs` | Contrast's branch (identity, positive, negative) and the eight coefficients the unit holds | none |
     | `lf_basic_colour_adjust` | `modules/basic/colour.rs` | Vibrance's gain and Saturation's | none |
     | `lf_curve_tone_curve` | `modules/curve/unit.rs` | the knot count, the curve's ends and its black level | the knots, inverse widths and per-segment coefficients |
+    | `lf_curve_channels` | `modules/curve/channels.wgsl`, described by `modules/curve/channels.rs` | the three channels' knot counts, ends and block offsets (12) | the three curves' knots, inverse widths and coefficients, one after another |
     | `lf_mixer_mixer` | `modules/mixer/unit.rs`, its grading stage in `modules/mixer/grade.rs` | the stage flags; the HSL stage's hue warp cubics, chroma gains and luminance amounts (48); the grading stage's boundaries, inverse widths, tints, luminance amounts and exponents, lift, scale and flags (20); 69 in all | none |
     | `lf_vignette_vignette` | `modules/vignette/unit.rs` | the shape, its coefficients, the stage's half sides, the falloff, the branch and the amount (11) | none |
     | `lf_grain_film` | `modules/grain/unit.wgsl`, described by `modules/grain/unit.rs` | the compile's six lattice steps, the three gains, `4 beta` and the mean correction's coefficient (11) ([grain](grain.md#processing-contract)) | none |

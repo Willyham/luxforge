@@ -445,3 +445,24 @@ pub fn mix(rgb_linear: [f64; 3], params: &MixerParams) -> [f64; 3] {
 
     reconstruct(Oklab { l, a, b })
 }
+/// The Oklab chroma at and above which the black and white mix acts in full.
+pub const GREY_RAMP_EDGE: f64 = 0.08;
+/// The black and white mix's gain: `±100` is a weighted amount of `±1.5`.
+pub const GREY_GAIN: f64 = 1.5;
+
+/// Black and white (`docs/design/black-and-white.md`): the pixel's Oklab lightness as a grey, moved
+/// by the mix's eight values, `-100..=100` in wheel order, at the pixel's hue.
+pub fn monochrome(rgb_linear: [f64; 3], mix: &[f64; RANGE_COUNT]) -> [f64; 3] {
+    let lab = colour::to_oklab(rgb_linear);
+    let chroma = lab.a.hypot(lab.b);
+    let t = (chroma / GREY_RAMP_EDGE).clamp(0.0, 1.0);
+    let ramp = t * t * (3.0 - 2.0 * t);
+    let weights = range_weights(normalize_hue_deg(lab.b.atan2(lab.a).to_degrees()));
+    let amount: f64 = weights
+        .iter()
+        .zip(mix)
+        .map(|(weight, value)| weight * value / 100.0 * GREY_GAIN)
+        .sum();
+    let l = luminance_response(lab.l, ramp * amount);
+    [l * l * l; 3]
+}

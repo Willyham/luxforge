@@ -730,6 +730,42 @@ fn gpu_colour_tone_curve_meets_the_pointwise_limits() {
     );
 }
 
+#[test]
+#[slow]
+fn gpu_colour_channel_curves_meet_the_pointwise_limits() {
+    let cases = [
+        (
+            "the corpus's channel curves",
+            json!({
+                "luminance": [[0.0, 0.0], [0.25, 0.22], [0.75, 0.78], [1.0, 1.0]],
+                "red": [[0.0, 0.0], [0.3, 0.24], [0.7, 0.77], [1.0, 1.0]],
+                "green": [[0.0, 0.0], [0.5, 0.53], [1.0, 0.97]],
+                "blue": [[0.0, 0.08], [1.0, 0.92]],
+            }),
+        ),
+        (
+            "one channel, the others straight",
+            json!({"red": [[0.0, 0.1], [0.5, 0.35], [1.0, 1.0]]}),
+        ),
+        (
+            "a steep wall per channel",
+            json!({
+                "red": [[0.0, 0.0], [0.5, 0.0], [0.505, 1.0], [1.0, 1.0]],
+                "green": [[0.0, 1.0], [1.0, 0.0]],
+                "blue": [[0.2, 0.0], [0.8, 1.0]],
+            }),
+        ),
+    ]
+    .map(|(name, payload)| (name.to_owned(), Layer::new(CURVE_EFFECT, payload)))
+    .to_vec();
+    qualify(
+        "gpu_colour_channel_curves_meet_the_pointwise_limits",
+        "lf_curve_channels",
+        cases,
+        GRID,
+    );
+}
+
 /// A RAW look layer holding `knots`, `chroma`, `knee` and `amount`, written as the module stores
 /// it. The look applies to RAW photos only; the qualification compiles and plans the layer
 /// directly, as the renderer does, with no source kind to refuse it.
@@ -821,6 +857,23 @@ fn gpu_colour_mixer_meets_the_pointwise_limits() {
         "alternating extremes".to_owned(),
         Layer::new(MIXER_EFFECT, Value::Object(alternating)),
     ));
+    for value in [-100, 0, 100] {
+        let mut payload: serde_json::Map<String, Value> = RANGES
+            .iter()
+            .enumerate()
+            .map(|(index, range)| {
+                let sign = if index % 2 == 0 { 1 } else { -1 };
+                (format!("{range}-grey"), json!(sign * value))
+            })
+            .collect();
+        payload.insert("black-and-white".to_owned(), json!(true));
+        payload.insert("grade-shadows-hue".to_owned(), json!(210));
+        payload.insert("grade-shadows-saturation".to_owned(), json!(value.max(0)));
+        cases.push((
+            format!("black and white, alternating mix {value:+}"),
+            Layer::new(MIXER_EFFECT, Value::Object(payload)),
+        ));
+    }
     cases.push((
         "the corpus's mixer".to_owned(),
         Layer::new(

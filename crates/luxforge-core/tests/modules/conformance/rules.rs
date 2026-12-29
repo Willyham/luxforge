@@ -493,7 +493,8 @@ fn every_field(rules: &Rules<'_>) -> Checked<Value> {
     Ok(json!(shown))
 }
 
-/// Labels by the declared rules: one field by its value (at its default too), each group's reset
+/// Labels by the declared rules: one field by its value (at its default too, except a
+/// curve, whose default reads as its reset), each group's reset
 /// preset as `Reset <group>`, the module reset as `Reset <title>`, a larger patch by its field
 /// count, and no label for an empty patch.
 fn labels(rules: &Rules<'_>) -> Checked<Value> {

@@ -91,6 +91,16 @@
       ]
     },
     {
+      "id": "tone-curve-channels",
+      "family": "tone-curve",
+      "class": "pointwise",
+      "description": "The red, green and blue curves each on its own channel over the luminance curve: a cross-processed look with a lifted blue black point.",
+      "sources": ["jpeg-24mp", "jpeg-60mp", "zone-plate", "presence-fixture", "raw-z6", "raw-x100vi", "raw-air2s", "derived-merge"],
+      "steps": [
+        {"api": {"method": "edit.set-curve", "params": {"luminance": [[0.0, 0.0], [0.25, 0.22], [0.75, 0.78], [1.0, 1.0]], "red": [[0.0, 0.0], [0.3, 0.24], [0.7, 0.77], [1.0, 1.0]], "green": [[0.0, 0.0], [0.5, 0.53], [1.0, 0.97]], "blue": [[0.0, 0.08], [1.0, 0.92]]}}}
+      ]
+    },
+    {
       "id": "mixer",
       "family": "mixer",
       "class": "pointwise",
@@ -108,6 +118,16 @@
       "sources": ["jpeg-24mp", "jpeg-60mp", "zone-plate", "presence-fixture", "raw-z6", "raw-x100vi", "raw-air2s", "derived-merge"],
       "steps": [
         {"api": {"method": "edit.set-mixer", "params": {"orange-hue": 100, "green-hue": 100, "blue-hue": -100, "purple-hue": -100, "red-saturation": -100, "yellow-saturation": -100, "aqua-saturation": -100, "magenta-saturation": -100}}}
+      ]
+    },
+    {
+      "id": "mixer-black-and-white",
+      "family": "mixer",
+      "class": "pointwise",
+      "description": "Black and white with a mix over several ranges, its shadows toned by the grading stage.",
+      "sources": ["jpeg-24mp", "jpeg-60mp", "zone-plate", "presence-fixture", "raw-z6", "raw-x100vi", "raw-air2s", "derived-merge"],
+      "steps": [
+        {"api": {"method": "edit.set-mixer", "params": {"black-and-white": true, "red-grey": 40, "orange-grey": 25, "green-grey": -30, "aqua-grey": -60, "blue-grey": -100, "grade-shadows-hue": 215, "grade-shadows-saturation": 20}}}
       ]
     },
     {
