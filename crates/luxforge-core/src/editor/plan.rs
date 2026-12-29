@@ -3617,6 +3617,7 @@ mod tests {
             ("reset-basic", json!({}), "Reset Basic"),
             ("auto-tone", json!({}), "Auto tone"),
             ("auto-upright", json!({}), "Auto upright"),
+            ("full-upright", json!({}), "Full upright"),
             (
                 "guided-upright",
                 json!({"lines":[[0.2,0.1],[0.22,0.9],[0.8,0.1],[0.78,0.9]]}),

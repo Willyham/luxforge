@@ -8274,16 +8274,35 @@
               "query": "auto-upright",
               "writes": {
                 "set-perspective": [
-                  "vertical"
+                  "vertical",
+                  "rotate"
                 ]
               }
             },
             "id": "auto-upright",
-            "notes": "Sets Vertical absolutely to the keystone that makes the photograph's upright lines parallel, in one undoable entry, and leaves Horizontal unchanged. Uprights that are already parallel give 0. Analysis runs off the catalog owner. Refuses drafts, historical selection and a photograph without long enough upright lines.",
+            "notes": "Sets Vertical and Rotate absolutely so that the photograph's upright lines stand parallel and upright, in one undoable entry, and leaves Horizontal unchanged. A straightened crop keeps its angle, which Rotate allows for. Analysis runs off the catalog owner. Refuses drafts, historical selection and a photograph without long enough upright lines.",
             "parameters": [],
             "patch": false,
             "preset": false,
             "title": "Auto upright"
+          },
+          {
+            "analysis": {
+              "query": "full-upright",
+              "writes": {
+                "set-perspective": [
+                  "horizontal",
+                  "vertical",
+                  "rotate"
+                ]
+              }
+            },
+            "id": "full-upright",
+            "notes": "Sets Horizontal, Vertical and Rotate absolutely so that the photograph's upright lines stand upright and its receding levels lie level, in one undoable entry. Without long enough levels it corrects what auto-upright does, with Horizontal 0. A straightened crop keeps its angle, which Rotate allows for. Analysis runs off the catalog owner. Refuses drafts, historical selection and a photograph without long enough upright lines.",
+            "parameters": [],
+            "patch": false,
+            "preset": false,
+            "title": "Full upright"
           },
           {
             "id": "guided-upright",
@@ -8346,6 +8365,12 @@
                 "preset": {}
               },
               {
+                "action": "full-upright",
+                "kind": "action",
+                "label": "Full upright",
+                "preset": {}
+              },
+              {
                 "kind": "picker",
                 "label": "Guided upright"
               }
@@ -8385,10 +8410,17 @@
         "queries": [
           {
             "id": "auto-upright",
-            "notes": "Finds the Vertical value that makes the photograph's upright lines parallel, without committing: returns vertical. It reads the stage the Perspective layer receives, so the answer does not depend on the values already set. Refuses a photograph without long enough upright lines.",
+            "notes": "Finds the Vertical and Rotate that make the photograph's upright lines parallel and upright, without committing: returns vertical and rotate. It reads the stage the Perspective layer receives, so the answer depends neither on the values already set nor on a straightened crop, whose angle the action takes from rotate. Refuses a photograph without long enough upright lines.",
             "parameters": [],
             "patch": false,
             "title": "Auto upright"
+          },
+          {
+            "id": "full-upright",
+            "notes": "Finds the Horizontal, Vertical and Rotate that square the photograph's uprights and receding levels, without committing: returns horizontal, vertical and rotate, read as auto-upright's are. Refuses a photograph without long enough upright lines.",
+            "parameters": [],
+            "patch": false,
+            "title": "Full upright"
           }
         ],
         "reset": {
@@ -9664,7 +9696,7 @@
       "edit.auto-upright": {
         "mutates": true,
         "mutation": "revision",
-        "notes": "Sets Vertical absolutely to the keystone that makes the photograph's upright lines parallel, in one undoable entry, and leaves Horizontal unchanged. Uprights that are already parallel give 0. Analysis runs off the catalog owner. Refuses drafts, historical selection and a photograph without long enough upright lines. Returns the mutation result with analysis.auto-upright: the report query.auto-upright answers for the stack this call analysed, the one its values came from, also on a no-op; a deduplicated retry analyses nothing and carries none.",
+        "notes": "Sets Vertical and Rotate absolutely so that the photograph's upright lines stand parallel and upright, in one undoable entry, and leaves Horizontal unchanged. A straightened crop keeps its angle, which Rotate allows for. Analysis runs off the catalog owner. Refuses drafts, historical selection and a photograph without long enough upright lines. Returns the mutation result with analysis.auto-upright: the report query.auto-upright answers for the stack this call analysed, the one its values came from, also on a no-op; a deduplicated retry analyses nothing and carries none.",
         "optional": {},
         "parameters": [],
         "patch": false,
@@ -9902,6 +9934,21 @@
           "asset_id",
           "mutation",
           "operation"
+        ],
+        "reversible": true,
+        "revision_of": "asset"
+      },
+      "edit.full-upright": {
+        "mutates": true,
+        "mutation": "revision",
+        "notes": "Sets Horizontal, Vertical and Rotate absolutely so that the photograph's upright lines stand upright and its receding levels lie level, in one undoable entry. Without long enough levels it corrects what auto-upright does, with Horizontal 0. A straightened crop keeps its angle, which Rotate allows for. Analysis runs off the catalog owner. Refuses drafts, historical selection and a photograph without long enough upright lines. Returns the mutation result with analysis.full-upright: the report query.full-upright answers for the stack this call analysed, the one its values came from, also on a no-op; a deduplicated retry analyses nothing and carries none.",
+        "optional": {},
+        "parameters": [],
+        "patch": false,
+        "read_only": false,
+        "required": [
+          "asset_id",
+          "mutation"
         ],
         "reversible": true,
         "revision_of": "asset"
@@ -15552,7 +15599,7 @@
       },
       "query.auto-upright": {
         "mutates": false,
-        "notes": "Finds the Vertical value that makes the photograph's upright lines parallel, without committing: returns vertical. It reads the stage the Perspective layer receives, so the answer does not depend on the values already set. Refuses a photograph without long enough upright lines.",
+        "notes": "Finds the Vertical and Rotate that make the photograph's upright lines parallel and upright, without committing: returns vertical and rotate. It reads the stage the Perspective layer receives, so the answer depends neither on the values already set nor on a straightened crop, whose angle the action takes from rotate. Refuses a photograph without long enough upright lines.",
         "optional": {
           "entry_id": "entry to ask about; default the session's selection"
         },
@@ -15629,6 +15676,18 @@
       "query.corrections": {
         "mutates": false,
         "notes": "The photograph's corrections as stored, in application order: {limit, next, operations: [{operation, name, kind, index, points, radius, feather, opacity, source-x, source-y, source-origin}]}; a frozen patch is {operation, name, kind: patch, index, label, artifact, rect, opacity, provenance, stale?}, stale: {reasons} (source, dimensions, development, earlier-correction) when what it was generated against changed. Reads no pixel.",
+        "optional": {
+          "entry_id": "entry to ask about; default the session's selection"
+        },
+        "parameters": [],
+        "read_only": true,
+        "required": [
+          "asset_id"
+        ]
+      },
+      "query.full-upright": {
+        "mutates": false,
+        "notes": "Finds the Horizontal, Vertical and Rotate that square the photograph's uprights and receding levels, without committing: returns horizontal, vertical and rotate, read as auto-upright's are. Refuses a photograph without long enough upright lines.",
         "optional": {
           "entry_id": "entry to ask about; default the session's selection"
         },

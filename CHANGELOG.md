@@ -19,7 +19,7 @@ Photographs you have already edited look the same in this version.
 - **Creator and Copyright** in the Export sheet write your name and copyright line into the files you export. Save them in a preset to use them every time.
 - **Defringe** in Detail fades purple and green edges, such as branches against a bright sky.
 - **Auto** beside Straighten levels a photograph by its horizon or longest straight line.
-- **Auto upright** in Perspective stands up buildings that lean together when the camera was tilted.
+- **Auto upright** in Perspective stands up buildings that lean together when the camera was tilted. **Full upright** also squares a wall photographed from the side.
 - **Guided upright** beside it squares the picture by lines you draw: drag along two to four edges that should be upright or level. **Rotate** joins Horizontal and Vertical.
 
 ### Files that now open
