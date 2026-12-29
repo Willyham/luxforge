@@ -2,7 +2,7 @@
 
 Status: implemented; verified on synthetic lines. Its success rate on natural photographs is not measured.
 
-**Auto**, in the Perspective section's header, stands up converging verticals, as when a camera is tilted up at a building. It sets Vertical and leaves Horizontal alone, in one undoable entry. Lightroom's Upright, in its Vertical mode, is the reference for what the button does; the values are not fitted to it.
+**Auto upright**, under the Perspective sliders, stands up converging verticals, as when a camera is tilted up at a building. It sets Vertical and leaves Horizontal alone, in one undoable entry. Lightroom's Upright, in its Vertical mode, is the reference for what the button does; the values are not fitted to it.
 
 ## Command
 
@@ -10,7 +10,7 @@ Status: implemented; verified on synthetic lines. Its success rate on natural ph
 
 ## Method
 
-The query reads the stage the Perspective layer receives, so orientation and lens correction are included and the values already set are not: pressing Auto twice changes nothing. The stage is reduced by block means to at most 512 on its long side, off the catalog owner, and its edges are the ones [Auto straighten](auto-straighten.md) reads, near vertical only.
+The query reads the stage the Perspective layer receives, so orientation and lens correction are included and the values already set are not: pressing it twice changes nothing. The stage is reduced by block means to at most 512 on its long side, off the catalog owner, and its edges are the ones [Auto straighten](auto-straighten.md) reads, near vertical only.
 
 1. For each candidate Vertical from −80 to 80, every edge's place and tilt are carried through the correction that value would make.
 2. The corrected edges vote for lines at each tilt they could share, up to 6° from upright. A value's score is the sum over its lines of the squared votes above a floor of 12% of the height.

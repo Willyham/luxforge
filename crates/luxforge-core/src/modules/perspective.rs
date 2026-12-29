@@ -21,7 +21,7 @@ impl FieldPatch for Perspective {
             .fields([("horizontal","Horizontal"),("vertical","Vertical")].map(|(name,label)|
                 Field::new(ParameterDescriptor::integer(name,-100,100).default(0).step(1.0).precision(0).notes("manual keystone amount; positive values compress the right or bottom side"),label)))
             .group(Group::new("Perspective",["horizontal","vertical"])
-                .extra(Control::action(upright::ID, "Auto").action_style(crate::ActionStyle::GroupHeader)))
+                .extra(Control::action(upright::ID, "Auto upright")))
             .action(upright::descriptor())
             .query(upright::query_descriptor())
             .collapsed()

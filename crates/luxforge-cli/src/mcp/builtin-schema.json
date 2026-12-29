@@ -19647,9 +19647,8 @@
             {
               "action": "auto-upright",
               "kind": "action",
-              "label": "Auto",
-              "preset": {},
-              "style": "group-header"
+              "label": "Auto upright",
+              "preset": {}
             }
           ],
           "kind": "group",
