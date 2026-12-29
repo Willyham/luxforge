@@ -92,6 +92,8 @@ pub(crate) enum Field {
     Density,
     LimitKb,
     Suffix,
+    Creator,
+    Copyright,
 }
 
 /// What each typed field reads, as typed: a field that does not read as a value keeps the settings
@@ -104,6 +106,8 @@ pub(crate) struct Texts {
     pub(crate) density: String,
     pub(crate) limit_kb: String,
     pub(crate) suffix: String,
+    pub(crate) creator: String,
+    pub(crate) copyright: String,
 }
 
 impl Texts {
@@ -126,6 +130,8 @@ impl Texts {
                 .map_or(DEFAULT_LIMIT_KB, |bytes| bytes.div_ceil(1000))
                 .to_string(),
             suffix: settings.suffix.clone(),
+            creator: settings.creator.clone(),
+            copyright: settings.copyright.clone(),
         }
     }
 
@@ -137,6 +143,8 @@ impl Texts {
             Field::Density => &self.density,
             Field::LimitKb => &self.limit_kb,
             Field::Suffix => &self.suffix,
+            Field::Creator => &self.creator,
+            Field::Copyright => &self.copyright,
         }
     }
 
@@ -148,6 +156,8 @@ impl Texts {
             Field::Density => self.density = text,
             Field::LimitKb => self.limit_kb = text,
             Field::Suffix => self.suffix = text,
+            Field::Creator => self.creator = text,
+            Field::Copyright => self.copyright = text,
         }
     }
 }
@@ -533,6 +543,14 @@ impl ExportSheet {
                 next.suffix = self.texts.suffix.clone();
                 Ok(())
             }
+            Field::Creator => {
+                next.creator = self.texts.creator.clone();
+                Ok(())
+            }
+            Field::Copyright => {
+                next.copyright = self.texts.copyright.clone();
+                Ok(())
+            }
         };
         let read = read.and_then(|()| {
             next.check()
@@ -591,7 +609,7 @@ impl ExportSheet {
 }
 
 /// The settings with everything `export.plan` does not depend on made equal: the quality, which
-/// changes no output size, name, estimate or notice, the metadata level and output sharpening. Two
+/// changes no output size, name, estimate or notice, the metadata level, creator and copyright, and output sharpening. Two
 /// settings with the same key are planned the same.
 pub(crate) fn plan_key(settings: &ExportSettings) -> ExportSettings {
     let mut key = settings.clone();
@@ -600,6 +618,8 @@ pub(crate) fn plan_key(settings: &ExportSettings) -> ExportSettings {
         FormatSettings::Tiff { .. } => {}
     }
     key.metadata = MetadataLevel::None;
+    key.creator.clear();
+    key.copyright.clear();
     key.sharpen = None;
     key
 }
@@ -729,6 +749,8 @@ pub(crate) struct ExportSheetModel {
     pub(crate) sharpen: SharpenModel,
     pub(crate) metadata: usize,
     pub(crate) metadata_caption: String,
+    /// The creator and copyright as typed; `None` when the metadata level writes neither.
+    pub(crate) credit: Option<(String, String)>,
     /// 0 is Original's folder, 1 Chosen folder.
     pub(crate) folder: usize,
     pub(crate) folder_path: Option<String>,
@@ -1057,6 +1079,10 @@ pub(crate) fn model(
             .position(|level| *level == settings.metadata)
             .unwrap_or(0),
         metadata_caption: metadata_caption(settings.metadata).to_owned(),
+        credit: settings
+            .metadata
+            .writes_exif()
+            .then(|| (sheet.texts.creator.clone(), sheet.texts.copyright.clone())),
         folder: usize::from(matches!(settings.folder, ExportFolder::Path(_))),
         folder_path: sheet
             .chosen_folder

@@ -31,6 +31,10 @@ pub const QUALITY_RANGE: std::ops::RangeInclusive<u8> = 1..=100;
 pub const LIMIT_RANGE: std::ops::RangeInclusive<u64> = 10_240..=1_073_741_824;
 /// The densities a file may name, in pixels per inch.
 pub const DENSITY_RANGE: std::ops::RangeInclusive<u16> = 1..=65_535;
+/// The longest creator or copyright, in characters: at most four bytes each in UTF-8, inside the
+/// EXIF reader's bound on one text field.
+pub const MAX_CREDIT: usize = 200;
+
 /// The longest suffix, in characters.
 pub const MAX_SUFFIX: usize = 64;
 /// The longest chosen folder, in bytes, as any host path parameter.
@@ -257,10 +261,15 @@ pub struct ExportSettings {
     pub folder: ExportFolder,
     /// Added to the photograph's stem in the file's name.
     pub suffix: String,
+    /// Written as the file's Artist in place of the original's; empty keeps the original's. No
+    /// text is written at a metadata level that writes no EXIF.
+    pub creator: String,
+    /// Written as the file's Copyright in place of the original's, as `creator` is.
+    pub copyright: String,
 }
 
 /// Every settings field, in the order the JSON shape writes them.
-const FIELDS: [&str; 12] = [
+const FIELDS: [&str; 14] = [
     "format",
     "size",
     "quality",
@@ -273,7 +282,12 @@ const FIELDS: [&str; 12] = [
     "pixels_per_inch",
     "folder",
     "suffix",
+    "creator",
+    "copyright",
 ];
+
+/// The fields a settings object may leave out, as it does when they are empty.
+const OPTIONAL: [&str; 2] = ["creator", "copyright"];
 
 /// Whether `field` applies to `format`.
 fn applies(field: &str, format: ExportFormat) -> bool {
@@ -308,6 +322,8 @@ impl ExportSettings {
             pixels_per_inch: None,
             folder: ExportFolder::Original,
             suffix: String::new(),
+            creator: String::new(),
+            copyright: String::new(),
         }
     }
 
@@ -429,7 +445,9 @@ impl ExportSettings {
                 ));
             }
         }
-        check_suffix(&self.suffix)
+        check_suffix(&self.suffix)?;
+        check_credit("creator", &self.creator)?;
+        check_credit("copyright", &self.copyright)
     }
 
     /// The settings a JSON value describes, checked ([`Self::check`]). Every refusal is
@@ -451,7 +469,7 @@ impl ExportSettings {
         };
         for field in FIELDS {
             match (applies(field, format), object.contains_key(field)) {
-                (true, false) => {
+                (true, false) if !OPTIONAL.contains(&field) => {
                     return Err(refused(
                         field,
                         format_args!("is required for {}", format.as_str()),
@@ -492,6 +510,13 @@ impl ExportSettings {
                         )
                     }),
             }
+        };
+        let credit = |name: &str| match object.get(name) {
+            None => Ok(String::new()),
+            Some(value) => value
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| refused(name, "must be a string")),
         };
         let format = match format {
             ExportFormat::Jpeg => FormatSettings::Jpeg {
@@ -548,13 +573,15 @@ impl ExportSettings {
                 .as_str()
                 .ok_or_else(|| refused("suffix", "must be a string"))?
                 .to_owned(),
+            creator: credit("creator")?,
+            copyright: credit("copyright")?,
         };
         settings.check()?;
         Ok(settings)
     }
 
     /// The JSON shape: every field that applies to the format, nullable ones as `null` when
-    /// unset, and none that does not.
+    /// unset, and none that does not. An empty creator or copyright is left out.
     pub fn to_json(&self) -> Value {
         let mut object = Map::new();
         object.insert("format".into(), json!(self.format().as_str()));
@@ -605,6 +632,11 @@ impl ExportSettings {
             },
         );
         object.insert("suffix".into(), json!(self.suffix));
+        for (field, text) in [("creator", &self.creator), ("copyright", &self.copyright)] {
+            if !text.is_empty() {
+                object.insert(field.into(), json!(text));
+            }
+        }
         Value::Object(object)
     }
 
@@ -782,6 +814,20 @@ fn check_suffix(suffix: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// A creator or copyright is one line of 0–200 characters.
+fn check_credit(field: &str, text: &str) -> Result<(), Error> {
+    if text.chars().count() > MAX_CREDIT {
+        return Err(refused(
+            field,
+            format_args!("must be at most {MAX_CREDIT} characters"),
+        ));
+    }
+    if text.chars().any(char::is_control) {
+        return Err(refused(field, "must not contain a control character"));
+    }
+    Ok(())
+}
+
 fn parse_size(value: &Value) -> Result<OutputSize, Error> {
     let shape = || {
         refused(
@@ -903,8 +949,10 @@ pub(crate) fn schema() -> Value {
             "pixels_per_inch": {"range": [DENSITY_RANGE.start(), DENSITY_RANGE.end()], "nullable": true, "applies": "all"},
             "folder": {"values": "\"original\" (each photo's own original's folder) or {path}, an absolute path to an existing folder", "applies": "all"},
             "suffix": {"max_characters": MAX_SUFFIX, "applies": "all", "notes": "no path separator, no control character and no leading dot"},
+            "creator": {"max_characters": MAX_CREDIT, "optional": true, "applies": "all", "notes": "written as the file's EXIF Artist in place of the original's; empty or left out keeps the original's; no control character; metadata none writes neither"},
+            "copyright": {"max_characters": MAX_CREDIT, "optional": true, "applies": "all", "notes": "written as the file's EXIF Copyright in place of the original's, as creator is"},
         },
-        "notes": "ExportSettings, one flat JSON object. Every field that applies to the chosen format is required, a nullable one as null when it is unset; every field that does not apply is left out, and sending one, even as null, is validation naming it; so jpeg has quality, chroma and limit_bytes and no bit_depth, webp has quality and limit_bytes, and tiff has bit_depth and none of quality, chroma or limit_bytes. Every refusal is validation naming the field as settings.<field> in the message and in data.field. The output size scales the output stage, after orientation, transforms and crop, by one factor never above 1 and rounds each side to whole pixels, half up, at least 1, so an output is never enlarged. A file is named <original stem><suffix>.<extension> (jpg, webp or tif), counting up <stem><suffix>-2.<extension> and so on while a name is taken, reading at most 64 names; nothing is ever replaced.",
+        "notes": "ExportSettings, one flat JSON object. Every field that applies to the chosen format is required but creator and copyright, a nullable one as null when it is unset; every field that does not apply is left out, and sending one, even as null, is validation naming it; so jpeg has quality, chroma and limit_bytes and no bit_depth, webp has quality and limit_bytes, and tiff has bit_depth and none of quality, chroma or limit_bytes. Every refusal is validation naming the field as settings.<field> in the message and in data.field. The output size scales the output stage, after orientation, transforms and crop, by one factor never above 1 and rounds each side to whole pixels, half up, at least 1, so an output is never enlarged. A file is named <original stem><suffix>.<extension> (jpg, webp or tif), counting up <stem><suffix>-2.<extension> and so on while a name is taken, reading at most 64 names; nothing is ever replaced.",
     })
 }
 

@@ -761,7 +761,10 @@ pub(super) fn write(
         evaluation,
         capture,
     } = plan;
-    let capture = capture.at_level(settings.metadata);
+    let mut capture = capture.at_level(settings.metadata);
+    if settings.metadata.writes_exif() {
+        capture = capture.credited(&settings.creator, &settings.copyright);
+    }
     let output = settings.output_spec((identity.width, identity.height));
     // The reference's resampling phase also sharpens a full-size output.
     let resampled = !output.is_full(identity.width, identity.height) || output.sharpen.is_some();

@@ -292,6 +292,43 @@ fn each_metadata_level_keeps_exactly_its_tabled_fields() {
     );
 }
 
+/// A creator and copyright replace the original's, are added where it had none, and leave every
+/// other field; an empty one keeps the original's.
+#[test]
+fn a_creator_and_copyright_replace_the_originals() {
+    let original = CaptureMetadata::from_raw(&tiff(&kept(), true, false));
+    let wanted: Vec<(Tag, ExifValue)> = kept()
+        .into_iter()
+        .map(|(tag, value)| match tag {
+            Tag::Copyright => (tag, ascii("© Ansel")),
+            _ => (tag, value),
+        })
+        .collect();
+    let credited = original.credited("  ", "© Ansel ");
+    assert_eq!(
+        read_back(&credited.exif_payload(300, 200)),
+        expected(&wanted, 300, 200)
+    );
+    let bare = CaptureMetadata::default().credited("Ansel", "© Ansel");
+    assert_eq!(
+        read_back(&bare.exif_payload(300, 200)),
+        expected(
+            &[
+                (Tag::Artist, ascii("Ansel")),
+                (Tag::Copyright, ascii("© Ansel"))
+            ],
+            300,
+            200
+        )
+    );
+    assert!(
+        CaptureMetadata::default()
+            .credited("", "")
+            .field_names()
+            .is_empty()
+    );
+}
+
 #[test]
 fn information_reads_validated_capture_values_from_jpeg_tiff_and_raf() {
     for little_endian in [false, true] {

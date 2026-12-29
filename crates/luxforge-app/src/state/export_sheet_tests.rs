@@ -23,6 +23,8 @@ fn web() -> ExportPreset {
             pixels_per_inch: None,
             folder: ExportFolder::Original,
             suffix: "-web".into(),
+            creator: String::new(),
+            copyright: String::new(),
         },
     }
 }
@@ -89,6 +91,11 @@ fn only_a_setting_the_plan_depends_on_asks_for_a_plan() {
     // The quality slider and the metadata level never ask.
     sheet.set_quality(55);
     sheet.set_metadata(MetadataLevel::All);
+    // Nor do the creator and copyright, which only the file's metadata carries.
+    sheet.type_text(Field::Creator, "Ansel".into());
+    sheet.type_text(Field::Copyright, "© Ansel".into());
+    assert_eq!(sheet.settings.creator, "Ansel");
+    assert_eq!(sheet.settings.copyright, "© Ansel");
     assert_eq!(sheet.wants_plan(), None);
     // Each of format, size, density, folder and suffix does.
     let changes: [fn(&mut ExportSheet); 5] = [

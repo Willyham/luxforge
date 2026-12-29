@@ -42,6 +42,7 @@ const CARD_HEIGHT: f32 = 70.0;
 const ADD_WIDTH: f32 = 40.0;
 /// A typed number's box, the suffix's and a preset name's.
 const NUMBER_WIDTH: f32 = 64.0;
+const CREDIT_WIDTH: f32 = 320.0;
 const SUFFIX_WIDTH: f32 = 72.0;
 const NAME_WIDTH: f32 = 180.0;
 
@@ -161,6 +162,17 @@ pub(crate) fn export_sheet(model: Option<&ExportSheetModel>) -> Option<Element<'
         .spacing(theme::SPACING)
         .into(),
     ));
+    if let Some((creator, copyright)) = &model.credit {
+        rows = rows
+            .push(setting(
+                "Creator",
+                credit_field(creator, Field::Creator, model),
+            ))
+            .push(setting(
+                "Copyright",
+                credit_field(copyright, Field::Copyright, model),
+            ));
+    }
     rows = rows.push(rule()).push(save_to(model));
 
     // What holds Export back, or what a batch leaves out, sits above the footer outside the
@@ -432,6 +444,25 @@ fn number_field<'a>(value: &str, field: Field, model: &ExportSheetModel) -> Elem
         move |text| sheet_message(SheetMessage::Text(field, text)),
         sheet_message(SheetMessage::Text(field, value.to_owned())),
     )
+    .into()
+}
+
+/// The creator or copyright an export writes; empty, it keeps the original's.
+fn credit_field<'a>(value: &str, field: Field, model: &ExportSheetModel) -> Element<'a, Message> {
+    let invalid = model
+        .invalid
+        .as_ref()
+        .is_some_and(|(wrong, _)| *wrong == field);
+    boxed_input(
+        "As in the original",
+        value,
+        CREDIT_WIDTH,
+        invalid,
+        true,
+        move |text| sheet_message(SheetMessage::Text(field, text)),
+        sheet_message(SheetMessage::Text(field, value.to_owned())),
+    )
+    .align_x(Alignment::Start)
     .into()
 }
 

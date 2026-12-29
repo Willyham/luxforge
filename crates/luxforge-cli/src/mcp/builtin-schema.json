@@ -20,6 +20,18 @@
           "420"
         ]
       },
+      "copyright": {
+        "applies": "all",
+        "max_characters": 200,
+        "notes": "written as the file's EXIF Copyright in place of the original's, as creator is",
+        "optional": true
+      },
+      "creator": {
+        "applies": "all",
+        "max_characters": 200,
+        "notes": "written as the file's EXIF Artist in place of the original's; empty or left out keeps the original's; no control character; metadata none writes neither",
+        "optional": true
+      },
       "folder": {
         "applies": "all",
         "values": "\"original\" (each photo's own original's folder) or {path}, an absolute path to an existing folder"
@@ -107,7 +119,7 @@
         "notes": "no path separator, no control character and no leading dot"
       }
     },
-    "notes": "ExportSettings, one flat JSON object. Every field that applies to the chosen format is required, a nullable one as null when it is unset; every field that does not apply is left out, and sending one, even as null, is validation naming it; so jpeg has quality, chroma and limit_bytes and no bit_depth, webp has quality and limit_bytes, and tiff has bit_depth and none of quality, chroma or limit_bytes. Every refusal is validation naming the field as settings.<field> in the message and in data.field. The output size scales the output stage, after orientation, transforms and crop, by one factor never above 1 and rounds each side to whole pixels, half up, at least 1, so an output is never enlarged. A file is named <original stem><suffix>.<extension> (jpg, webp or tif), counting up <stem><suffix>-2.<extension> and so on while a name is taken, reading at most 64 names; nothing is ever replaced."
+    "notes": "ExportSettings, one flat JSON object. Every field that applies to the chosen format is required but creator and copyright, a nullable one as null when it is unset; every field that does not apply is left out, and sending one, even as null, is validation naming it; so jpeg has quality, chroma and limit_bytes and no bit_depth, webp has quality and limit_bytes, and tiff has bit_depth and none of quality, chroma or limit_bytes. Every refusal is validation naming the field as settings.<field> in the message and in data.field. The output size scales the output stage, after orientation, transforms and crop, by one factor never above 1 and rounds each side to whole pixels, half up, at least 1, so an output is never enlarged. A file is named <original stem><suffix>.<extension> (jpg, webp or tif), counting up <stem><suffix>-2.<extension> and so on while a name is taken, reading at most 64 names; nothing is ever replaced."
   },
   "host": [
     {

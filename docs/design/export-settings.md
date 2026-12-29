@@ -64,7 +64,7 @@ Colour is sRGB with its profile embedded for every format. Wide-gamut output (Di
 
 ## Settings
 
-One settings object, `ExportSettings`, is shared by `export.plan`, `export.write`, `batch.export`, presets and the remembered last export. Each field is validated by name: a refusal is `validation` whose message starts with `settings.<field>` and whose `data.field` names it. Every field that applies to the format is required, a nullable one sent as `null`. A field that does not apply to the chosen format must be left out: sending it, even as `null`, is refused rather than ignored.
+One settings object, `ExportSettings`, is shared by `export.plan`, `export.write`, `batch.export`, presets and the remembered last export. Each field is validated by name: a refusal is `validation` whose message starts with `settings.<field>` and whose `data.field` names it. Every field that applies to the format is required, a nullable one sent as `null`, except `creator` and `copyright`. A field that does not apply to the chosen format must be left out: sending it, even as `null`, is refused rather than ignored.
 
 | Field | Values | Applies to |
 | --- | --- | --- |
@@ -80,6 +80,7 @@ One settings object, `ExportSettings`, is shared by `export.plan`, `export.write
 | `pixels_per_inch` | `null`, or 1–65,535 | all; written to JPEG's JFIF header and TIFF's resolution tags, while WebP has no density field and carries none |
 | `folder` | `"original"`, or `{path}`, an absolute existing directory | all |
 | `suffix` | 0–64 characters, with no path separator, no control character and no leading dot | all |
+| `creator`, `copyright` | 0–200 characters, no control character; may be left out, and are when empty | all; written as Artist and Copyright |
 
 The output size is computed from the frozen entry's output stage, after orientation, transforms and crop, by scaling both sides by one factor and rounding to whole pixels. The factor is never above 1. A `null` density on the desktop follows the platform's convention: on macOS the desktop names 72 pixels per inch for each physical pixel of a point ([export decision 7](export.md#decisions)); everywhere else, and through the API, no density is written. Settings that sharpen for Matte or Glossy paper are the exception: their radius follows the density, so with none set the desktop sends none and the sharpening is for 300 ppi.
 
@@ -171,6 +172,8 @@ The levels select from the [supported fields](export.md#supported-metadata); not
 | Copyright | Artist, Copyright |
 | All but location | Every supported field except the GPS group |
 | All | Every supported field |
+
+At any level other than None, a `creator` or `copyright` in the settings is written as Artist or Copyright in place of the original's, or where the original has none; an empty one keeps the original's. The sheet shows the two fields under Metadata, and hides them for None. They are part of the settings, so a preset keeps them. They are written as UTF-8.
 
 Any level other than None also writes the structural fields the export defines (Orientation 1, ColorSpace sRGB, the output's pixel dimensions and `Software`). JPEG carries them in its APP1 segment, WebP in its EXIF chunk, and TIFF in IFD 0 plus its Exif and GPS IFDs.
 

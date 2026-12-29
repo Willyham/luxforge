@@ -100,7 +100,7 @@ const FIELDS: [Field; 33] = {
         field("ImageDescription", Primary, 0x010e, Ascii(None)),
         field("Make", Primary, 0x010f, Ascii(None)),
         field("Model", Primary, 0x0110, Ascii(None)),
-        field("Artist", Primary, 0x013b, Ascii(None)),
+        field("Artist", Primary, ARTIST, Ascii(None)),
         field("Copyright", Primary, COPYRIGHT, Ascii(None)),
         field("ExposureTime", Exif, 0x829a, Rational(1)),
         field("FNumber", Exif, 0x829d, Rational(1)),
@@ -135,13 +135,14 @@ const FIELDS: [Field; 33] = {
 
 /// Copyright keeps its NUL-separated photographer and editor parts; every other ASCII field ends
 /// at its first NUL.
+const ARTIST: u16 = 0x013b;
 const COPYRIGHT: u16 = 0x8298;
 
 /// The fields the copyright level keeps: Artist and Copyright.
-const COPYRIGHT_FIELDS: [u16; 2] = [0x013b, COPYRIGHT];
+const COPYRIGHT_FIELDS: [u16; 2] = [ARTIST, COPYRIGHT];
 
 /// The descriptive fields, dropped first when the kept fields would not fit one APP1 segment.
-const DESCRIPTIVE: [u16; 3] = [0x010e, 0x013b, COPYRIGHT];
+const DESCRIPTIVE: [u16; 3] = [0x010e, ARTIST, COPYRIGHT];
 
 /// One kept value, as stored: rationals stay numerator and denominator pairs, so nothing is
 /// rounded and the metadata is `Eq`.
@@ -340,6 +341,33 @@ impl CaptureMetadata {
                 .cloned()
                 .collect(),
         }
+    }
+
+    /// These fields with `creator` as Artist and `copyright` as Copyright, each in place of the
+    /// original's; an empty one keeps the original's.
+    pub(crate) fn credited(mut self, creator: &str, copyright: &str) -> Self {
+        for (tag, text) in [(ARTIST, creator), (COPYRIGHT, copyright)] {
+            let text = text.trim();
+            if text.is_empty() {
+                continue;
+            }
+            let Some(index) = FIELDS
+                .iter()
+                .position(|field| field.ifd == Ifd::Primary && field.tag == tag)
+            else {
+                continue;
+            };
+            let value = Value::Ascii(text.as_bytes().into());
+            match self
+                .fields
+                .binary_search_by_key(&index, |(index, _)| *index)
+            {
+                Ok(position) => self.fields[position].1 = value,
+                Err(position) => self.fields.insert(position, (index, value)),
+            }
+        }
+        self.fit();
+        self
     }
 
     /// The kept fields' EXIF names: IFD0, then Exif, then GPS, each by tag.

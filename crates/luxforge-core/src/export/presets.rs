@@ -79,6 +79,8 @@ pub fn builtin() -> [ExportPreset; 3] {
                 pixels_per_inch: None,
                 folder: ExportFolder::Original,
                 suffix: "-web".into(),
+                creator: String::new(),
+                copyright: String::new(),
             },
         ),
         preset(
@@ -100,6 +102,8 @@ pub fn builtin() -> [ExportPreset; 3] {
                 pixels_per_inch: Some(300),
                 folder: ExportFolder::Original,
                 suffix: "-print".into(),
+                creator: String::new(),
+                copyright: String::new(),
             },
         ),
         preset(
@@ -116,6 +120,8 @@ pub fn builtin() -> [ExportPreset; 3] {
                 pixels_per_inch: Some(300),
                 folder: ExportFolder::Original,
                 suffix: "-master".into(),
+                creator: String::new(),
+                copyright: String::new(),
             },
         ),
     ]

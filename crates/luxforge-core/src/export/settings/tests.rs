@@ -170,6 +170,12 @@ fn every_field_is_validated_by_name_within_its_range() {
         (with(jpeg(), "suffix", Some(json!("-a\u{7}"))), "suffix"),
         (with(jpeg(), "suffix", Some(json!(".hidden"))), "suffix"),
         (with(jpeg(), "suffix", Some(json!(7))), "suffix"),
+        (with(jpeg(), "creator", Some(json!(7))), "creator"),
+        (with(jpeg(), "creator", Some(json!("a\nb"))), "creator"),
+        (
+            with(jpeg(), "copyright", Some(json!("x".repeat(201)))),
+            "copyright",
+        ),
     ];
     for (settings, field) in cases {
         if field == "settings" {
@@ -186,6 +192,8 @@ fn every_field_is_validated_by_name_within_its_range() {
         ("limit_bytes", json!(1_073_741_824_u64)),
         ("pixels_per_inch", json!(65_535)),
         ("suffix", json!("é".repeat(64))),
+        ("creator", json!("é".repeat(200))),
+        ("copyright", json!("© Ansel, 2026")),
         (
             "size",
             json!({"fit": "within", "width": 16, "height": 65_535}),
