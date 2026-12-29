@@ -34,7 +34,7 @@ build, whole-suite run or rerun slows everyone else's down.
 ## Checking a branch on mish
 
 mish is the owner's Linux machine: 16 cores, 32 threads. It runs what the hosted Linux lint, build
-and test jobs run, in about six minutes from nothing and less from its warm checkouts, against eight
+and test jobs run, in about six minutes from nothing and three from its warm checkouts, against eight
 or more on hosted runners. Sessions that can run commands on it (Claude Desktop's SSH tool, which
 asks the owner once) push their branch, then run there:
 
