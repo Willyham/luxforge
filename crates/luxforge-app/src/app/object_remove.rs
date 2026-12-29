@@ -214,7 +214,7 @@ impl Editor {
 
     /// The selected object under a content position, the last picked first: a hit test of each
     /// object's held preview over its bounds.
-    fn object_hit(&self, at: [f64; 2]) -> Option<usize> {
+    pub(crate) fn object_hit(&self, at: [f64; 2]) -> Option<usize> {
         self.selected_objects().iter().rposition(|object| {
             object
                 .held

@@ -141,6 +141,8 @@ pub(crate) fn setup_line(
 pub(crate) struct HoverOverlay {
     pub(crate) asset: AssetId,
     pub(crate) revision: u64,
+    /// Where the pointer was when it was asked.
+    pub(crate) point: [f64; 2],
     /// `[x0, y0, x1, y1]`.
     pub(crate) bounds: [f64; 4],
     pub(crate) handle: Handle,

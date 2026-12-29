@@ -902,6 +902,7 @@ fn usage_statistics(launch: &Checked, checks: &mut Checks) -> Result {
                 == json!([
                     "general",
                     "appearance",
+                    "modules",
                     "models",
                     "agents",
                     "experiments",

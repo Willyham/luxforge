@@ -420,6 +420,13 @@ impl Editor {
             .filter(|overlay| shown.is_none() || overlay.over == shown)
     }
 
+    /// [`Self::object_overlay`] as the canvas draws it: not over an object already selected, whose
+    /// own tint is the outline a click made and may be a closer one than the hover's.
+    fn object_outline(&self) -> Option<&HoverOverlay> {
+        self.object_overlay()
+            .filter(|overlay| self.object_hit(overlay.point).is_none())
+    }
+
     /// Send the pick waiting, unless one or an analysis is in flight: a released stroke's first,
     /// then the hover position wanted.
     fn object_ask(&mut self) -> Task<Message> {
@@ -642,7 +649,7 @@ impl Editor {
         }
         Some(crate::view::ObjectPickData {
             map: session.map.as_ref()?,
-            overlay: self.object_overlay(),
+            overlay: self.object_outline(),
             stroke: self.object_stroke(),
             radius: session.radius,
             nothing: session.nothing.is_some(),
@@ -659,7 +666,7 @@ impl Editor {
         json!({
             "session": self.object_pick.as_ref().map(ObjectPick::summary),
             "picking": self.object_picking(),
-            "overlay_drawn": self.object_overlay().is_some(),
+            "overlay_drawn": self.object_outline().is_some(),
             "finding_objects": self.object_pick.as_ref().is_some_and(ObjectPick::finding_objects),
             "selects": self.object_selects.summary(),
         })
@@ -868,6 +875,7 @@ impl Editor {
                     (Some(bounds), Some(image)) => Some(HoverOverlay {
                         asset,
                         revision,
+                        point,
                         bounds,
                         handle: handle(image),
                         held: kept,

@@ -628,7 +628,7 @@
         "The journey uses the Split toning package built by module-package and makes no host source change for it; that is the success criterion the owner set: a separately authored module loads and exposes its actions through the common APIs.",
         "It checks module.list, schema.list, edit.set-split-toning, a preset and a copy-settings paste carrying it, an MCP tool call, the original's bytes unchanged, an export identical after reinstall, and correlated captures and logs.",
         "Update modules-and-api.md, architecture.md (the extension path), features.md, user-guide.md and the design's status; mark the product decision on the first external module as delivered in the decisions.",
-        "The Linux part passes: the journey runs in the background under Xvfb with llvmpipe, and the shared docs describe phase 2 within that evidence. The M4 run of the journey and of the rendered tier remains."
+        "The Linux part passes: the journey runs in the background under Xvfb with llvmpipe, and the shared docs describe phase 2 within that evidence. The journey passes on the M4 too, in the background. The M4 run of the rendered tier remains."
       ],
       "context_links": [
         {
@@ -672,7 +672,8 @@
         "TASK-011"
       ],
       "extra_context": [
-        "A measurement task: run after feature work on a quiet host, in release. Report misses as misses; no budget is set by this task."
+        "A measurement task: run after feature work on a quiet host, in release. Report misses as misses; no budget is set by this task.",
+        "Taken on the M4 on 2026-12-29 but for desktop-first-use, which fails intermittently: when a sample or export probes the program first, the view logs no gpu_program_probe and the workload waits past its deadline (xtask/src/module_measure/desktop.rs). Make the workload accept a program already probed, rerun it, then record the figures in the performance spec."
       ],
       "context_links": [
         {
