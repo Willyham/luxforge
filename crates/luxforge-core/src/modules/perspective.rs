@@ -1,11 +1,14 @@
 //! Manual keystone on the fixed covered canvas. The host owns the mapping and resample;
 //! the module owns integer field patches and exact orientation carry.
+mod upright;
+
 use super::{
-    EffectStage, ParameterDescriptor, Processing, Stage,
+    ActionInput, ActionPlan, Control, EffectStage, ParameterDescriptor, Processing, Stage,
+    StageContext,
     field_patch::{Field, FieldPatch, FieldPatchModule, Group, Spec, Values},
 };
 use crate::{Error, Orientation};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub const PERSPECTIVE_EFFECT: &str = "luxforge.perspective";
 #[derive(Debug, Default)]
@@ -17,8 +20,26 @@ impl FieldPatch for Perspective {
             .order(4).presettable(false)
             .fields([("horizontal","Horizontal"),("vertical","Vertical")].map(|(name,label)|
                 Field::new(ParameterDescriptor::integer(name,-100,100).default(0).step(1.0).precision(0).notes("manual keystone amount; positive values compress the right or bottom side"),label)))
-            .group(Group::new("Perspective",["horizontal","vertical"]))
+            .group(Group::new("Perspective",["horizontal","vertical"])
+                .extra(Control::action(upright::ID, "Auto").action_style(crate::ActionStyle::GroupHeader)))
+            .action(upright::descriptor())
+            .query(upright::query_descriptor())
             .collapsed()
+    }
+    fn plan_extra(
+        &self,
+        input: &ActionInput,
+        context: &StageContext<'_>,
+    ) -> Result<ActionPlan, Error> {
+        upright::plan(input, context)
+    }
+    fn query(
+        &self,
+        _: &str,
+        _: &Map<String, Value>,
+        context: &StageContext<'_>,
+    ) -> Result<Value, Error> {
+        upright::query(context)
     }
     fn compile(&self, values: &Values<'_>, at: crate::CompileStage) -> Result<Processing, Error> {
         let stage = at.stage;

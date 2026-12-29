@@ -24,7 +24,7 @@ const STEP: f64 = 0.1;
 /// How far a pixel's own gradient may lie from a line it votes for, in degrees. A line crossing
 /// pixel rows turns the gradients of its own steps by a few degrees: 2 loses enough of a line at 3
 /// degrees to answer 1.95.
-const SPREAD: f64 = 5.0;
+pub(crate) const SPREAD: f64 = 5.0;
 /// The least gradient that is an edge, in encoded units per reduced pixel.
 const EDGE: f64 = 0.02;
 /// The gradient whose vote is whole.
@@ -65,12 +65,13 @@ pub(super) fn query(context: &StageContext<'_>) -> Result<Value, Error> {
 
 /// A pixel on an edge: the axis its line lies near, its place, its tilt from that axis in degrees
 /// and its vote.
-struct Edge {
-    vertical: bool,
-    x: f64,
-    y: f64,
-    tilt: f64,
-    vote: f64,
+pub(crate) struct Edge {
+    pub vertical: bool,
+    /// From the middle, in reduced pixels.
+    pub x: f64,
+    pub y: f64,
+    pub tilt: f64,
+    pub vote: f64,
 }
 
 /// The straightening angle in degrees that levels `read`, rounded to a twentieth of a degree.
@@ -79,7 +80,9 @@ fn angle(read: &RegionRead) -> Option<f64> {
     if width < 16 || height < 16 {
         return None;
     }
-    let edges = edges(read, width, height);
+    // Upright lines lean with perspective the further they stand from the middle, so they count
+    // less there.
+    let edges = edges(read, width, height, |aside| 0.8 * (1.0 - 0.75 * aside));
     let least = (LINE * width.min(height) as f64).max(8.0);
     let count = (2.0 * RANGE / STEP).round() as usize + 1;
     let tilt_of = |at: usize| -RANGE + at as f64 * STEP;
@@ -139,7 +142,14 @@ fn angle(read: &RegionRead) -> Option<f64> {
     Some((-tilt * 20.0).round() / 20.0 + 0.0)
 }
 
-fn edges(read: &RegionRead, width: usize, height: usize) -> Vec<Edge> {
+/// The edges of `read` whose lines lie near an axis. `upright` weighs an upright one by how far
+/// aside of the middle it stands, from 0 to 1 at the side.
+pub(crate) fn edges(
+    read: &RegionRead,
+    width: usize,
+    height: usize,
+    upright: impl Fn(f64) -> f64,
+) -> Vec<Edge> {
     let tone: Vec<f64> = read
         .linear
         .iter()
@@ -181,10 +191,8 @@ fn edges(read: &RegionRead, width: usize, height: usize) -> Vec<Edge> {
                 continue;
             }
             let (x, y) = (x as f64 + 0.5 - middle_x, y as f64 + 0.5 - middle_y);
-            // Upright lines lean with perspective the further they stand from the middle, so they
-            // count less there.
             let place = if vertical {
-                0.8 * (1.0 - 0.75 * x.abs() / middle_x)
+                upright(x.abs() / middle_x)
             } else {
                 1.0
             };
