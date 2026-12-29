@@ -317,7 +317,7 @@ pub struct WorkspaceState {
     pub views: Vec<ViewSelection>,
     /// The photograph shown beside the one being edited. Presentation state only, as `views` is.
     #[serde(default)]
-    pub reference: Option<ReferencePhoto>,
+    pub reference: Option<Box<ReferencePhoto>>,
 }
 
 /// A catalog photograph a client shows for reference, and its original's file name.

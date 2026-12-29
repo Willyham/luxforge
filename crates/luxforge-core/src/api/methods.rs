@@ -3420,10 +3420,10 @@ fn workspace_set(
         Some(Some(asset_id)) => {
             let original = service.photo_original(&asset_id, None)?;
             let name = original.locator.file_name().unwrap_or_default();
-            Some(Some(ReferencePhoto {
+            Some(Some(Box::new(ReferencePhoto {
                 asset_id,
                 name: name.to_string_lossy().into_owned(),
-            }))
+            })))
         }
     };
     if let Some(reference) = reference {
