@@ -410,7 +410,7 @@ pub(crate) const MAX_RETAKES: u8 = 2;
 /// and whether Develop's filmstrip sits under the canvas.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct CaptureLayout {
-    pub(crate) state_panel: bool,
+    pub(crate) left: crate::layout::LeftSide,
     pub(crate) tools_panel: bool,
     pub(crate) filmstrip: bool,
 }
@@ -929,7 +929,7 @@ impl Editor {
     /// The layout the canvas is drawn in now, as a capture records it.
     pub(super) fn capture_layout(&self) -> CaptureLayout {
         CaptureLayout {
-            state_panel: self.workspace.title.state_panel_open,
+            left: self.left_side(),
             tools_panel: self.workspace.title.tools_panel_open,
             filmstrip: self.filmstrip_shown(),
         }
@@ -1415,16 +1415,16 @@ impl Editor {
                 // The photo surface spans the window minus padding, the sidebar and their spacing,
                 // laid out as it was when the screenshot was asked for and still is.
                 let CaptureLayout {
-                    state_panel,
+                    left,
                     tools_panel,
                     filmstrip,
                 } = self.capture_layout();
                 let columns =
-                    crate::layout::surface_columns(logical_width, scale, state_panel, tools_panel);
+                    crate::layout::surface_columns(logical_width, scale, left, tools_panel);
                 let canvas = crate::layout::canvas_rect(
                     (logical_width, shot.size.height as f32 / scale),
                     scale,
-                    state_panel,
+                    left,
                     tools_panel,
                     filmstrip,
                 );
@@ -1554,7 +1554,7 @@ impl Editor {
             Step::Pinch(step) => {
                 let [left, top, right, bottom] = crate::layout::canvas_logical(
                     self.view_state.window,
-                    self.session.workspace.state_panel,
+                    &self.session.workspace,
                     self.session.workspace.tools_panel,
                     self.filmstrip_shown(),
                 );
@@ -4931,7 +4931,7 @@ impl Editor {
         let title = &self.workspace.title;
         let [left, top, right, bottom] = crate::layout::canvas_logical(
             self.view_state.window,
-            title.state_panel_open,
+            self.left_side(),
             title.tools_panel_open,
             self.filmstrip_shown(),
         );
@@ -5087,7 +5087,7 @@ impl Editor {
             // A per-client view setting goes through `workspace.set`: the step is the session the
             // owner answers, not the next frame, which a picture at rest the GPU presents at once
             // can draw before that answer arrives.
-            Some(Message::View(ViewMessage::ToggleInformation))
+            Some(Message::View(ViewMessage::ToggleInformation | ViewMessage::ToggleReference))
             | Some(Message::Overlay(
                 crate::app::message::overlay::OverlayMessage::ToggleClipping(_),
             )) => {
@@ -5199,13 +5199,15 @@ impl Editor {
             | PaletteAction::Restore => {
                 self.begin_request();
             }
-            PaletteAction::ReturnCurrent | PaletteAction::Compare => {
-                self.await_step(Settle::Preview)
-            }
+            PaletteAction::ReturnCurrent
+            | PaletteAction::Compare
+            | PaletteAction::ProofPaper
+            | PaletteAction::ProofStop => self.await_step(Settle::Preview),
             PaletteAction::Mode(_)
             | PaletteAction::TogglePanel(_)
             | PaletteAction::ToggleThirds
             | PaletteAction::ToggleInformation
+            | PaletteAction::ToggleReference
             | PaletteAction::Fit
             | PaletteAction::HundredPercent => self.await_step(Settle::Session),
             PaletteAction::TogglePerformance => self.arm_performance_settle(),
@@ -5239,7 +5241,8 @@ impl Editor {
             {
                 self.await_step(Settle::Export)
             }
-            PaletteAction::Export { .. }
+            PaletteAction::ProofChoose
+            | PaletteAction::Export { .. }
             | PaletteAction::ExportAgain
             | PaletteAction::ExportWithPreset(_) => self.capture_next_frame(),
         }

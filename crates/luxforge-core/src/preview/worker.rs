@@ -139,6 +139,7 @@ pub(super) fn run(
         strokes: whole.strokes.clone(),
         artifacts: whole.artifacts.clone(),
         scene_white: whole.scene_white,
+        proof: whole.proof.clone(),
     });
     let recipe = prefix.as_ref().unwrap_or(whole);
 

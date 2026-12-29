@@ -946,6 +946,11 @@ fn route(event: &Event, status: Status, context: &KeyContext) -> Option<Message>
             uncropped: false,
         }));
     }
+    // Shift+R, as in Lightroom; R alone is Crop's declared letter.
+    if character(key, "r") && modifiers.shift() {
+        return (!modifiers.alt() && !modifiers.control() && !modifiers.logo())
+            .then_some(Message::View(ViewMessage::ToggleReference));
+    }
     // A module's declared canvas-mode letter. The host's own letters above are reserved: the
     // registry rejects a duplicate shortcut, but not one that collides with a host key.
     context
@@ -2436,6 +2441,13 @@ mod tests {
                 Status::Ignored,
                 &plain,
                 Some("View(ToggleThirds)"),
+            ),
+            (
+                "the reference photo",
+                pressed(letter("r"), Modifiers::SHIFT),
+                Status::Ignored,
+                &plain,
+                Some("View(ToggleReference)"),
             ),
             (
                 "pointer mode",

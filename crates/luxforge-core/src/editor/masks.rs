@@ -678,6 +678,7 @@ pub(super) fn recipe_for_target<'a>(
         strokes: recipe.strokes.clone(),
         artifacts: recipe.artifacts.clone(),
         scene_white: recipe.scene_white,
+        proof: recipe.proof.clone(),
     })
 }
 

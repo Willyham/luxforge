@@ -564,18 +564,28 @@ pub struct Recipe {
     /// development, where Basic's scene part takes the rendered domain.
     #[serde(skip)]
     pub scene_white: Option<f64>,
+    /// The print a preview of this recipe is drawn as (`docs/design/soft-proofing.md`): a colour
+    /// table compiled after every layer.
+    ///
+    /// **Never serialized.** It is how one client's canvas shows the photograph, bound where that
+    /// client's preview is planned; `None` on every recipe read out of a catalog and on everything
+    /// an analysis, a sample or an export evaluates.
+    #[serde(skip)]
+    pub proof: Option<std::sync::Arc<crate::Proof>>,
 }
 
 /// Equality on the stored recipe, which is what two recipes being the same means: the format, the
-/// layers and the mask table. The resolved stroke table, the bound artifacts and the scene white are
-/// excluded
-/// because they are not stored — they are what the addresses and identities in those layers
-/// resolved to, so two recipes that compare equal reference the same strokes and artifacts by
-/// construction, and a hydrated or bound recipe must not compare unequal to the recipe it was
-/// hydrated or bound from.
+/// layers and the mask table. The same proof too, because it changes the picture. The resolved
+/// stroke table, the bound artifacts and the scene white are excluded because they are not stored
+/// — they are what the addresses and identities in those layers resolved to, so two recipes that
+/// compare equal reference the same strokes and artifacts by construction, and a hydrated or bound
+/// recipe must not compare unequal to the recipe it was hydrated or bound from.
 impl PartialEq for Recipe {
     fn eq(&self, other: &Self) -> bool {
-        self.format == other.format && self.layers == other.layers && self.masks == other.masks
+        self.format == other.format
+            && self.layers == other.layers
+            && self.masks == other.masks
+            && self.proof == other.proof
     }
 }
 
@@ -590,6 +600,7 @@ impl Default for Recipe {
             strokes: crate::path::StrokeTable::default(),
             artifacts: crate::artifacts::ArtifactTable::default(),
             scene_white: None,
+            proof: None,
         }
     }
 }

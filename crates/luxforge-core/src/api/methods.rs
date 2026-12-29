@@ -11,7 +11,7 @@
 //! way.
 use super::{
     ClientAuthority, ClientSession, MASK_MODE, MAX_VIEW_SELECTIONS, MaskOverlayColour,
-    MaskOverlayMode, POINTER_MODE, PROTOCOL, ViewSelection,
+    MaskOverlayMode, POINTER_MODE, PROTOCOL, ReferencePhoto, ViewSelection,
     owner::{self, Call, Owner},
     params::{self, Envelope, HostParams, NoParams, ParamSchema, RevisionOf, host_params, parse},
 };
@@ -1241,7 +1241,21 @@ pub(super) const METHODS: &[MethodSpec] = &[
         "workspace.set",
         WorkspaceSet,
         workspace_set,
-        "per-client screen preference: panels, canvas mode, the thirds guide, overlays and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session"
+        "per-client screen preference: panels, canvas mode, the thirds guide, overlays, the photograph shown for reference and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session"
+    )
+    .reversible(),
+    owner!(
+        "proof.set",
+        owner::proofs::ProofSet,
+        owner::proofs::set,
+        "soft proof: draws this client's previews as a printer's or press's ICC profile prints them, by relative colorimetric intent with black point compensation, until proof.clear or the session ends; paper also shows the paper's white and the ink's black. RGB and CMYK profiles with conversions both ways, at most 16 MiB; the canvas shows sRGB, so a print's colours outside it are cut off. Changes no recipe, history, sample, analysis.request report or export, and stores nothing; returns the session, whose proof is {name, paper}; reads the file off the catalog owner",
+    )
+    .reversible(),
+    owner!(
+        "proof.clear",
+        NoParams,
+        owner::proofs::clear,
+        "stop drawing this client's previews as a print (proof.set); nothing happens without one; returns the session",
     )
     .reversible(),
     // The connected clients (`docs/design/mcp.md`, "Core additions"), answered by the owner, which
@@ -1990,6 +2004,8 @@ const SESSION_SCOPED: &[&str] = &[
     "preview.return-current",
     "view.set",
     "workspace.set",
+    "proof.set",
+    "proof.clear",
     "browse.select",
     "browse.rows",
     "stack.set-expanded",
@@ -2828,6 +2844,7 @@ host_params! {
         mask_handles: Option<bool> = boolean().notes("show mask gradient handles independently of coverage; on by default"),
         mask_overlay_colour: Option<String> = enumeration(MaskOverlayColour::ALL.map(MaskOverlayColour::as_str)).notes("the tint the mask overlay is drawn in"),
         views: Option<Vec<ViewSelection>> = json(&format!("[{{module, group?, view}}]: the view each named tab row shows, by id; module is a registered module id, group the id of its group that declares layout: tabs (omitted for the module's own tabs, as module.list's layout says), view the id of one of that row's tabs, a child group or a view; each entry replaces that row's choice, others keep theirs, a row with no choice shows its first view, and a session holds at most {MAX_VIEW_SELECTIONS} choices; an unknown module, group or view is refused by name and nothing is written; presentation state only: no recipe field, history entry or frame")),
+        reference: Option<Option<AssetId>> = asset().notes("the photograph to show beside the one being edited, for comparison; null shows none; the session answers {asset_id, name}; a client that draws it reads its large preview with preview.read"),
     }
 }
 
@@ -3397,6 +3414,21 @@ fn workspace_set(
             chosen,
         )?),
     };
+    let reference = match p.reference {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(asset_id)) => {
+            let original = service.photo_original(&asset_id, None)?;
+            let name = original.locator.file_name().unwrap_or_default();
+            Some(Some(Box::new(ReferencePhoto {
+                asset_id,
+                name: name.to_string_lossy().into_owned(),
+            })))
+        }
+    };
+    if let Some(reference) = reference {
+        session.workspace.reference = reference;
+    }
     if let Some(mode) = p.mode {
         session.workspace.mode = mode;
     }
@@ -5722,6 +5754,7 @@ mod tests {
                 "mask_handles": true,
                 "mask_overlay_colour": "green",
                 "views": [],
+                "reference": null,
             }),
             "a fresh session opens with both panels, the pointer and no overlay"
         );
@@ -5745,6 +5778,7 @@ mod tests {
                 "mask_handles": false,
                 "mask_overlay_colour": "green",
                 "views": [],
+                "reference": null,
             })
         );
         assert_eq!(set["revision"], json!(1), "a session change is a revision");
@@ -6065,6 +6099,32 @@ mod tests {
         let mut service = EditorService::open_with(&catalog, Arc::new(registry)).unwrap();
         let asset = json!(service.import(&fixture()).unwrap().asset.id);
         (service, catalog, asset)
+    }
+
+    /// A photograph is shown for reference by its id and named by its file; `null` hides it, and one
+    /// the catalog does not hold leaves the session as it was.
+    #[test]
+    fn a_reference_photo_is_named_kept_and_hidden() {
+        let (mut service, _, asset) = patched("reference");
+        let mut session = ClientSession::default();
+        let mut set = |reference: Value| {
+            call(
+                &mut service,
+                &mut session,
+                "workspace.set",
+                json!({ "reference": reference }),
+            )
+        };
+        let name = fixture()
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let shown = json!({"asset_id": asset, "name": name});
+        let kept = |answer: ApiResponse| answer.result.unwrap()["workspace"]["reference"].clone();
+        assert_eq!(kept(set(asset.clone())), shown);
+        assert!(set(json!(AssetId::new())).error.is_some());
+        assert_eq!(kept(set(json!(null))), json!(null));
     }
 
     fn patch_method() -> String {

@@ -17,7 +17,7 @@ use crate::state::{
     settings::{resource_offered, task_offered},
 };
 use luxforge_core::{
-    AssetId, EditorState, ModuleDescriptor, ParameterKind,
+    AssetId, Control, EditorState, ModuleDescriptor, ParameterKind,
     capabilities::{
         consent::Disclosure,
         descriptor::{AdapterCost, CapabilityKind, ResourceDescriptor, TaskDescriptor},
@@ -269,6 +269,9 @@ impl Operation {
 /// Where one run of a task has got to. A run belongs to the asset it was started for.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum TaskPhase {
+    /// A one-step control's task waits for this missing resource, which is being asked for or
+    /// downloaded, and runs once it is installed.
+    Installing(String),
     /// The request is in flight.
     Requesting,
     /// The core asked for consent; the notice is open.
@@ -292,6 +295,8 @@ pub(crate) struct TaskRun {
     pub(crate) asset: Option<AssetId>,
     pub(crate) profile: Option<String>,
     pub(crate) phase: TaskPhase,
+    /// The result was sent to be applied, which a one-step control does once.
+    pub(crate) applied: bool,
 }
 
 /// One capability notice the desktop has open: the core's consent request and the operation Allow
@@ -541,6 +546,29 @@ pub(crate) struct TaskControl {
     pub(crate) runnable: bool,
     pub(crate) reason: Option<String>,
     pub(crate) state: TaskControlState,
+    /// Set on a control whose one press does everything the edit needs.
+    pub(crate) one_step: Option<OneStep>,
+}
+
+/// What a one-step task control shows beside its button.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OneStep {
+    /// The photo holds a result, so the section's other controls stand in place of the button.
+    pub(crate) applied: bool,
+    /// What the press does, and what it downloads first.
+    pub(crate) note: String,
+}
+
+impl TaskControl {
+    /// The photo already holds what a one-step control makes and no run has anything to say, so
+    /// the control is not drawn.
+    pub(crate) fn settled(&self) -> bool {
+        self.one_step.as_ref().is_some_and(|step| step.applied)
+            && matches!(
+                self.state,
+                TaskControlState::Idle | TaskControlState::Succeeded { .. }
+            )
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -551,6 +579,8 @@ pub(crate) enum TaskControlState {
     Consent,
     Running {
         text: String,
+        /// What is done, for a bar.
+        fraction: Option<f64>,
         job: String,
     },
     Succeeded {
@@ -571,6 +601,12 @@ pub(crate) fn section(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> Option<
         return None;
     }
     let state = inputs.capabilities.module(&module.id);
+    // What a one-step control needs it downloads itself, and Settings › Models removes.
+    let one_step = one_step(module);
+    let held = one_step
+        .and_then(|control| module.task(&control.task))
+        .map(|task| task_resources(module, task).collect::<Vec<_>>())
+        .unwrap_or_default();
     // The fill module's setup is the Corrections band's: the resources it covers have no row.
     let setup = fill_setup::derive(module, state, flags);
     let covered = |id: &str| {
@@ -578,19 +614,54 @@ pub(crate) fn section(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> Option<
             .as_ref()
             .is_some_and(|setup| setup.covers.iter().any(|covered| covered == id))
     };
-    Some(CapabilityModel {
+    let model = CapabilityModel {
         module_id: module.id.clone(),
         loading: state.settings.is_none() && state.status.is_none() && state.message.is_none(),
         enabled: state.pending == 0 && module.is_available(),
         resources: module
             .resources
             .iter()
-            .filter(|declared| resource_offered(flags, declared) && !covered(&declared.id))
+            .filter(|declared| {
+                resource_offered(flags, declared)
+                    && !covered(&declared.id)
+                    && !held.contains(&declared.id.as_str())
+            })
             .map(|declared| resource_row(declared, state))
             .collect(),
         fields: settings_form(module, state),
         status_line: status_line(state),
+    };
+    // The one-step control says what went wrong itself, so a block with nothing else is not drawn.
+    let bare = one_step.is_some() && model.resources.is_empty() && model.fields.is_empty();
+    (!bare).then_some(model)
+}
+
+/// The one-step task control a module declares, if it does.
+fn one_step(module: &ModuleDescriptor) -> Option<&luxforge_core::TaskControl> {
+    module.controls.iter().find_map(|control| match control {
+        Control::Task(task) if task.one_step => Some(task),
+        _ => None,
     })
+}
+
+/// Whether this control stays out of a section whose one-step task the photo holds no result of
+/// yet: every control but the task's own.
+pub(crate) fn waits_for_task(
+    module: &ModuleDescriptor,
+    control: &Control,
+    inputs: &Inputs<'_>,
+) -> bool {
+    !matches!(control, Control::Task(_))
+        && one_step(module).is_some_and(|control| !holds_result(module, &control.task, inputs))
+}
+
+/// The photo's stored values name a result of `task`.
+fn holds_result(module: &ModuleDescriptor, task: &str, inputs: &Inputs<'_>) -> bool {
+    module
+        .task(task)
+        .and_then(|task| task.apply.as_ref())
+        .and_then(|apply| inputs.fields.get(&apply.action, &apply.parameter))
+        .is_some_and(|held| !held.is_empty())
 }
 
 /// The message the last read or operation left, else why the stored settings cannot be used.
@@ -793,37 +864,62 @@ pub(crate) fn capitalised(text: &str) -> String {
     }
 }
 
-/// The state of the first resource `task` uses that the module's status says is not installed. Its
-/// row in the section downloads it.
-fn missing_resource(
+/// The first resource `task` uses that the module's status says is not installed. Its row in the
+/// section downloads it, or a one-step control's own press.
+pub(crate) fn missing_resource<'a>(
     module: &ModuleDescriptor,
     task: &TaskDescriptor,
-    state: &ModuleCapabilities,
-) -> Option<ResourceState> {
+    state: &'a ModuleCapabilities,
+) -> Option<&'a ResourceRow> {
     let status = state.status.as_ref()?;
+    task_resources(module, task)
+        .filter_map(|resource| status.resources.iter().find(|row| row.id == *resource))
+        .find(|row| row.state != ResourceState::Installed)
+}
+
+/// The resources `task` uses through its capabilities.
+fn task_resources<'a>(
+    module: &'a ModuleDescriptor,
+    task: &'a TaskDescriptor,
+) -> impl Iterator<Item = &'a str> {
     module
         .capabilities
         .iter()
         .filter(|capability| task.uses.contains(&capability.id))
         .filter_map(|capability| match &capability.kind {
             CapabilityKind::LocalRuntime { resource, .. }
-            | CapabilityKind::DownloadArtifact { resource } => Some(resource),
+            | CapabilityKind::DownloadArtifact { resource } => Some(resource.as_str()),
             _ => None,
         })
-        .filter_map(|resource| status.resources.iter().find(|row| row.id == *resource))
-        .map(|row| row.state)
-        .find(|state| *state != ResourceState::Installed)
+}
+
+/// What a one-step control says under its button: the module's hint, and the download the first
+/// press starts with.
+fn one_step_note(
+    module: &ModuleDescriptor,
+    task: Option<&TaskDescriptor>,
+    state: &ModuleCapabilities,
+) -> String {
+    let mut note = module.hint.as_deref().map(sentence).unwrap_or_default();
+    let size = task
+        .and_then(|task| missing_resource(module, task, state))
+        .and_then(|row| module.resources.iter().find(|held| held.id == row.id))
+        .map(|resource| human_bytes(resource.total_bytes()));
+    if let Some(size) = size {
+        note.push_str(&format!(" The first use downloads a {size} model."));
+    }
+    note.trim_start().to_owned()
 }
 
 /// The task control of one declared `task` control: the button and the state of its newest run on
 /// the open asset.
 pub(crate) fn task_control(
     module: &ModuleDescriptor,
-    task: &str,
-    label: &str,
+    control: &luxforge_core::TaskControl,
     inputs: &Inputs<'_>,
     enabled: bool,
 ) -> TaskControl {
+    let (task, label) = (control.task.as_str(), control.label.as_str());
     let state = inputs.capabilities.module(&module.id);
     let declared = module.task(task);
     let asset = inputs.document.state.as_ref().map(|state| &state.asset.id);
@@ -839,8 +935,33 @@ pub(crate) fn task_control(
     let state_model = match run.map(|run| &run.phase) {
         None => TaskControlState::Idle,
         Some(TaskPhase::Requesting) => TaskControlState::Requesting,
+        Some(TaskPhase::Installing(_)) if consent_open => TaskControlState::Consent,
+        Some(TaskPhase::Installing(resource)) => {
+            let row = state
+                .status
+                .as_ref()
+                .and_then(|status| status.resources.iter().find(|row| row.id == *resource));
+            match row.and_then(|row| row.job_id.as_ref()) {
+                None => TaskControlState::Requesting,
+                Some(id) => TaskControlState::Running {
+                    text: "Downloading the model".into(),
+                    fraction: job(state, id.as_str()).and_then(|job| job.progress.fraction),
+                    job: id.as_str().to_owned(),
+                },
+            }
+        }
         Some(TaskPhase::Consent) if consent_open => TaskControlState::Consent,
         Some(TaskPhase::Consent) => TaskControlState::Idle,
+        Some(TaskPhase::Job(id)) if control.one_step => {
+            let progress = job(state, id).map(|job| &job.progress);
+            TaskControlState::Running {
+                text: progress
+                    .and_then(|progress| progress.message.as_deref())
+                    .map_or_else(|| "Starting".into(), capitalised),
+                fraction: progress.and_then(|progress| progress.fraction),
+                job: id.clone(),
+            }
+        }
         Some(TaskPhase::Job(id)) => {
             let record = job(state, id);
             TaskControlState::Running {
@@ -856,7 +977,16 @@ pub(crate) fn task_control(
                         .map(|message| format!(" · {message}"))
                         .unwrap_or_default()
                 ),
+                fraction: record.and_then(|job| job.progress.fraction),
                 job: id.clone(),
+            }
+        }
+        // Sent to be applied: either on its way into the photo, or since undone or reset.
+        Some(TaskPhase::Succeeded { .. }) if control.one_step && run.is_some_and(|r| r.applied) => {
+            if enabled {
+                TaskControlState::Idle
+            } else {
+                TaskControlState::Requesting
             }
         }
         Some(TaskPhase::Succeeded { artifacts, .. }) => {
@@ -886,6 +1016,9 @@ pub(crate) fn task_control(
                     }),
             }
         }
+        Some(TaskPhase::Failed { message, .. }) if control.one_step => {
+            TaskControlState::Failed(sentence(message))
+        }
         Some(TaskPhase::Failed { code, message }) => {
             TaskControlState::Failed(format!("{code}: {message}"))
         }
@@ -904,8 +1037,11 @@ pub(crate) fn task_control(
         Some(format!(
             "No {label} profile yet: create one with module.profile.create"
         ))
-    } else if let Some(missing) = declared.and_then(|task| missing_resource(module, task, state)) {
-        Some(match missing {
+    } else if let Some(missing) = declared
+        .filter(|_| !control.one_step)
+        .and_then(|task| missing_resource(module, task, state))
+    {
+        Some(match missing.state {
             ResourceState::Installing => "Available once the download finishes".into(),
             _ => "Needs the download above first".into(),
         })
@@ -924,6 +1060,10 @@ pub(crate) fn task_control(
         runnable: enabled && state.pending == 0 && reason.is_none(),
         reason,
         state: state_model,
+        one_step: control.one_step.then(|| OneStep {
+            applied: holds_result(module, task, inputs),
+            note: one_step_note(module, declared, state),
+        }),
     }
 }
 
@@ -1167,6 +1307,9 @@ fn module_summary(
             let applies = module.task(task).and_then(|task| task.apply.as_ref());
             let mut summary = match &run.phase {
                 TaskPhase::Requesting => json!({"status": "requesting"}),
+                TaskPhase::Installing(resource) => {
+                    json!({"status": "installing", "resource": resource})
+                }
                 TaskPhase::Consent => json!({"status": "consent"}),
                 TaskPhase::Job(id) => {
                     let record = job(state, id);

@@ -11,8 +11,8 @@ pub(crate) use gpu::PROGRAM as LENS_BLUR_PROGRAM;
 pub(crate) use gpu::functions as gpu_functions;
 
 use super::{
-    ActionDescriptor, ActionInput, ActionPlan, CapabilityModule, CompileStage, Control,
-    EffectDescriptor, EffectStage, LayerReport, LayerUpdate, ModuleDescriptor, NewLayer,
+    ActionDescriptor, ActionInput, ActionPlan, CanvasInteraction, CapabilityModule, CompileStage,
+    Control, EffectDescriptor, EffectStage, LayerReport, LayerUpdate, ModuleDescriptor, NewLayer,
     ParameterDescriptor, Processing, ResetAction, SpatialOperation, StageContext, ToolModule,
 };
 use crate::{
@@ -33,6 +33,8 @@ pub const LENS_BLUR_EFFECT: &str = "luxforge.lensblur.depth";
 const SET: &str = "set-lens-blur";
 const RESET: &str = "reset-lens-blur";
 const TASK: &str = "find-depth";
+/// The read-only query a pick on the photo runs.
+const FOCUS_AT: &str = "lens-blur-focus";
 const DEPTH: &str = "depth";
 const AMOUNT: &str = "amount";
 const FOCUS: &str = "focus";
@@ -163,6 +165,23 @@ impl LensBlurModule {
                  without one",
             )
         };
+        let focus_at = ActionDescriptor {
+            parameters: ["x", "y"]
+                .map(|name| {
+                    ParameterDescriptor::pixel_coordinate(name).notes(format!(
+                        "the {name} coordinate, in pixels of the stage the lens blur receives. Map \
+                         a rendered pixel to it with render.locate"
+                    ))
+                })
+                .into(),
+            ..ActionDescriptor::new(
+                FOCUS_AT,
+                "Focus at a point",
+                "reads how near the photo's depth map says a content pixel is and returns it as \
+                 focus, for set-lens-blur. Refused without a lens blur and outside the photo; \
+                 nothing is committed",
+            )
+        };
         let slider = |field: &str, label: &str| {
             Control::number(SET, field, label)
                 .enabled_when(DEPTH, [""; 0])
@@ -181,12 +200,24 @@ impl LensBlurModule {
                     ..EffectDescriptor::new(LENS_BLUR_EFFECT, EffectStage::Restoration)
                 }],
                 actions: vec![set, reset],
+                queries: vec![focus_at],
                 controls: vec![
-                    Control::task(TASK, "Find depth").into(),
+                    Control::task(TASK, "Add lens blur").one_step().into(),
                     slider(AMOUNT, "Amount"),
                     slider(FOCUS, "Focus"),
                     slider(RANGE, "Focus range"),
+                    Control::picker("Pick focus").into(),
                 ],
+                canvas: Some(CanvasInteraction::SampleApply {
+                    query: FOCUS_AT.into(),
+                    x: "x".into(),
+                    y: "y".into(),
+                    action: SET.into(),
+                    title: "Pick focus".into(),
+                    shortcut: None,
+                    icon: None,
+                    drag: false,
+                }),
                 reset: Some(ResetAction {
                     action: RESET.into(),
                     preset: Map::new(),
@@ -281,6 +312,37 @@ impl ToolModule for LensBlurModule {
                 NewLayer::new(LENS_BLUR_EFFECT, payload).with_artifacts(artifacts),
             ),
         })
+    }
+
+    /// The focus that makes a picked point sharp: the depth map's nearness there.
+    fn query(
+        &self,
+        query_id: &str,
+        parameters: &Map<String, Value>,
+        context: &StageContext<'_>,
+    ) -> Result<Value, Error> {
+        if query_id != FOCUS_AT {
+            return Err(Error::validation(format!("unknown query {query_id}")));
+        }
+        let none = || Error::validation("there is no depth to focus by; add lens blur first");
+        let (index, layer) = context.own_layer(LENS_BLUR_EFFECT)?.ok_or_else(none)?;
+        let stored = Stored::read(&layer.effect_id, layer.effect_format, &layer.payload)?
+            .ok_or_else(none)?;
+        let stage = context.stage_before(index)?;
+        let at = |name: &str, size: u32| {
+            parameters
+                .get(name)
+                .and_then(Value::as_i64)
+                .filter(|at| (0..i64::from(size)).contains(at))
+                .map(|at| ((at as f64 + 0.5) / f64::from(size)) as f32)
+                .ok_or_else(|| Error::validation("the picked point is outside the photo"))
+        };
+        let (u, v) = (at("x", stage.width)?, at("y", stage.height)?);
+        let artifact = context.questions.artifact(&stored.depth).ok_or_else(|| {
+            Error::validation(format!("depth map {} is not ready to read", stored.depth))
+        })?;
+        let near = f64::from(DepthMap::of(&artifact)?.at(u, v));
+        Ok(json!({FOCUS: (near * 100.0).round()}))
     }
 
     fn validate_payload(&self, effect_id: &str, format: u32, payload: &Value) -> Result<(), Error> {

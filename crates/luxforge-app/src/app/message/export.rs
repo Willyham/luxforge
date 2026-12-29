@@ -25,6 +25,8 @@ pub(crate) enum ExportMessage {
         settings: Box<ExportSettings>,
         result: Result<SheetPlan, String>,
     },
+    /// The soft proof the menu offers.
+    Proof(crate::app::proof::ProofMessage),
     /// Export again (`Shift+Cmd+E`): the last export's settings, at once.
     Again,
     /// Export with preset: that preset's own settings, at once.

@@ -177,3 +177,55 @@ fn a_payload_is_read_exactly() {
         check(&bad).unwrap_err();
     }
 }
+
+/// A pick answers the nearness under it, in the layer's own pixels, and needs a blur to focus.
+#[test]
+fn a_pick_reads_the_focus_under_it() {
+    struct Mapped(Arc<PreparedArtifact>);
+    impl crate::modules::StageQuestions for Mapped {
+        fn stage_before(&self, _: usize) -> Result<Stage, Error> {
+            Ok(STAGE)
+        }
+        fn sample_before(&self, _: usize, _: u32, _: u32) -> Result<Option<[u8; 4]>, Error> {
+            Ok(None)
+        }
+        fn sensor_neutral(&self, _: u32, _: u32) -> Result<[f32; 3], Error> {
+            Err(Error::internal("no sensor"))
+        }
+        fn artifact(&self, id: &ArtifactId) -> Option<Arc<PreparedArtifact>> {
+            (*id == self.0.id).then(|| self.0.clone())
+        }
+    }
+    let (_, cells, size) = scene();
+    let map = Arc::new(artifact(&cells, size));
+    let layer = crate::Layer {
+        id: crate::LayerId::new(),
+        effect_id: LENS_BLUR_EFFECT.into(),
+        effect_format: EFFECT_FORMAT,
+        payload: json!({DEPTH: map.id, AMOUNT: 50.0, FOCUS: 50.0, RANGE: 10.0}),
+        mask: None,
+        artifacts: vec![map.id.clone()],
+    };
+    let registry = crate::ModuleRegistry::builtin();
+    let questions = Mapped(map);
+    let ask = |layers: &[crate::Layer], x: i64, y: i64| {
+        let parameters = Map::from_iter([("x".into(), json!(x)), ("y".into(), json!(y))]);
+        LensBlurModule::new().query(
+            FOCUS_AT,
+            &parameters,
+            &StageContext {
+                layers,
+                registry: &registry,
+                target: None,
+                kind: crate::SourceTag::Jpeg,
+                masks: &[],
+                questions: &questions,
+            },
+        )
+    };
+    let layers = [layer];
+    assert_eq!(ask(&layers, 55, 60).unwrap(), json!({FOCUS: 79.0}));
+    assert!(ask(&layers, 14, 7).unwrap()[FOCUS].as_f64().unwrap() < 10.0);
+    assert!(ask(&layers, 121, 7).is_err());
+    assert!(ask(&[], 55, 60).is_err());
+}

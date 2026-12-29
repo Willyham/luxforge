@@ -38,20 +38,66 @@ pub(crate) const CROP_INSET_TOP: f32 = 104.0;
 /// [`FIT_INSET`] for the crop stage.
 pub(crate) const CROP_INSET: (f32, f32) = (2.0 * FIT_INSET_EDGE, CROP_INSET_TOP + FIT_INSET_BOTTOM);
 
+/// What stands to the left of the canvas: the state panel, then the reference photograph's pane.
+/// Select's callers, which have no pane, name the panel alone as a `bool`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LeftSide {
+    pub(crate) panel: bool,
+    pub(crate) reference: bool,
+}
+
+impl From<bool> for LeftSide {
+    fn from(panel: bool) -> Self {
+        Self {
+            panel,
+            reference: false,
+        }
+    }
+}
+
+impl From<&luxforge_core::WorkspaceState> for LeftSide {
+    fn from(workspace: &luxforge_core::WorkspaceState) -> Self {
+        Self {
+            panel: workspace.state_panel,
+            reference: workspace.reference.is_some(),
+        }
+    }
+}
+
+impl LeftSide {
+    /// The width from the window's left edge to the canvas, the rules included.
+    fn width(self, window: f32, tools_panel: bool) -> f32 {
+        let panel = if self.panel {
+            STATE_PANEL_WIDTH + DIVIDER_WIDTH
+        } else {
+            0.0
+        };
+        if self.reference {
+            panel + reference_width(window, self.panel, tools_panel) + DIVIDER_WIDTH
+        } else {
+            panel
+        }
+    }
+}
+
+/// The reference pane's width: half of what the side panels leave, less the rule between the two
+/// photographs, on a whole pixel so the canvas starts on one.
+pub(crate) fn reference_width(window: f32, state_panel: bool, tools_panel: bool) -> f32 {
+    let (middle, _) = photo_surface((window, 0.0), state_panel, tools_panel, false);
+    ((middle - DIVIDER_WIDTH) / 2.0).floor().max(0.0)
+}
+
 /// The photo surface's logical size for one window and panel configuration: the window minus the
 /// title bar, the status bar, whichever panels are open and the rules beside them, and the
 /// filmstrip when it is shown. It is arithmetic over the layout constants, not a measurement, so
 /// the overlay's cell grid and the proxy bounds can be decided before a frame is laid out.
 pub(crate) fn photo_surface(
     window: (f32, f32),
-    state_panel: bool,
+    left: impl Into<LeftSide>,
     tools_panel: bool,
     filmstrip: bool,
 ) -> (f32, f32) {
-    let mut width = window.0;
-    if state_panel {
-        width -= STATE_PANEL_WIDTH + DIVIDER_WIDTH;
-    }
+    let mut width = window.0 - left.into().width(window.0, tools_panel);
     if tools_panel {
         width -= TOOLS_PANEL_WIDTH + DIVIDER_WIDTH;
     }
@@ -69,10 +115,14 @@ pub(crate) fn photo_surface(
 pub(crate) fn surface_columns(
     logical_width: f32,
     scale: f32,
-    state_panel: bool,
+    left: impl Into<LeftSide>,
     tools_panel: bool,
 ) -> [u32; 2] {
-    let left = if state_panel { STATE_PANEL_WIDTH } else { 0.0 };
+    let left = match left.into() {
+        side if side.reference => side.width(logical_width, tools_panel),
+        side if side.panel => STATE_PANEL_WIDTH,
+        _ => 0.0,
+    };
     let right_edge = if tools_panel {
         logical_width - TOOLS_PANEL_WIDTH
     } else {
@@ -91,15 +141,11 @@ pub(crate) fn surface_columns(
 /// pans in.
 pub(crate) fn canvas_logical(
     logical: (f32, f32),
-    state_panel: bool,
+    left: impl Into<LeftSide>,
     tools_panel: bool,
     filmstrip: bool,
 ) -> [f32; 4] {
-    let left = if state_panel {
-        STATE_PANEL_WIDTH + DIVIDER_WIDTH
-    } else {
-        0.0
-    };
+    let left = left.into().width(logical.0, tools_panel);
     let right = if tools_panel {
         logical.0 - TOOLS_PANEL_WIDTH - DIVIDER_WIDTH
     } else {
@@ -119,11 +165,11 @@ pub(crate) fn canvas_logical(
 pub(crate) fn canvas_rect(
     logical: (f32, f32),
     scale: f32,
-    state_panel: bool,
+    left: impl Into<LeftSide>,
     tools_panel: bool,
     filmstrip: bool,
 ) -> [u32; 4] {
-    canvas_logical(logical, state_panel, tools_panel, filmstrip)
+    canvas_logical(logical, left, tools_panel, filmstrip)
         .map(|edge| (edge * scale).round().max(0.0) as u32)
 }
 
@@ -166,5 +212,26 @@ mod tests {
             [left, top, right, bottom - FILMSTRIP_HEIGHT]
         );
         assert_eq!(FILMSTRIP_HEIGHT, luxforge_ui::theme::FILMSTRIP_HEIGHT);
+    }
+
+    /// The reference pane takes half of the middle, the canvas the rest of it, and neither moves
+    /// the canvas's right edge.
+    #[test]
+    fn the_reference_pane_and_the_canvas_share_the_middle() {
+        let window = (1440.0, 900.0);
+        let beside = LeftSide {
+            panel: true,
+            reference: true,
+        };
+        let pane = reference_width(window.0, true, true);
+        let [left, top, right, bottom] = canvas_logical(window, beside, true, false);
+        let whole = canvas_logical(window, true, true, false);
+        assert_eq!(left, whole[0] + pane + DIVIDER_WIDTH);
+        assert_eq!([top, right, bottom], whole[1..]);
+        assert!((right - left - pane).abs() <= 1.0);
+        assert_eq!(
+            photo_surface(window, beside, true, false),
+            (right - left, bottom - top)
+        );
     }
 }

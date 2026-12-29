@@ -100,11 +100,15 @@ impl AnalysisIdentity {
         draft: Option<DraftStamp>,
         stage: Option<(u32, u32)>,
     ) -> Result<Self, Error> {
-        let canonical = serde_json::to_vec(recipe).map_err(|error| {
+        let mut canonical = serde_json::to_vec(recipe).map_err(|error| {
             Error::internal(format!(
                 "a recipe could not be serialized for hashing: {error}"
             ))
         })?;
+        // A proofed preview is another picture of the same stack.
+        if let Some(proof) = &recipe.proof {
+            canonical.extend_from_slice(proof.id().as_bytes());
+        }
         let (width, height) = stage.unwrap_or((0, 0));
         Ok(Self {
             asset_id: asset_id.clone(),

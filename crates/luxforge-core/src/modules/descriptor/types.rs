@@ -1424,6 +1424,22 @@ impl PickerControl {
 pub struct TaskControl {
     pub task: String,
     pub label: String,
+    /// One press does everything the edit needs: it downloads the task's missing model through
+    /// the client's consent, runs the task and commits its `apply` action with the result. Until
+    /// the photo holds a result the section shows this button alone; from then on it shows the
+    /// other controls and not the button. A client still sends each of those as its own request.
+    /// Only for a task that declares `apply`. Listed only when declared.
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub one_step: bool,
+}
+
+impl TaskControl {
+    pub(crate) fn one_step(self) -> Self {
+        Self {
+            one_step: true,
+            ..self
+        }
+    }
 }
 
 /// The host's preset library. Choosing a preset submits `action` once with that preset's
@@ -1676,6 +1692,7 @@ impl Control {
         TaskControl {
             task: task.into(),
             label: label.into(),
+            one_step: false,
         }
     }
 

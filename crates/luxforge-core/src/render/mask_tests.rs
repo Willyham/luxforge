@@ -1399,6 +1399,7 @@ fn masked_brush_cost_on_photo_sized_frames() {
                 strokes: table.clone(),
                 artifacts: Default::default(),
                 scene_white: None,
+                proof: None,
             };
             measure(&format!("{count}-stroke brush mask"), &recipe);
 

@@ -1110,16 +1110,26 @@ impl ModuleDescriptor {
                     }
                 }
             }
-            Control::Task(TaskControl { task, label }) => {
+            Control::Task(TaskControl {
+                task,
+                label,
+                one_step,
+            }) => {
                 if label.trim().is_empty() {
                     return Err(Error::validation(format!(
                         "task control for {task} of module {} has no label",
                         self.id
                     )));
                 }
-                if self.task(task).is_none() {
+                let Some(declared) = self.task(task) else {
                     return Err(Error::validation(format!(
                         "task control of module {} names undeclared task {task}",
+                        self.id
+                    )));
+                };
+                if *one_step && declared.apply.is_none() {
+                    return Err(Error::validation(format!(
+                        "one-step task control for {task} of module {} has nothing to apply",
                         self.id
                     )));
                 }

@@ -45,6 +45,8 @@ const CHANGES_WITHOUT_ENVELOPE: &[&str] = &[
     "preview.return-current",
     "view.set",
     "workspace.set",
+    "proof.set",
+    "proof.clear",
     "session.identify",
     "session.disconnect",
     "draft.begin",

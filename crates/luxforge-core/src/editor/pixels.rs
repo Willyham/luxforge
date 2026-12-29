@@ -872,6 +872,13 @@ impl StageQuestions for TileStage<'_> {
         Some(&self.evaluation.recipe().strokes)
     }
 
+    fn artifact(
+        &self,
+        id: &crate::ArtifactId,
+    ) -> Option<std::sync::Arc<crate::artifacts::PreparedArtifact>> {
+        self.evaluation.recipe().artifacts.get(id).cloned()
+    }
+
     fn stage_before(&self, index: usize) -> Result<Stage, Error> {
         stage_before(self.evaluation, index)
     }
@@ -941,6 +948,13 @@ impl StageQuestions for HeldGrid<'_> {
     }
     fn strokes(&self) -> Option<&crate::path::StrokeTable> {
         Some(&self.evaluation.recipe().strokes)
+    }
+
+    fn artifact(
+        &self,
+        id: &crate::ArtifactId,
+    ) -> Option<std::sync::Arc<crate::artifacts::PreparedArtifact>> {
+        self.evaluation.recipe().artifacts.get(id).cloned()
     }
     fn stage_before(&self, index: usize) -> Result<Stage, Error> {
         stage_before(self.evaluation, index)

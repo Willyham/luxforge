@@ -164,7 +164,7 @@ impl Editor {
     pub(crate) fn canvas_region(&self) -> Rectangle {
         let [left, top, right, bottom] = layout::canvas_logical(
             self.view_state.window,
-            self.session.workspace.state_panel,
+            &self.session.workspace,
             self.session.workspace.tools_panel,
             self.filmstrip_shown(),
         );

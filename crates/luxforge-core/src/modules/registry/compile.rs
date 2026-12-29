@@ -266,14 +266,18 @@ impl ModuleRegistry {
         // rendering its stack draws exactly what the stack says.
         recipe.validate()?;
         self.validate_masked_stages(recipe)?;
-        self.compile_layers_sampled(
+        let mut compiled = self.compile_layers_sampled(
             source_width,
             source_height,
             Stack::whole(recipe),
             sampling,
             Some(&self.stages(exact_width, exact_height, recipe)),
             shaped,
-        )
+        )?;
+        if let Some(proof) = &recipe.proof {
+            compiled.finish_with(proof.operation());
+        }
+        Ok(compiled)
     }
 
     /// Compile an ordered layer slice whose recipe format is already known good, against the mask

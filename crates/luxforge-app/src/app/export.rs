@@ -227,6 +227,7 @@ impl Editor {
                 settings,
                 result,
             } => self.sheet_planned(generation, *settings, result),
+            ExportMessage::Proof(message) => self.proof_update(message),
             ExportMessage::Again => self.export_again(),
             ExportMessage::WithPreset(preset_id) => self.export_with_preset(&preset_id),
             ExportMessage::Sent { choice, result } => self.export_sent(choice, result),
@@ -271,7 +272,7 @@ impl Editor {
             .then(|| "A file dialog is already open".to_owned())
     }
 
-    fn close_export_menu(&mut self) {
+    pub(super) fn close_export_menu(&mut self) {
         if matches!(self.view_state.menu, Some(MenuTarget::Export)) {
             self.view_state.menu = None;
         }
@@ -1180,6 +1181,7 @@ impl Editor {
             "menu_open": self.workspace.title.export_menu_open,
             "menu": self.workspace.title.export_menu.as_ref().map(|menu| json!({
                 "again": menu.again,
+                "proof": menu.proof.as_ref().map(|(name, paper)| json!([name, paper])),
                 "presets": menu.presets.iter().map(|(_, name, detail)| json!([name, detail])).collect::<Vec<_>>(),
             })),
             "can_export": self.workspace.title.can_export,

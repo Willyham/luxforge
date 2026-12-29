@@ -142,7 +142,7 @@ pub use creative::CREATIVE_EFFECT;
 pub(crate) use creative::{
     CREATIVE_MODULE, CreativeModule, SET as SET_CREATIVE_PROFILE,
     cube::{Cube, MAX_CUBE_BYTES, PROFILE_KIND},
-    holds_profile, settings as creative_settings,
+    holds_profile, settings as creative_settings, table_operation,
 };
 pub(crate) use crop::CropModule;
 pub use crop::ORIENTATION_EFFECT;
@@ -415,6 +415,15 @@ pub trait StageQuestions {
     /// The strokes the stack's payloads reference, resolved from the stroke store
     /// ([`crate::path::StrokeTable`]), or `None` where the questions hold no recipe.
     fn strokes(&self) -> Option<&crate::path::StrokeTable> {
+        None
+    }
+
+    /// The verified bytes of an artifact the stack references, or `None` where the questions hold
+    /// no recipe or the recipe binds no such artifact.
+    fn artifact(
+        &self,
+        _id: &crate::ArtifactId,
+    ) -> Option<std::sync::Arc<crate::artifacts::PreparedArtifact>> {
         None
     }
 
