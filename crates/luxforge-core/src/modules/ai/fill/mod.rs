@@ -251,6 +251,9 @@ const CHANGED_GAP: usize = 64;
 const COMPARED_SIDE: usize = 256;
 const COMPARED_SIGMA: f64 = 4.0;
 
+/// How far the photo must be from the finder's picture, blurred so, to count as the object's.
+const LEAST_SEEN: f32 = 12.0 / 255.0;
+
 /// The least coverage a finder's enlarged answer keeps: under one 8-bit code it is none.
 const LEAST_COVERAGE: f32 = 1.0 / 255.0;
 
@@ -530,51 +533,55 @@ impl Context {
         out
     }
 
-    /// How far this fill's answer is from the `cleared` picture it started from where they
-    /// disagree most inside `region`, in codes, `0..=255`, once both are too blurred to tell their
-    /// textures apart. A fill that draws an object where the finder saw bare ground is far off.
-    pub(crate) fn disagreement(
-        &self,
-        generated: &[f32],
-        cleared: &[f32],
-        region: &Coverage,
-    ) -> f32 {
+    /// How much of the object this fill's answer brought back into the hole, `0` for none and `1`
+    /// for all of it: how far it moved from the `cleared` picture it started from towards the
+    /// photo, where those two differ, once all three are too blurred to tell their textures apart.
+    /// Ground the finder did not guess moves it neither way.
+    pub(crate) fn brought_back(&self, generated: &[f32], cleared: &[f32]) -> f32 {
         let n = self.plan.n;
         let block = (n / COMPARED_SIDE).max(1);
         let side = n / block;
-        let stage = |i: usize, origin: i64| {
-            origin as f64 + (i as f64 + 0.5) * block as f64 * self.plan.scale
-        };
-        let origin = self.plan.crop.origin;
-        let mut difference = Planes::new(side, side);
-        for y in 0..side * block {
-            for x in 0..side * block {
-                let at = (y * n + x) * 3;
-                for (c, plane) in difference.c.iter_mut().enumerate() {
-                    plane[y / block * side + x / block] +=
-                        (generated[at + c] - cleared[at + c]) * 255.0 / (block * block) as f32;
+        let from_cleared = |image: &[f32]| {
+            let mut planes = Planes::new(side, side);
+            for y in 0..side * block {
+                for x in 0..side * block {
+                    let at = (y * n + x) * 3;
+                    for (c, plane) in planes.c.iter_mut().enumerate() {
+                        plane[y / block * side + x / block] +=
+                            (image[at + c] - cleared[at + c]) / (block * block) as f32;
+                    }
                 }
             }
-        }
-        for plane in &mut difference.c {
-            blur(
-                plane,
-                side,
-                COMPARED_SIGMA * side as f64 / COMPARED_SIDE as f64,
-            );
-        }
-        let mut most = 0.0_f32;
+            for plane in &mut planes.c {
+                blur(
+                    plane,
+                    side,
+                    COMPARED_SIGMA * side as f64 / COMPARED_SIDE as f64,
+                );
+            }
+            planes
+        };
+        let (moved, object) = (from_cleared(generated), from_cleared(&self.model_image));
+        let (mut along, mut whole) = (0.0_f64, 0.0_f64);
         for y in 0..side {
             for x in 0..side {
-                let (sx, sy) = (stage(x, origin.0), stage(y, origin.1));
-                if sx < 0.0 || sy < 0.0 || region.at(sx as u32, sy as u32) == 0.0 {
+                let i = y * side + x;
+                let hole = self.model_mask[(y * block + block / 2) * n + x * block + block / 2];
+                let seen: f32 = object.c.iter().map(|plane| plane[i].abs()).sum::<f32>() / 3.0;
+                if hole == 0.0 || seen <= LEAST_SEEN {
                     continue;
                 }
-                let i = y * side + x;
-                most = most.max(difference.c.iter().map(|plane| plane[i].abs()).sum::<f32>() / 3.0);
+                for (moved, object) in moved.c.iter().zip(&object.c) {
+                    along += f64::from(moved[i] * object[i]);
+                    whole += f64::from(object[i] * object[i]);
+                }
             }
         }
-        most
+        if whole == 0.0 {
+            0.0
+        } else {
+            (along / whole) as f32
+        }
     }
 
     /// The candidate a model answered `generated` with (`n × n` interleaved RGB, display-referred),

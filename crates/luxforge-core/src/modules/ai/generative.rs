@@ -47,11 +47,10 @@ fn drawn_seed() -> u64 {
     RandomState::new().hash_one(std::time::SystemTime::now()) & MAX_SEED
 }
 
-/// The most a fill may differ from what the finder saw under the region
-/// ([`Context::disagreement`]) before it is taken for one that drew the object back in. On the
-/// photographs it was set on, such fills differed by 48 and more. A good one can too, by up to 65,
-/// which only costs it a second try.
-const REDRAWN: f32 = 42.0;
+/// The most of the object a fill may bring back ([`Context::brought_back`]) before it is taken for
+/// one that drew it back in. On the photographs it was set on, such fills brought back 0.25 and
+/// more, and good ones 0.15 at most.
+const REDRAWN: f32 = 0.2;
 
 /// The fills one candidate may take: the first, and another from the next seed when that one drew
 /// the object back in.
@@ -215,6 +214,16 @@ pub(crate) fn run(
         context.resource_path(encoder.resource)?;
     }
     let prompt = request.prompt.is_some();
+    // Remove and Replace each hold their own copy of the generator: the other's goes first.
+    if model.prompt_runtime.is_some()
+        && let Some(encoder) = model.text_encoder
+    {
+        context.release_resource(if prompt {
+            model.generator.resource
+        } else {
+            encoder.resource
+        });
+    }
 
     context.progress(Some(0.0), "reading the photo");
     let mut reader = context.stage_reader()?;
@@ -341,7 +350,7 @@ pub(crate) fn run(
             )?;
             context.checkpoint()?;
             let off = cleared.as_ref().map_or(0.0, |cleared| {
-                prepared.disagreement(&generated.image, cleared, &coverage)
+                prepared.brought_back(&generated.image, cleared)
             });
             if best.as_ref().is_none_or(|(least, ..)| off < *least) {
                 best = Some((off, seed, generated));
@@ -365,7 +374,10 @@ pub(crate) fn run(
             json!(if prompt { "none" } else { "seam-and-detail" }),
         );
         if let Some((_, answer)) = &found {
-            provenance.insert("finder_difference".into(), json!(off.round()));
+            provenance.insert(
+                "object_brought_back".into(),
+                json!((f64::from(off) * 100.0).round() / 100.0),
+            );
             let finder = &answer.provenance.fields();
             for (field, key) in [("finder", "model"), ("finder_sha256", "model_sha256")] {
                 if let Some(value) = finder.get(key) {

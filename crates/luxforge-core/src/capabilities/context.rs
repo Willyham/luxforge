@@ -542,6 +542,16 @@ impl ModuleContext {
         }
     }
 
+    /// Release the model of `resource_id` this module holds for another of its tasks, if it holds
+    /// one, before this task loads its own.
+    pub(crate) fn release_resource(&self, resource_id: &str) {
+        if let Some(grant) = self.runtimes.values().next() {
+            grant
+                .runtime
+                .unload(&grant.request.module_id, Some(resource_id));
+        }
+    }
+
     /// Open a reader of the stage the task declares it `reads`, which the owner planned when the
     /// task was requested: reference reads of the asset's entry as it was then, on this lane,
     /// whatever renderer the host draws with ([`super::read`]). Refused `resource-limit` while

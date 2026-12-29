@@ -498,10 +498,10 @@ fn a_removal_fills_what_the_finder_found_and_retries_a_redrawn_object() {
     assert_eq!(candidate["provenance"]["model"], FAKE_GENERATOR.resource);
     assert_eq!(candidate["provenance"]["finder"], FAKE_FINDER.resource);
     assert!(
-        candidate["provenance"]["finder_difference"]
+        candidate["provenance"]["object_brought_back"]
             .as_f64()
             .unwrap()
-            < 50.0
+            < 0.2
     );
 
     // Regenerate on the same region keeps what was found.
@@ -514,6 +514,16 @@ fn a_removal_fills_what_the_finder_found_and_retries_a_redrawn_object() {
     elsewhere["selection-points"] = json!([[0.4, 0.3], [0.6, 0.3]]);
     owner.generate(elsewhere);
     assert_eq!(controls.opens(), 4);
+    assert_eq!(controls.live(), 1);
+
+    // Replace holds a generator of its own, and each releases the other's.
+    owner.install(&FAKE_TEXT_ENCODER);
+    owner.generate(with(
+        selection(&asset),
+        json!({"seed": 9, "prompt": "a cat"}),
+    ));
+    assert_eq!((controls.opens(), controls.live()), (5, 1));
+    owner.generate(with(selection(&asset), json!({"seed": 9})));
     assert_eq!(controls.live(), 1);
 }
 

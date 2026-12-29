@@ -933,42 +933,61 @@ fn the_hole_starts_as_the_finders_picture_of_the_same_place() {
     assert!(inside > 10_000, "{inside}");
 }
 
-/// A fill that keeps to the picture it started from is close whatever its texture; one that draws
-/// something else there is far, and what lies outside the region does not count.
+/// A fill that keeps to the picture it started from brings nothing of the object back whatever its
+/// texture, nor does one that draws something of its own; one that draws the object does, as far as
+/// it draws it, and what lies outside the hole does not count.
 #[test]
-fn a_fill_is_compared_with_the_picture_it_started_from() {
+fn a_fill_is_judged_by_how_much_of_the_object_it_brings_back() {
     let s = stage(640, 480);
-    let image = vec![[0.2_f32; 3]; (s.width * s.height) as usize];
-    let coverage = soft_rect(s, rect(250, 180, 100, 90), 0);
+    // A dark object on bright ground.
+    let image: Vec<[f32; 3]> = (0..s.width * s.height)
+        .map(|i| {
+            let (x, y) = (i % s.width, i / s.width);
+            [if (250..350).contains(&x) && (180..270).contains(&y) {
+                0.01
+            } else {
+                0.4
+            }; 3]
+        })
+        .collect();
+    let coverage = soft_rect(s, rect(240, 170, 120, 110), 0);
     let mut reads = Vec::new();
     let read = &mut reader(&image, s, &mut reads);
     let share = crop::CONTEXT_SHARE;
-    let fill = Context::prepare(coverage.clone(), s, share, 512, 50_000, read, &ok).unwrap();
-    let cleared = flat_answer(512, [0.5; 3]);
-    let off = |answer: &[f32]| fill.disagreement(answer, &cleared, &coverage);
+    let fill = Context::prepare(coverage, s, share, 512, 50_000, read, &ok).unwrap();
+    let ground = fill.model_image[0];
+    let cleared = flat_answer(512, [ground; 3]);
+    let back = |answer: &[f32]| fill.brought_back(answer, &cleared);
     let texture: Vec<f32> = (0..512 * 512 * 3)
         .map(|i| {
-            if (i / 3 + i / 1536) % 2 == 0 {
-                0.6
-            } else {
-                0.4
-            }
+            ground
+                + if (i / 3 + i / 1536) % 2 == 0 {
+                    0.1
+                } else {
+                    -0.1
+                }
         })
         .collect();
-    assert!(off(&texture) < 1.0, "{}", off(&texture));
-    // A dark patch 60 stage pixels wide from stage column `from`.
-    let patch = |from: f64| {
-        let mut answer = cleared.clone();
-        for (i, pixel) in answer.chunks_exact_mut(3).enumerate() {
-            let x = fill.plan.crop.origin.0 as f64 + ((i % 512) as f64 + 0.5) * fill.plan.scale;
-            if (from..from + 60.0).contains(&x) {
-                pixel.fill(0.0);
-            }
-        }
-        answer
-    };
-    assert!(off(&patch(270.0)) > 90.0, "{}", off(&patch(270.0)));
-    assert!(off(&patch(170.0)) < 5.0, "{}", off(&patch(170.0)));
+    assert!(back(&texture).abs() < 0.01, "{}", back(&texture));
+    let lighter = flat_answer(512, [ground + 0.2; 3]);
+    assert!(back(&lighter) < 0.0, "{}", back(&lighter));
+    assert!((back(&fill.model_image) - 1.0).abs() < 1e-5);
+    // The left half of it.
+    let half: Vec<f32> = (0..512 * 512 * 3)
+        .map(|i| {
+            let from = if (i / 3) % 512 < 256 {
+                &fill.model_image
+            } else {
+                &cleared
+            };
+            from[i]
+        })
+        .collect();
+    assert!((back(&half) - 0.5).abs() < 0.05, "{}", back(&half));
+    // Something dark outside the hole.
+    let mut outside = cleared.clone();
+    outside[..512 * 40 * 3].fill(0.0);
+    assert!(back(&outside).abs() < 0.01, "{}", back(&outside));
 }
 
 #[test]
