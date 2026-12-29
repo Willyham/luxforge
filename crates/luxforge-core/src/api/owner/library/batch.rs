@@ -89,7 +89,13 @@ pub(in crate::api) fn batch_apply_settings(
         }
     };
     let registry = owner.service.registry();
-    crate::presets::validate_composite(registry, &settings)?;
+    // Nothing but its source's crop or masks is a paste too.
+    if !settings.is_empty() || origin.included().is_none() {
+        crate::presets::validate_composite(registry, &settings)?;
+    }
+    if let Some((asset, entry, _)) = origin.included() {
+        owner.service.entry(asset, entry)?;
+    }
     // A step of a module offered only under an experiment flag that is off refuses the whole set,
     // as `edit.apply-settings` refuses it, before any photograph changes.
     let needed: Vec<_> = settings
@@ -98,7 +104,7 @@ pub(in crate::api) fn batch_apply_settings(
         .collect();
     owner.flags_on(&needed)?;
     let input = PreparedAction::new(
-        registry,
+        owner.service.registry(),
         APPLY_SETTINGS,
         json!({"settings": settings, "origin": origin}),
     )?

@@ -13,11 +13,11 @@
 use super::{
     ActionDescriptor, ActionInput, ActionPlan, Availability, Control, LayerReport,
     ModuleDescriptor, ModuleLayout, ParameterDescriptor, Processing, StageContext, ToolModule,
-    descriptor::{PRESET_SETTINGS, SETTINGS_ORIGIN},
+    descriptor::{PRESET_SETTINGS, SETTINGS_ORIGIN, check_settings},
 };
 #[cfg(test)]
 use crate::ErrorKind;
-use crate::{AssetId, Error, PresetId};
+use crate::{AssetId, EntryId, Error, PresetId};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -35,9 +35,35 @@ pub const MAX_SOURCE_NAME: usize = 255;
 /// its end, extension included, around an ellipsis.
 const LABEL_SOURCE: usize = 64;
 
+/// What a paste also brings from the photograph it was copied from, beside the settings: parts that
+/// belong to one photograph, so nobody gets them without asking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PastePart {
+    /// The crop's frame and angle, fitted to a photograph of another shape.
+    Crop,
+    /// Perspective's sliders.
+    Perspective,
+    /// Every mask that is not a model's selection of that photograph, with its adjustments, in
+    /// place of the masks there.
+    Masks,
+}
+
+impl PastePart {
+    pub const ALL: [Self; 3] = [Self::Crop, Self::Perspective, Self::Masks];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Crop => "Crop",
+            Self::Perspective => "Perspective",
+            Self::Masks => "Masks",
+        }
+    }
+}
+
 /// Where a settings set came from. It labels the history entry (`Preset: <name>`, `Paste settings
 /// from <source>`) and a batch job's detail; the identities it carries are provenance only, never
-/// looked up.
+/// looked up, unless a paste names parts to `include`: those are read from `source_entry`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum SettingsOrigin {
@@ -52,6 +78,11 @@ pub enum SettingsOrigin {
         source: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source_asset: Option<AssetId>,
+        /// The history entry of `source_asset` the included parts are read from.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_entry: Option<EntryId>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        include: Vec<PastePart>,
     },
 }
 
@@ -63,7 +94,7 @@ impl SettingsOrigin {
         let origin = Self::deserialize(value).map_err(|error| {
             Error::validation(format!(
                 "must be {{kind: preset, name, preset_id?}} or {{kind: paste, source, \
-                 source_asset?}}: {error}"
+                 source_asset?, source_entry?, include?}}: {error}"
             ))
         })?;
         origin.check()?;
@@ -89,7 +120,38 @@ impl SettingsOrigin {
                 "{field} must not contain control characters"
             )));
         }
+        if let Self::Paste {
+            source_asset,
+            source_entry,
+            include,
+            ..
+        } = self
+            && !include.is_empty()
+        {
+            if source_asset.is_none() || source_entry.is_none() {
+                return Err(Error::validation(
+                    "include needs source_asset and source_entry, where the parts are read from",
+                ));
+            }
+            if (1..include.len()).any(|at| include[..at].contains(&include[at])) {
+                return Err(Error::validation("include names a part twice"));
+            }
+        }
         Ok(())
+    }
+
+    /// The photograph and entry a paste reads its included parts from, and those parts; none for
+    /// a set of settings alone.
+    pub(crate) fn included(&self) -> Option<(&AssetId, &EntryId, &[PastePart])> {
+        match self {
+            Self::Paste {
+                source_asset: Some(asset),
+                source_entry: Some(entry),
+                include,
+                ..
+            } if !include.is_empty() => Some((asset, entry, include)),
+            _ => None,
+        }
     }
 
     /// The preset's name or the source photograph's: what a batch report names the set by.
@@ -131,6 +193,19 @@ fn no_effects(effect_id: &str) -> Error {
     ))
 }
 
+/// The origin an `apply-settings` request carries.
+pub(crate) fn paste_of(input: &ActionInput) -> Option<SettingsOrigin> {
+    (input.action_id == APPLY_SETTINGS)
+        .then(|| input.parameters.get(SETTINGS_ORIGIN))
+        .flatten()
+        .and_then(|origin| SettingsOrigin::read(origin).ok())
+}
+
+/// The request's origin brings parts of its source.
+fn includes(input: &ActionInput) -> bool {
+    paste_of(input).is_some_and(|origin| origin.included().is_some())
+}
+
 #[derive(Debug)]
 pub(crate) struct PresetsModule {
     descriptor: ModuleDescriptor,
@@ -162,7 +237,7 @@ impl PresetsModule {
                         ParameterDescriptor::settings(PRESET_SETTINGS)
                             .required(true)
                             .notes(
-                                "the settings set to apply, inline (a library preset's settings \
+                                "the settings set to apply, empty only when origin includes parts, inline (a library preset's settings \
                                  are read with preset.read or preset.list): field-patch action \
                                  identities with non-empty field objects, or declared analysis \
                                  actions with empty objects, such as {\"auto-tone\": {}}, which \
@@ -174,10 +249,14 @@ impl PresetsModule {
                             .notes(
                                 "where the set came from, which labels the history entry: \
                                  {kind: preset, name, preset_id?} or {kind: paste, source, \
-                                 source_asset?}; name is 1..=128 characters and source, the \
+                                 source_asset?, source_entry?, include?}; name is 1..=128 characters and source, the \
                                  source photograph's file name, 1..=255, neither blank nor \
                                  holding a control character; preset_id and source_asset are \
-                                 provenance only, never looked up",
+                                 provenance only, never looked up, unless a paste's include \
+                                 names parts to bring from source_entry of source_asset in the \
+                                 same entry: crop, perspective and masks (every mask but a \
+                                 model's selection, with its adjustments, replacing the masks \
+                                 there)",
                             ),
                     ],
                     ..ActionDescriptor::new(
@@ -233,10 +312,16 @@ impl ToolModule for PresetsModule {
         if action_id != APPLY_SETTINGS {
             return Err(Error::validation(format!("unknown action {action_id}")));
         }
-        Ok(ActionInput {
+        let input = ActionInput {
             action_id: action_id.to_owned(),
             parameters: parameters.clone(),
-        })
+        };
+        if let Some(settings) = parameters.get(PRESET_SETTINGS).and_then(Value::as_object)
+            && !(settings.is_empty() && includes(&input))
+        {
+            check_settings(PRESET_SETTINGS, settings)?;
+        }
+        Ok(input)
     }
 
     /// One step per settings key, in key order, so a set always applies the same way. Basic,
@@ -249,6 +334,10 @@ impl ToolModule for PresetsModule {
             .get(PRESET_SETTINGS)
             .and_then(Value::as_object)
             .ok_or_else(|| Error::validation("preset settings must be an object"))?;
+        if settings.is_empty() && includes(input) {
+            // Nothing but what the host brings from the paste's source.
+            return Ok(ActionPlan::Compose(Vec::new()));
+        }
         if settings.is_empty() {
             return Err(Error::validation("preset settings name no action"));
         }
@@ -279,11 +368,7 @@ impl ToolModule for PresetsModule {
 
     /// The origin's label ([`SettingsOrigin::label`]).
     fn label(&self, action: &ActionDescriptor, input: &ActionInput) -> String {
-        input
-            .parameters
-            .get(SETTINGS_ORIGIN)
-            .and_then(|origin| SettingsOrigin::read(origin).ok())
-            .map_or_else(|| action.title.clone(), |origin| origin.label())
+        paste_of(input).map_or_else(|| action.title.clone(), |origin| origin.label())
     }
 
     fn validate_payload(&self, effect_id: &str, _: u32, _: &Value) -> Result<(), Error> {

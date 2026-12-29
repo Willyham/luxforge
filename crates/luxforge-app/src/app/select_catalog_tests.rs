@@ -1370,7 +1370,7 @@ fn copy_settings_select_confirmation_rechecks_selection_and_uses_the_shared_batc
     use crate::{
         app::message::copy_settings::CopySettingsMessage as C,
         state::{
-            copy_settings::Clipboard,
+            copy_settings::{Clipboard, PastePart, part_id},
             presets::{PresetForm, settings_groups},
         },
     };
@@ -1390,14 +1390,20 @@ fn copy_settings_select_confirmation_rechecks_selection_and_uses_the_shared_batc
     press(&mut editor, 0, false);
     let source = editor.copy_source().unwrap();
     let groups = settings_groups(&editor.modules, false, editor.settings.flags.as_ref());
+    let mut form = PresetForm::default();
+    for part in [PastePart::Crop, PastePart::Masks] {
+        form.checked.insert(part_id(part), true);
+    }
     let captured = crate::app::copy_settings::capture_now(
         &editor.owner,
         editor.client,
         source.clone(),
         &groups,
-        &PresetForm::default(),
+        &form,
     )
     .unwrap();
+    // The photo has no masks to bring.
+    assert_eq!(captured.parts, [PastePart::Crop]);
     assert_eq!(captured.source.asset, source.asset);
     let clipboard = std::sync::Arc::new(Clipboard {
         settings: json!({"set-basic":{"exposure":0.6}})
@@ -1447,7 +1453,7 @@ fn copy_settings_select_confirmation_rechecks_selection_and_uses_the_shared_batc
     assert_eq!(method, "batch.apply-settings");
     assert_eq!(
         params,
-        json!({"targets":{"kind":"selection"},"settings":clipboard.settings,"origin":{"kind":"paste","source":clipboard.source.name,"source_asset":clipboard.source.asset}})
+        json!({"targets":{"kind":"selection"},"settings":clipboard.settings,"origin":{"kind":"paste","source":clipboard.source.name,"source_asset":clipboard.source.asset,"source_entry":clipboard.source.entry,"include":["crop"]}})
     );
     settle(&mut editor);
     let job = editor

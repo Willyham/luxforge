@@ -30,9 +30,13 @@ Copy carries the **adjustment groups**: the groups of every presettable field-pa
 
 **White balance follows each photograph's kind**, as presets do. The White balance group copied from a RAW photograph is the RAW development's (`set-raw`: As shot, or a temperature and tint in kelvin). Copied from a JPEG, it is Basic's relative temperature and tint. A RAW white balance pasted onto a JPEG is skipped, and so is a JPEG's relative pair pasted onto a RAW photograph's global target. Nothing converts between the two. The paste reports each skip with its reason; it is not a failure. For the chooser's captions, `set-raw`'s `white-balance` parameter declares a default of `as-shot`: a RAW photograph left at As shot captures `{white-balance: as-shot}` and reads **Original**, and one with a custom temperature and tint reads **Custom**.
 
-**Stays with each photograph** and is not copied: crop and orientation, lens correction, perspective, the RAW look and masks. Each is either per-photograph geometry, not presettable, or needs a transfer policy that is not designed yet ([later](#later)). The chooser says so in one line, with no disabled checkboxes for them.
+**From the photo itself.** Crop, Perspective and Masks are three more checkboxes, unchecked until the person checks them, because they are usually per photograph. They are not settings: the paste names the source's history entry and the parts to bring, and each target takes them from that entry, in the same history entry as the settings.
 
-**Masks.** Copy reads only the global layer of each module, as capture does, and paste writes only the global layers. A masked layer on the source is not copied, and one on the target is neither read nor changed.
+- **Crop** brings the frame and its straightening. A photograph of the same shape gets exactly the same frame. Another shape keeps the angle, the centre, the crop's ratio (turned on its side between a landscape and a portrait) and its share of the photograph, moved inside its edges. A source with no crop puts the target's whole frame back.
+- **Perspective** brings its values. A source without it resets the target's.
+- **Masks** bring the masks and the adjustments made inside them, as fractions of the frame, under identities of their own. They replace the masks the target had; its global layers stay. A source with no masks leaves the target's alone, and Masks is not offered for it. A mask a model selected (Subject, Object, Sky and the like) belongs to its own photograph's pixels, so it is skipped with a reason, as is a masked layer of a module that does not apply to the target.
+
+**Stays with each photograph** and is not copied: orientation, lens correction and the RAW look ([later](#later)). The chooser says so in one line, with no disabled checkboxes for them. Without Masks, a masked layer on the source is not copied, and one on the target is neither read nor changed.
 
 **A checked group at Original resets that group on the target.** A copied group carries all of its fields. A group at its declared defaults therefore makes the target's group match it, which is what "make this photograph look like that one" needs. A group that is not checked is not in the clipboard, and the target keeps its own values for it.
 
@@ -59,6 +63,7 @@ The values are read **when Copy runs**. A later edit to the source does not chan
 - A **Check** segmented control offers All, Edited and None, with a count ("10 of 11 groups").
 - Rows are grouped under module headings, in registry order, labelled as the create-preset form labels them, both from `preset.groups`. Each row has a checkbox, the group's name and the source's caption for that group: **Custom** in the accent, or **Original**. Edited checks exactly the Custom rows. A module heading checks or clears all its rows and shows a mixed state.
 - A group that cannot be captured is listed unchecked with the registry's reason, and Copy leaves it out. This covers a group whose module is unavailable, and an `ambiguous` capture where the source has two global layers.
+- **From the photo itself**, below the list and always in sight: Crop, Perspective and Masks, each saying **Edited** where the source has changed it. Masks is disabled and says **None** where the source has none.
 - The one-line note about what stays with each photograph, and the line about Original groups resetting.
 - Cancel, and Copy (`↩`), which confirms the choice, remembers it and copies.
 
@@ -133,8 +138,8 @@ Every gesture that reads or writes a recipe is a command service call, and the g
 | --- | --- |
 | Open the chooser | `preset.groups {asset_id, entry_id}` (read-only): the groups, their captions and refusals |
 | Copy, quick or chosen | `preset.capture {asset_id, entry_id, groups}` (read-only), naming the checked groups' identities |
-| Paste into the open photograph, Paste from previous | `edit.apply-settings {asset_id, settings, origin: {kind: paste, source, source_asset}, mutation}`, after a capture of the previous photograph for Paste from previous |
-| Paste to photographs (filmstrip, cell menu, Select) | `batch.apply-settings {targets, settings, origin: {kind: paste, source, source_asset}, mutation}`, then `job.read` and `job.cancel` |
+| Paste into the open photograph, Paste from previous | `edit.apply-settings {asset_id, settings, origin: {kind: paste, source, source_asset, source_entry?, include?}, mutation}`, after a capture of the previous photograph for Paste from previous |
+| Paste to photographs (filmstrip, cell menu, Select) | `batch.apply-settings {targets, settings, origin: {kind: paste, source, source_asset, source_entry?, include?}, mutation}`, then `job.read` and `job.cancel` |
 
 A paste is the presets module's one action, [`apply-settings`](presets.md#the-presets-module), with a `paste` origin: `source` is the source photograph's file name, 1 to 255 characters so any name a platform allows fits (the desktop shows a control character in one as U+FFFD), and `source_asset` its identity, provenance the host does not look up. It parses and plans exactly as a preset does: one `Compose` step per settings key, the same skips and refusals, and one entry. Its label is `Paste settings from <source>`, a source over 64 characters shortened in the middle. The entry stores the settings and the origin, so the history and Copy as JSON request describe exactly what was pasted, and the origin's kind tells a paste from a preset.
 
@@ -182,7 +187,7 @@ An agent copies and pastes with the same calls. The desktop's clipboard and film
 
 ## Decisions
 
-1. Copy carries adjustment groups only, the presettable settings. Crop, orientation, lens correction, perspective, the RAW look and masks are later.
+1. Copy carries the presettable adjustment groups and, when checked, the source's crop, perspective and masks. Orientation, lens correction and the RAW look are later.
 2. Every group except White balance is checked by default, and neutral groups are included so the target matches the source. The last confirmed choice is remembered for the window, and `⌘C` copies it without asking.
 3. Develop's filmstrip has multi-selection, and `⌘V` pastes to it.
 4. Paste from previous (`⌥⌘V`) is included.
@@ -193,8 +198,8 @@ Recorded defaults, which the implementer may refine within this contract: the ti
 
 | Item | Needs |
 | --- | --- |
-| Geometry: crop, orientation, lens correction, perspective | A transfer rule for photographs of other sizes, orientations, cameras and lenses: a normalized crop and its ratio and angle, a lens profile only where it matches |
-| Masks | The transfer policy [masking](masking.md) leaves undesigned: gradient coordinates, brush strokes, range selections and artifacts |
+| Orientation and lens correction | A transfer rule for photographs of other cameras and lenses: a lens profile only where it matches |
+| Model-selected masks | Running the selection again on each target, as Lightroom does for Subject and Sky |
 | Sync and Auto Sync | A multi-photograph draft, so every selected photograph follows a slider while it moves |
 | System clipboard document | A `luxforge.settings` text format and a bounded clipboard read, so a copy pastes across windows and into agents |
 | Save the clipboard as a preset | A `preset.create` from the clipboard's settings and a name |

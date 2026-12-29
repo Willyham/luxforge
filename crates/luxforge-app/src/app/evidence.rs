@@ -4992,15 +4992,21 @@ impl Editor {
             match step {
                 // The script names a chooser row by the label it shows.
                 S::Check { group, checked } => {
-                    let Some(id) = self
-                        .view_state
-                        .copy_settings
-                        .chooser
-                        .as_ref()
-                        .and_then(|chooser| {
-                            chooser.groups.iter().find(|row| row.group.title == group)
-                        })
-                        .map(|row| row.group.id.clone())
+                    let Some(id) =
+                        self.view_state
+                            .copy_settings
+                            .chooser
+                            .as_ref()
+                            .and_then(|chooser| {
+                                let titled =
+                                    chooser.groups.iter().find(|row| row.group.title == group);
+                                titled.map(|row| row.group.id.clone()).or_else(|| {
+                                    let part = chooser.parts.iter().map(|row| row.part);
+                                    part.into_iter()
+                                        .find(|part| part.label() == group)
+                                        .map(crate::state::copy_settings::part_id)
+                                })
+                            })
                     else {
                         return self.fail_step(format!("no chooser row is labelled {group}"));
                     };

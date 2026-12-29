@@ -18,9 +18,10 @@
 //! them: no source is opened and nothing is rendered or sampled.
 use crate::{
     ActionDescriptor, AssetId, Control, EditorService, EntryId, Error, GroupControl,
-    ModuleDescriptor, SourceTag,
+    ModuleDescriptor, PERSPECTIVE_EFFECT, PastePart, SourceTag,
     modules::{
-        Superseded, not_applicable, settings_action_in, superseded_in, superseded_refusal_in,
+        CROP_EFFECT, Superseded, not_applicable, settings_action_in, superseded_in,
+        superseded_refusal_in,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,18 @@ pub struct SettingsGroups {
     /// The photograph whose entry the groups' `state` and `reason` describe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo: Option<SettingsPhoto>,
+    /// What a paste can also `include` from that entry, and whether it has any of its own; none
+    /// unless a photograph was named.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<SettingsPart>,
+}
+
+/// One part of a photograph a paste can include, and whether the entry has edited it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsPart {
+    pub part: PastePart,
+    pub custom: bool,
 }
 
 /// The photograph and entry a per-photo answer read.
@@ -321,6 +334,7 @@ pub fn settings_groups<'a>(
         groups,
         analysis,
         photo: None,
+        parts: Vec::new(),
     }
 }
 
@@ -685,6 +699,28 @@ impl EditorService {
                 .err()
                 .map(|error| error.to_string());
         }
+        let edited = |effect: &str| {
+            layers
+                .iter()
+                .filter(|layer| layer.effect_id == effect)
+                .any(|layer| {
+                    registry.effect(effect).is_some_and(|(module, _)| {
+                        module
+                            .describe(effect, layer.effect_format, &layer.payload)
+                            .is_ok_and(|report| !report.neutral)
+                    })
+                })
+        };
+        answer.parts = PastePart::ALL
+            .map(|part| SettingsPart {
+                part,
+                custom: match part {
+                    PastePart::Crop => edited(CROP_EFFECT),
+                    PastePart::Perspective => edited(PERSPECTIVE_EFFECT),
+                    PastePart::Masks => !entry.snapshot.recipe.masks.is_empty(),
+                },
+            })
+            .into();
         answer.photo = Some(SettingsPhoto {
             asset_id: asset_id.clone(),
             entry_id: entry_id.clone(),

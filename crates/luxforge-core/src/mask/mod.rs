@@ -110,6 +110,8 @@ pub const SAMPLES_FIELD: &str = "samples";
 /// the table a question instead — [`component_geometry_is_drawn`] for whether a stroke may reach a
 /// component, `stroke_kind` for the kind a new stroke's component is.
 pub const BRUSH: &str = brush::KIND;
+/// The kind whose selection a model made of one photograph's own pixels.
+pub(crate) const MODEL_KIND: &str = model::KIND;
 
 /// The component kind `mask.add-stroke` creates when a stroke starts a component: the one kind whose
 /// geometry is a drawn path rather than declared numbers.

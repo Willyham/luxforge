@@ -224,12 +224,16 @@ pub fn check_value(parameter: &ParameterDescriptor, value: &Value) -> Result<(),
                 )));
             }
         }
-        ParameterKind::Settings => check_settings(
-            name,
-            value.as_object().ok_or_else(|| {
+        ParameterKind::Settings => {
+            let settings = value.as_object().ok_or_else(|| {
                 Error::validation(format!("parameter {name} must be a settings object"))
-            })?,
-        )?,
+            })?;
+            // Whether an empty set means anything is the module's to say: a paste of nothing but
+            // its source's crop does.
+            if !settings.is_empty() {
+                check_settings(name, settings)?;
+            }
+        }
         ParameterKind::SettingsOrigin => {
             crate::SettingsOrigin::read(value).map_err(|error| {
                 Error::validation(format!(

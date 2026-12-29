@@ -20,6 +20,7 @@ Photographs you have already edited look the same in this version.
 - **Reference photo**: right-click a photograph in the filmstrip, or press `⇧R`, to keep it beside the one you are editing.
 - **Compare selected photos**: select several photographs in Select and press `C` to see up to nine together, then pick the keepers without leaving.
 - **Highlights** in Vignette keeps lamps and windows bright while the corners darken, and comes in with Lightroom presets.
+- **Copy the crop, perspective and masks** to other photographs: check them under From the photo itself in Copy settings, then paste as usual.
 - **Crop guides**: press `O` while cropping for golden ratio, diagonals, triangles, a spiral or a grid instead of thirds, and `⇧O` to turn them.
 - **Colour fringes** in Detail lines red and blue up with green again where the lens put them apart, toward the corners. **Auto** measures the fringes from the photograph, and Lightroom presets that remove chromatic aberration bring it with them.
 - **Lens blur**, a new section after Detail, blurs what is in front of and behind your subject, as a wide aperture would. A model that runs on your computer finds the distances, and you choose how strong the blur is and click on what should stay sharp.

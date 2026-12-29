@@ -5,14 +5,16 @@ use super::{
     tasks::{call, owner_task, request},
 };
 use crate::state::{
-    copy_settings::{Chooser, Clipboard, Confirmation, CopyModel, Group, Source, Targets},
+    copy_settings::{
+        Chooser, Clipboard, Confirmation, CopyModel, Group, Source, Targets, part_checked, part_id,
+    },
     presets::{PresetForm, settings_groups},
     select::{SelectionModel, Shown},
     select_catalog::BatchKind,
 };
 use iced::Task;
 use luxforge_core::{
-    ClientId, EditorState, GroupState, OwnerHandle, SettingsGroups, SourceTag,
+    ClientId, EditorState, GroupState, OwnerHandle, PastePart, SettingsGroups, SourceTag,
     catalog_types::RowItem,
 };
 use serde_json::{Value, json};
@@ -59,18 +61,38 @@ pub(crate) fn capture_now(
     form: &PresetForm,
 ) -> Result<Arc<Clipboard>, String> {
     let ids = form.capture_ids(groups);
-    if ids.is_empty() {
+    let (source, kind) = read_source(owner, client, source)?;
+    let mut parts: Vec<_> = PastePart::ALL
+        .into_iter()
+        .filter(|part| part_checked(form, *part))
+        .collect();
+    if parts.contains(&PastePart::Masks) {
+        // A photograph without masks has none to bring, however the last choice stood.
+        let answer = groups_of(owner, client, &source)?;
+        parts.retain(|part| {
+            *part != PastePart::Masks
+                || answer
+                    .parts
+                    .iter()
+                    .any(|held| held.part == *part && held.custom)
+        });
+    }
+    if ids.is_empty() && parts.is_empty() {
         return Err("Choose at least one group of settings".into());
     }
-    let (source, kind) = read_source(owner, client, source)?;
     let params = json!({"asset_id": source.asset, "entry_id": source.entry, "groups": ids});
-    let (captured, _) = call(owner, client, "preset.capture", params.clone())?;
-    let settings = captured["settings"]
-        .as_object()
-        .ok_or("Capture returned no settings")?
-        .clone();
+    let settings = if ids.is_empty() {
+        serde_json::Map::new()
+    } else {
+        let (captured, _) = call(owner, client, "preset.capture", params.clone())?;
+        captured["settings"]
+            .as_object()
+            .ok_or("Capture returned no settings")?
+            .clone()
+    };
     Ok(Arc::new(Clipboard {
         capture: json!({"method":"preset.capture", "params":params}),
+        parts,
         source,
         kind,
         settings,
@@ -87,6 +109,21 @@ pub(crate) fn capture_now(
     }))
 }
 
+/// `preset.groups` of the source's entry.
+fn groups_of(
+    owner: &OwnerHandle,
+    client: ClientId,
+    source: &Source,
+) -> Result<SettingsGroups, String> {
+    let (answer, _) = call(
+        owner,
+        client,
+        "preset.groups",
+        json!({"asset_id": source.asset, "entry_id": source.entry}),
+    )?;
+    serde_json::from_value(answer).map_err(|error| error.to_string())
+}
+
 /// The chooser: one `preset.groups` read of the source's entry, which says for every group whether
 /// it is Custom or Original there, or why capture refuses it. A refused group starts unchecked.
 pub(crate) fn inspect_now(
@@ -96,14 +133,7 @@ pub(crate) fn inspect_now(
     mut form: PresetForm,
 ) -> Result<Chooser, String> {
     let (resolved, kind) = read_source(owner, client, source.clone())?;
-    let (answer, _) = call(
-        owner,
-        client,
-        "preset.groups",
-        json!({"asset_id": resolved.asset, "entry_id": resolved.entry}),
-    )?;
-    let answer: SettingsGroups =
-        serde_json::from_value(answer).map_err(|error| error.to_string())?;
+    let answer = groups_of(owner, client, &resolved)?;
     let rows = answer
         .groups
         .into_iter()
@@ -124,6 +154,7 @@ pub(crate) fn inspect_now(
         inspected_entry: resolved.entry.unwrap(),
         kind,
         groups: rows,
+        parts: answer.parts,
         form,
     })
 }
@@ -356,10 +387,11 @@ impl Editor {
             }
             C::Check { id, checked } => {
                 if let Some(chooser) = &mut self.view_state.copy_settings.chooser
-                    && chooser
+                    && (chooser
                         .groups
                         .iter()
                         .any(|group| group.group.id == id && group.reason.is_none())
+                        || chooser.parts.iter().any(|part| part_id(part.part) == id))
                 {
                     chooser.form.checked.insert(id, checked);
                 }
@@ -370,6 +402,12 @@ impl Editor {
                 checked,
             } => {
                 if let Some(chooser) = &mut self.view_state.copy_settings.chooser {
+                    // All means every setting; None clears what was asked for beside them too.
+                    if module.is_none() && !checked {
+                        for part in &chooser.parts {
+                            chooser.form.checked.insert(part_id(part.part), false);
+                        }
+                    }
                     for group in &chooser.groups {
                         if module
                             .as_ref()
@@ -452,8 +490,8 @@ impl Editor {
                         self.view_state.copy_settings.request = Some(clipboard.capture.clone());
                         self.status.text = format!(
                             "Copied {} group{} from {} · Paste {}",
-                            clipboard.groups.len(),
-                            if clipboard.groups.len() == 1 { "" } else { "s" },
+                            clipboard.total(),
+                            if clipboard.total() == 1 { "" } else { "s" },
                             clipboard.source.name,
                             crate::state::host_commands::HostCommand::PasteSettings.glyphs()
                         );
@@ -617,7 +655,9 @@ impl Editor {
         {
             return self.paste_single(&clipboard);
         }
-        let params = json!({"targets": targets.params(), "settings": clipboard.settings, "origin": clipboard.origin(), "mutation": request()});
+        let mut params = Value::Object(clipboard.parameters());
+        params["targets"] = targets.params();
+        params["mutation"] = json!(request());
         self.start_settings_batch(
             BatchKind::Paste {
                 source: clipboard.source.name.clone(),
@@ -669,6 +709,7 @@ mod tests {
                 group_with("set-basic", "exposure"),
                 group_with("set-basic", "temperature"),
             ],
+            parts: Vec::new(),
             copied_at: 0,
             capture: Value::Null,
         };
@@ -748,6 +789,7 @@ mod tests {
                 .unwrap()
                 .clone(),
             groups: vec![group_with("set-basic", "exposure")],
+            parts: Vec::new(),
             copied_at: 0,
             capture: Value::Null,
         };

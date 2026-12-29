@@ -421,7 +421,7 @@ host_params! {
         targets: Targets = json(TARGETS),
         settings: Option<serde_json::Map<String, serde_json::Value>> = settings().notes("the settings set to apply, inline, as edit.apply-settings takes it; exactly one of settings and preset_id"),
         preset_id: Option<PresetId> = preset().notes("a library preset whose settings to apply, read once; exactly one of settings and preset_id"),
-        origin: Option<SettingsOrigin> = settings_origin().notes("{kind: preset, name, preset_id?} or {kind: paste, source, source_asset?}, as edit.apply-settings takes it; required with settings and refused with preset_id, whose origin is the library preset's name and identity"),
+        origin: Option<SettingsOrigin> = settings_origin().notes("{kind: preset, name, preset_id?} or {kind: paste, source, source_asset?, source_entry?, include?}, as edit.apply-settings takes it, include bringing the source's crop, perspective or masks too, when settings may be empty; required with settings and refused with preset_id, whose origin is the library preset's name and identity"),
         mutation: MutationRequest,
     }
 }

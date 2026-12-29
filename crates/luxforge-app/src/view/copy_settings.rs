@@ -1,7 +1,7 @@
 //! Copy chooser and paste confirmation shared by Develop and Select.
 use crate::{
     app::message::{Message, copy_settings::CopySettingsMessage as C},
-    state::copy_settings::{Chooser, CopyModel},
+    state::copy_settings::{Chooser, CopyModel, PastePart, part_checked, part_id},
 };
 use iced::{
     Alignment, Length,
@@ -116,6 +116,11 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
         .iter()
         .filter(|group| model.form.is_checked(&group.group))
         .count();
+    let parts = model
+        .parts
+        .iter()
+        .filter(|part| part_checked(&model.form, part.part))
+        .count();
     let header = column![
         title(format!("Copy settings from {}", model.source.name)),
         row![
@@ -228,6 +233,45 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
                 }))
         ]);
     }
+    // Beside the settings, and outside their list so they are in sight without scrolling.
+    let mut itself = row![].spacing(20).align_y(Alignment::Center);
+    for part in &model.parts {
+        // There is nothing to bring where the photo has no masks; an unmade crop resets the other.
+        let usable = part.custom || part.part != PastePart::Masks;
+        let id = part_id(part.part);
+        let mut check = checkbox(usable && part_checked(&model.form, part.part))
+            .label(part.part.label())
+            .text_size(theme::SIZE_CONTROL)
+            .size(14)
+            .width(Length::Shrink);
+        if usable {
+            check = check.on_toggle(move |checked| {
+                msg(C::Check {
+                    id: id.clone(),
+                    checked,
+                })
+            });
+        }
+        let caption = match (part.custom, usable) {
+            (true, _) => "Edited",
+            (false, true) => "",
+            (false, false) => "None",
+        };
+        itself = itself.push(
+            row![
+                check,
+                text(caption)
+                    .size(theme::SIZE_CAPTION)
+                    .style(theme::ink(if part.custom {
+                        Token::Accent
+                    } else {
+                        Token::TextSecondary
+                    }))
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+    }
     let body = column![
         header,
         scrollable(container(rows).padding(iced::Padding {
@@ -235,7 +279,11 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
             ..iced::Padding::default()
         }))
         .height(Length::Fixed(360.0)),
-        text("Crop, orientation, lens, perspective, RAW look and masks stay with each photo.")
+        text("From the photo itself")
+            .size(theme::SIZE_CONTROL)
+            .font(theme::FONT_SEMIBOLD),
+        itself,
+        text("Orientation, lens correction and RAW look stay with each photo. Masks replace the ones there.")
             .size(theme::SIZE_CAPTION)
             .style(theme::ink(Token::TextSecondary)),
         text("A checked group you haven\u{2019}t edited is reset on the photo you paste to.")
@@ -248,7 +296,7 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
                 "Copy",
                 ButtonTone::Primary,
                 ButtonSize::Compact,
-                (count > 0).then(|| msg(C::Chosen))
+                (count + parts > 0).then(|| msg(C::Chosen))
             )
         ]
         .spacing(8),

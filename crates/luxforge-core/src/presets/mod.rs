@@ -28,7 +28,7 @@ pub use amount::{settings_at_amount, settings_can_preview};
 pub use calibration::lightroom_calibration;
 pub use groups::{
     GroupOnKind, GroupState, KindSkip, SettingsAnalysis, SettingsGroup, SettingsGroups,
-    SettingsPhoto, settings_groups,
+    SettingsPart, SettingsPhoto, settings_groups,
 };
 pub(crate) use library::MAX_PRESET_GROUP;
 #[cfg(test)]

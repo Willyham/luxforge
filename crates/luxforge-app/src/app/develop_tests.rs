@@ -1556,6 +1556,7 @@ fn copy_settings_the_open_photographs_refusal_stops_only_a_single_photo_paste() 
         kind: luxforge_core::SourceTag::Jpeg,
         settings: Default::default(),
         groups: Vec::new(),
+        parts: Vec::new(),
         copied_at: 0,
         capture: Value::Null,
     }));

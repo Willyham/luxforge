@@ -1,8 +1,9 @@
 //! Per-window settings clipboard and chooser. Captures and pastes use the command service.
 use super::presets::PresetForm;
+pub(crate) use luxforge_core::PastePart;
 use luxforge_core::{
     AssetId, EntryId, MAX_SOURCE_NAME, MutationOutcome, SettingsGroup, SettingsOrigin,
-    SkippedSetting, SourceTag,
+    SettingsPart, SkippedSetting, SourceTag,
 };
 use serde_json::{Map, Value};
 use std::{collections::BTreeMap, sync::Arc};
@@ -21,6 +22,8 @@ pub(crate) struct Clipboard {
     pub settings: Map<String, Value>,
     /// The settings groups copied, as the core declares them (`preset.groups`).
     pub groups: Vec<SettingsGroup>,
+    /// What a paste also brings from the source's entry itself.
+    pub parts: Vec<PastePart>,
     pub copied_at: u64,
     pub capture: Value,
 }
@@ -31,12 +34,18 @@ impl Clipboard {
         self.groups
             .iter()
             .map(|group| group.title.as_str())
+            .chain(self.parts.iter().map(|part| part.label()))
             .collect()
+    }
+
+    /// How many groups were copied, a part of the source counting as one.
+    pub(crate) fn total(&self) -> usize {
+        self.groups.len() + self.parts.len()
     }
 
     /// How many groups were copied, in words.
     pub(crate) fn count(&self) -> String {
-        match self.groups.len() {
+        match self.total() {
             1 => "1 group".to_owned(),
             count => format!("{count} groups"),
         }
@@ -61,6 +70,8 @@ impl Clipboard {
         SettingsOrigin::Paste {
             source: source_name(&self.source.name),
             source_asset: Some(self.source.asset.clone()),
+            source_entry: self.source.entry.clone().filter(|_| !self.parts.is_empty()),
+            include: self.parts.clone(),
         }
     }
 
@@ -195,7 +206,7 @@ impl Clipboard {
                 reasons.join("; ")
             )),
         };
-        let total = self.groups.len();
+        let total = self.total();
         let applied = total - skipped_groups.len();
         let mut sentence = match outcome {
             MutationOutcome::NoOp if total > 0 && applied == 0 => {
@@ -263,7 +274,19 @@ pub(crate) struct Chooser {
     pub inspected_entry: EntryId,
     pub kind: SourceTag,
     pub groups: Vec<Group>,
+    /// The parts of the source a paste can bring, and whether it has edited each.
+    pub parts: Vec<SettingsPart>,
     pub form: PresetForm,
+}
+
+/// The form's name for a part's checkbox, beside the settings groups' identities.
+pub(crate) fn part_id(part: PastePart) -> String {
+    format!("photo/{}", part.label().to_lowercase())
+}
+
+/// A part starts unchecked: it belongs to one photograph, so it is copied only once asked for.
+pub(crate) fn part_checked(form: &PresetForm, part: PastePart) -> bool {
+    form.checked.get(&part_id(part)).copied().unwrap_or(false)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -407,6 +430,7 @@ mod tests {
                 group("luxforge.basic/tone"),
                 group("luxforge.basic/white-balance"),
             ],
+            parts: Vec::new(),
             copied_at: 0,
             capture: Value::Null,
         }
