@@ -22,7 +22,7 @@ Boards: [Web preset](export-settings/web.webp), [Print preset, changed](export-s
    - **Limit file size to** *N* KB, a switch and the kilobytes. Chooses the highest quality, at most the slider's, whose file fits the limit. The slider is disabled while the limit is on.
 6. **Bit depth** (TIFF). 16-bit or 8-bit. For TIFF, **Optimise file size** means lossless compression.
 7. **Sharpen.** None, Screen, Matte or Glossy, then Low, Standard or High ([output sharpening](#output-sharpening)). The amount is disabled while Sharpen is None, and kept for the next medium chosen. Once the row differs from the selected preset's, a line under it says how: *Changed from Print (Glossy, Standard)*.
-8. **Colour.** sRGB or Display P3 ([colour space](#colour-space)), with a line saying what the choice does.
+8. **Colour.** sRGB, Display P3 or Adobe RGB ([colour space](#colour-space)), with a line saying what the choice does.
 9. **Metadata.** None, Copyright, All but location or All (see [metadata](#metadata)).
 10. **Save to.** The original's folder or a chosen folder (**Choose…** opens the native folder dialog), then the name: the photograph's stem, an editable suffix and the format's extension, with the name that will be written under them. A merge's result, which has no original, takes its stack's first input's stem with the kind's suffix, `-hdr` or `-pano` (`LXF_0005-pano-web.jpg`). A name the editor gives has no spaces: each run of whitespace in the stem and suffix is one `-`. A name already taken is reported in the sheet, with the name that will be written instead (`-2`, `-3` and so on). A plan that names no file and refuses nothing says why Export is off: the photograph has no file name, or every name is taken. Nothing is ever replaced.
 
@@ -77,7 +77,7 @@ One settings object, `ExportSettings`, is shared by `export.plan`, `export.write
 | `limit_bytes` | `null`, or 10,240–1,073,741,824 | JPEG, WebP |
 | `bit_depth` | `8`, `16` | TIFF |
 | `sharpen` | `null` for none, or `{medium: "screen" \| "matte" \| "glossy", amount: "low" \| "standard" \| "high"}` | all |
-| `colour_space` | `srgb`, `display-p3` | all; may be left out, and is for `srgb` |
+| `colour_space` | `srgb`, `display-p3`, `adobe-rgb` | all; may be left out, and is for `srgb` |
 | `metadata` | `none`, `copyright`, `no_location`, `all` | all |
 | `pixels_per_inch` | `null`, or 1–65,535 | all; written to JPEG's JFIF header and TIFF's resolution tags, while WebP has no density field and carries none |
 | `folder` | `"original"`, or `{path}`, an absolute existing directory | all |
@@ -106,9 +106,9 @@ A refusal `export.plan` can predict (`webp-too-large`, `tiff-too-large`, `folder
 
 ### Colour space
 
-The editor works in unbounded linear sRGB: a colour outside sRGB is a value below zero or above one, and nothing is cut off until the output is clamped and encoded. A Display P3 export evaluates one more colour unit after the whole stack, the matrix from linear sRGB to linear Display P3 (`luxforge_core`'s `export/colour.rs`). The two spaces share their D65 white and their tone curve, so resampling, clamping, encoding and sharpening are the sRGB export's own, on either renderer, and the file embeds the Display P3 profile. Its EXIF ColorSpace is Uncalibrated, as EXIF has no value for Display P3.
+The editor works in unbounded linear sRGB: a colour outside sRGB is a value below zero or above one, and nothing is cut off until the output is clamped and encoded. An export in Display P3 or Adobe RGB evaluates one more colour unit after the whole stack, the matrix from linear sRGB to that space's linear RGB (`luxforge_core`'s `export/colour.rs`). The three spaces share their D65 white. Adobe RGB encodes with a plain power of 1/2.19921875 where the others use sRGB's curve, so its unit also moves each channel to the value whose sRGB code is the Adobe RGB one. So resampling, clamping, encoding and sharpening are the sRGB export's own, on either renderer, and the file embeds its space's profile. The EXIF ColorSpace of both wider spaces is Uncalibrated, as EXIF has no value for them. A resized Adobe RGB export is resampled in values that differ slightly from linear light in deep shadow.
 
-What it gains depends on the original. A RAW photograph's development and its edits can hold colours outside sRGB. A JPEG, HEIC, PNG or TIFF is converted to sRGB when it is opened, so only colours an edit made stronger gain anything. The editor's own canvas and the export's preview stay sRGB, so the extra colours show in the file, not in Luxforge. A Display P3 export is held to its stack class's display limit like any other. Adobe RGB is not offered: its tone curve differs, so it needs an encoding of its own.
+What it gains depends on the original. A RAW photograph's development and its edits can hold colours outside sRGB. A JPEG, HEIC, PNG or TIFF is converted to sRGB when it is opened, so only colours an edit made stronger gain anything. The editor's own canvas and the export's preview stay sRGB, so the extra colours show in the file, not in Luxforge. An export in any space is held to its stack class's display limit like any other.
 
 **Tolerances.** Each of these outputs declares its tolerance; any cell that misses its limit is a defect to fix, not a reason to loosen the limit:
 - *Resized output.* Judged against the reference export resized by the reference resampler, within the display limit of the stack's class: the four statistics over every pixel. A linear resampling filter does not add new error classes.

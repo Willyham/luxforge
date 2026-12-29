@@ -1069,6 +1069,9 @@ pub(crate) fn model(
             ColourSpace::DisplayP3 => {
                 "Keeps stronger colours from RAW photos, on screens and apps that show them"
             }
+            ColourSpace::AdobeRgb => {
+                "Keeps stronger greens and blues from RAW photos, for printing"
+            }
         },
         sharpen: SharpenModel {
             medium: settings.sharpen.map_or(0, |sharpen| {

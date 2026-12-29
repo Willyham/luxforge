@@ -22,11 +22,12 @@
       },
       "colour_space": {
         "applies": "all",
-        "notes": "the space the pixels are written in, with its ICC profile embedded; srgb when left out; display-p3 keeps the saturated colours of a RAW photo that sRGB cuts off, and adds nothing to a photo whose original is sRGB",
+        "notes": "the space the pixels are written in, with its ICC profile embedded; srgb when left out; display-p3 and adobe-rgb keep saturated colours of a RAW photo that sRGB cuts off, for screens and for print, and add nothing to a photo whose original is sRGB",
         "optional": true,
         "values": [
           "srgb",
-          "display-p3"
+          "display-p3",
+          "adobe-rgb"
         ]
       },
       "copyright": {

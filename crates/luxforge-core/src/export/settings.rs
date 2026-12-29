@@ -554,10 +554,9 @@ impl ExportSettings {
             sharpen: parse_sharpen(field("sharpen"))?,
             colour_space: match object.get("colour_space") {
                 None => ColourSpace::Srgb,
-                Some(value) => value
-                    .as_str()
-                    .and_then(ColourSpace::parse)
-                    .ok_or_else(|| refused("colour_space", "must be srgb or display-p3"))?,
+                Some(value) => value.as_str().and_then(ColourSpace::parse).ok_or_else(|| {
+                    refused("colour_space", "must be srgb, display-p3 or adobe-rgb")
+                })?,
             },
             metadata: field("metadata")
                 .as_str()
@@ -961,7 +960,7 @@ pub(crate) fn schema() -> Value {
             "limit_bytes": {"range": [LIMIT_RANGE.start(), LIMIT_RANGE.end()], "nullable": true, "applies": ["jpeg", "webp"]},
             "bit_depth": {"values": [8, 16], "applies": ["tiff"]},
             "sharpen": {"values": {"medium": SharpenMedium::ALL.map(SharpenMedium::as_str), "amount": SharpenAmount::ALL.map(SharpenAmount::as_str)}, "nullable": true, "applies": "all", "notes": "output sharpening, null for none: {medium, amount}, applied after resizing at the output's size to luminance only, on the encoded codes, adding no colour fringes; screen sharpens with a small fixed radius, matte and glossy with one from pixels_per_inch (300 ppi when it is null), matte the stronger; low, standard and high scale the amount"},
-            "colour_space": {"values": ColourSpace::ALL.map(ColourSpace::as_str), "optional": true, "applies": "all", "notes": "the space the pixels are written in, with its ICC profile embedded; srgb when left out; display-p3 keeps the saturated colours of a RAW photo that sRGB cuts off, and adds nothing to a photo whose original is sRGB"},
+            "colour_space": {"values": ColourSpace::ALL.map(ColourSpace::as_str), "optional": true, "applies": "all", "notes": "the space the pixels are written in, with its ICC profile embedded; srgb when left out; display-p3 and adobe-rgb keep saturated colours of a RAW photo that sRGB cuts off, for screens and for print, and add nothing to a photo whose original is sRGB"},
             "metadata": {"values": MetadataLevel::ALL.map(MetadataLevel::as_str), "applies": "all", "notes": "none: no EXIF; copyright: Artist and Copyright; no_location: every supported field but the GPS group; all: every supported field; every level but none also writes Orientation 1, ColorSpace, the output's pixel dimensions, ExifVersion and Software"},
             "pixels_per_inch": {"range": [DENSITY_RANGE.start(), DENSITY_RANGE.end()], "nullable": true, "applies": "all"},
             "folder": {"values": "\"original\" (each photo's own original's folder) or {path}, an absolute path to an existing folder", "applies": "all"},

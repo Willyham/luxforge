@@ -1509,8 +1509,8 @@ fn class_of(family: &str) -> Class {
 }
 
 /// Every family on both paths, and a staged stack whose output stage is cut in several bands,
-/// streamed smaller at 8 and 16 bits and at full size at 16 bits, in sRGB and
-/// Display P3 — its tiles drawn into the held
+/// streamed smaller at 8 and 16 bits and at full size at 16 bits, in every
+/// export colour space — its tiles drawn into the held
 /// output stage, its cuts resampled and encoded and read back at the output's depth, the worker's
 /// scratch starting from NaN — is within its class's display limit of the reference output over
 /// every pixel, a 16-bit output judged from its 16-bit values. Each stream is counted resampled,

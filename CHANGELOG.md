@@ -15,7 +15,7 @@ Photographs you have already edited look the same in this version.
 - **Calibration** joins the Colour mixer: a hue and saturation for each of the red, green and blue primaries, and a shadow tint. Lightroom presets that use Camera Calibration bring it with them.
 - **Point colour**, a new section after the Colour mixer, shifts the hue, saturation and luminance of up to four colours you pick in the photograph and leaves the rest alone. Works inside masks.
 - **Profiles**: import a `.cube` LUT, such as a film emulation, in Presets and apply it with a click. The new Profile section names it and sets how strongly it shows, from 0 to 200.
-- **Display P3 export**: the Export sheet's new Colour row writes Display P3 as well as sRGB, keeping the stronger colours of a RAW photo that sRGB cuts off.
+- **Display P3 and Adobe RGB export**: the Export sheet's new Colour row writes Display P3 or Adobe RGB as well as sRGB, keeping stronger colours of a RAW photo that sRGB cuts off.
 - **Colour fringes** in Detail lines red and blue up with green again where the lens put them apart, toward the corners. **Auto** measures the fringes from the photograph, and Lightroom presets that remove chromatic aberration bring it with them.
 - **Lens blur**, a new section after Detail, blurs what is in front of and behind your subject, as a wide aperture would. A model that runs on your computer finds the distances, and you choose how strong the blur is and what stays sharp.
 - **Lens vignetting** in Detail brightens corners the lens left dark, and imports from Lightroom presets.
