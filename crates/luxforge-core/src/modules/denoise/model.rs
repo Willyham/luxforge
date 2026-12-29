@@ -197,9 +197,12 @@ fn answer(
     }
     let mut values = output.f32().ok_or_else(wrong)?.to_vec();
     let answered = values.iter().sum::<f32>() / values.len() as f32;
+    // RawNIND's scale is thousands of times its input's. A tile with no light has none to match.
     let gain = mean / answered;
-    if (0.25..4.0).contains(&gain) {
+    if gain.is_finite() && gain > 0.0 {
         values.iter_mut().for_each(|value| *value *= gain);
+    } else {
+        values.fill(mean);
     }
     Ok(values)
 }
