@@ -273,7 +273,7 @@ jobs:
           # hours: the repository's caches share 10 GB, and each save pushes the oldest out.
           echo "key=warm-release-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
           echo "span=$(date -u +%d)-$(( 10#$(date -u +%H) / 4 ))" >> "$GITHUB_OUTPUT"
-      # Linux builds its release cold, about five minutes more: the caches of both platforms'
+      # Linux builds its release cold, 20 to 30 minutes against 12 warm: the caches of both platforms'
       # tests and macOS's release already fill the 10 GB, and macOS's cost the most to lose.
       - name: Restore main's last build
         id: warm
