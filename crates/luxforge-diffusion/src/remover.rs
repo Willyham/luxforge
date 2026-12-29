@@ -64,6 +64,7 @@ impl RemovalGenerator {
                 tokenizer: None,
                 threads: 0,
                 flash_attn: true,
+                reload: false,
             })
             .map_err(|detail| {
                 Error::incompatible(detail).with_data(serde_json::json!({"model": identity.id}))
