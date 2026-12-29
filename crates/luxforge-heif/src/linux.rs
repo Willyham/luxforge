@@ -10,7 +10,7 @@ use std::{
 
 const NO_LIBRARY: &str = "opening HEIC photos needs libheif, which is not installed. Install your \
                           distribution's libheif with its HEVC decoder (on Debian and Ubuntu, \
-                          libheif1 and libheif-plugin-libde265) and open the photo again";
+                          libheif1 and libheif-plugin-libde265) and restart Luxforge";
 const NO_HEVC: &str = "the installed libheif has no HEVC decoder, which HEIC photos need. Install \
                        it (on Debian and Ubuntu, libheif-plugin-libde265; on Fedora, \
                        libheif-freeworld from RPM Fusion) and restart Luxforge";

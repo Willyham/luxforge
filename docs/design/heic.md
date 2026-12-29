@@ -1,6 +1,6 @@
 # HEIC originals
 
-Status: implemented; verified on Linux with synthetic files. Phone photos and macOS are not yet verified.
+Status: implemented; verified on Linux with synthetic files and on the M4 Mac with 18 files, the system's own pictures among them, each within one 8-bit level of `sips`. Phone photos are not yet verified.
 
 A HEIC (`.heic`, `.heif`, `.hif`), the format iPhones and recent cameras save, opens, browses, edits and exports as a JPEG does. It follows [PNG and TIFF](png-and-tiff.md): the same 8-bit sRGB byte path, the same `jpeg` source kind and limits, read whole and never written.
 
@@ -22,6 +22,7 @@ The container's `meta` box is read by the core (`heif.rs`), without a decoder, s
 - **Turn:** `irot` and `imir`, in the order the item lists them. The EXIF block's own orientation repeats them and is ignored, as the format requires.
 - **Colour:** an embedded ICC profile, or the coded sRGB or Display P3; either converts to sRGB as a JPEG's does.
 - **EXIF:** the `Exif` item, wherever in the file it is.
+- **Length:** a file that ends before its coded pictures do is refused. ImageIO would draw the missing part black and report nothing.
 
 ## Refused
 

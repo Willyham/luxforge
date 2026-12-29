@@ -41,6 +41,8 @@ pub(crate) struct Photo {
     pub colour: Option<Colour>,
     /// Where the EXIF block's TIFF structure is in the file.
     pub exif: Option<(u64, u64)>,
+    /// Where the coded pictures' data ends in the file.
+    pub end: u64,
 }
 
 impl Photo {
@@ -107,6 +109,10 @@ pub(crate) fn photo(file: &[u8]) -> Result<Photo, Error> {
     let body = meta_box(file).ok_or_else(|| Error::decode("the HEIC holds no photo"))?;
     let start = body.as_ptr() as u64 - file.as_ptr() as u64;
     let mut photo = parse(body, start)?;
+    // macOS draws what is missing as black and says nothing.
+    if photo.end > file.len() as u64 {
+        return Err(Error::decode("the HEIC is cut short"));
+    }
     photo.exif = photo
         .exif
         .and_then(|(at, length)| tiff_in_exif(at, length, |at| byte_word(file, at)));
@@ -239,6 +245,16 @@ pub(crate) fn parse(body: &[u8], start: u64) -> Result<Photo, Error> {
         .iter()
         .find(|(_, kind)| kind == b"Exif")
         .and_then(|(id, _)| location(iloc?, *id, idat));
+    if let Some(iloc) = iloc {
+        each_run(iloc, |run| {
+            let coded = || items.contains(&(run.item, *b"hvc1"));
+            let end = run.offset.saturating_add(run.length);
+            if run.method == 0 && end > photo.end && coded() {
+                photo.end = end;
+            }
+        })
+        .ok_or_else(damaged)?;
+    }
     Ok(photo)
 }
 
@@ -272,38 +288,64 @@ fn items(body: &[u8]) -> Option<Vec<(u64, [u8; 4])>> {
 /// Where item `wanted` is in the file, when it is one run of the file or of `idat`, the inner data
 /// box starting there.
 fn location(body: &[u8], wanted: u64, idat: Option<u64>) -> Option<(u64, u64)> {
+    let mut found = None;
+    each_run(body, |run| {
+        if run.item == wanted && run.of == 1 {
+            found = Some(run);
+        }
+    })?;
+    let run = found?;
+    let from = match run.method {
+        0 => 0,
+        1 => idat?,
+        _ => return None,
+    };
+    Some((from.checked_add(run.offset)?, run.length))
+}
+
+/// One run of an item's data.
+struct Run {
+    item: u64,
+    /// What `offset` counts from: 0 the file, 1 the `idat` box, 2 another item.
+    method: u64,
+    /// How many runs the item has.
+    of: u64,
+    offset: u64,
+    length: u64,
+}
+
+/// Every run of every item in the `iloc` box `body`.
+fn each_run(body: &[u8], mut visit: impl FnMut(Run)) -> Option<()> {
     let mut at = Reader(body);
     let (version, _) = at.version()?;
     let sizes = at.uint(2)? as usize;
     let (offset, length) = (sizes >> 12, sizes >> 8 & 15);
     let (base, index) = (sizes >> 4 & 15, if version == 0 { 0 } else { sizes & 15 });
-    if [offset, length, base, index].iter().any(|size| *size > 8) {
+    // A run of no bytes would let a short box declare endless ones.
+    if [offset, length, base, index].iter().any(|size| *size > 8) || length == 0 {
         return None;
     }
     let wide = if version < 2 { 2 } else { 4 };
     let count = at.uint(wide)?;
     for _ in 0..count {
-        let id = at.uint(wide)?;
+        let item = at.uint(wide)?;
         let method = if version == 0 { 0 } else { at.uint(2)? & 15 };
         at.uint(2)?;
         let base = at.uint(base)?;
-        let extents = at.uint(2)?;
-        let mut first = None;
-        for _ in 0..extents {
+        let of = at.uint(2)?;
+        for _ in 0..of {
             at.uint(index)?;
-            first.get_or_insert((at.uint(offset)?, at.uint(length)?));
-        }
-        if id == wanted {
-            let (offset, length) = first.filter(|_| extents == 1)?;
-            let from = match method {
-                0 => 0,
-                1 => idat?,
-                _ => return None,
-            };
-            return Some((from.checked_add(base)?.checked_add(offset)?, length));
+            let offset = base.checked_add(at.uint(offset)?)?;
+            visit(Run {
+                item,
+                method,
+                of,
+                offset,
+                length: at.uint(length)?,
+            });
         }
     }
-    None
+    Some(())
 }
 
 /// The properties of item `primary`, applied in the order it lists them.
@@ -366,6 +408,7 @@ fn properties(iprp: &[u8], primary: u64) -> Option<Photo> {
         orientation: turn.exif(),
         colour,
         exif: None,
+        end: 0,
     })
 }
 
@@ -543,7 +586,9 @@ mod tests {
             // Never a panic, whatever is missing.
             let _ = photo(&TURNED[..cut]);
         }
-        assert!(crate::source::open_source_bytes(TURNED[..500].to_vec()).is_err());
+        // A decoder may fill in what is missing, so the cut is found before it.
+        let refused = picture::header(&TURNED[..500], picture::Format::Heic).unwrap_err();
+        assert!(refused.detail.contains("cut short"), "{}", refused.detail);
         let mut avif = TURNED.to_vec();
         avif[8..12].copy_from_slice(b"avif");
         assert!(!is_heic(&avif));
