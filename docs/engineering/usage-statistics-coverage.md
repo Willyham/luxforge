@@ -285,6 +285,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `query.auto-upright` | Exempt (read) | A pixel query (Auto upright); its commit is `edit.auto-upright`. |
 | `query.correction-sources` | Exempt (read) | Ranks automatic sources without writing; the add or update that uses one is the commit. |
 | `query.corrections` | Exempt (read) | Reads the Corrections layer as stored (pins, outlines and rows). |
+| `query.curve-region-sample` | Exempt (read) | A pixel query (the Tone curve's drag on photo); its commit is `edit.set-curve`. |
 | `query.full-upright` | Exempt (read) | A pixel query (Full upright); its commit is `edit.full-upright`. |
 | `query.lens-profiles` | Exempt (read) | Lists lens profiles. |
 | `query.mixer-range-sample` | Exempt (read) | A pixel query (the Colour mixer's drag on photo); its commit is `edit.set-mixer`. |

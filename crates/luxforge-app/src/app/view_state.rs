@@ -370,7 +370,7 @@ impl Editor {
         let mode = &self.session.workspace.mode;
         let waits_for = match tools::canvas_pick(&self.modules, mode)? {
             tools::CanvasPick::Sample { drag: true, .. } => {
-                "press on a colour in the photo and drag up or down"
+                "press on the photo and drag up or down"
             }
             tools::CanvasPick::Lines { .. } => {
                 "drag along edges that should be upright or level; right-click a line to remove it"

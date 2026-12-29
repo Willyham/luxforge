@@ -13,6 +13,7 @@
 //! compilation into that unit and the curve control's sample query.
 mod channels;
 mod region;
+mod target;
 mod unit;
 
 /// The channel curves' GPU program, which [`super::GPU_PROGRAMS`] lists.
@@ -191,7 +192,9 @@ impl FieldPatch for Curve {
                 .background(CurveBackground::Histogram),
             ),
         )
-        .group(Group::new(REGION_GROUP, region_names()).id("region"))
+        .group(Group::new(REGION_GROUP, region_names()).id("region").extra(target::picker()))
+        .canvas(target::canvas())
+        .query(target::query_descriptor())
         .query(ActionDescriptor {
             parameters: CURVES.map(|(name, _, _)| curve(name)).into(),
             ..ActionDescriptor::new(
@@ -241,8 +244,11 @@ impl FieldPatch for Curve {
         &self,
         query_id: &str,
         parameters: &Map<String, Value>,
-        _: &StageContext<'_>,
+        context: &StageContext<'_>,
     ) -> Result<Value, Error> {
+        if query_id == target::ID {
+            return target::query(parameters, context);
+        }
         if query_id != SAMPLE_QUERY {
             return Err(Error::validation(format!("unknown query {query_id}")));
         }
