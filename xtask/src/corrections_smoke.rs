@@ -949,7 +949,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     // Launch 1. The band and the canvas state at each journey.
     let mode = launch1.at("mode")?;
     ensure(
-        band(mode)["active"] == json!(true) && band(mode)["footer"] == json!("0 of 100"),
+        band(mode)["active"] == json!(true) && band(mode)["footer"] == json!(""),
         format!("The band on entering the mode: {}", band(mode)),
     )?;
     let spot = launch1.at("spot")?;

@@ -38,6 +38,8 @@ pub struct ListRowModel {
     /// A short tag, e.g. "branch".
     pub tag: Option<String>,
     pub enabled: bool,
+    /// The row's entry is what the canvas shows: the row is filled.
+    pub shown: bool,
 }
 
 /// Renders one list row. `on_context` fires on a right-click.
@@ -93,7 +95,7 @@ pub fn list_row<'a, M: Clone + 'a>(
     let control = button(content.height(Length::Fill))
         .padding([0.0, theme::SPACING])
         .height(Length::Fixed(theme::LIST_ROW_HEIGHT))
-        .style(if current {
+        .style(if model.shown {
             theme::list_row_current
         } else {
             theme::button_plain

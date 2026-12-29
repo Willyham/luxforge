@@ -3,8 +3,11 @@
 use crate::modules::{Region, Stage};
 
 /// Context around the region's bounds, as a share of their longer side: one region-length on
-/// every side, so the region spans about a third of the model's input.
+/// every side where the stage holds it, so the region spans about a third of the model's input.
 pub(crate) const CONTEXT_SHARE: f64 = 1.0;
+/// The least context, as the same share, taken by padding where the stage does not hold it. Less
+/// than [`CONTEXT_SHARE`], as padding mirrors the object beside itself and a model copies it.
+const LEAST_SHARE: f64 = 0.25;
 /// Context never smaller than this, in stage pixels.
 pub(crate) const MIN_CONTEXT: u32 = 48;
 
@@ -23,16 +26,17 @@ pub(crate) struct CropPlan {
     pub(crate) inside: Region,
 }
 
-/// The square crop for a region's bounds in a stage: context of `max(MIN_CONTEXT, CONTEXT_SHARE ×
-/// longer side)`, and as much of a larger `share` as the stage holds without padding, squared to the grown longer side, centred on the region and slid inside the stage
+/// The square crop for a region's bounds in a stage: context of `share` × the longer side, or as
+/// much of it as the stage holds without padding, and never under [`LEAST_SHARE`] or
+/// [`MIN_CONTEXT`], squared to the grown longer side, centred on the region and slid inside the stage
 /// where it fits; where it does not, it spans the axis and is padded past both edges by
 /// reflection, never stretched, so resizing it to the model's square keeps geometry undistorted.
 /// `bounds` is not empty.
 pub(crate) fn plan_crop(bounds: Region, stage: Stage, share: f64) -> CropPlan {
     let longer = bounds.width.max(bounds.height);
-    let least = MIN_CONTEXT.max((CONTEXT_SHARE * f64::from(longer)).round() as u32);
+    let of = |share: f64| (share * f64::from(longer)).round() as u32;
     let held = stage.width.min(stage.height).saturating_sub(longer) / 2;
-    let context = least.max(((share * f64::from(longer)).round() as u32).min(held));
+    let context = of(share).min(held).max(of(LEAST_SHARE)).max(MIN_CONTEXT);
     let side = longer + 2 * context;
     let axis = |start: u32, len: u32, extent: u32| -> i64 {
         let (s, e) = (i64::from(side), i64::from(extent));

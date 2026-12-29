@@ -529,6 +529,13 @@ fn remove_shows_the_setup_until_the_model_is_installed() {
         filling.editor.status.text, "Set up AI editing first",
         "the status bar says what to do"
     );
+    // A stroke is still a selection, but no line names a Generate button that is not there.
+    filling.paint();
+    assert_eq!(
+        filling.editor.status.text,
+        "Selection painted \u{b7} Set up AI editing first \u{b7} Esc clears it"
+    );
+    filling.key(Key::Named(Named::Escape), Keys::empty());
     let line = unoffered.setup.expect("the setup's main line");
     assert_eq!(
         line.text,

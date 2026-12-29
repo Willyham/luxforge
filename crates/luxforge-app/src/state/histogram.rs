@@ -323,23 +323,31 @@ impl HistogramModel {
 /// taken over all three channels together, so the relative height of red against green is the
 /// relative count of red against green — a per-channel scale would make three different pictures
 /// and destroy exactly the comparison the plot exists for.
+///
+/// The two end codes, where clipped pixels pile up, set the scale only when nothing lies between
+/// them: one clipped channel would otherwise flatten the rest of the plot. A taller end bin fills
+/// the plot's height, and the clipping triangles count it.
 pub(crate) fn normalize(report: &Report) -> ([[f32; 256]; 3], u64) {
-    let max = report
-        .r
-        .iter()
-        .chain(report.g.iter())
-        .chain(report.b.iter())
-        .copied()
-        .max()
-        .unwrap_or(0);
+    let channels = [&report.r, &report.g, &report.b];
+    let tallest = |codes: std::ops::RangeInclusive<usize>| {
+        channels
+            .iter()
+            .flat_map(|channel| channel[codes.clone()].iter().copied())
+            .max()
+            .unwrap_or(0)
+    };
+    let max = match tallest(1..=254) {
+        0 => tallest(0..=255),
+        inner => inner,
+    };
     let mut plotted = [[0.0f32; 256]; 3];
     if max == 0 {
         return (plotted, 0);
     }
     let scale = max as f64;
-    for (target, source) in plotted.iter_mut().zip([&report.r, &report.g, &report.b]) {
+    for (target, source) in plotted.iter_mut().zip(channels) {
         for (bin, count) in target.iter_mut().zip(source.iter()) {
-            *bin = (*count as f64 / scale) as f32;
+            *bin = (*count as f64 / scale).min(1.0) as f32;
         }
     }
     (plotted, max)
@@ -555,6 +563,19 @@ mod tests {
         for channel in &bins {
             assert!(channel.iter().all(|bin| (0.0..=1.0).contains(bin)));
         }
+    }
+
+    /// A channel clipped over most of the photograph leaves the tones between readable.
+    #[test]
+    fn a_clipped_channel_does_not_flatten_the_plot() {
+        let mut clipped = report(&[[10, 20, 30, 255], [10, 40, 0, 255]], 2, 1);
+        clipped.b[0] = 90_000;
+        let (bins, max) = normalize(&clipped);
+        assert_eq!(max, 2, "red's bin 10");
+        assert_eq!((bins[2][0], bins[0][10], bins[1][20]), (1.0, 1.0, 0.5));
+        // Only end codes: they are all there is to scale by.
+        let ends = report(&[[0, 255, 255, 255]], 1, 1);
+        assert_eq!(normalize(&ends).1, 1);
     }
 
     #[test]

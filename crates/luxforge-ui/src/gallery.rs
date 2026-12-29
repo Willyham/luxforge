@@ -390,6 +390,7 @@ pub fn gallery() -> Vec<Element<'static, ()>> {
     states.push(list_row(
         &ListRowModel {
             marker: Marker::Current,
+            shown: true,
             leading: "5".into(),
             label: "Shadows +25".into(),
             trailing: None,
@@ -403,6 +404,7 @@ pub fn gallery() -> Vec<Element<'static, ()>> {
     states.push(list_row(
         &ListRowModel {
             marker: Marker::Previewed,
+            shown: false,
             leading: "4".into(),
             label: "Vibrance +15".into(),
             trailing: Some("agent \u{b7} lf-assist".into()),
@@ -416,6 +418,7 @@ pub fn gallery() -> Vec<Element<'static, ()>> {
     states.push(list_row(
         &ListRowModel {
             marker: Marker::Plain,
+            shown: false,
             leading: "3".into(),
             label: "Crop 4:5".into(),
             trailing: None,
@@ -429,6 +432,7 @@ pub fn gallery() -> Vec<Element<'static, ()>> {
     states.push(list_row(
         &ListRowModel {
             marker: Marker::Plain,
+            shown: false,
             leading: "6".into(),
             label: "Rotate right".into(),
             trailing: None,

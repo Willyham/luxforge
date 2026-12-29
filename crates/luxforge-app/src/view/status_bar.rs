@@ -1,8 +1,9 @@
 //! The status bar: a plain sentence of what last happened and the one control that makes it usable
 //! elsewhere, then the run's own facts at the trailing edge — who else is
-//! connected, what kind of frame the renderer put on screen and how long it took, why a gesture is
+//! connected, and while the Performance section is open what kind of frame the renderer put on screen and how long it took, why a gesture is
 //! drawn on the slower CPU path while a reason for it lasts, whether the displayed entry holds
-//! stale frozen patches, and what the current zoom comes to on this display.
+//! stale frozen patches, and, beside the open Performance section, what the current zoom comes to on
+//! this display.
 use crate::{
     app::message::{Message, view::ViewMessage},
     state::{long_work::LongWorkModel, status::StatusBarModel},
@@ -107,11 +108,15 @@ pub(crate) fn status_bar<'a>(
                     .align_y(Alignment::Center),
             )
         }))
-        .push(fact(&model.render))
+        .extend(
+            model
+                .render_shown
+                .then(|| Element::from(fact(&model.render))),
+        )
         .extend(notice)
         .extend(stale)
         .extend(model.proof.as_deref().map(fact).map(Element::from))
-        .push(fact(&model.view));
+        .extend(model.view_shown.then(|| Element::from(fact(&model.view))));
     // A shrinking container lays the sentence out at its own width, where a filling one would give
     // it the whole slot and push Copy to the slot's far end.
     row![

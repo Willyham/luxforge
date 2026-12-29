@@ -139,7 +139,7 @@ impl GradeWheel {
 /// The group label a patch that returns every one of a property's eight fields to neutral takes in
 /// history, and the label the group's own control carries.
 const HUE_GROUP: &str = "Hue";
-const MONOCHROME_GROUP: &str = "Black & white";
+const MONOCHROME_GROUP: &str = "B&W";
 const SATURATION_GROUP: &str = "Saturation";
 const LUMINANCE_GROUP: &str = "Luminance";
 const GRADING_GROUP: &str = "Grading";
@@ -299,6 +299,7 @@ fn monochrome_fields() -> Vec<Field> {
             ),
         )
         .history(format!("B&W {label}"))
+        .needs(MONOCHROME)
         .zero(NEUTRAL)
         .rail(luminance_rail(range))
     }));
@@ -418,7 +419,7 @@ impl FieldPatch for Mixer {
                 std::iter::once(MONOCHROME).chain(GREY_FIELDS),
             )
             .id("black-and-white")
-            .extra(Control::action(auto_grey::ID, "Auto mix"))
+            .after(MONOCHROME, Control::action(auto_grey::ID, "Auto mix"))
             .extra(target::picker()),
         )
         .group(Group::new(CALIBRATION_GROUP, CALIBRATION_FIELDS).id("calibration"))

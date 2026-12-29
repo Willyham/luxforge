@@ -146,9 +146,9 @@ impl FieldPatch for Detail {
                 shift(RED_SHIFT_CURVE,"Red\u{2013}cyan curve","How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance"),
                 shift(BLUE_SHIFT,"Blue\u{2013}yellow","How far blue lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off"),
                 shift(BLUE_SHIFT_CURVE,"Blue\u{2013}yellow curve","How far blue's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance"),
-                Field::slider(VIGNETTING,"Vignetting","Gives back the light the lens loses toward the picture's corners before the crop; positive brightens them, by two stops at 100, and negative darkens them; zero is off")
+                Field::slider(VIGNETTING,"Amount","Gives back the light the lens loses toward the picture's corners before the crop; positive brightens them, by two stops at 100, and negative darkens them; zero is off")
                     .history("Lens vignetting").zero(0.0),
-                field(VIGNETTING_MIDPOINT,"Vignetting midpoint","Vignetting midpoint",50.0,100.0,"Takes effect when Vignetting is not 0: low reaches toward the centre, high keeps to the corners"),
+                field(VIGNETTING_MIDPOINT,"Midpoint","Lens vignetting midpoint",50.0,100.0,"Takes effect when Amount is not 0: low reaches toward the centre, high keeps to the corners"),
                 field(PURPLE_FRINGE,"Purple","Purple fringe",0.0,defringe::AMOUNT_MAX,"Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off"),
                 hue(PURPLE_FROM,"Purple from",30.0,"Purple","0 blue to 100 pink"),
                 hue(PURPLE_TO,"Purple to",70.0,"Purple","0 blue to 100 pink"),
@@ -162,8 +162,8 @@ impl FieldPatch for Detail {
                 .extra(Control::action(fringes::ID,"Auto").action_style(crate::ActionStyle::GroupHeader)))
             .group(Group::new("Lens vignetting",[VIGNETTING,VIGNETTING_MIDPOINT]).per_photo())
             .group(Group::new("Defringe",[PURPLE_FRINGE,PURPLE_FROM,PURPLE_TO,GREEN_FRINGE,GREEN_FROM,GREEN_TO])
-                .extra(hues("Purple hues",PURPLE_FROM,PURPLE_TO,PURPLE_RAIL))
-                .extra(hues("Green hues",GREEN_FROM,GREEN_TO,GREEN_RAIL)))
+                .after(PURPLE_TO,hues("Purple hues",PURPLE_FROM,PURPLE_TO,PURPLE_RAIL))
+                .after(GREEN_TO,hues("Green hues",GREEN_FROM,GREEN_TO,GREEN_RAIL)))
             .action(fringes::descriptor())
             .query(fringes::query_descriptor())
             .collapsed()

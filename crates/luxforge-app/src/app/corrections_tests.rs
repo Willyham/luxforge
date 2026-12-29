@@ -253,7 +253,7 @@ fn the_mode_follows_mask_and_its_band_reads_the_declared_limit() {
     assert!(entry.selected);
     let band = &correcting.editor.workspace.corrections;
     assert!(band.active);
-    assert_eq!(band.footer, "0 of 100");
+    assert_eq!(band.footer, "", "the count waits until the limit is near");
     assert_eq!(
         band.kinds
             .iter()

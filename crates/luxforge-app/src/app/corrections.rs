@@ -484,7 +484,7 @@ impl Editor {
             .map(|kind| kind_title(&kind))
             .unwrap_or_default();
         format!(
-            "Corrections \u{b7} {kind} \u{b7} click for a spot or paint a stroke \u{b7} source picked automatically \u{b7} \u{2325}-click sets one"
+            "Corrections \u{b7} {kind} \u{b7} click a spot or paint over it \u{b7} \u{2325}-click chooses where to copy from"
         )
     }
 

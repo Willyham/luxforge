@@ -62,7 +62,7 @@ const CURVES: [(&str, &str, &str); 4] = [
     ("blue", "Blue", "Blue curve"),
 ];
 
-const REGION_GROUP: &str = "Region";
+const REGION_GROUP: &str = "Regions";
 
 /// The region sliders, light to dark as they are drawn: each field, its label and its tones.
 const REGIONS: [(&str, &str, &str); 4] = [
@@ -176,7 +176,7 @@ impl FieldPatch for Curve {
         }))
         .fields(region_fields())
         .group(
-            Group::new("Tone curve", CURVES.map(|(name, _, _)| name)).id("tone-curve").extra(
+            Group::new("Curve", CURVES.map(|(name, _, _)| name)).id("tone-curve").extra(
                 Control::curve(
                     SET_CURVE,
                     CURVES

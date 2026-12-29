@@ -2452,8 +2452,9 @@ mod tests {
                 .filter(|module| !module.developer
                     && tools::draws_section(module, None, &Default::default()))
                 .filter(|module| settings::module_offered(None, module))
+                .filter(|module| !tools::shows_only_stored(module))
                 .count(),
-            "a module with nothing of its own to draw, or behind an experiment that is off, has \
+            "a module with nothing of its own to draw or show, or behind an experiment that is off, has \
              no section"
         );
         // Crop draws its transforms and the host's crop frame; the RAW development draws
@@ -3202,6 +3203,10 @@ mod tests {
         assert_eq!(status.clients, "1 agent connected");
         assert!(status.agents_connected, "the dot is lit");
         assert_eq!(status.render, "Exact render \u{b7} 41 ms");
+        assert!(
+            !status.render_shown && !status.view_shown,
+            "a finished picture's figures wait for the Performance section"
+        );
         // The session's zoom, not the field, and what Fit comes to on this window: a 480 px
         // photograph fitted larger than it is.
         let effective = title::effective_percent(&scene.inputs()).expect("a fitted size");
@@ -3225,6 +3230,7 @@ mod tests {
         workspace.derive(&inputs);
         assert_eq!(workspace.status.clients, "3 agents connected");
         assert_eq!(workspace.status.render, "Rendering…");
+        assert!(workspace.status.render_shown, "a wait is always said");
         assert_eq!(workspace.canvas.render_bar, None, "no long render");
 
         // A long render shows its finished share in the status bar, floored to whole percent, and
@@ -3697,10 +3703,10 @@ mod tests {
                     "luxforge.basic",
                     "luxforge.presence",
                     "luxforge.curve",
-                    "luxforge.detail"
+                    "luxforge.mixer"
                 ][..]
             ),
-            "Basic, Presence, the Tone curve and Detail lead the adjustments: {order:?}"
+            "Basic, Presence, the Tone curve and the Colour mixer lead the adjustments: {order:?}"
         );
         let drawn = section(&workspace, "luxforge.curve");
         assert_eq!(drawn.layout, tools::SectionLayout::Tabs { selected: 0 });
@@ -3710,7 +3716,7 @@ mod tests {
         };
         assert_eq!(
             (point.label.as_str(), region.label.as_str()),
-            ("Tone curve", "Region")
+            ("Curve", "Regions")
         );
         assert_eq!(
             region.controls.len(),
@@ -4358,9 +4364,10 @@ mod tests {
                             scene.settings.flags.as_ref(),
                             &scene.layout
                         )
-                        && settings::module_offered(scene.settings.flags.as_ref(), module),
+                        && settings::module_offered(scene.settings.flags.as_ref(), module)
+                        && !tools::shows_only_stored(module),
                     "{id} has a section on a {label} photo exactly when it applies, declares \
-                     controls and its experiment flags are on"
+                     controls, has something to show and its experiment flags are on"
                 );
                 assert!(
                     applies || !listed.contains(id),

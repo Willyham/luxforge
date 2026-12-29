@@ -161,6 +161,15 @@ fn seed_controls(owner: ControlOwner<'_>, controls: &[Control], fields: &mut Fie
                 }
             }
             Control::Stored(stored) => seed(&stored.action, &stored.parameter),
+            // A group's swatch shows three fields no control does.
+            Control::Group(luxforge_core::GroupControl {
+                swatch: Some(swatch),
+                ..
+            }) => {
+                for parameter in [&swatch.hue, &swatch.chroma, &swatch.lightness] {
+                    seed(&swatch.action, parameter);
+                }
+            }
             // None carries a field of its own: a group's fields are its children's, an action
             // button submits the fields already seeded, a picker only enters its module's canvas
             // mode, a preset row submits a library preset's own settings, name and identity, and a
