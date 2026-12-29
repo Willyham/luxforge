@@ -819,7 +819,6 @@ mod tests {
                 "set-controls.wheel-saturation",
                 "set-creative-profile.amount",
                 "set-creative-profile.name",
-                "set-creative-profile.profile",
                 "set-curve.blue",
                 "set-curve.green",
                 "set-curve.luminance",

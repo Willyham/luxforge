@@ -5,8 +5,8 @@
 use super::{
     Boot, Editor,
     message::{
-        Message, action::ActionMessage, control::ControlMessage, palette::PaletteMessage,
-        preset::PresetMessage, sync::SyncMessage, view::ViewMessage,
+        Message, action::ActionMessage, control::ControlMessage, draft::DraftMessage,
+        palette::PaletteMessage, preset::PresetMessage, sync::SyncMessage, view::ViewMessage,
     },
     tasks::{self, call},
 };
@@ -52,7 +52,10 @@ struct Library {
 
 impl Library {
     fn opened() -> Self {
-        let catalog = temp_catalog("desktop-presets");
+        Self::at(temp_catalog("desktop-presets"))
+    }
+
+    fn at(catalog: PathBuf) -> Self {
         let (owner, join) = OwnerHandle::start(&catalog).unwrap();
         let agent = owner.register();
         let asset = import_and_adopt(&owner, agent, &fixture("fixtures/s0/orientation-1.jpg"));
@@ -251,6 +254,49 @@ fn preset_hover_leave_escape_and_other_edits_write_no_preset_history() {
         .unwrap();
         assert_eq!(state["revision"], json!(before.1));
     }
+    library.finish();
+}
+
+/// The first hover of a profile after a restart reads its table off the interface thread, and is
+/// previewed when the read answers.
+#[test]
+fn preset_hover_waits_for_a_profiles_table_and_then_previews() {
+    let catalog = temp_catalog("desktop-presets");
+    let cube = scratch("Negative.cube");
+    std::fs::write(
+        &cube,
+        "LUT_3D_SIZE 2\n1 1 1\n0 1 1\n1 0 1\n0 0 1\n1 1 0\n0 1 0\n1 0 0\n0 0 0\n",
+    )
+    .unwrap();
+    let (owner, join) = OwnerHandle::start(&catalog).unwrap();
+    call(
+        &owner,
+        owner.register(),
+        "preset.import-lut",
+        json!({"path": cube, "name": "Negative", "mutation": {"request_id": "lut", "actor": "test"}}),
+    )
+    .unwrap();
+    owner.stop();
+    join.join().unwrap();
+    std::fs::remove_file(cube).unwrap();
+
+    let mut library = Library::at(catalog);
+    let id = library.row("Negative").id;
+    let _ = library
+        .editor
+        .update(Message::Preset(PresetMessage::Hover(id)));
+    assert_eq!(library.editor.reads_waiting.sets.len(), 1);
+    let answer = library.editor.reads_waiting.sets.remove(0).run();
+    let Message::Draft(DraftMessage::Set { result, .. }) = &answer else {
+        panic!("{answer:?}")
+    };
+    assert!(
+        result.as_ref().is_ok_and(|answer| answer.1.is_some()),
+        "the set answers with its preview"
+    );
+    let _ = library.editor.update(answer);
+    let draft = &library.editor.core_gesture().unwrap().draft;
+    assert!(draft.sent().is_some());
     library.finish();
 }
 
