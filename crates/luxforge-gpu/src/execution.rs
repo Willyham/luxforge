@@ -1241,6 +1241,9 @@ impl SpatialSlot {
     /// and a pool of another generation than the groups were built under rebuilds them. Where a
     /// pass runs is the same either way: a pass's output is read only within the cone its unit's
     /// reach bounds, which the tick writes itself.
+    ///
+    /// A whole evaluation of a `scope` runs each pass over its own rectangle there and leaves the
+    /// planes holding nothing for a later tick, whose key the scope is not in.
     #[allow(clippy::too_many_arguments)]
     fn tick(
         &mut self,
@@ -1255,6 +1258,7 @@ impl SpatialSlot {
         input: u64,
         (texels, size): (TexelMap, (u32, u32)),
         dirty: Option<spatial::Rect>,
+        scope: Option<&chain::Scope>,
         fill: Option<&fill::Fill<'_>>,
     ) -> Result<(u64, Option<spatial::Rect>), GpuFallback> {
         #[cfg(any(test, feature = "qualification"))]
@@ -1282,6 +1286,22 @@ impl SpatialSlot {
             self.forget(pool);
         }
         self.fill(device, queue, encoder, pool, steps, fill)?;
+        if let Some(scope) = scope.filter(|_| dirty.is_none()) {
+            let run = self
+                .schedule
+                .run(steps, words, blocks, input, &self.planes.key, pool);
+            self.valid = None;
+            self.own = None;
+            let Some((_, _, groups)) = &self.groups else {
+                return Ok((0, None));
+            };
+            let places = groups.places_each(&scope.passes);
+            self.planes.write_parameters(queue, steps, &places);
+            let dispatched = groups.encode(encoder, compiled, programs, &run, &places);
+            self.texels += written(&run, &places);
+            self.dispatched += dispatched;
+            return Ok((dispatched, None));
+        }
         let whole = spatial::Rect::whole(size);
         let spatial_steps = steps
             .iter()
@@ -1625,18 +1645,44 @@ struct Intermediate {
     bindings: wgpu::BindGroup,
 }
 
+/// What a pass draws of its target.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Drawn {
+    /// All of it.
+    Whole,
+    /// A rectangle, the rest kept as it is: an incremental tick's.
+    Kept(spatial::Rect),
+    /// A rectangle, the rest cleared, which nothing reads ([`chain::Scope`]): a tile-based GPU loads
+    /// nothing for it.
+    Alone(spatial::Rect),
+}
+
+impl Drawn {
+    /// Where an incremental tick's changes `reached`, or a whole evaluation's `scope`, or all.
+    fn of(reached: Option<spatial::Rect>, scope: Option<spatial::Rect>) -> Self {
+        match (reached, scope) {
+            (Some(rect), _) => Self::Kept(rect),
+            (None, Some(rect)) => Self::Alone(rect),
+            (None, None) => Self::Whole,
+        }
+    }
+}
+
 /// One render pass of `pipeline` into `target` over a viewport of `size`, binding the programs'
-/// `bindings` and, for a spatial plan's content pass, its applies' planes: over the whole target,
-/// or when `scissor` is given only over it, keeping the rest of what the target holds — an
-/// incremental tick's pass ([`GpuChange`]).
+/// `bindings` and, for a spatial plan's content pass, its applies' planes: over the whole target or
+/// only over the rectangle `drawn` names.
 fn encode_pass_over(
     encoder: &mut wgpu::CommandEncoder,
     target: &wgpu::TextureView,
     pipeline: &wgpu::RenderPipeline,
     (bindings, planes): (&wgpu::BindGroup, Option<&wgpu::BindGroup>),
     size: (f32, f32),
-    scissor: Option<spatial::Rect>,
+    drawn: Drawn,
 ) {
+    let scissor = match drawn {
+        Drawn::Whole => None,
+        Drawn::Kept(rect) | Drawn::Alone(rect) => Some(rect),
+    };
     if scissor.is_some_and(|rect| rect.is_empty()) {
         return;
     }
@@ -1647,9 +1693,11 @@ fn encode_pass_over(
             resolve_target: None,
             depth_slice: None,
             ops: wgpu::Operations {
-                load: match scissor {
-                    Some(_) => wgpu::LoadOp::Load,
-                    None => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                load: match drawn {
+                    Drawn::Kept(_) => wgpu::LoadOp::Load,
+                    Drawn::Whole | Drawn::Alone(_) => {
+                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+                    }
                 },
                 store: wgpu::StoreOp::Store,
             },
@@ -1668,6 +1716,35 @@ fn encode_pass_over(
         pass.set_bind_group(1, planes, &[]);
     }
     pass.draw(0..3, 0..1);
+}
+
+/// The rectangle of the boundary's texels whose values `plan`'s output is drawn from, where that is
+/// less than the boundary: its region, one texel around it for the edge the frame repeats, for a plan
+/// whose output takes each pixel from its own texel. `None` for a plan drawn whole or resampled.
+fn wanted(plan: &GpuPlan) -> Option<spatial::Rect> {
+    let region = plan.region?;
+    let resampled = plan
+        .steps
+        .iter()
+        .any(|step| matches!(step, GpuStep::Geometry(tail) if !tail.identity()));
+    if resampled || plan.texels.step != [1.0, 1.0] {
+        return None;
+    }
+    wanted_over(plan, region.rect)
+}
+
+/// The rectangle of the boundary's texels that hold `rect`, of its stage, and one around it.
+fn wanted_over(plan: &GpuPlan, rect: [u32; 4]) -> Option<spatial::Rect> {
+    let origin = plan.texels.origin.map(|value| value.max(0.0) as u32);
+    let size = plan.boundary.size();
+    let at = |value: u32, origin: u32, limit: u32| value.saturating_sub(origin).min(limit);
+    let inside = spatial::Rect {
+        x0: at(rect[0], origin[0], size.0),
+        y0: at(rect[1], origin[1], size.1),
+        x1: at(rect[2], origin[0], size.0),
+        y1: at(rect[3], origin[1], size.1),
+    };
+    (!inside.is_empty()).then(|| inside.grown(1, size))
 }
 
 impl GpuSlot {
@@ -3331,6 +3408,12 @@ impl Executor {
         };
         let mut encoded = false;
         let mut dirty = incremental;
+        // A tile's and a still picture's links run only over what is read of them: neither is ever
+        // drawn again around a change.
+        let scopes = wanted(plan)
+            .filter(|_| change.is_none() || shape.lean)
+            .map(|wanted| chain::scopes(&chain, plan.texels, size, wanted));
+        let scope = |link: usize| scopes.as_ref().and_then(|scopes| scopes.get(link));
         // The links that encode passes, for the evaluation's figures.
         let mut links_run = 0u32;
         // The texels encoded and not submitted ([`SUBMIT_TEXELS`]).
@@ -3390,6 +3473,7 @@ impl Executor {
                 input,
                 (plan.texels, shape.boundary),
                 dirty,
+                scope(index),
                 Some(&filling(index == 0)),
             )?;
             // The next link's input changed where this one evaluated again; its own steps' changes
@@ -3425,6 +3509,8 @@ impl Executor {
                 }
             }
         }
+        let last_scope = scope(chain.links.len());
+        let input = chain::Scope::key(last_scope, input);
         let last_input = chain::lit_key(input, chain.last, &slot.pool);
         changed |= slot.input_key != Some(last_input);
         if slot.written_words != words {
@@ -3462,6 +3548,7 @@ impl Executor {
                     input,
                     (plan.texels, shape.boundary),
                     dirty,
+                    last_scope,
                     Some(&filling(chain.links.is_empty())),
                 )?;
                 reached = dirty.zip(over).map(|(dirty, over)| dirty.union(&over));
@@ -3536,7 +3623,10 @@ impl Executor {
                         &pipeline.render,
                         (&slot.bindings, planes),
                         (width as f32, height as f32),
-                        scissors.map(|(content, _)| content),
+                        Drawn::of(
+                            scissors.map(|(content, _)| content),
+                            last_scope.map(|scope| scope.out),
+                        ),
                     );
                     encode_pass_over(
                         &mut encoder,
@@ -3544,7 +3634,7 @@ impl Executor {
                         tail,
                         (&intermediate.bindings, None),
                         frame,
-                        scissors.map(|(_, output)| output),
+                        Drawn::of(scissors.map(|(_, output)| output), None),
                     );
                 }
                 // With no tail the output's pixel is the boundary's texel less the region's
@@ -3585,7 +3675,7 @@ impl Executor {
                         &pipeline.render,
                         (&slot.bindings, planes),
                         frame,
-                        scissor,
+                        Drawn::of(scissor, None),
                     );
                 }
                 _ => return Err(GpuFallback::PipelineFailed),

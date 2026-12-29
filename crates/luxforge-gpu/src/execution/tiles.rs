@@ -2268,6 +2268,15 @@ impl TileRunner {
         let texels = plan.texels;
         let origin = texel_origin(plan);
         let size = key.shape.boundary;
+        // Each link runs only over what is read of it: the tile's rectangle of its output.
+        let scopes = match output {
+            TileOutput::Stage { rect, .. } | TileOutput::Light { rect } => {
+                super::wanted_over(plan, rect)
+            }
+            TileOutput::Read(_) | TileOutput::Held { .. } => super::wanted(plan),
+        }
+        .map(|wanted| chain::scopes(&chain, texels, size, wanted));
+        let scope = |link: usize| scopes.as_ref().and_then(|scopes| scopes.get(link));
         // The words every link and the last write, packed before the slot is fitted to them.
         let mut link_words = Vec::with_capacity(chain.links.len());
         for steps in chain.links.iter().copied() {
@@ -2453,6 +2462,7 @@ impl TileRunner {
                 input,
                 (texels, size),
                 None,
+                scope(links.len()),
                 Some(&filling(links.is_empty())),
             )
             .map_err(TileFailure::Plan)?;
@@ -2462,6 +2472,8 @@ impl TileRunner {
         // The last link: its spatial step's passes, then its frame into the output, through the
         // geometry tail's intermediate when it holds one.
         let (compiled, id) = pipelines.last().ok_or(TileFailure::PIPELINE_FAILED)?;
+        let last_scope = scope(chain.links.len());
+        let input = chain::Scope::key(last_scope, input);
         queue.write_buffer(&slot.words.buffer, 0, &le_bytes(&last_words));
         let mut written = blocks::WrittenBlocks::default();
         written.write(queue, &slot.blocks.buffer, chain.last, BLOCK_CHUNK);
@@ -2483,6 +2495,7 @@ impl TileRunner {
                     input,
                     (texels, size),
                     None,
+                    last_scope,
                     Some(&filling(links.is_empty())),
                 )
                 .map_err(TileFailure::Plan)?;
@@ -2506,7 +2519,7 @@ impl TileRunner {
                     &compiled.render,
                     (&bindings, planes),
                     as_size(size),
-                    None,
+                    super::Drawn::of(None, last_scope.map(|scope| scope.out)),
                 );
                 encode_pass_over(
                     &mut encoder,
@@ -2514,7 +2527,7 @@ impl TileRunner {
                     tail,
                     (&tail_bindings, None),
                     as_size(output_size),
-                    None,
+                    super::Drawn::Whole,
                 );
             }
             (None, None) => encode_pass_over(
@@ -2523,7 +2536,7 @@ impl TileRunner {
                 &compiled.render,
                 (&bindings, planes),
                 as_size(output_size),
-                None,
+                super::Drawn::Whole,
             ),
             _ => return Err(TileFailure::PIPELINE_FAILED),
         }

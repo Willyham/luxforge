@@ -598,6 +598,52 @@ impl GpuSpatial {
         self.mask_rect(texels, size, reach)
     }
 
+    /// Where each pass must run, in plan order, for the operation's output over `out`, a rectangle
+    /// of a boundary of `size` texels, to be exact, and the rectangle of its input that output
+    /// depends on ([`super::chain::Scope`]). From the last unit back: a unit's applies read its
+    /// planes where the mask covers anything of `out`, and around what the units after it read
+    /// ([`GpuSpatial::apply_reach`]), so the pass that writes a plane an apply reads runs there, and
+    /// every other pass of the unit over what that depends on ([`GpuSpatial::read_around`]), as an
+    /// incremental tick's do. An identity unit's passes run nowhere. An operation whose passes read
+    /// the whole input ([`GpuSpatial::global`]), and one with a unit of no named halo, runs whole
+    /// over the whole input.
+    pub fn scoped(
+        &self,
+        texels: super::TexelMap,
+        size: (u32, u32),
+        out: &Rect,
+    ) -> (Vec<Rect>, Rect) {
+        let whole = Rect::whole(size);
+        if self.global() || self.reaches() == u32::MAX {
+            return (vec![whole; self.passes.len()], whole);
+        }
+        let empty = Rect::whole((0, 0));
+        let mut rects = vec![empty; self.passes.len()];
+        // Where the units so far, from the last, are evaluated.
+        let mut over = out.intersect(&self.mask_rect(texels, size, 0));
+        if over.is_empty() {
+            return (rects, *out);
+        }
+        for (unit, apply) in self.applies.iter().enumerate().rev() {
+            if apply.identity {
+                continue;
+            }
+            let writes = over.grown(self.apply_reach(unit), size);
+            let reads = self.read_around(unit, &writes, size);
+            for (rect, pass) in rects.iter_mut().zip(&self.passes) {
+                if pass.unit as usize == unit {
+                    *rect = if apply.planes.contains(&pass.output) {
+                        writes
+                    } else {
+                        reads
+                    };
+                }
+            }
+            over = reads;
+        }
+        (rects, out.union(&over))
+    }
+
     /// The rectangle of a boundary of `size` texels, which `texels` places in the stage, where the
     /// operation's mask can cover anything, grown by `by` texels: the mask's bounds, taken back
     /// through its position map to the boundary's texels, within the boundary; possibly empty. The

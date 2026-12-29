@@ -1006,6 +1006,7 @@ impl Session {
                         input,
                         (plan.texels, size),
                         link_dirty,
+                        None,
                         Some(&super::fill::Fill {
                             boundary: (index == 0).then_some(&self.boundary),
                             origin: self.origin,
@@ -1035,7 +1036,7 @@ impl Session {
                     &link.compiled.render,
                     (&link.bindings, planes_group),
                     as_size(size),
-                    reached,
+                    super::Drawn::of(reached, None),
                 ),
                 (None, Some((texture, tail_bindings)), Some(tail)) => {
                     let content = texture.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1065,7 +1066,7 @@ impl Session {
                         &link.compiled.render,
                         (&link.bindings, planes_group),
                         as_size(size),
-                        scissors.map(|(content, _)| content),
+                        super::Drawn::of(scissors.map(|(content, _)| content), None),
                     );
                     encode_pass_over(
                         encoder,
@@ -1073,7 +1074,7 @@ impl Session {
                         tail,
                         (tail_bindings, None),
                         as_size(self.output),
-                        scissors.map(|(_, output)| output),
+                        super::Drawn::of(scissors.map(|(_, output)| output), None),
                     );
                 }
                 (None, None, None) => {
@@ -1093,7 +1094,7 @@ impl Session {
                         &link.compiled.render,
                         (&link.bindings, planes_group),
                         as_size(self.output),
-                        scissor,
+                        super::Drawn::of(scissor, None),
                     )
                 }
                 _ => return Err("a plan's passes do not match its tail".into()),
