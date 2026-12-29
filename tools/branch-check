@@ -1,0 +1,81 @@
+#!/usr/bin/env bash
+# Check a pushed branch on a fast Linux machine of the owner's: what the hosted Linux lint, build
+# and test jobs run, in warm checkouts kept for it. Usage: branch-check REF [lint|tests]
+#
+# REF is a branch of the repository, or a commit one of its branches contains; nothing else is
+# built, so a fork's pull request never runs here. Two checks run at once and the rest wait.
+set -uo pipefail
+
+ref="${1:-}"
+what="${2:-all}"
+case "$what" in lint | tests | all) ;; *) ref='' ;; esac
+[[ -n "$ref" && "$ref" != -* ]] || { echo 'usage: branch-check REF [lint|tests]' >&2; exit 2; }
+root="${LUXFORGE_CHECK_ROOT:-$HOME/.cache/luxforge/check}"
+url=https://github.com/Willyham/luxforge.git
+mkdir -p "$root"
+
+exec 9>"$root/slot-1.lock"
+slot=slot-1
+if ! flock -n 9; then
+  exec 8>"$root/slot-2.lock"
+  slot=slot-2
+  if ! flock -n 8; then
+    echo 'Both checkouts are busy; waiting for one.'
+    slot=slot-1
+    flock 9
+  fi
+fi
+
+repo="$root/$slot"
+[[ -d "$repo/.git" ]] || git clone -q "$url" "$repo" || exit 1
+cd "$repo" || exit 1
+git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*' || exit 1
+if ! commit="$(git rev-parse -q --verify "refs/remotes/origin/$ref^{commit}")"; then
+  commit="$(git rev-parse -q --verify "$ref^{commit}")" &&
+    [[ -n "$(git branch -r --contains "$commit")" ]] ||
+    { echo "'$ref' is neither a branch of $url nor a commit on one." >&2; exit 2; }
+fi
+# Unchanged files keep their dates, so Cargo rebuilds what differs from this checkout's last check.
+git checkout -q --force --detach "$commit" && git clean -fdq || exit 1
+echo "$(git log -1 --format='%h %s') in $repo"
+
+# The pinned toolchain itself: a version manager's shims may choose another.
+channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+cargo_path="$(rustup which --toolchain "$channel" cargo)" || exit 1
+PATH="$(dirname "$cargo_path"):$PATH"
+unset RUSTUP_TOOLCHAIN
+export PATH CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=1 CARGO_TERM_COLOR=never
+# As on the hosted runners, no graphics adapter: the reference renderer's tests run without one.
+export VK_DRIVER_FILES=/nonexistent/vulkan-icd.json VK_ICD_FILENAMES=/nonexistent/vulkan-icd.json
+export __EGL_VENDOR_LIBRARY_FILENAMES=/nonexistent/egl-vendor.json
+
+logs="$root/logs/$(date +%Y%m%d-%H%M%S)-${commit:0:9}-$slot"
+mkdir -p "$logs"
+find "$root/logs" -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf {} +
+failed=0
+step() {
+  local name="$1" began=$SECONDS
+  shift
+  if "$@" > "$logs/$name.log" 2>&1; then
+    echo "PASS $name, $((SECONDS - began)) s"
+  else
+    failed=1
+    echo "FAIL $name, $((SECONDS - began)) s: $logs/$name.log"
+    grep -E '^error|^FAIL|panicked at|^test .* FAILED' "$logs/$name.log" | head -40
+    tail -15 "$logs/$name.log"
+    return 1
+  fi
+}
+
+if [[ "$what" != tests ]]; then
+  step format cargo fmt --all -- --check
+  step repository cargo xtask check-repository
+  step clippy cargo xtask lint
+fi
+if [[ "$what" != lint ]] && step build cargo xtask test --build-only; then
+  step tests target/debug/xtask-cli test --shard 1/1
+  step native-watchers cargo xtask test --native-watchers
+  step doctests cargo xtask test --doc
+fi
+[[ "$failed" == 0 ]] && echo "PASS all of $what, $SECONDS s" || echo "FAILED, $SECONDS s"
+exit "$failed"
