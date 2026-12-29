@@ -793,40 +793,26 @@ pub(crate) fn capitalised(text: &str) -> String {
     }
 }
 
-fn short(value: &str) -> &str {
-    value.get(..value.len().min(14)).unwrap_or(value)
-}
-
-struct MissingResource<'a> {
-    title: &'a str,
-    state: ResourceState,
-}
-
-/// The first resource `task` uses that the module's status says is not installed. A resource with a
-/// row of its own in the section is downloaded there.
-fn missing_resource<'a>(
-    module: &'a ModuleDescriptor,
+/// The state of the first resource `task` uses that the module's status says is not installed. Its
+/// row in the section downloads it.
+fn missing_resource(
+    module: &ModuleDescriptor,
     task: &TaskDescriptor,
     state: &ModuleCapabilities,
-) -> Option<MissingResource<'a>> {
+) -> Option<ResourceState> {
     let status = state.status.as_ref()?;
     module
         .capabilities
         .iter()
         .filter(|capability| task.uses.contains(&capability.id))
-        .find_map(|capability| {
-            let (CapabilityKind::LocalRuntime { resource, .. }
-            | CapabilityKind::DownloadArtifact { resource }) = &capability.kind
-            else {
-                return None;
-            };
-            let row = status.resources.iter().find(|row| row.id == *resource)?;
-            let declared = module.resources.iter().find(|held| held.id == *resource)?;
-            (row.state != ResourceState::Installed).then_some(MissingResource {
-                title: &declared.title,
-                state: row.state,
-            })
+        .filter_map(|capability| match &capability.kind {
+            CapabilityKind::LocalRuntime { resource, .. }
+            | CapabilityKind::DownloadArtifact { resource } => Some(resource),
+            _ => None,
         })
+        .filter_map(|resource| status.resources.iter().find(|row| row.id == *resource))
+        .map(|row| row.state)
+        .find(|state| *state != ResourceState::Installed)
 }
 
 /// The task control of one declared `task` control: the button and the state of its newest run on
@@ -880,9 +866,11 @@ pub(crate) fn task_control(
                 .is_some_and(|artifact| applied(inputs.document.state.as_ref(), artifact));
             TaskControlState::Succeeded {
                 summary: match (artifacts.first(), applied) {
-                    (Some(artifact), true) => format!("Applied · {}", short(artifact)),
-                    (Some(artifact), false) => format!("Done · {}", short(artifact)),
-                    (None, _) => "Done".into(),
+                    (Some(_), true) => "Applied".into(),
+                    (Some(_), false) if declared.is_some_and(|task| task.apply.is_some()) => {
+                        "Ready to apply".into()
+                    }
+                    _ => "Done".into(),
                 },
                 apply: declared
                     .and_then(|task| task.apply.as_ref())
@@ -917,9 +905,9 @@ pub(crate) fn task_control(
             "No {label} profile yet: create one with module.profile.create"
         ))
     } else if let Some(missing) = declared.and_then(|task| missing_resource(module, task, state)) {
-        Some(match missing.state {
+        Some(match missing {
             ResourceState::Installing => "Available once the download finishes".into(),
-            _ => format!("Download {} first", missing.title),
+            _ => "Needs the download above first".into(),
         })
     } else if matches!(
         state_model,

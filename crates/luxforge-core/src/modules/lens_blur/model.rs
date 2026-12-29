@@ -10,10 +10,7 @@ use crate::{
     },
     inference::{Precision, Tensor, TensorData},
     modules::ai::{
-        analysis::{
-            models::{HUGGING_FACE_REDIRECTS, ONNX_BACKENDS},
-            reduce,
-        },
+        analysis::{models::HUGGING_FACE_REDIRECTS, reduce},
         models::{ModelFile, Published},
         segment::resample,
     },
@@ -43,6 +40,9 @@ pub(super) const MODEL: ModelFile = ModelFile {
     min_memory_bytes: None,
     redirect_origins: HUGGING_FACE_REDIRECTS,
 };
+/// The processor on every system: about a second for the one run a photo needs. The Core ML copy a
+/// session would open is fixed at one size, and the model's input takes the photo's shape.
+const BACKEND: &str = "cpu";
 pub(super) const RUNTIME: &str = "run-depth-anything-v2-small";
 
 /// The side of the model's patches: each input side is a multiple of it.
@@ -62,7 +62,7 @@ pub(super) fn capabilities() -> Vec<CapabilityDescriptor> {
                 resource: MODEL.resource.into(),
                 model: ModelKind::Session,
                 resident_bytes: 512 * 1024 * 1024,
-                backends: ONNX_BACKENDS.iter().map(|b| (*b).into()).collect(),
+                backends: vec![BACKEND.into()],
                 precision: Precision::Fp32,
                 with: Vec::new(),
             },

@@ -73,3 +73,12 @@ pub(super) fn describe(unit: &LensBlur) -> GpuSpatialUnit {
         block: Some(unit.map.words.clone()),
     }
 }
+
+/// The kernels and applies [`describe`] names, for the shipped programs' own validation.
+#[cfg(test)]
+pub(crate) fn functions() -> (Vec<&'static str>, Vec<&'static str>) {
+    (
+        vec!["lf_lens_blur_means", "lf_lens_blur_gather"],
+        vec!["lf_lens_blur_apply"],
+    )
+}

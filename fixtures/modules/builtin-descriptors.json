@@ -5465,8 +5465,6 @@
           },
           {
             "backends": [
-              "coreml",
-              "directml",
               "cpu"
             ],
             "id": "run-depth-anything-v2-small",

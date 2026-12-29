@@ -18,7 +18,7 @@ The module is `luxforge.lensblur`. It owns its model resource, its `local-runtim
 
 The depth map is a derived artifact, kind `depth-map`: a little-endian `u16` for each cell, 0 far and 65535 near, at the model's output size, at most 1036 on its long side. The model's inverse depth is scaled to 0 to 1 over the photo, then stretched each side of the subject so that the subject is at one half, by at most 1.25 times on a side, so neither side of a subject near an end is blown up. It lives in content space, so crop and geometry do not touch it.
 
-The model is Depth Anything V2 Small, pinned by revision, length and SHA-256 at `onnx-community/depth-anything-v2-small`. V3 Small was tried: its edges are softer and it puts the sky at mixed depths. The input is the repair stage's output as sRGB, reduced to at most 1024 pixels on its long side and brought to a short side of 518 (a long side of at most 1036), each side a multiple of 14, normalized by the ImageNet mean and deviation; the output is inverse depth.
+The model is Depth Anything V2 Small, pinned by revision, length and SHA-256 at `onnx-community/depth-anything-v2-small`. V3 Small was tried: its edges are softer and it puts the sky at mixed depths. The input is the repair stage's output as sRGB, reduced to at most 1024 pixels on its long side and brought to a short side of 518 (a long side of at most 1036), each side a multiple of 14, normalized by the ImageNet mean and deviation; the output is inverse depth. It runs on the processor on every system, about a second a photo, because the Core ML runtime's copy of a model has one input size and this input follows the photo's shape.
 
 ## Rendering
 

@@ -121,7 +121,7 @@ pub(crate) const HUGGING_FACE_REDIRECTS: &[&str] = &[
 
 /// The backends the ONNX runtime serves a session under: Core ML on macOS, DirectML on Windows,
 /// the CPU everywhere.
-pub(crate) const ONNX_BACKENDS: &[&str] = &["coreml", "directml", "cpu"];
+const ONNX_BACKENDS: &[&str] = &["coreml", "directml", "cpu"];
 
 /// EfficientViT-SAM L0's version: the publisher's revision of both files.
 const L0_VERSION: &str = "efficientvit-sam-l0-a2f0c592";

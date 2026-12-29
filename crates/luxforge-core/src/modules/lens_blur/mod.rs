@@ -7,6 +7,8 @@ mod unit;
 
 /// The unit's GPU program, which [`super::GPU_PROGRAMS`] lists.
 pub(crate) use gpu::PROGRAM as LENS_BLUR_PROGRAM;
+#[cfg(test)]
+pub(crate) use gpu::functions as gpu_functions;
 
 use super::{
     ActionDescriptor, ActionInput, ActionPlan, CapabilityModule, CompileStage, Control,

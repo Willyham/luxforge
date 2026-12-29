@@ -190,6 +190,8 @@ pub use lens::LENS_EFFECT;
 pub(crate) use lens::{LENS_MODULE, LensModule};
 pub use lens_blur::LENS_BLUR_EFFECT;
 pub(crate) use lens_blur::LensBlurModule;
+#[cfg(test)]
+pub(crate) use lens_blur::gpu_functions as lens_blur_gpu_functions;
 pub use look::LOOK_EFFECT;
 pub(crate) use look::{LookModule, renders_scene};
 pub use mixer::MIXER_EFFECT;
