@@ -1512,7 +1512,8 @@ impl<M: FieldPatch> FieldPatchModule<M> {
     /// keep the same order.
     fn reset_group(&self, sent: &[(&String, Value)]) -> Option<&str> {
         let at_defaults = |fields: &[&str]| {
-            sent.len() == fields.len()
+            !fields.is_empty()
+                && sent.len() == fields.len()
                 && sent.iter().all(|(name, value)| {
                     fields.contains(&name.as_str())
                         && self
@@ -1560,7 +1561,8 @@ impl<M: FieldPatch> FieldPatchModule<M> {
             .into_iter()
             .find(|group| {
                 let members = group.members();
-                sent.len() == members.len()
+                !members.is_empty()
+                    && sent.len() == members.len()
                     && sent
                         .iter()
                         .all(|(name, _)| members.contains(&name.as_str()))

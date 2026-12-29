@@ -3714,7 +3714,7 @@ mod tests {
             (
                 "set-perspective",
                 json!({"horizontal":0,"vertical":0,"rotate":0}),
-                "Reset Perspective",
+                "Reset Transform",
             ),
             ("set-perspective", json!({}), "Set Perspective"),
             ("reset-perspective", json!({}), "Reset Perspective"),
