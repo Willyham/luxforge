@@ -13,7 +13,7 @@ use crate::{
         performance::PerformanceMessage, view::ViewMessage,
     },
     state::{
-        panel::{Marker as PanelMarker, StatePanelModel},
+        panel::{Marker as PanelMarker, PreviewControls, StatePanelModel},
         performance::{PerformanceModel, WINDOW},
     },
 };
@@ -339,6 +339,12 @@ fn history(model: &StatePanelModel) -> Element<'_, Message> {
         block = block.push(list_row(
             &ListRowModel {
                 marker: ui_marker(entry.marker),
+                // The filled row is the one on the canvas.
+                shown: match entry.marker {
+                    PanelMarker::Previewed => true,
+                    PanelMarker::Current => model.preview.is_none(),
+                    PanelMarker::Plain => false,
+                },
                 leading: entry.sequence.to_string(),
                 label: entry.label.clone(),
                 trailing: entry.actor.clone(),

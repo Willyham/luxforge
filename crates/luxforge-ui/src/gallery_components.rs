@@ -398,6 +398,7 @@ pub(crate) fn gallery_labels() -> Vec<Element<'static, ()>> {
         list_row(
             &ListRowModel {
                 marker: if tag.is_some() {
+                shown: (if tag.is_some() {) == Marker::Current,
                     Marker::Plain
                 } else {
                     Marker::Current

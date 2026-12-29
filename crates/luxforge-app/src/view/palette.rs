@@ -35,6 +35,7 @@ pub(crate) fn palette(model: &PaletteModel) -> Option<Element<'_, Message>> {
         rows = rows.push(list_row(
             &ListRowModel {
                 marker: if index == model.selected {
+                shown: (if index == model.selected {) == Marker::Current,
                     Marker::Current
                 } else {
                     Marker::None
