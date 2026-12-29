@@ -16059,7 +16059,7 @@
     },
     "workspace.set": {
       "mutates": false,
-      "notes": "per-client screen preference: panels, canvas mode, the thirds guide, overlays and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session",
+      "notes": "per-client screen preference: panels, canvas mode, the thirds guide, overlays, the photograph shown for reference and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session",
       "optional": {
         "clip_highlights": "show the highlight clipping overlay",
         "clip_shadows": "show the shadow clipping overlay",
@@ -16068,6 +16068,7 @@
         "mask_overlay": "what the canvas draws of the selected mask",
         "mask_overlay_colour": "the tint the mask overlay is drawn in",
         "mode": "pointer or an available module id that declares a canvas interaction",
+        "reference": "the photograph to show beside the one being edited, for comparison; null shows none; the session answers {asset_id, name}; a client that draws it reads its large preview with preview.read",
         "state_panel": "",
         "thirds": "",
         "tools_panel": "",
@@ -16190,6 +16191,17 @@
           "kind": "json",
           "name": "views",
           "notes": "[{module, group?, view}]: the view each named tab row shows, by id; module is a registered module id, group the id of its group that declares layout: tabs (omitted for the module's own tabs, as module.list's layout says), view the id of one of that row's tabs, a child group or a view; each entry replaces that row's choice, others keep theirs, a row with no choice shows its first view, and a session holds at most 64 choices; an unknown module, group or view is refused by name and nothing is written; presentation state only: no recipe field, history entry or frame",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "identity",
+          "name": "reference",
+          "notes": "the photograph to show beside the one being edited, for comparison; null shows none; the session answers {asset_id, name}; a client that draws it reads its large preview with preview.read",
+          "of": "asset",
           "precision": null,
           "required": false,
           "step": null,
