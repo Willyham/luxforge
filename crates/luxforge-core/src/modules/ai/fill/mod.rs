@@ -153,7 +153,6 @@ impl Coverage {
     }
 
     /// The coverage at stage pixel `(x, y)`.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn at(&self, x: u32, y: u32) -> f32 {
         if !self.bounds.contains(x, y) {
             return 0.0;
@@ -236,12 +235,19 @@ impl FillPlan {
     }
 }
 
-/// A generator's answer of how much it changed a pixel counts from the first of these and is whole
-/// at the second ([`Context::widened`]): under it is the model's noise, over it the soft edge of a
-/// shadow it took away.
-const CHANGED_RAMP: (f32, f32) = (0.1, 0.5);
+/// How much a finder says it changed a pixel before the pixel counts as the object's: under it is
+/// the model's noise, over it down to the soft edge of a shadow.
+const CHANGED: f32 = 40.0 / 255.0;
 
-/// The least coverage an enlarged [`CHANGED_RAMP`] keeps: under one 8-bit code it is none.
+/// How far a finder's answer grows on every side, as a share of its square: the faint rim of a
+/// shadow lies past where the answer ends, and a fill that sees one draws the shadow back.
+const CHANGED_MARGIN: usize = 128;
+
+/// The grid two answers are compared on, and the Gaussian that keeps their texture out of it.
+const COMPARED_SIDE: usize = 256;
+const COMPARED_SIGMA: f64 = 4.0;
+
+/// The least coverage a finder's enlarged answer keeps: under one 8-bit code it is none.
 const LEAST_COVERAGE: f32 = 1.0 / 255.0;
 
 /// What the input gives every candidate of one request: read once, then shared by each.
@@ -304,6 +310,45 @@ pub(crate) fn preview_size(width: u32, height: u32) -> (u32, u32) {
         (u64::from(side) * u64::from(MAX_PREVIEW_SIDE) / u64::from(longest)).max(1) as u32
     };
     (scale(width), scale(height))
+}
+
+/// `plane` (`n × n`) with every value the largest within `by` pixels on either axis.
+fn dilate(plane: &[f32], n: usize, by: usize) -> Vec<f32> {
+    let along = |src: &[f32], step: usize, line: usize| {
+        let mut out = vec![0.0_f32; n * n];
+        for l in 0..n {
+            for i in 0..n {
+                let near = i.saturating_sub(by)..(i + by + 1).min(n);
+                out[l * line + i * step] =
+                    near.map(|j| src[l * line + j * step]).fold(0.0, f32::max);
+            }
+        }
+        out
+    };
+    along(&along(plane, 1, n), n, 1)
+}
+
+/// `plane` (`n × n`) blurred in place by a Gaussian of `sigma` pixels, its edges repeated.
+fn blur(plane: &mut [f32], n: usize, sigma: f64) {
+    let reach = (3.0 * sigma).ceil() as i64;
+    let weights: Vec<f64> = (-reach..=reach)
+        .map(|i| (-(i as f64).powi(2) / (2.0 * sigma * sigma)).exp())
+        .collect();
+    let total: f64 = weights.iter().sum();
+    for (step, line) in [(1, n), (n, 1)] {
+        for l in 0..n {
+            let row: Vec<f64> = (0..n)
+                .map(|i| f64::from(plane[l * line + i * step]))
+                .collect();
+            for i in 0..n {
+                let sum: f64 = (-reach..=reach)
+                    .zip(&weights)
+                    .map(|(d, w)| w * row[(i as i64 + d).clamp(0, n as i64 - 1) as usize])
+                    .sum();
+                plane[l * line + i * step] = (sum / total) as f32;
+            }
+        }
+    }
 }
 
 impl Context {
@@ -380,39 +425,10 @@ impl Context {
         })
     }
 
-    /// The same region prepared again in the square every model gets, for a second pass at the
-    /// photo's detail. `None` when this one is as close already: its square is no larger, or the
-    /// model saw it unreduced.
-    pub(crate) fn close_up(
-        &self,
-        stage: Stage,
-        side_for: &dyn Fn(u32) -> u32,
-        tile_pixels: u64,
-        read: &mut dyn FnMut(Region) -> Result<Vec<[f32; 3]>, Error>,
-        checkpoint: &dyn Fn() -> Result<(), Error>,
-    ) -> Result<Option<Self>, Error> {
-        let share = crop::CONTEXT_SHARE;
-        let side = crop::plan_crop(self.coverage.bounds(), stage, share).side;
-        if self.plan.scale <= 1.0 || side >= self.plan.crop.side {
-            return Ok(None);
-        }
-        let n = side_for(side) as usize;
-        let coverage = self.coverage.clone();
-        Self::prepare(coverage, stage, share, n, tile_pixels, read, checkpoint).map(Some)
-    }
-
-    /// This fill over its region joined with what the model says it `changed` past it (`n × n`,
-    /// `0..=1`), so a removal's patch holds the shadow and the reflection the model took away with
-    /// the object. The square, the model's input and the encoding stay; the area the later stages
-    /// read is read again, through `read` in bands of at most `tile_pixels`. `None` when the model
-    /// changed nothing past the region.
-    pub(crate) fn widened(
-        &self,
-        changed: &[f32],
-        tile_pixels: u64,
-        read: &mut dyn FnMut(Region) -> Result<Vec<[f32; 3]>, Error>,
-        checkpoint: &dyn Fn() -> Result<(), Error>,
-    ) -> Result<Option<Self>, Error> {
+    /// The region joined with what a finder says it `changed` (`n × n`, `0..=1`), grown by a small
+    /// margin: the object with its shadow and its reflection. `None` when it changed nothing past
+    /// the region.
+    pub(crate) fn found(&self, changed: &[f32]) -> Result<Option<Coverage>, Error> {
         let FillPlan { crop, n, scale, .. } = self.plan;
         if changed.len() != n * n {
             return Err(Error::render(format!(
@@ -420,13 +436,13 @@ impl Context {
                 changed.len()
             )));
         }
-        let (from, whole) = CHANGED_RAMP;
-        let ramped: Vec<f32> = changed
+        let marked: Vec<f32> = changed
             .iter()
-            .map(|value| ((value - from) / (whole - from)).clamp(0.0, 1.0))
+            .map(|&value| f32::from(u8::from(value > CHANGED)))
             .collect();
+        let marked = dilate(&marked, n, n.div_ceil(CHANGED_MARGIN));
         let (mut x0, mut y0, mut x1, mut y1) = (n, n, 0, 0);
-        for (i, _) in ramped.iter().enumerate().filter(|(_, v)| **v > 0.0) {
+        for (i, _) in marked.iter().enumerate().filter(|(_, v)| **v > 0.0) {
             x0 = x0.min(i % n);
             y0 = y0.min(i / n);
             x1 = x1.max(i % n + 1);
@@ -454,7 +470,7 @@ impl Context {
             width: sx1 - sx0,
             height: sy1 - sy0,
         };
-        let mut values = resample::upscale_plane(&ramped, n, &crop, reach);
+        let mut values = resample::upscale_plane(&marked, n, &crop, reach);
         for value in &mut values {
             *value = if *value < LEAST_COVERAGE {
                 0.0
@@ -463,59 +479,79 @@ impl Context {
             };
         }
         let past = Coverage::new(reach, values)?;
-        let Some(coverage) = Coverage::join(vec![self.coverage.clone(), past]) else {
-            return Ok(None);
+        Ok(Coverage::join(vec![self.coverage.clone(), past])
+            .filter(|joined| *joined != self.coverage))
+    }
+
+    /// How far this fill's answer is from a finder's (`other`, prepared as `wide`) where they
+    /// disagree most inside `region`, in codes, `0..=255`, once both are too blurred to tell their
+    /// textures apart. A fill that draws an object where the finder saw bare ground is far off.
+    pub(crate) fn disagreement(
+        &self,
+        generated: &[f32],
+        wide: &Self,
+        other: &[f32],
+        region: &Coverage,
+    ) -> f32 {
+        let (n, wide_n) = (self.plan.n, wide.plan.n);
+        let block = (n / COMPARED_SIDE).max(1);
+        let side = n / block;
+        let stage = |i: usize, origin: i64| {
+            origin as f64 + (i as f64 + 0.5) * block as f64 * self.plan.scale
         };
-        if coverage == self.coverage {
-            return Ok(None);
-        }
-        let bounds = coverage.bounds();
-        let plan = FillPlan::within(crop, bounds, n);
-        let area = plan.area;
-        let mut input = Planes::new(area.width as usize, area.height as usize);
-        let band = (tile_pixels / u64::from(area.width.max(1))).max(1) as u32;
-        let mut y = area.y0;
-        while y < area.y1() {
-            checkpoint()?;
-            let height = band.min(area.y1() - y);
-            let pixels = read(Region {
-                x0: area.x0,
-                y0: y,
-                width: area.width,
-                height,
-            })?;
-            let start = ((y - area.y0) * area.width) as usize;
-            for (i, p) in pixels.iter().enumerate() {
-                for (plane, &value) in input.c.iter_mut().zip(p) {
-                    plane[start + i] = value;
+        let origin = self.plan.crop.origin;
+        let from = wide.plan.crop.origin;
+        // A stage position in the finder's pixels; `None` past what it saw.
+        let place = |at: f64, origin: i64| {
+            let at = (at - origin as f64) / wide.plan.scale - 0.5;
+            (at > -0.5 && at < wide_n as f64 - 0.5).then(|| at.clamp(0.0, wide_n as f64 - 1.0))
+        };
+        let mut difference = Planes::new(side, side);
+        for y in 0..side {
+            let Some(wy) = place(stage(y, origin.1), from.1) else {
+                continue;
+            };
+            for x in 0..side {
+                let Some(wx) = place(stage(x, origin.0), from.0) else {
+                    continue;
+                };
+                let (x0, y0) = (wx as usize, wy as usize);
+                let (x1, y1) = ((x0 + 1).min(wide_n - 1), (y0 + 1).min(wide_n - 1));
+                let (fx, fy) = (wx.fract() as f32, wy.fract() as f32);
+                for (c, plane) in difference.c.iter_mut().enumerate() {
+                    let mut own = 0.0;
+                    for by in 0..block {
+                        for bx in 0..block {
+                            own += generated[((y * block + by) * n + x * block + bx) * 3 + c];
+                        }
+                    }
+                    let at = |x: usize, y: usize| other[(y * wide_n + x) * 3 + c];
+                    let theirs = (at(x0, y0) * (1.0 - fx) + at(x1, y0) * fx) * (1.0 - fy)
+                        + (at(x0, y1) * (1.0 - fx) + at(x1, y1) * fx) * fy;
+                    let theirs = self.encoding.code(wide.encoding.linear(theirs * 255.0));
+                    plane[y * side + x] = own * 255.0 / (block * block) as f32 - theirs;
                 }
             }
-            y += height;
         }
-        let linear = linear_over(&input, area, bounds);
-        for plane in &mut input.c {
-            for value in plane.iter_mut() {
-                *value = self.encoding.code(*value);
+        for plane in &mut difference.c {
+            blur(
+                plane,
+                side,
+                COMPARED_SIGMA * side as f64 / COMPARED_SIDE as f64,
+            );
+        }
+        let mut most = 0.0_f32;
+        for y in 0..side {
+            for x in 0..side {
+                let (sx, sy) = (stage(x, origin.0), stage(y, origin.1));
+                if sx < 0.0 || sy < 0.0 || region.at(sx as u32, sy as u32) == 0.0 {
+                    continue;
+                }
+                let i = y * side + x;
+                most = most.max(difference.c.iter().map(|plane| plane[i].abs()).sum::<f32>() / 3.0);
             }
         }
-        let hole = self
-            .hole
-            .iter()
-            .zip(&ramped)
-            .map(|(&hole, &changed)| u8::from(hole != 0 || changed > 0.0))
-            .collect();
-        let ring = grain::ring_grain(&input, area, &coverage, bounds, plan.ring_width);
-        Ok(Some(Self {
-            plan,
-            coverage,
-            encoding: self.encoding,
-            model_image: Vec::new(),
-            model_mask: Vec::new(),
-            hole,
-            input,
-            linear,
-            ring,
-        }))
+        most
     }
 
     /// The candidate a model answered `generated` with (`n × n` interleaved RGB, display-referred),

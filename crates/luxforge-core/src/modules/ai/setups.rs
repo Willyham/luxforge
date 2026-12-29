@@ -47,8 +47,8 @@ fn remove_introduction() -> Introduction {
         steps: vec![
             step(
                 "Paint over it",
-                "Brush across the object, its shadow and its reflection. Cover a little more than \
-                 you think.",
+                "Brush across the object, a little past its edge. Its shadow and reflection go \
+                 with it.",
                 IntroductionPicture::PaintOver,
             ),
             step(
@@ -157,7 +157,10 @@ pub(crate) fn declared(
     let fill = SetupPart {
         name: FILL_PART.into(),
         purpose: "Fills the space where something was, to match the rest of the photo".into(),
-        resources: vec![model.generator.resource.into()],
+        resources: std::iter::once(model.generator.resource)
+            .chain(model.finder.map(|finder| finder.file.resource))
+            .map(Into::into)
+            .collect(),
     };
     let finder = analysis.set(&SEGMENTER).map(|segmenter| SetupPart {
         name: FINDER_PART.into(),
@@ -254,7 +257,10 @@ mod tests {
     #[test]
     fn every_run_declares_remove_object_mask_object_and_replace_over_its_own_models() {
         let ordinary = served(false);
-        let fill = ("Generative fill", vec!["generative-klein-4b"]);
+        let fill = (
+            "Generative fill",
+            vec!["generative-klein-4b", "generative-osor-sdxl"],
+        );
         let finder = (
             "Object finder",
             vec!["segmenter-l0-encoder", "segmenter-l0-decoder"],
@@ -271,7 +277,7 @@ mod tests {
                 ),
             ]
         );
-        // What each downloads when nothing is installed, in the design's units: 2.5 GB, 2.7 GB,
+        // What each downloads when nothing is installed, in the design's units: 4.7 GB, 4.8 GB,
         // 133 MB and 2.3 GB.
         let bytes = |id: &str| -> f64 {
             let setup = ordinary.setup(id).unwrap();
@@ -281,8 +287,8 @@ mod tests {
                 .sum::<u64>() as f64
         };
         let gb = |bytes: f64| (bytes / f64::from(1u32 << 30) * 10.0).round() / 10.0;
-        assert_eq!(gb(bytes(REMOVE)), 2.5);
-        assert_eq!(gb(bytes(OBJECT)), 2.7);
+        assert_eq!(gb(bytes(REMOVE)), 4.7);
+        assert_eq!(gb(bytes(OBJECT)), 4.8);
         assert_eq!((bytes(MASK_OBJECT) / f64::from(1u32 << 20)).round(), 133.0);
         assert_eq!(gb(bytes(REPLACE)), 2.3);
 

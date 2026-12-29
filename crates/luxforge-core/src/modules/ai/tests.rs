@@ -6,7 +6,7 @@
 //! in `fill/tests.rs`.
 use super::{
     AiModule, DeveloperModels,
-    models::{DEVELOPER_ORIGIN, FAKE_GENERATOR, FAKE_TEXT_ENCODER, ModelFile},
+    models::{DEVELOPER_ORIGIN, FAKE_FINDER, FAKE_GENERATOR, FAKE_TEXT_ENCODER, ModelFile},
     module::{AI_MODULE, FILL_GENERATIVE},
 };
 use crate::{
@@ -459,6 +459,51 @@ fn generate_regenerate_accept_undo_redo_and_reopen_without_the_model() {
     assert_eq!(fixture.controls().generations(), 7);
 }
 
+/// A model with a finder needs both files; it fills what the finder took away past the region, runs
+/// the finder once for one region and releases it, and makes a fill that drew the object back in
+/// once more.
+#[test]
+#[slow]
+fn a_removal_fills_what_the_finder_found_and_retries_a_redrawn_object() {
+    let fixture = Fixture::new("finder");
+    let [asset, _] = fixture.assets.clone();
+    let mut modules = without_ai();
+    modules.register(Arc::new(AiModule::paired())).unwrap();
+    let owner = Owner::start(
+        &fixture.root.join("catalog.sqlite"),
+        Arc::new(modules),
+        fixture.host(true),
+    );
+    owner.install(&FAKE_GENERATOR);
+    assert_eq!(owner.status(AI_MODULE)["fill_tiers"][0]["offered"], false);
+    let refused = owner.fill(selection(&asset)).unwrap_err();
+    assert_eq!(refused.code, "not-ready", "{refused:?}");
+    owner.install(&FAKE_FINDER);
+    assert_eq!(owner.status(AI_MODULE)["fill_tiers"][0]["offered"], true);
+
+    let controls = fixture.controls();
+    controls.redraw_at(Some(7));
+    let made = owner.generate(with(selection(&asset), json!({"seed": 7})));
+    let result = &made["result"]["result"];
+    assert_eq!(result["seeds"], json!([8]), "the first drew it back in");
+    assert_eq!(result["next_seed"], 9);
+    assert_eq!(controls.generations(), 3, "the finder and two fills");
+    assert_eq!(controls.live(), 1, "the finder is released");
+    let candidate = &made["candidates"][0];
+    let right = |rect: &Value| rect[0].as_u64().unwrap() + rect[2].as_u64().unwrap();
+    assert!(
+        right(&candidate["rect"]) >= right(&result["rect"]) + 10,
+        "{candidate}"
+    );
+    assert_eq!(candidate["provenance"]["model"], FAKE_GENERATOR.resource);
+    assert_eq!(candidate["provenance"]["finder"], FAKE_FINDER.resource);
+
+    // Regenerate on the same region keeps what was found.
+    owner.generate(with(selection(&asset), json!({"seed": 9})));
+    assert_eq!(controls.generations(), 4);
+    assert_eq!(controls.opens(), 2);
+}
+
 /// Every generation of a fill's job shares the GPU.
 #[test]
 #[slow]
@@ -860,7 +905,7 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
     use super::analysis::models::{L0_DECODER, L0_ENCODER};
     use super::models::{
         CONDITIONING_ASSET, CONDITIONING_RELEASE_TAG, CONDITIONING_URL, KLEIN_GENERATOR,
-        KLEIN_TEXT_ENCODER,
+        KLEIN_TEXT_ENCODER, OSOR_FINDER, REMOVER_RELEASE_TAG,
     };
     use crate::capabilities::descriptor::{CapabilityKind, machine_floor};
     let registry = ModuleRegistry::builtin();
@@ -875,6 +920,7 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
         resources,
         [
             KLEIN_GENERATOR.resource,
+            OSOR_FINDER.resource,
             KLEIN_TEXT_ENCODER.resource,
             L0_ENCODER.file.resource,
             L0_DECODER.file.resource,
@@ -891,7 +937,31 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
     assert!(descriptor.task("analyse-scene").is_none());
     assert!(descriptor.task("analyse-depth").is_none());
     assert_eq!(descriptor.queries[0].id, "pick-object");
-    for resource in &descriptor.resources {
+    // The finder is the project's own release asset, named by its hash, under a licence that
+    // restricts its use, which the consent says.
+    let release =
+        format!("https://github.com/Willyham/luxforge/releases/download/{REMOVER_RELEASE_TAG}/");
+    let finder = descriptor
+        .resources
+        .iter()
+        .find(|resource| resource.id == OSOR_FINDER.resource)
+        .unwrap();
+    assert!(finder.use_restriction.is_some());
+    let conditioning = finder.files.last().unwrap();
+    for (url, sha256) in [
+        (&finder.url, &finder.sha256),
+        (&conditioning.url, &conditioning.sha256),
+    ] {
+        assert!(
+            url.starts_with(&release) && url.contains(&sha256[..8]),
+            "{url}"
+        );
+    }
+    for resource in descriptor
+        .resources
+        .iter()
+        .filter(|resource| resource.id != OSOR_FINDER.resource)
+    {
         assert!(
             resource.url.starts_with("https://huggingface.co/"),
             "{}",
@@ -966,6 +1036,13 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
                 vec![]
             ),
             (
+                "run-osor",
+                OSOR_FINDER.resource,
+                5 * GIB,
+                vec!["metal".to_owned(), "diffusion-cpu".to_owned()],
+                vec![]
+            ),
+            (
                 "run-klein-replace",
                 KLEIN_TEXT_ENCODER.resource,
                 9 * GIB,
@@ -988,7 +1065,11 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
             ),
         ]
     );
-    for (file, resident) in [(KLEIN_GENERATOR, 5 * GIB), (KLEIN_TEXT_ENCODER, 9 * GIB)] {
+    for (file, resident) in [
+        (KLEIN_GENERATOR, 5 * GIB),
+        (OSOR_FINDER, 5 * GIB),
+        (KLEIN_TEXT_ENCODER, 9 * GIB),
+    ] {
         let min = file.min_memory_bytes.unwrap();
         assert!(min >= machine_floor(resident), "{}", file.resource);
     }
@@ -1009,8 +1090,12 @@ fn hex(bytes: &[u8]) -> String {
 
 #[test]
 fn a_small_region_is_generated_at_the_smallest_side_that_holds_its_crop() {
-    use super::models::{FAKE_MODEL, KLEIN};
+    use super::models::{FAKE_MODEL, KLEIN, OSOR};
     let sides = [1, 512, 513, 768, 769, 1024, 9000].map(|crop| KLEIN.side_for(crop));
     assert_eq!(sides, [512, 512, 768, 768, 1024, 1024, 1024]);
+    assert_eq!(
+        [1, 768, 769].map(|crop| OSOR.side_for(crop)),
+        [768, 768, 1024]
+    );
     assert_eq!(FAKE_MODEL.side_for(64), FAKE_MODEL.side);
 }

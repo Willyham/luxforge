@@ -3,6 +3,7 @@
 //! as soon as it is, with progress per step and cancellation at every step boundary.
 use super::{
     fill::{self, Context, Coverage},
+    models::RegionFinder,
     module::{FillRequest, GENERATIVE_TIER, MAX_SEED},
     picked::PickedObject,
 };
@@ -10,10 +11,14 @@ use crate::{
     Error,
     artifacts::candidates::{CandidatePatch, CandidateShape, MAX_CANDIDATE_LABEL, PatchColour},
     capabilities::{context::ModuleContext, read::MAX_MODULE_READ_PIXELS},
-    inference::{Conditioning, GenerateRequest},
+    inference::{Conditioning, GenerateRequest, Generated},
 };
 use serde_json::{Value, json};
-use std::hash::{BuildHasher, RandomState};
+use sha2::{Digest, Sha256};
+use std::{
+    hash::{BuildHasher, RandomState},
+    sync::{Arc, Mutex},
+};
 
 /// The label a fill without a prompt carries.
 pub(crate) const FILL_LABEL: &str = "Generative fill";
@@ -42,18 +47,74 @@ fn drawn_seed() -> u64 {
     RandomState::new().hash_one(std::time::SystemTime::now()) & MAX_SEED
 }
 
-/// Whether one candidate shows the model its square mirrored. A single-step model answers nearly
-/// the same picture from every seed, so consecutive candidates differ by what it is shown.
-fn mirrored(steps: u32, seed: u64) -> bool {
-    steps == 1 && seed % 2 == 1
+/// The most a fill may differ from what the finder saw under the region
+/// ([`Context::disagreement`]) before it is taken for one that drew the object back in. On the
+/// photographs it was set on, such fills differed by 74 and more and good ones by 29 at most.
+const REDRAWN: f32 = 50.0;
+
+/// The fills one candidate may take: the first, and another from the next seed when that one drew
+/// the object back in.
+const ATTEMPTS: u32 = 2;
+
+/// What a finder answered for one square, kept so Regenerate on the same region neither runs nor
+/// loads it again.
+#[derive(Debug)]
+pub(crate) struct Found {
+    key: [u8; 32],
+    generated: Arc<Generated>,
 }
 
-/// Each row of a `channels`-interleaved picture `width` pixels wide, reversed.
-fn mirror(values: &[f32], width: usize, channels: usize) -> Vec<f32> {
-    values
-        .chunks_exact(width * channels)
-        .flat_map(|row| row.chunks_exact(channels).rev().flatten().copied())
-        .collect()
+/// The last answer of the module's finder.
+pub(crate) type LastFound = Mutex<Option<Found>>;
+
+/// What identifies a finder's answer: the model and everything it is shown.
+fn found_key(finder: &RegionFinder, wide: &Context) -> [u8; 32] {
+    let mut hash = Sha256::new();
+    hash.update(finder.file.version.as_bytes());
+    for value in wide.model_image.iter().chain(&wide.model_mask) {
+        hash.update(value.to_le_bytes());
+    }
+    hash.finalize().into()
+}
+
+/// The finder's answer over `wide`: the last one when it is the same square, or its one step run
+/// now and the model released, so the generator does not share the memory with it.
+fn find(
+    finder: &RegionFinder,
+    wide: &Context,
+    context: &ModuleContext,
+    last: &LastFound,
+) -> Result<Arc<Generated>, Error> {
+    let key = found_key(finder, wide);
+    let lock = || last.lock().unwrap_or_else(|poison| poison.into_inner());
+    if let Some(found) = lock().as_ref().filter(|found| found.key == key) {
+        return Ok(found.generated.clone());
+    }
+    context.progress(Some(0.0), "finding the object and its shadow");
+    let n = wide.plan.n as u32;
+    let answer = context.generator(finder.runtime)?.generate(
+        &GenerateRequest {
+            width: n,
+            height: n,
+            image: &wide.model_image,
+            mask: &wide.model_mask,
+            conditioning: Conditioning::None,
+            // One seed, so the same region always finds the same object.
+            seed: 0,
+            steps: 1,
+            share_gpu: true,
+        },
+        &mut |_| (),
+        context.cancel(),
+    );
+    context.release(finder.runtime);
+    let generated = Arc::new(answer?);
+    context.checkpoint()?;
+    *lock() = Some(Found {
+        key,
+        generated: generated.clone(),
+    });
+    Ok(generated)
 }
 
 /// The region of one request over `stage`: the strokes' coverage joined by maximum with each
@@ -103,20 +164,21 @@ fn shape(bounds: crate::modules::Region) -> CandidateShape {
 /// candidate is published. `objects` are the selections its `object-artifacts` name, resolved
 /// against the photograph as it is now. Its generations share the GPU, running their GPU work in
 /// slices.
+///
+/// A removal by a model with a finder runs that first, over the scene around the region: what it
+/// changed past the region (the object's shadow, its reflection) joins the region, and a fill that
+/// differs from its answer as only a redrawn object does is made again from the next seed, the
+/// closer of the two published.
 pub(crate) fn run(
     request: &FillRequest,
     objects: &[PickedObject],
     context: &ModuleContext,
+    last: &LastFound,
     hold: &dyn Fn(&ModuleContext),
 ) -> Result<Value, Error> {
     let model = request.model;
     let count = request.candidates;
-    // A drawn seed is even: a first Generate shows the model the scene as it is.
-    let first = request.seed.unwrap_or_else(|| drawn_seed() & !1);
-    // Consecutive seeds stay within the seeds a request may name.
-    let seeds: Vec<u64> = (0..u64::from(count))
-        .map(|i| first.wrapping_add(i) & MAX_SEED)
-        .collect();
+    let first = request.seed.unwrap_or_else(drawn_seed);
     if let Some(encoder) = model.text_encoder
         && request.prompt.is_some()
         && model.prompt_runtime.is_none()
@@ -136,16 +198,43 @@ pub(crate) fn run(
         .iter()
         .map(|object| json!({"artifact": object.artifact, "prompt": object.prompt}))
         .collect();
-    let crop = fill::crop::plan_crop(coverage.bounds(), stage, model.context_share);
-    let side = model.side_for(crop.side);
-    let prepared = Context::prepare(
-        coverage,
-        stage,
-        model.context_share,
-        side as usize,
-        MAX_MODULE_READ_PIXELS,
-        &mut |region| reader.read(region).map(|read| read.linear),
-        &|| context.checkpoint(),
+    let region_bounds = coverage.bounds();
+    let mut prepare = |coverage: Coverage, share: f64, side: &dyn Fn(u32) -> u32| {
+        let crop = fill::crop::plan_crop(coverage.bounds(), stage, share);
+        Context::prepare(
+            coverage,
+            stage,
+            share,
+            side(crop.side) as usize,
+            MAX_MODULE_READ_PIXELS,
+            &mut |region| reader.read(region).map(|read| read.linear),
+            &|| context.checkpoint(),
+        )
+    };
+    let found = match model.finder.filter(|_| !prompt) {
+        Some(finder) => {
+            let wide = prepare(coverage.clone(), finder.context_share, &|crop| {
+                finder.side_for(crop)
+            })?;
+            let answer = find(&finder, &wide, context, last)?;
+            Some((wide, answer))
+        }
+        None => None,
+    };
+    // Everything the finder took away, as far as one candidate holds it: past that the region.
+    let whole = match &found {
+        Some((wide, answer)) => match &answer.changed {
+            Some(changed) => wide
+                .found(changed)?
+                .filter(|whole| context.reserve_candidate(shape(whole.bounds())).is_ok()),
+            None => None,
+        },
+        None => None,
+    };
+    let prepared = prepare(
+        whole.unwrap_or(coverage),
+        fill::crop::CONTEXT_SHARE,
+        &|crop| model.side_for(crop),
     )?;
     drop(reader);
     let bounds = prepared.coverage.bounds();
@@ -158,126 +247,77 @@ pub(crate) fn run(
     };
     let label = label(request.prompt.as_deref());
     let mut published = Vec::with_capacity(count as usize);
-    for (index, &seed) in seeds.iter().enumerate() {
+    let mut seeds = Vec::with_capacity(count as usize);
+    let mut next = first;
+    let n = prepared.plan.n as u32;
+    for index in 0..count as usize {
         let number = index + 1;
         context.progress(
             Some(index as f64 / f64::from(count)),
             &format!("candidate {number} of {count}"),
         );
         // Admitted before anything of it is made.
-        let mut reservation = context.reserve_candidate(shape(prepared.coverage.bounds()))?;
-        // One pass of the model over `input`, the first or the second of `passes`.
-        let run = |input: &Context, pass: u32, passes: u32| {
-            let n = input.plan.n as u32;
-            let turned = mirrored(model.steps, seed).then(|| {
-                (
-                    mirror(&input.model_image, n as usize, 3),
-                    mirror(&input.model_mask, n as usize, 1),
-                )
-            });
-            let (image, mask) = match &turned {
-                Some((image, mask)) => (image, mask),
-                None => (&input.model_image, &input.model_mask),
-            };
-            let generation = GenerateRequest {
-                width: n,
-                height: n,
-                image,
-                mask,
-                conditioning,
-                seed,
-                steps: model.steps,
-                share_gpu: true,
-            };
-            let mut generated = generator.generate(
-                &generation,
+        let reservation = context.reserve_candidate(shape(bounds))?;
+        let mut best: Option<(f32, u64, Generated)> = None;
+        for attempt in 0..ATTEMPTS {
+            let seed = next;
+            next = next.wrapping_add(1) & MAX_SEED;
+            let again = if attempt == 0 { "" } else { ", trying again" };
+            let generated = generator.generate(
+                &GenerateRequest {
+                    width: n,
+                    height: n,
+                    image: &prepared.model_image,
+                    mask: &prepared.model_mask,
+                    conditioning,
+                    seed,
+                    steps: model.steps,
+                    share_gpu: true,
+                },
                 &mut |step| {
-                    let done = (f64::from(pass) + step.fraction()) / f64::from(passes);
                     context.progress(
-                        Some((index as f64 + done) / f64::from(count)),
+                        Some((index as f64 + step.fraction()) / f64::from(count)),
                         &format!(
-                            "candidate {number} of {count}, step {} of {}",
-                            pass * step.steps + step.step,
-                            passes * step.steps
+                            "candidate {number} of {count}{again}, step {} of {}",
+                            step.step, step.steps
                         ),
                     );
                 },
                 context.cancel(),
             )?;
-            if turned.is_some() {
-                generated.image = mirror(&generated.image, n as usize, 3);
-                generated.changed = generated
-                    .changed
-                    .map(|changed| mirror(&changed, n as usize, 1));
-            }
             context.checkpoint()?;
-            Ok::<_, Error>(generated)
-        };
-        let passes = if model.detail_pass { 2 } else { 1 };
-        let mut generated = run(&prepared, 0, passes)?;
-        // What the model took away past the region, as far as one candidate holds it: past that the
-        // patch keeps to the region.
-        let widened = match &generated.changed {
-            Some(changed) => {
-                let mut reader = context.stage_reader()?;
-                prepared.widened(
-                    changed,
-                    MAX_MODULE_READ_PIXELS,
-                    &mut |region| reader.read(region).map(|read| read.linear),
-                    &|| context.checkpoint(),
-                )?
+            let off = found.as_ref().map_or(0.0, |(wide, answer)| {
+                prepared.disagreement(&generated.image, wide, &answer.image, &wide.coverage)
+            });
+            if best.as_ref().is_none_or(|(least, ..)| off < *least) {
+                best = Some((off, seed, generated));
             }
-            None => None,
-        };
-        let filled = match &widened {
-            Some(widened) if widened.coverage.bounds() == bounds => widened,
-            Some(widened) => {
-                drop(reservation);
-                match context.reserve_candidate(shape(widened.coverage.bounds())) {
-                    Ok(larger) => {
-                        reservation = larger;
-                        widened
-                    }
-                    Err(_) => {
-                        reservation = context.reserve_candidate(shape(bounds))?;
-                        &prepared
-                    }
-                }
+            if off <= REDRAWN {
+                break;
             }
-            None => &prepared,
-        };
-        // The first pass saw enough of the scene to tell what belongs to the object, at a coarser
-        // scale for it; a second over all of that, close up, fills it at the photo's detail.
-        let close = if model.detail_pass {
-            let mut reader = context.stage_reader()?;
-            filled.close_up(
-                stage,
-                &|side| model.side_for(side),
-                MAX_MODULE_READ_PIXELS,
-                &mut |region| reader.read(region).map(|read| read.linear),
-                &|| context.checkpoint(),
-            )?
-        } else {
-            None
-        };
-        if let Some(close) = &close {
-            generated = run(close, 1, passes)?;
         }
-        let filled = close.as_ref().unwrap_or(filled);
+        let (_, seed, generated) =
+            best.ok_or_else(|| Error::internal("a candidate made no attempt"))?;
+        seeds.push(seed);
         // A Replace composites over the region's own edge, without the seam correction.
-        let finished = filled.finish_with(&generated.image, seed, !prompt)?;
+        let finished = prepared.finish_with(&generated.image, seed, !prompt)?;
         let mut provenance = generated.provenance.fields();
         provenance.insert("tier".into(), json!(GENERATIVE_TIER));
         provenance.insert("encoding".into(), json!(fill::encode::ENCODING));
-        if mirrored(model.steps, seed) {
-            provenance.insert("mirrored".into(), json!(true));
-        }
-        provenance.insert("encoding_scale".into(), json!(filled.encoding.scale));
-        provenance.insert("model_side".into(), json!(filled.plan.n));
+        provenance.insert("encoding_scale".into(), json!(prepared.encoding.scale));
+        provenance.insert("model_side".into(), json!(prepared.plan.n));
         provenance.insert(
             "blend".into(),
             json!(if prompt { "none" } else { "seam-and-detail" }),
         );
+        if let Some((_, answer)) = &found {
+            let finder = &answer.provenance.fields();
+            for (field, key) in [("finder", "model"), ("finder_sha256", "model_sha256")] {
+                if let Some(value) = finder.get(key) {
+                    provenance.insert(field.into(), value.clone());
+                }
+            }
+        }
         if !removed.is_empty() {
             provenance.insert("objects".into(), json!(removed));
         }
@@ -300,27 +340,8 @@ pub(crate) fn run(
         "model": model.id,
         "candidates": published,
         "seeds": seeds,
-        "next_seed": first.wrapping_add(u64::from(count)) & MAX_SEED,
-        "rect": [bounds.x0, bounds.y0, bounds.width, bounds.height],
+        "next_seed": next,
+        "rect": [region_bounds.x0, region_bounds.y0, region_bounds.width, region_bounds.height],
         "prompt": request.prompt.is_some(),
     }))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_single_step_model_mirrors_and_only_on_odd_seeds() {
-        assert_eq!([4, 5].map(|seed| mirrored(1, seed)), [false, true]);
-        assert_eq!([4, 5].map(|seed| mirrored(4, seed)), [false, false]);
-    }
-
-    #[test]
-    fn mirroring_reverses_each_row_and_keeps_each_pixels_channels() {
-        let picture = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
-        let turned = mirror(&picture, 2, 2);
-        assert_eq!(turned, [3.0, 4.0, 1.0, 2.0, 7.0, 8.0, 5.0, 6.0]);
-        assert_eq!(mirror(&turned, 2, 2), picture);
-    }
 }

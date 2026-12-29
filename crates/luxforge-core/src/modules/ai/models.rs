@@ -47,6 +47,9 @@ const GIB: u64 = 1024 * 1024 * 1024;
 /// is titled by what precedes the colon and reads the rest as its first line.
 const GENERATOR_PURPOSE: &str = "Set up AI editing: this downloads the model that removes objects \
     and fills in parts of a photo. It runs on this computer, so your photos stay on it";
+/// The finder's install purpose, as [`GENERATOR_PURPOSE`]: it is part of the same setup.
+const FINDER_PURPOSE: &str = "Set up AI editing: this downloads the model that finds an object's \
+    shadow and reflection, so they go with it. It runs on this computer, so your photos stay on it";
 /// A text encoder's install purpose: Replace, the add-on that reads a prompt.
 const TEXT_ENCODER_PURPOSE: &str = "Add Replace: this downloads the model that reads what you \
     describe, so Replace can fill with it. It runs on this computer, so your photos stay on it";
@@ -177,6 +180,40 @@ pub(crate) struct PromptRuntime {
     pub(crate) resident_bytes: u64,
 }
 
+/// The model that says what a removal takes away: shown the scene around the region, it answers
+/// the object with its shadow and reflection, and the generator then fills all of that. Its own
+/// picture is only compared with the fill's.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RegionFinder {
+    pub(crate) file: ModelFile,
+    /// The `local-runtime` capability that holds it loaded.
+    pub(crate) runtime: &'static str,
+    pub(crate) resident_bytes: u64,
+    /// The largest square side it runs at, and the smaller ones, ascending.
+    pub(crate) side: u32,
+    pub(crate) smaller_sides: &'static [u32],
+    /// The context it sees on every side of the region, as a share of its longer side
+    /// (`fill::crop::plan_crop`): enough to tell the object's shadow from the ground's own.
+    pub(crate) context_share: f64,
+}
+
+impl RegionFinder {
+    /// The side it runs at over a square crop of `crop` stage pixels.
+    pub(crate) fn side_for(&self, crop: u32) -> u32 {
+        side_for(self.side, self.smaller_sides, crop)
+    }
+}
+
+/// The smallest of `smaller` (ascending) that holds a crop of `crop` stage pixels unreduced, or
+/// `side`.
+fn side_for(side: u32, smaller: &[u32], crop: u32) -> u32 {
+    smaller
+        .iter()
+        .copied()
+        .find(|&side| crop <= side)
+        .unwrap_or(side)
+}
+
 /// One generative model the Generative tier offers.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct GenerativeModel {
@@ -193,13 +230,10 @@ pub(crate) struct GenerativeModel {
     /// Smaller sides it was qualified at, ascending: a region whose crop fits one is generated
     /// there, since a larger side would only enlarge the crop.
     pub(crate) smaller_sides: &'static [u32],
-    /// The context the model sees on every side of the region, as a share of its longer side
-    /// (`fill::crop::plan_crop`).
-    pub(crate) context_share: f64,
-    /// Whether a second pass, close up on everything the first changed, makes the fill.
-    pub(crate) detail_pass: bool,
     /// Denoising steps per candidate.
     pub(crate) steps: u32,
+    /// The model that finds what a removal takes away; a Replace fills the region as it is.
+    pub(crate) finder: Option<RegionFinder>,
     /// The text encoder a prompt needs, a separate optional resource.
     pub(crate) text_encoder: Option<ModelFile>,
     /// The capability a prompt runs on, when the generator's own runtime does not load the text
@@ -211,11 +245,7 @@ impl GenerativeModel {
     /// The side a region whose square crop is `crop` stage pixels is generated at: the smallest
     /// qualified side that holds the crop unreduced, or the largest.
     pub(crate) fn side_for(&self, crop: u32) -> u32 {
-        self.smaller_sides
-            .iter()
-            .copied()
-            .find(|&side| crop <= side)
-            .unwrap_or(self.side)
+        side_for(self.side, self.smaller_sides, crop)
     }
 
     /// The capabilities the model declares: its files' downloads, its generator's runtime and, with
@@ -244,6 +274,16 @@ impl GenerativeModel {
                 Vec::new(),
             ),
         ];
+        if let Some(finder) = self.finder {
+            let mut held = runtime(
+                finder.runtime,
+                finder.file.resource,
+                finder.resident_bytes,
+                Vec::new(),
+            );
+            held.purpose = format!("Find what to remove with {}", finder.file.title);
+            capabilities.extend([finder.file.capability(), held]);
+        }
         if let Some(encoder) = self.text_encoder {
             capabilities.push(encoder.capability());
             if let Some(prompt) = self.prompt_runtime {
@@ -262,15 +302,18 @@ impl GenerativeModel {
 
     /// Every resource of the model.
     pub(crate) fn files(&self) -> impl Iterator<Item = ModelFile> {
-        std::iter::once(self.generator).chain(self.text_encoder)
+        std::iter::once(self.generator)
+            .chain(self.finder.map(|finder| finder.file))
+            .chain(self.text_encoder)
     }
 
-    /// The capabilities a request uses: the generator's runtime for a removal; for a prompt the
+    /// The capabilities a request uses: the generator's runtime for a removal, with its finder's; for a prompt the
     /// prompt runtime, or the generator's with the encoder's install when the generator's runtime
     /// encodes the prompt itself. `None` when the model takes no prompt.
     pub(crate) fn uses(&self, prompt: bool) -> Option<Vec<&'static str>> {
         if !prompt {
-            return Some(vec![self.runtime]);
+            let finder = self.finder.map(|finder| finder.runtime);
+            return Some(std::iter::once(self.runtime).chain(finder).collect());
         }
         let encoder = self.text_encoder?;
         Some(match self.prompt_runtime {
@@ -342,15 +385,41 @@ pub(crate) const FAKE_MODEL: GenerativeModel = GenerativeModel {
     precision: Precision::Fp32,
     side: 512,
     smaller_sides: &[],
-    context_share: super::fill::crop::CONTEXT_SHARE,
-    detail_pass: false,
     steps: 8,
+    finder: None,
     text_encoder: Some(FAKE_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {
         id: "run-fake-generator-replace",
         resident_bytes: 128 * 1024 * 1024,
     }),
 };
+
+/// The fake runtime's finder, which no run offers: tests pair it with the fake generator.
+#[cfg(test)]
+pub(crate) const FAKE_FINDER: ModelFile = ModelFile {
+    resource: crate::inference::fake::FAKE_FINDER,
+    title: "Developer fake finder",
+    purpose: FINDER_PURPOSE,
+    bytes: b"Luxforge developer fake finder, version 1.\n",
+    sha256: "e6e5e336997b70d5859b6cc04e75a7a1f749bf2f41470f0983e41fbfd783fa0c",
+    format: "luxforge-fake-finder",
+    download: "download-fake-finder",
+    ..FAKE_GENERATOR
+};
+
+/// The fake generator with the fake finder before it.
+#[cfg(test)]
+pub(crate) const PAIRED_MODELS: &[GenerativeModel] = &[GenerativeModel {
+    finder: Some(RegionFinder {
+        file: FAKE_FINDER,
+        runtime: "run-fake-finder",
+        resident_bytes: 64 * 1024 * 1024,
+        side: 512,
+        smaller_sides: &[],
+        context_share: 1.75,
+    }),
+    ..FAKE_MODEL
+}];
 
 /// Where Hugging Face redirects a pinned download (its CDN and Xet bridges), and where GitHub
 /// redirects a release asset.
@@ -454,6 +523,52 @@ pub(crate) const KLEIN_TEXT_ENCODER: ModelFile = ModelFile {
     redirect_origins: HUGGING_FACE_REDIRECTS,
 };
 
+/// The single-step remover's release: the project converts OSOR's published LoRA and SDXL
+/// inpainting's UNet to one Q4_0 GGUF and publishes it, with its recorded conditioning, on its
+/// GitHub releases under this tag.
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) const REMOVER_RELEASE_TAG: &str = "models-removal-1";
+
+/// OSOR-SDXL's resource: its Q4_0 UNet as its own file, with SDXL's VAE and the conditioning.
+pub(crate) const OSOR_FINDER: ModelFile = ModelFile {
+    resource: "generative-osor-sdxl",
+    title: "OSOR object and shadow finder (SDXL)",
+    purpose: FINDER_PURPOSE,
+    version: "osor-sdxl-q4_0-d74ce86b-vae-235745af-cond-70a4b056",
+    bytes: &[],
+    published: Some(Published {
+        url: "https://github.com/Willyham/luxforge/releases/download/models-removal-1/osor-sdxl-q4_0-d74ce86b.gguf",
+        bytes: 1_964_642_464,
+    }),
+    sha256: "d74ce86bd186f356e5028794134fb5c04b7e747354f733d9701924b9cba8a792",
+    format: "gguf",
+    license: "CreativeML OpenRAIL++-M",
+    provenance: "OSOR (Zhouqm-Git/osor, MIT code), its object removal LoRA merged by Luxforge into SDXL inpainting's UNet (diffusers/stable-diffusion-xl-1.0-inpainting-0.1@115134f3) and quantised to GGUF Q4_0; the fp16 SDXL VAE (madebyollin/sdxl-vae-fp16-fix@207b116d, MIT); the removal conditioning computed by Luxforge with SDXL's text encoders",
+    download: "download-osor",
+    files: &[
+        FurtherFile {
+            name: "vae.safetensors",
+            url: "https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/207b116dae70ace3637169f1ddd2434b91b3a8cd/sdxl_vae.safetensors",
+            bytes: 334_641_162,
+            sha256: "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1",
+            format: "safetensors",
+        },
+        FurtherFile {
+            name: "single-step-conditioning.lfsdcond",
+            url: "https://github.com/Willyham/luxforge/releases/download/models-removal-1/osor-sdxl-conditioning-70a4b056.lfsdcond",
+            bytes: 635_979,
+            sha256: "70a4b0562091971bf880e3ba04101263155c7be9401aa69f5559f5d08e85d2af",
+            format: "lfsdcond-1",
+        },
+    ],
+    tradeoff: Some("Finds the object's shadow and reflection, so they go with it"),
+    use_restriction: Some(
+        "Not for the harmful uses its licence lists, such as deceiving, harassing or exploiting people",
+    ),
+    min_memory_bytes: Some(16 * GIB),
+    redirect_origins: KLEIN_REDIRECTS,
+};
+
 /// The backends `luxforge-diffusion` serves klein under: Metal on macOS, the CPU elsewhere.
 pub(crate) const DIFFUSION_BACKENDS: &[&str] = &["metal", "diffusion-cpu"];
 
@@ -468,14 +583,23 @@ pub(crate) const KLEIN: GenerativeModel = GenerativeModel {
     precision: Precision::Mixed,
     side: 1024,
     smaller_sides: &[512, 768],
-    context_share: super::fill::crop::CONTEXT_SHARE,
-    detail_pass: false,
     steps: 4,
+    finder: Some(OSOR),
     text_encoder: Some(KLEIN_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {
         id: "run-klein-replace",
         resident_bytes: 9 * GIB,
     }),
+};
+
+/// What finds an object with its shadow for klein to fill: one step at 768 or 1024 px.
+pub(crate) const OSOR: RegionFinder = RegionFinder {
+    file: OSOR_FINDER,
+    runtime: "run-osor",
+    resident_bytes: 5 * GIB,
+    side: 1024,
+    smaller_sides: &[768],
+    context_share: 1.75,
 };
 
 /// The models an ordinary run offers.
@@ -570,8 +694,10 @@ impl DeveloperModels {
             return None;
         }
         let url = request.endpoint.url.as_str();
-        [FAKE_GENERATOR, FAKE_TEXT_ENCODER]
-            .into_iter()
+        let fakes = [FAKE_GENERATOR, FAKE_TEXT_ENCODER].into_iter();
+        #[cfg(test)]
+        let fakes = fakes.chain([FAKE_FINDER]);
+        fakes
             .chain(
                 super::analysis::models::DEVELOPER_ANALYSIS
                     .models

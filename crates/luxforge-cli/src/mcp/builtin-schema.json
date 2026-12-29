@@ -14852,14 +14852,14 @@
     "task.fill-generative": {
       "mutates": true,
       "mutation": "request",
-      "notes": "Fills the region a brush selection paints, or the objects task.select-object picked, on this photograph with a generative model and publishes each fill as a candidate patch, from consecutive seeds, one after another in one job: Generate is one request, Regenerate another for the same selection. The region is each stroke's footprint as painted at full coverage, feathered over 15% of its radius past its edge, joined by maximum with each picked object's removal region (its core where the selection's alpha is at least one half, dilated by half an artifact texel plus 4% of the core's shorter side and feathered over one texel); the effect stroke adds what the object casts. Each object artifact must be a selection task.select-object published of this photograph as it is now, refused conflict (data.reason stale-selection, naming the artifact) otherwise, and an unknown artifact is refused validation, before anything is queued. A prompt makes the fill Replace, which needs the model's text encoder installed: without it the request is not-ready naming the resource, and nothing is generated. Refused resource-limit before anything is read when the region's bounds would not fit one candidate (67108864 bytes of patch at 8 bytes a pixel and its preview), cover more than half the frame, or would not bind with the stack's artifacts within 268435456 bytes. While it runs, the photograph is locked: every edit of it is refused conflict (data.reason locked) until the job ends. Its generations run their GPU work in short slices so the interface keeps drawing. Each candidate is labelled Generative fill or Replace \"…\" and carries the model's provenance and the objects it removed ({artifact, prompt} each); accept one with edit.accept-correction-patch. Result: {tier, model, candidates, seeds, next_seed, rect, prompt}. Checks the task's requirements (not-ready with data.requirements) and a live grant for each capability it uses (consent-required naming the first missing one) before anything is queued, then queues a task job on the module lane; returns {job_id, status, deduplicated}, and a retry with the same request_id returns the first job and starts none; the job's result, read with job.read, is {result, artifacts} when it succeeds",
+      "notes": "Fills the region a brush selection paints, or the objects task.select-object picked, on this photograph with a generative model and publishes each fill as a candidate patch, one after another in one job: Generate is one request, Regenerate another for the same selection. The region is each stroke's footprint as painted at full coverage, feathered over 15% of its radius past its edge, joined by maximum with each picked object's removal region (its core where the selection's alpha is at least one half, dilated by half an artifact texel plus 4% of the core's shorter side and feathered over one texel); the effect stroke adds what the object casts. Each object artifact must be a selection task.select-object published of this photograph as it is now, refused conflict (data.reason stale-selection, naming the artifact) otherwise, and an unknown artifact is refused validation, before anything is queued. A model with a finder first finds what belongs to the object past the region, such as its shadow and reflection, fills that too, and makes a fill that drew the object back in once more from the next seed, publishing the better. A prompt makes the fill Replace, which fills the region as it is fills the region as it is and needs the model's text encoder installed: without it the request is not-ready naming the resource, and nothing is generated. Refused resource-limit before anything is read when the region's bounds would not fit one candidate (67108864 bytes of patch at 8 bytes a pixel and its preview), cover more than half the frame, or would not bind with the stack's artifacts within 268435456 bytes. While it runs, the photograph is locked: every edit of it is refused conflict (data.reason locked) until the job ends. Its generations run their GPU work in short slices so the interface keeps drawing. Each candidate is labelled Generative fill or Replace \"…\" and carries the model's provenance and the objects it removed ({artifact, prompt} each); accept one with edit.accept-correction-patch. Result: {tier, model, candidates, seeds, next_seed, rect, prompt}. Checks the task's requirements (not-ready with data.requirements) and a live grant for each capability it uses (consent-required naming the first missing one) before anything is queued, then queues a task job on the module lane; returns {job_id, status, deduplicated}, and a retry with the same request_id returns the first job and starts none; the job's result, read with job.read, is {result, artifacts} when it succeeds",
       "optional": {
         "candidates": "how many candidates to generate, one after another",
         "effect-points": "the effect region: a second stroke over what the object casts, such as its shadow",
         "effect-radius": "the effect stroke's radius; default the selection's, and required without it",
         "object-artifacts": "the objects to remove: mask-alpha artifacts task.select-object published of this photograph as it is now, instead of or beside the selection stroke",
         "prompt": "what to fill the region with instead of removing; makes the fill Replace and needs the model's text encoder; a blank prompt is none",
-        "seed": "the first candidate's seed, candidate n taking seed + n; default a new one each request",
+        "seed": "the first candidate's seed, each fill after it taking the next; default a new one each request",
         "selection-points": "the selection: a brush stroke's path in the content stage's normalized coordinates, as a correction's points; required unless object-artifacts names the region",
         "selection-radius": "the selection's brush radius; required with selection-points"
       },
@@ -14966,7 +14966,7 @@
           "max": 9007199254740991,
           "min": 0,
           "name": "seed",
-          "notes": "the first candidate's seed, candidate n taking seed + n; default a new one each request",
+          "notes": "the first candidate's seed, each fill after it taking the next; default a new one each request",
           "precision": null,
           "required": false,
           "step": null,
@@ -21848,6 +21848,25 @@
           "resource": "generative-klein-4b"
         },
         {
+          "id": "download-osor",
+          "kind": "download-artifact",
+          "purpose": "Set up AI editing: this downloads the model that finds an object's shadow and reflection, so they go with it. It runs on this computer, so your photos stay on it",
+          "resource": "generative-osor-sdxl"
+        },
+        {
+          "backends": [
+            "metal",
+            "diffusion-cpu"
+          ],
+          "id": "run-osor",
+          "kind": "local-runtime",
+          "model": "generator",
+          "precision": "mixed",
+          "purpose": "Find what to remove with OSOR object and shadow finder (SDXL)",
+          "resident_bytes": 5368709120,
+          "resource": "generative-osor-sdxl"
+        },
+        {
           "id": "download-klein-text-encoder",
           "kind": "download-artifact",
           "purpose": "Add Replace: this downloads the model that reads what you describe, so Replace can fill with it. It runs on this computer, so your photos stay on it",
@@ -22059,6 +22078,42 @@
           "version": "klein-4b-q4_0-3b1f5a9d-lora-0e3f5879-cond-ba26d15a"
         },
         {
+          "bytes": 1964642464,
+          "files": [
+            {
+              "bytes": 334641162,
+              "name": "vae.safetensors",
+              "sha256": "235745af8d86bf4a4c1b5b4f529868b37019a10f7c0b2e79ad0abca3a22bc6e1",
+              "url": "https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/207b116dae70ace3637169f1ddd2434b91b3a8cd/sdxl_vae.safetensors"
+            },
+            {
+              "bytes": 635979,
+              "name": "single-step-conditioning.lfsdcond",
+              "sha256": "70a4b0562091971bf880e3ba04101263155c7be9401aa69f5559f5d08e85d2af",
+              "url": "https://github.com/Willyham/luxforge/releases/download/models-removal-1/osor-sdxl-conditioning-70a4b056.lfsdcond"
+            }
+          ],
+          "format": "gguf",
+          "id": "generative-osor-sdxl",
+          "license": "CreativeML OpenRAIL++-M",
+          "min_memory_bytes": 17179869184,
+          "provenance": "OSOR (Zhouqm-Git/osor, MIT code), its object removal LoRA merged by Luxforge into SDXL inpainting's UNet (diffusers/stable-diffusion-xl-1.0-inpainting-0.1@115134f3) and quantised to GGUF Q4_0; the fp16 SDXL VAE (madebyollin/sdxl-vae-fp16-fix@207b116d, MIT); the removal conditioning computed by Luxforge with SDXL's text encoders",
+          "redirect_origins": [
+            "https://us.aws.cdn.hf.co",
+            "https://eu.aws.cdn.hf.co",
+            "https://cas-bridge.xethub.hf.co",
+            "https://cdn-lfs.hf.co",
+            "https://release-assets.githubusercontent.com",
+            "https://objects.githubusercontent.com"
+          ],
+          "sha256": "d74ce86bd186f356e5028794134fb5c04b7e747354f733d9701924b9cba8a792",
+          "title": "OSOR object and shadow finder (SDXL)",
+          "tradeoff": "Finds the object's shadow and reflection, so they go with it",
+          "url": "https://github.com/Willyham/luxforge/releases/download/models-removal-1/osor-sdxl-q4_0-d74ce86b.gguf",
+          "use_restriction": "Not for the harmful uses its licence lists, such as deceiving, harassing or exploiting people",
+          "version": "osor-sdxl-q4_0-d74ce86b-vae-235745af-cond-70a4b056"
+        },
+        {
           "bytes": 2497281312,
           "files": [
             {
@@ -22133,7 +22188,7 @@
             "promise": "Your photos stay on this computer.",
             "steps": [
               {
-                "body": "Brush across the object, its shadow and its reflection. Cover a little more than you think.",
+                "body": "Brush across the object, a little past its edge. Its shadow and reflection go with it.",
                 "picture": "paint-over",
                 "title": "Paint over it"
               },
@@ -22155,7 +22210,8 @@
               "name": "Generative fill",
               "purpose": "Fills the space where something was, to match the rest of the photo",
               "resources": [
-                "generative-klein-4b"
+                "generative-klein-4b",
+                "generative-osor-sdxl"
               ]
             }
           ],
@@ -22199,7 +22255,8 @@
               "name": "Generative fill",
               "purpose": "Fills the space where something was, to match the rest of the photo",
               "resources": [
-                "generative-klein-4b"
+                "generative-klein-4b",
+                "generative-osor-sdxl"
               ]
             }
           ],
@@ -22262,7 +22319,7 @@
         {
           "asset": true,
           "id": "fill-generative",
-          "notes": "Fills the region a brush selection paints, or the objects task.select-object picked, on this photograph with a generative model and publishes each fill as a candidate patch, from consecutive seeds, one after another in one job: Generate is one request, Regenerate another for the same selection. The region is each stroke's footprint as painted at full coverage, feathered over 15% of its radius past its edge, joined by maximum with each picked object's removal region (its core where the selection's alpha is at least one half, dilated by half an artifact texel plus 4% of the core's shorter side and feathered over one texel); the effect stroke adds what the object casts. Each object artifact must be a selection task.select-object published of this photograph as it is now, refused conflict (data.reason stale-selection, naming the artifact) otherwise, and an unknown artifact is refused validation, before anything is queued. A prompt makes the fill Replace, which needs the model's text encoder installed: without it the request is not-ready naming the resource, and nothing is generated. Refused resource-limit before anything is read when the region's bounds would not fit one candidate (67108864 bytes of patch at 8 bytes a pixel and its preview), cover more than half the frame, or would not bind with the stack's artifacts within 268435456 bytes. While it runs, the photograph is locked: every edit of it is refused conflict (data.reason locked) until the job ends. Its generations run their GPU work in short slices so the interface keeps drawing. Each candidate is labelled Generative fill or Replace \"…\" and carries the model's provenance and the objects it removed ({artifact, prompt} each); accept one with edit.accept-correction-patch. Result: {tier, model, candidates, seeds, next_seed, rect, prompt}.",
+          "notes": "Fills the region a brush selection paints, or the objects task.select-object picked, on this photograph with a generative model and publishes each fill as a candidate patch, one after another in one job: Generate is one request, Regenerate another for the same selection. The region is each stroke's footprint as painted at full coverage, feathered over 15% of its radius past its edge, joined by maximum with each picked object's removal region (its core where the selection's alpha is at least one half, dilated by half an artifact texel plus 4% of the core's shorter side and feathered over one texel); the effect stroke adds what the object casts. Each object artifact must be a selection task.select-object published of this photograph as it is now, refused conflict (data.reason stale-selection, naming the artifact) otherwise, and an unknown artifact is refused validation, before anything is queued. A model with a finder first finds what belongs to the object past the region, such as its shadow and reflection, fills that too, and makes a fill that drew the object back in once more from the next seed, publishing the better. A prompt makes the fill Replace, which fills the region as it is fills the region as it is and needs the model's text encoder installed: without it the request is not-ready naming the resource, and nothing is generated. Refused resource-limit before anything is read when the region's bounds would not fit one candidate (67108864 bytes of patch at 8 bytes a pixel and its preview), cover more than half the frame, or would not bind with the stack's artifacts within 268435456 bytes. While it runs, the photograph is locked: every edit of it is refused conflict (data.reason locked) until the job ends. Its generations run their GPU work in short slices so the interface keeps drawing. Each candidate is labelled Generative fill or Replace \"…\" and carries the model's provenance and the objects it removed ({artifact, prompt} each); accept one with edit.accept-correction-patch. Result: {tier, model, candidates, seeds, next_seed, rect, prompt}.",
           "parameters": [
             {
               "default": null,
@@ -22366,7 +22423,7 @@
               "max": 9007199254740991,
               "min": 0,
               "name": "seed",
-              "notes": "the first candidate's seed, candidate n taking seed + n; default a new one each request",
+              "notes": "the first candidate's seed, each fill after it taking the next; default a new one each request",
               "precision": null,
               "required": false,
               "step": null,
@@ -22378,6 +22435,7 @@
           "title": "Generative fill",
           "uses": [
             "run-klein",
+            "run-osor",
             "run-klein-replace"
           ]
         },

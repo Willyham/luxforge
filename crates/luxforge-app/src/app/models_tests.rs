@@ -273,6 +273,7 @@ fn the_models_tab_is_listed_only_with_a_model_and_shows_it_against_this_machine(
                 Some(&install("replace"))
             ),
             ("FLUX.2 klein 4B with the object removal LoRA", None, None),
+            ("OSOR object and shadow finder (SDXL)", None, None),
             ("Text encoder for Replace (Qwen3-4B)", None, None),
         ]
     );
@@ -301,7 +302,7 @@ fn a_machine_below_the_minimum_sees_the_requirement_and_cannot_install() {
     assert_eq!(
         models.tab().machine.as_deref(),
         Some(
-            "This computer has 1 GB of memory. Generative fill needs 2 GB; FLUX.2 klein 4B with the object removal LoRA needs 16 GB; Text encoder for Replace (Qwen3-4B) needs 24 GB; Proof segmenter needs 2 GB."
+            "This computer has 1 GB of memory. Generative fill needs 2 GB; FLUX.2 klein 4B with the object removal LoRA needs 16 GB; OSOR object and shadow finder (SDXL) needs 16 GB; Text encoder for Replace (Qwen3-4B) needs 24 GB; Proof segmenter needs 2 GB."
         )
     );
     // Its Download asks for consent as on any machine, and the notice says it cannot run here and

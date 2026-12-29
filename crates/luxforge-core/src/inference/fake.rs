@@ -49,6 +49,8 @@ pub const FAKE_HOST_BACKEND: &str = "fake";
 pub const FAKE_SAMPLER: &str = "fake-blocks";
 /// The side of the blocks the fake generator fills with one colour each.
 pub const FAKE_BLOCK: u32 = 8;
+/// The resource whose generator answers as a finder does: bare ground, with what it changed.
+pub const FAKE_FINDER: &str = "fake-finder";
 /// The fake session's input and output names.
 pub const FAKE_INPUT: &str = "input";
 pub const FAKE_OUTPUT: &str = "output";
@@ -67,6 +69,8 @@ pub struct FakeControls {
     generations: AtomicUsize,
     /// How many of those were asked to share the GPU.
     shared_generations: AtomicUsize,
+    /// The seed whose fill draws an object, and every other a flat colour; `None` for blocks.
+    redraw_at: std::sync::Mutex<Option<u64>>,
     live: AtomicUsize,
 }
 
@@ -92,6 +96,15 @@ impl FakeControls {
     /// Make every generation fail at `step` (1-based), or never.
     pub fn fail_at_step(&self, step: Option<u32>) {
         self.fail_at_step.store(step.unwrap_or(0), Ordering::SeqCst);
+    }
+
+    /// Make every fill the context's flat colour, except the one from `seed`, which draws a black
+    /// object there; or draw the ordinary blocks.
+    pub fn redraw_at(&self, seed: Option<u64>) {
+        *self
+            .redraw_at
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = seed;
     }
 
     /// How many candidates were generated asked to share the GPU
@@ -489,6 +502,27 @@ impl Generator for FakeGenerator {
                 }
             }
         }
+        // The finder answers bare ground, and says the object reached past the mask to its right.
+        let finds = self.model.id == FAKE_FINDER;
+        let redraw_at = *controls
+            .redraw_at
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        if finds || redraw_at.is_some() {
+            let black = !finds && redraw_at == Some(request.seed);
+            let fill = if black { [0.0; 3] } else { mean };
+            for (pixel, _) in request.mask.iter().enumerate().filter(|(_, m)| **m > 0.0) {
+                image[pixel * 3..pixel * 3 + 3].copy_from_slice(&fill);
+            }
+        }
+        let changed = finds.then(|| {
+            let mut changed = vec![0.0; width * height];
+            for (pixel, _) in request.mask.iter().enumerate().filter(|(_, m)| **m > 0.0) {
+                let end = pixel + (width - pixel % width).min(width / 16);
+                changed[pixel..end].fill(1.0);
+            }
+            changed
+        });
         controls.generations.fetch_add(1, Ordering::SeqCst);
         if request.share_gpu {
             controls.shared_generations.fetch_add(1, Ordering::SeqCst);
@@ -497,7 +531,7 @@ impl Generator for FakeGenerator {
             width: request.width,
             height: request.height,
             image,
-            changed: None,
+            changed,
             provenance: self.provenance(request),
         };
         generated.check(request)?;
