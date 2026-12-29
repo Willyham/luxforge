@@ -53,7 +53,7 @@ Recorded by the desktop when the gesture completes, because no command records t
 | Copy settings; Paste from previous's capture of the previous photograph's settings | `⌘C` and its sheet; `⌥⌘V` | `interaction` `settings-copy` or `settings-paste-previous`, with the image; the paste itself is `edit.apply-settings`'s `settings-paste` |
 | Brush stroke, gradient or radial drawn and released | Masks panel and canvas | the core's `draft.commit` or mask command (below) |
 | A correction placed, moved, resized or given another source; a row's setting, reorder or delete; `/`, `⌫`, `⌥↑`/`⌥↓`, the band's reset | Corrections mode's canvas, band, row menu and keys | the core's `draft.commit` or Corrections command (below): one `tool.commit` `corrections` |
-| Corrections mode entered or left; a correction selected; a source set or cleared; the New correction settings; pins and outlines hidden (`H`) | Corrections mode | none: desktop view state, as mask selection and the remembered brush are; what is done with them is the commit |
+| Corrections mode entered or left; a correction selected; a source set or cleared; the next spot's settings; pins and outlines hidden (`H`) | Corrections mode | none: desktop view state, as mask selection and the remembered brush are; what is done with them is the commit |
 | Slider, curve or wheel drag released | Develop's panels | the core's `draft.commit` (below): one `tool.commit` per changed group |
 | Settings sheet change | Settings | the core's `preferences.set`, `flags.set` or a module layout write (below) |
 | Theme chosen, imported, exported or deleted | Settings › Appearance | `preferences.set`, `theme.import`, `theme.export`, `theme.delete` (below) |

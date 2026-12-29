@@ -46,11 +46,11 @@ pub(crate) enum CorrectionMessage {
     Release { view: ViewPoint, content: [f64; 2] },
     /// The pointer is over a pin, or over none.
     HoverPin(Option<String>),
-    /// The New correction kind.
+    /// The next spot's kind.
     Kind(String),
-    /// A New correction slider moved to this rail position.
+    /// A next spot slider moved to this rail position.
     Field { name: String, fraction: f64 },
-    /// A New correction slider was let go.
+    /// A next spot slider was let go.
     FieldReleased,
     /// The Source control's **Auto**.
     SourceAuto,
@@ -58,7 +58,7 @@ pub(crate) enum CorrectionMessage {
     Select(Option<String>),
     /// The pointer is over a row, or over none.
     HoverRow(Option<String>),
-    /// The selected row's kind control or the row menu's Heal/Clone.
+    /// The band's kind control while a correction is selected, or the row menu's Heal/Clone.
     RowKind { operation: String, kind: String },
     /// A selected row's slider moved; one draft per drag.
     RowField {

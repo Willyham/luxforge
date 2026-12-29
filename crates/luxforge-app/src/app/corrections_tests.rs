@@ -892,7 +892,9 @@ fn band_sliders_take_typed_values() {
     let height = f64::from(c.editor.correction_content().unwrap().1);
     let radius = c.operations()[0]["radius"].as_f64().unwrap();
     assert!((radius * 2.0 * height - 40.0).abs() < 1e-6, "{radius}");
-    // The New correction group types into view state and commits nothing.
+    // Put down, the spot leaves its settings to the next one, whose fields type into view state and
+    // commit nothing.
+    c.message(CorrectionMessage::Select(None));
     typing(
         &mut c,
         TypingEdit::Begin(TypingTarget::New("feather".into())),
@@ -912,9 +914,58 @@ fn band_sliders_take_typed_values() {
     assert_eq!(feather, "30");
     assert_eq!(c.history().len(), before + 2);
     // Selecting another row closes a row's open field.
+    c.message(CorrectionMessage::Select(Some("correction-1".into())));
     typing(&mut c, TypingEdit::Begin(row("feather")));
     c.message(CorrectionMessage::Select(None));
     assert!(c.editor.corrections.typing.is_none());
+}
+
+/// The band has one set of sliders. They are the next spot's until a correction is selected, then
+/// that correction's under its name, and putting it down leaves them where they are for the next.
+#[test]
+fn the_band_sets_the_selected_correction_or_the_next_spot() {
+    let mut c = Correcting::opened();
+    let shown = |c: &Correcting| {
+        let model = &c.editor.workspace.corrections;
+        let fields = model
+            .selection()
+            .map_or(&model.new_fields, |(_, own)| &own.fields);
+        (
+            model.heading().to_owned(),
+            fields
+                .iter()
+                .map(|field| field.text.clone())
+                .collect::<Vec<_>>(),
+        )
+    };
+    let first = shown(&c);
+    assert_eq!(first.0, "Next spot");
+    add_spot(&mut c, [0.3, 0.4]);
+    assert_eq!(shown(&c), ("Heal 1".to_owned(), first.1));
+    c.message(CorrectionMessage::RowField {
+        operation: "correction-1".into(),
+        name: "feather".into(),
+        fraction: 0.2,
+    });
+    c.message(CorrectionMessage::RowFieldReleased);
+    c.commit();
+    let edited = shown(&c).1;
+    assert_eq!(edited[1], "20");
+    c.message(CorrectionMessage::Select(None));
+    assert_eq!(shown(&c), ("Next spot".to_owned(), edited.clone()));
+    // The next spot is added with what the sliders show.
+    add_spot(&mut c, [0.6, 0.4]);
+    assert_eq!(shown(&c), ("Heal 2".to_owned(), edited.clone()));
+    assert_eq!(c.operations()[1]["feather"], json!(20));
+    // The brackets size the next spot, so they put the selected one down.
+    let before = c.history().len();
+    c.message(CorrectionMessage::Nudge {
+        feather: true,
+        up: true,
+    });
+    let (heading, fields) = shown(&c);
+    assert_eq!((heading.as_str(), fields[1].as_str()), ("Next spot", "30"));
+    assert_eq!(c.history().len(), before);
 }
 
 /// `H` is the session's one handles key: it flips `mask_handles` in the session the owner keeps,

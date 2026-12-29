@@ -1,6 +1,6 @@
 //! The Corrections band (`docs/design/corrections-workspace.md`, "The Corrections band"): the band
-//! header with its count and reset, the **New correction** group, the photo's corrections, newest first, with
-//! the selected row expanded in place, and the footer. Everything is rendered straight from
+//! header with its reset, one group of settings headed by what they set (the next spot, or the
+//! selected correction by name) and the photo's corrections, newest first. Everything is rendered straight from
 //! [`CorrectionsModel`]; every control publishes one [`CorrectionMessage`] and decides nothing.
 use crate::{
     app::{
@@ -19,7 +19,7 @@ use crate::{
     },
 };
 use iced::{
-    Alignment, Length, Padding,
+    Alignment, Length,
     widget::{Column, Row, Space, button, column, container, mouse_area, row, text, text_input},
 };
 use luxforge_ui::{
@@ -50,8 +50,15 @@ pub(crate) fn corrections_band<'a>(
     let band = band_header_with_reset(
         &model.title,
         model.count > 0,
-        // The count is the footer's.
-        Some("Esc to close".into()),
+        // The count is the footer's. Escape puts a selected correction down first.
+        Some(
+            if model.selection().is_some() {
+                "Esc to deselect"
+            } else {
+                "Esc to close"
+            }
+            .into(),
+        ),
         true,
         Message::View(ViewMessage::SetMode(model.leave_mode.clone())),
         "Reset corrections",
@@ -117,18 +124,8 @@ pub(crate) fn corrections_band<'a>(
         list.into()
     };
     body = body.push(list);
-    if !model.rows.is_empty() {
-        body = body.push(
-            row![
-                note(model.footer.clone(), Token::TextTertiary),
-                Space::new().width(Length::Fill),
-                note(
-                    "Drag to reorder \u{b7} \u{232b} removes",
-                    Token::TextTertiary
-                ),
-            ]
-            .align_y(Alignment::Center),
-        );
+    if !model.footer.is_empty() {
+        body = body.push(note(model.footer.clone(), Token::TextTertiary));
     }
     column![
         band,
@@ -140,13 +137,13 @@ pub(crate) fn corrections_band<'a>(
     .into()
 }
 
-/// The **New correction** group: what the next press on the photograph adds. View state; it
-/// commits nothing.
+/// The band's one group of settings: what the next press on the photograph adds, which is view
+/// state and commits nothing, or the selected correction's own, where every change is one entry.
 fn new_group(model: &CorrectionsModel) -> Element<'_, Message> {
     let mut group = Column::new().spacing(theme::ROW_SPACING + 2.0);
     group = group.push(group_rule(
         &GroupRuleModel {
-            label: "New correction".into(),
+            label: model.heading().into(),
             caption: None,
             caption_accent: false,
             menu_tooltip: None,
@@ -179,23 +176,36 @@ fn new_group(model: &CorrectionsModel) -> Element<'_, Message> {
         }
     }
     let remove_at = model.kinds.len();
+    let selection = model.selection();
+    let selected = selection.and_then(|(row, own)| Some((row.operation.clone(), own.kind?)));
     group = group.push(segmented_fill_marked(
         &SegmentedModel {
             options: titles,
             selected: match (removing, pointing) {
                 (true, true) => remove_at + 1,
                 (true, false) => remove_at,
-                _ => model.new_kind,
+                // A generated patch came from Remove.
+                _ => selection.map_or(model.new_kind, |(_, own)| own.kind.unwrap_or(remove_at)),
             },
-            enabled: true,
+            enabled: model.enabled || selection.is_none(),
         },
         &marked,
         move |index| match options.get(index) {
-            Some(option) => message(CorrectionMessage::Kind(option.clone())),
+            // A selected spot changes its own kind; a generated patch has none to change.
+            Some(option) => message(match &selected {
+                Some((_, kind)) if *kind == index => CorrectionMessage::Nothing,
+                Some((operation, _)) => CorrectionMessage::RowKind {
+                    operation: operation.clone(),
+                    kind: option.clone(),
+                },
+                None => CorrectionMessage::Kind(option.clone()),
+            }),
             None if index == remove_at => Message::Remove(RemoveMessage::Choose),
             None => Message::Remove(RemoveMessage::ChooseObject),
         },
     ));
+    // The kinds stand apart from the sliders they switch.
+    group = group.push(Space::new().height(2.0));
     if removing {
         // One line naming what the chosen kind does.
         group = group.push(note(
@@ -216,6 +226,9 @@ fn new_group(model: &CorrectionsModel) -> Element<'_, Message> {
             ));
         }
         return group.into();
+    }
+    if let Some((row, own)) = selection {
+        return selected_settings(group, model, row, own);
     }
     for field in &model.new_fields {
         group = group.push(band_slider(
@@ -259,6 +272,74 @@ fn new_group(model: &CorrectionsModel) -> Element<'_, Message> {
     let note_line = note(model.source_note.clone(), Token::TextTertiary);
     group = group.push(note_line);
     group.into()
+}
+
+/// The selected correction's sliders, its source and what can be done with it, under `group`.
+fn selected_settings<'a>(
+    mut group: Column<'a, Message, luxforge_ui::Theme>,
+    model: &'a CorrectionsModel,
+    row_model: &'a CorrectionRow,
+    own: &'a ExpandedRow,
+) -> Element<'a, Message> {
+    let operation = row_model.operation.clone();
+    for field in &own.fields {
+        let on_field = operation.clone();
+        group = group.push(band_slider(
+            field,
+            model.enabled,
+            move |name, fraction| {
+                message(CorrectionMessage::RowField {
+                    operation: on_field.clone(),
+                    name,
+                    fraction,
+                })
+            },
+            message(CorrectionMessage::RowFieldReleased),
+        ));
+    }
+    let button = |label: &str, icon: Icon, key: &str, on: Message| {
+        labelled_button(
+            &LabelledButtonModel {
+                label: label.to_owned(),
+                icon: Some(icon),
+                key_hint: Some(key.to_owned()),
+                tone: ButtonTone::Control,
+                size: ButtonSize::Compact,
+                fill: false,
+                enabled: model.enabled,
+            },
+            model.enabled.then_some(on),
+        )
+    };
+    let mut buttons = Row::new().spacing(theme::ROW_SPACING + 4.0);
+    // A generated patch copies from nowhere.
+    if own.kind.is_some() {
+        group = group.push(
+            row![
+                text("Source")
+                    .size(theme::SIZE_CONTROL)
+                    .style(theme::ink(Token::TextLabel)),
+                Space::new().width(Length::Fill),
+                text(own.source.clone())
+                    .size(theme::SIZE_CONTROL)
+                    .style(theme::ink(Token::TextSecondary)),
+            ]
+            .align_y(Alignment::Center),
+        );
+        buttons = buttons.push(button(
+            "New source",
+            Icon::Spark,
+            "/",
+            message(CorrectionMessage::NewSource(Some(operation.clone()))),
+        ));
+    }
+    buttons = buttons.push(button(
+        "Delete",
+        Icon::Trash,
+        "\u{232b}",
+        message(CorrectionMessage::Delete(Some(operation))),
+    ));
+    group.push(Space::new().height(2.0)).push(buttons).into()
 }
 
 fn remove_message(message: RemoveMessage) -> Message {
@@ -681,8 +762,7 @@ fn notice_view(notice: &CorrectionNotice) -> Element<'_, Message> {
     }
 }
 
-/// One row of the stack, with its menu dropped under it while open and its settings under it while
-/// selected.
+/// One row of the stack, with its menu dropped under it while open.
 fn row_view<'a>(model: &'a CorrectionsModel, row_model: &'a CorrectionRow) -> Element<'a, Message> {
     let operation = row_model.operation.clone();
     let view = correction_row(
@@ -698,7 +778,10 @@ fn row_view<'a>(model: &'a CorrectionsModel, row_model: &'a CorrectionRow) -> El
             delete_tooltip: format!("Delete {}", row_model.name),
         },
         CorrectionRowMessages {
-            on_select: Some(message(CorrectionMessage::Select(Some(operation.clone())))),
+            // A second press on the selected row puts it down.
+            on_select: Some(message(CorrectionMessage::Select(
+                (!row_model.selected).then(|| operation.clone()),
+            ))),
             on_drag_start: (model.rows.len() > 1)
                 .then(|| message(CorrectionMessage::DragStart(operation.clone()))),
             on_delete: Some(message(CorrectionMessage::Delete(Some(operation.clone())))),
@@ -727,11 +810,7 @@ fn row_view<'a>(model: &'a CorrectionsModel, row_model: &'a CorrectionRow) -> El
     let menu = row_model
         .menu_open
         .then(|| menu_list(row_menu(model, row_model)));
-    let anchored = popover(view, menu, message(CorrectionMessage::Menu(None)));
-    match &row_model.expanded {
-        Some(expanded) => column![anchored, expanded_view(model, row_model, expanded)].into(),
-        None => anchored,
-    }
+    popover(view, menu, message(CorrectionMessage::Menu(None)))
 }
 
 /// A row's menu: Heal, Clone, New automatic source, Move up, Move down and Delete.
@@ -808,113 +887,4 @@ fn row_menu(model: &CorrectionsModel, row_model: &CorrectionRow) -> Vec<MenuEntr
             .then(|| message(CorrectionMessage::Delete(Some(operation)))),
     ));
     entries
-}
-
-/// The selected row's own settings: Kind, Size, Feather, Opacity, the source readout, New source
-/// and Delete. Each change commits one entry on release.
-fn expanded_view<'a>(
-    model: &'a CorrectionsModel,
-    row_model: &'a CorrectionRow,
-    expanded: &'a ExpandedRow,
-) -> Element<'a, Message> {
-    let operation = row_model.operation.clone();
-    let mut block = Column::new().spacing(theme::ROW_SPACING + 2.0);
-    if let Some(kind) = expanded.kind {
-        let options: Vec<String> = model.kinds.iter().map(|kind| kind.option.clone()).collect();
-        let on_kind = operation.clone();
-        let current = kind;
-        block = block.push(
-            row![
-                text("Kind")
-                    .size(theme::SIZE_CONTROL)
-                    .style(theme::ink(Token::TextLabel)),
-                Space::new().width(Length::Fill),
-                container(segmented(
-                    &SegmentedModel {
-                        options: model.kinds.iter().map(|kind| kind.title.clone()).collect(),
-                        selected: kind,
-                        enabled: model.enabled,
-                    },
-                    move |index| {
-                        if index == current {
-                            return message(CorrectionMessage::Nothing);
-                        }
-                        message(CorrectionMessage::RowKind {
-                            operation: on_kind.clone(),
-                            kind: options.get(index).cloned().unwrap_or_default(),
-                        })
-                    },
-                ))
-                .width(Length::Fixed(140.0)),
-            ]
-            .align_y(Alignment::Center),
-        );
-    }
-    for field in &expanded.fields {
-        let on_field = operation.clone();
-        block = block.push(band_slider(
-            field,
-            model.enabled,
-            move |name, fraction| {
-                message(CorrectionMessage::RowField {
-                    operation: on_field.clone(),
-                    name,
-                    fraction,
-                })
-            },
-            message(CorrectionMessage::RowFieldReleased),
-        ));
-    }
-    block = block.push(
-        row![
-            text("Source")
-                .size(theme::SIZE_CONTROL)
-                .style(theme::ink(Token::TextLabel)),
-            Space::new().width(Length::Fill),
-            text(expanded.source.clone())
-                .size(theme::SIZE_CAPTION)
-                .style(theme::ink(Token::TextSecondary)),
-        ]
-        .align_y(Alignment::Center),
-    );
-    let button = |label: &str, icon: Icon, key: &str, on: Message| {
-        labelled_button(
-            &LabelledButtonModel {
-                label: label.to_owned(),
-                icon: Some(icon),
-                key_hint: Some(key.to_owned()),
-                tone: ButtonTone::Control,
-                size: ButtonSize::Compact,
-                fill: false,
-                enabled: model.enabled,
-            },
-            model.enabled.then_some(on),
-        )
-    };
-    block = block.push(
-        row![
-            button(
-                "New source",
-                Icon::Spark,
-                "/",
-                message(CorrectionMessage::NewSource(Some(operation.clone())))
-            ),
-            button(
-                "Delete",
-                Icon::Trash,
-                "\u{232b}",
-                message(CorrectionMessage::Delete(Some(operation)))
-            ),
-        ]
-        .spacing(theme::ROW_SPACING + 4.0),
-    );
-    container(block)
-        .padding(Padding {
-            top: 4.0,
-            right: 0.0,
-            bottom: 6.0,
-            left: theme::COMPONENT_DETAIL_INDENT,
-        })
-        .width(Length::Fill)
-        .into()
 }

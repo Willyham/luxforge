@@ -10,8 +10,8 @@ Boards, drawn at 1440 × 900 logical points and rendered at 2×. Each one is als
 
 | Board | Shows |
 | --- | --- |
-| [Placing](corrections/place.webp) | Corrections mode with four corrections and nothing selected: a pin on each, the brush with its `+` over an unrepaired blotch, the band's **New correction** group with Heal, Size, Feather, Opacity and Source **Auto**, and the stack |
-| [Selected and stacked](corrections/selected.webp) | Heal 5, a stroke painted over Heal 2, selected: its outline, dashed source, arrow and source pin; Heal 2's pin still visible inside it; the selected row expanded with its own settings, **New source** and **Delete** |
+| [Placing](corrections/place.webp) | Corrections mode with four corrections and nothing selected: a pin on each, the brush with its `+` over an unrepaired blotch, the band's settings and the stack. The board titles the settings New correction, where the band says **Next spot** |
+| [Selected and stacked](corrections/selected.webp) | Heal 5, a stroke painted over Heal 2, selected: its outline, dashed source, arrow and source pin; Heal 2's pin still visible inside it; the selected correction's settings, **New source** and **Delete**, which the board draws in its row and the band draws in the one group above the list |
 | [Painting from a set source](corrections/source.webp) | A Clone stroke in progress after `⌥`-click: the live repair, the faint painted footprint, the source crosshair moving with the brush at the set offset, the draft bar, a drafting row at the top of the stack and Source **Set** in the accent |
 | [Components and states](corrections/components.webp) | Cursors for each gesture, pins and handles in each state, stack rows, the row menu, the key map, notices and status-bar sentences |
 
@@ -19,8 +19,8 @@ Boards, drawn at 1440 × 900 logical points and rendered at 2×. Each one is als
 
 ## Principles
 
-- **A press on the photograph adds a correction.** Only a pin or the selected correction's handles can catch a press. Every other press adds a new correction, including one that lands inside an earlier repair. The brush cursor carries a `+` to say so, the band's first group is titled **New correction**, and the status bar names the kind that will be added.
-- **New and selected are separate controls.** The **New correction** group always describes the next press. A selected correction's settings appear only in its own expanded row. One slider never means both.
+- **A press on the photograph adds a correction.** Only a pin or the selected correction's handles can catch a press. Every other press adds a new correction, including one that lands inside an earlier repair. The brush cursor carries a `+` to say so, the band's settings are headed **Next spot**, and the status bar names the kind that will be added.
+- **One set of sliders, whose heading says what they set.** With nothing selected it is **Next spot** and the sliders describe the next press; with a correction selected it is that correction's name and they change it. The list holds only rows. Selecting a correction carries its settings over to the next spot, so deselecting moves no slider.
 - **People never see an ID.** A correction is named by its kind and a number the photograph never reuses (`Heal 5`). It is chosen by its pin or its row, never by typing a number. The API still uses the stable operation ID.
 - **The source is automatic unless the person sets it.** A click or stroke with no source set takes the best match from the surroundings. The chosen source is shown at once and can be dragged or replaced with `/`.
 - **Corrections stack.** Each one samples the photograph as the corrections below it left it. Painting over a correction repairs the repair, and the stack's order is visible and can be changed.
@@ -64,13 +64,13 @@ The **selected** correction shows:
 
 - **Its outline** (white), the edge of the area its coverage covers: the union of the brush's capsules along the stored path, traced over the distance to the path, so a stroke brushed back over itself has the outline of one pass and a hole it encloses is outlined too. The faint footprint of an automatic add fills the same area once.
 - **Its source** (dashed white) with a smaller hollow source pin, and the arrow from source to destination.
-- **A size handle** (white square) on the right of a spot's outline. A stroke is resized from its row.
+- **A size handle** (white square) on the right of a spot's outline. A stroke is resized with the Size slider.
 
 Drags, each one draft and one entry on release (`Move Heal 5`, `Move Heal 5 source`, `Resize Heal 2`), and a release that moved nothing writes nothing:
 
 - **Pin**: moves the destination by translating its whole path. The source stays where it is and the offset changes, as in Lightroom. This keeps a carefully chosen source in place while the repair is nudged.
 - **Source pin or dashed outline**: moves the source, which stops with its whole footprint inside the frame. The correction's source becomes a set source.
-- **Size handle**: changes a spot's radius about its centre; a source the larger footprint would push past the frame moves inward, as it does for the row's Size.
+- **Size handle**: changes a spot's radius about its centre; a source the larger footprint would push past the frame moves inward, as it does for the Size slider.
 
 Hit order is the selected correction's handles, then pins from the top of the stack down. A press anywhere else adds. Pins within 9 pt of the pointer catch it, and when two overlap the topmost wins; `↑`/`↓` reach the other. `⌥` and `⌘` presses bypass pins. With pins hidden (`H`), there are no hit targets and every press adds.
 
@@ -86,10 +86,10 @@ If no automatic source qualifies, the stroke stays drafted and tinted under the 
 
 From top to bottom, at the module-panel density:
 
-1. **Band header**: Corrections, a dot when any correction exists, `5 corrections · Esc leaves` and a reset (`edit.reset-corrections`, one entry, `Reset corrections`, undoable like every module reset).
-2. **New correction** (a group rule captioned `next press on the photo`): the kind as a full-width segmented control (**Heal** | **Clone**), then **Size**, **Feather** and **Opacity** sliders, then **Source**: `Automatic`, with the note `⌥-click the photo to choose where from`, or the chosen offset in the accent with **Use automatic** beside it and the note `Used for each new one until you press Esc`. These are view state for the next press and commit nothing. They persist in the window across photographs. In a run that serves a fill module, **Remove** is the kind control's third segment; under it the band shows only Size and the Remove group ([AI editing](ai-editing.md#the-delivered-workflow)), and a press paints a fill selection rather than adding a correction. While the `ai.analysis` experiment is on, **Object** is the fourth: no brush is in hand, the cursor is a crosshair over the hovered object's outline, a click selects the object, a loose drag finds one, and the same Remove group fills the selected objects ([AI tools in Develop](ai-tools-workspace.md#object)). Under Remove and Object one line names the kind (`Paint over what to remove`, `Point at an object to remove it`), and a kind whose setup has not run carries a download glyph (↓). Turning the experiment off while Object is chosen returns the band to Remove.
-3. **On this photo** (a group rule): the stack, one 26 pt row per correction, the last applied first. Each row has a drag grip, the kind's icon, the name, a short description (`spot · auto`, `stroke · set source`) and the opacity. Hover replaces the opacity with a delete button. The selected row is tinted and expands in place to show **Kind** (a compact Heal | Clone control), **Size**, **Feather**, **Opacity**, the **Source** readout (`Auto · 175 px below`), **New source `/`** and **Delete `⌫`**. Each change commits one entry on release or Return (`Heal 5 · Opacity 80`, `Change Heal 5 to Clone`, whose row is then `Clone 5`). Every slider's value can be typed as on any module slider: press the number, type it (Size in pixels, Feather and Opacity as 0 to 100) and press Return; a value outside the declared range stays open under its reason, Escape closes it with nothing sent, and a New correction slider changes view state only. A drafting correction appears at the top in italics with `painting…` until it commits.
-4. **Footer**: the count against the limit once it is within ten of it (`93 of 100`), and `Drag to reorder · ⌫ deletes`.
+1. **Band header**: Corrections, a dot when any correction exists, `Esc to close` (`Esc to deselect` while one is selected) and a reset (`edit.reset-corrections`, one entry, `Reset corrections`, undoable like every module reset).
+2. **Next spot**, or the selected correction's name (`Heal 5`): the kind as a full-width segmented control (**Heal** | **Clone**), then **Size**, **Feather** and **Opacity** sliders, then **Source**: `Automatic`, with the note `⌥-click the photo to choose where from`, or the chosen offset in the accent with **Use automatic** beside it and the note `Used for each new one until you press Esc`. For the next spot these are view state and commit nothing. For a selected correction each change commits one entry on release or Return (`Heal 5 · Opacity 80`), and in place of the set source the group shows its **Source** readout (`Auto · 175 px below`), **New source** and **Delete**. The kind control changes a selected correction's kind (`Change Heal 5 to Clone`), while Remove and Object deselect it. `[` and `]` always set the next spot, so they deselect first. They persist in the window across photographs. In a run that serves a fill module, **Remove** is the kind control's third segment; under it the band shows only Size and the Remove group ([AI editing](ai-editing.md#the-delivered-workflow)), and a press paints a fill selection rather than adding a correction. While the `ai.analysis` experiment is on, **Object** is the fourth: no brush is in hand, the cursor is a crosshair over the hovered object's outline, a click selects the object, a loose drag finds one, and the same Remove group fills the selected objects ([AI tools in Develop](ai-tools-workspace.md#object)). Under Remove and Object one line names the kind (`Paint over what to remove`, `Point at an object to remove it`), and a kind whose setup has not run carries a download glyph (↓). Turning the experiment off while Object is chosen returns the band to Remove.
+3. **On this photo** (a group rule): the stack, one 26 pt row per correction, the last applied first. Each row has a drag grip, the kind's icon, the name, a short description (`spot · auto`, `stroke · set source`) and the opacity. Hover replaces the opacity with a delete button. The selected row is tinted, and a second press on it deselects. Every slider's value can be typed as on any module slider: press the number, type it (Size in pixels, Feather and Opacity as 0 to 100) and press Return; a value outside the declared range stays open under its reason, Escape closes it with nothing sent, as does selecting another correction. A drafting correction appears at the top in italics with `painting…` until it commits.
+4. **Footer**: the count against the limit once it is within ten of it (`93 of 100`).
 
 Dragging a row reorders the stack. An accent line marks where it will land, and the release commits `Reorder Heal 2`. The row menu offers Heal, Clone, New automatic source, Move up, Move down and Delete. Selecting a row (or stepping with `↑`/`↓`) selects its correction on the canvas and, at a percentage zoom, pans the photograph with `view.set` until its pin is inside the view, centred on the axis it left; at Fit, where everything is in view, nothing moves. Selection is desktop view state; it writes no entry and is not part of `session.state`.
 
@@ -106,7 +106,7 @@ The keys act in Corrections mode only when no text field has focus, and they fol
 | `/` | Give the selected correction the next-ranked automatic source (`New source Heal 5`). Repeating it steps further down the ranking, and changing the selection starts again from the top |
 | `↑` / `↓` | Select the correction above or below in the stack |
 | `⌥↑` / `⌥↓` | Move the selected correction up or down the stack |
-| `[` / `]` | Brush size down or up by 10%; with `⇧`, feather by 10 |
+| `[` / `]` | The next spot's size down or up by 10%; with `⇧`, its feather by 10. Deselects first |
 | `H` | Hide or show pins and outlines (the existing handles key) |
 | `⌥`-click, `⌘`-drag, `⇧`-click | Set the source, place with a dragged source, straight stroke (see [the canvas](#the-canvas)) |
 | Escape | Undo one level at a time: cancel the held gesture, then deselect, then clear a set source, then leave the mode. In Remove and Object a running generation is cancelled first and the selection is cleared before the mode is left; Object puts an armed Paint shadow down, then pins or the Nothing notice, before the selection |
@@ -142,7 +142,7 @@ Every gesture above has a semantic equivalent through the same command service:
 | Row drag, `⌥↑`/`⌥↓`, Move up/down | `edit.reorder-correction {operation, index}` |
 | Band reset | `edit.reset-corrections` |
 
-`query.correction-sources` also accepts `{points, radius}` without an operation, so an agent can inspect candidates before adding. `source-origin` (`auto` or `set`) is stored on each operation so rows and the API can say where a source came from. The display name (`Heal 5`) is presentation: kind plus operation ID. History labels use it. Canvas selection, hover, the set source and the New correction settings are desktop view state, as mask selection is.
+`query.correction-sources` also accepts `{points, radius}` without an operation, so an agent can inspect candidates before adding. `source-origin` (`auto` or `set`) is stored on each operation so rows and the API can say where a source came from. The display name (`Heal 5`) is presentation: kind plus operation ID. History labels use it. Canvas selection, hover, the set source and the next spot's settings are desktop view state, as mask selection is.
 
 ## Capacity
 

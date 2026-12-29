@@ -7,7 +7,7 @@
 //! (`query.<list>`, [`Listing`]); a name is the module's (`Heal 5`), never an identity the desktop
 //! spells, and the limit is the one the module answers.
 //!
-//! Selection, hover, the set source and the New correction settings are this desktop's
+//! Selection, hover, the set source and the next spot's settings are this desktop's
 //! own view state ([`CorrectionsPanel`]): none of them writes an entry or reaches `session.state`.
 use crate::brush::{BrushBinding, BrushSettings, SourceChoice};
 use crate::state::Inputs;
@@ -132,7 +132,7 @@ pub(crate) struct RowDrag {
 /// What a band slider's typed field edits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum TypingTarget {
-    /// One New correction slider, by its declared parameter.
+    /// One next spot slider, by its declared parameter.
     New(String),
     /// One slider of the selected row, by the operation and its declared parameter.
     Row { operation: String, name: String },
@@ -199,7 +199,7 @@ pub(crate) struct CorrectionsPanel {
     pub(crate) select_added: Option<Vec<String>>,
     /// A row slider being dragged: its operation, field and value, drawn until its commit lands.
     pub(crate) row_drag: Option<(String, String, f64)>,
-    /// A New correction slider being dragged.
+    /// A next spot slider being dragged.
     pub(crate) new_drag: Option<String>,
     /// A slider's value being typed.
     pub(crate) typing: Option<CorrectionTyping>,
@@ -270,9 +270,11 @@ pub(crate) struct KindOption {
     pub(crate) title: String,
 }
 
-/// The selected row's own settings.
+/// The selected row's own settings, which the band's one set of sliders shows and edits.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ExpandedRow {
+    /// Its kind among the ones the band offers. `None` for a generated patch, which was filled
+    /// rather than copied: only its opacity changes and it has no source.
     pub(crate) kind: Option<usize>,
     pub(crate) fields: Vec<BandSlider>,
     /// `Auto · 175 px below`.
@@ -311,6 +313,7 @@ pub(crate) struct CorrectionsModel {
     pub(crate) can_reset: bool,
     pub(crate) kinds: Vec<KindOption>,
     pub(crate) new_kind: usize,
+    /// The next press's sliders, drawn while no row is selected.
     pub(crate) new_fields: Vec<BandSlider>,
     pub(crate) source_set: bool,
     /// The accent part of the source note, when a source is set (`150 px above`).
@@ -557,7 +560,7 @@ pub(crate) fn typed_value(
 }
 
 /// The band's sliders for one set of settings. `scope` is the selected row's operation, or `None`
-/// for the New correction group; `typing` is the band's field when it edits one of these.
+/// for the next spot's sliders; `typing` is the band's field when it edits one of these.
 fn sliders(
     binding: &BrushBinding,
     radius: f64,
@@ -663,6 +666,7 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CorrectionsModel {
             };
             let feather = value(&binding.feather, listed.feather);
             let opacity = value(&binding.opacity, listed.opacity);
+            let kind = kinds.iter().position(|kind| kind.option == listed.kind);
             CorrectionRow {
                 operation: listed.operation.clone(),
                 name: listed.name.clone(),
@@ -678,7 +682,7 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CorrectionsModel {
                         listed.operation.clone(),
                     )),
                 expanded: is_selected.then(|| ExpandedRow {
-                    kind: kinds.iter().position(|kind| kind.option == listed.kind),
+                    kind,
                     fields: sliders(
                         &binding,
                         radius,
@@ -687,7 +691,10 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CorrectionsModel {
                         content,
                         Some(&listed.operation),
                         panel.typing.as_ref(),
-                    ),
+                    )
+                    .into_iter()
+                    .filter(|field| kind.is_some() || binding.opacity.as_ref() == Some(&field.name))
+                    .collect(),
                     source: match (listed.anchor(), listed.source()) {
                         (Some(anchor), Some(source)) => format!(
                             "{} \u{b7} {}",
@@ -753,10 +760,28 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CorrectionsModel {
 }
 
 impl CorrectionsModel {
+    /// The selected row and its settings, which the band's sliders act on. With Remove chosen they
+    /// are the selection brush's, whatever row is selected.
+    pub(crate) fn selection(&self) -> Option<(&CorrectionRow, &ExpandedRow)> {
+        if self.remove.as_ref().is_some_and(|remove| remove.chosen) {
+            return None;
+        }
+        self.rows
+            .iter()
+            .find_map(|row| Some((row, row.expanded.as_ref()?)))
+    }
+
+    /// What the band's sliders set: the selected correction, by name, or the next one.
+    pub(crate) fn heading(&self) -> &str {
+        self.selection()
+            .map_or("Next spot", |(row, _)| row.name.as_str())
+    }
+
     /// What a captured frame records of the band.
     pub(crate) fn summary(&self) -> Value {
         serde_json::json!({
             "active": self.active,
+            "heading": self.heading(),
             "count": self.count,
             "footer": self.footer,
             "new_kind": self.kinds.get(self.new_kind).map(|kind| kind.option.clone()),
