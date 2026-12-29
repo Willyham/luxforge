@@ -95,7 +95,7 @@ const TO_DISPLAY_P3: [[f64; 3]; 3] = [
 
 /// The unit's GPU program (`colour.wgsl`).
 pub(crate) static PROGRAM: GpuProgram = GpuProgram {
-    entry: "lf_output_space",
+    entry: "lf_colour_space",
     source: include_str!("colour.wgsl"),
     kind: GpuProgramKind::Colour,
     words: 9,
