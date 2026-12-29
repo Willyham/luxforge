@@ -16,10 +16,10 @@ use crate::{
         presets::{PresetFormModel, PresetRow, PresetsModel},
         tools::{
             ActionControl, ActionControlStyle, ChoiceControlStyle, ColorControl, ColorControlStyle,
-            ControlModel, CropSectionModel, CurveControl, EnumControl, GroupControl, GroupState,
-            NumberControlStyle, PickerControl, RailStyle, RangeControl, RevealKey, SectionLayout,
-            SectionMark, SectionModel, SliderControl, ToggleControl, ToolsModel, ValueEdit,
-            WheelControl, drawn_by_range, selected_group,
+            ControlModel, CropSectionModel, CurveControl, CurveRegionsModel, EnumControl,
+            GroupControl, GroupState, NumberControlStyle, PickerControl, RailStyle, RangeControl,
+            RevealKey, SectionLayout, SectionMark, SectionModel, SliderControl, ToggleControl,
+            ToolsModel, ValueEdit, WheelControl, drawn_elsewhere, selected_group,
         },
     },
 };
@@ -37,13 +37,13 @@ use iced::{
 use luxforge_ui::Element;
 use luxforge_ui::{
     BINS, BadgeModel, ButtonSize, ButtonTone, ChipModel, ClipTriangleModel, ColorPickerModel,
-    ColorSwatchModel, ControlKey, ControlKeyEvent, CurveEditorModel, CurvePointRow,
-    HistogramChannel, Icon, IconButtonModel, LabelledButtonModel, MenuChoiceModel,
-    NumberFieldModel, RailDecoration, RangeGrip, RangeSliderModel, RangeValues, RowPlacement,
-    SectionHeaderModel, SegmentedModel, SliderModel, StepperModel, StepperRail,
-    StepperRailMessages, SubGroupHeaderModel, Tab, TabRowModel, ToggleModel, Tone, badge,
-    boxed_input, button_row, caption, channel_row, chip, chip_row, chip_wrap, color_picker,
-    color_swatch, curve_editor, equal_button_row, error_caption, focus_control,
+    ColorSwatchModel, ControlKey, ControlKeyEvent, CurveEditorEvent, CurveEditorModel,
+    CurvePointRow, CurveSplit, HistogramChannel, Icon, IconButtonModel, LabelledButtonModel,
+    MenuChoiceModel, NumberFieldModel, RailDecoration, RangeGrip, RangeSliderModel, RangeValues,
+    RowPlacement, SectionHeaderModel, SegmentedModel, SliderModel, SplitEvent, StepperModel,
+    StepperRail, StepperRailMessages, SubGroupHeaderModel, Tab, TabRowModel, ToggleModel, Tone,
+    badge, boxed_input, button_row, caption, channel_row, chip, chip_row, chip_wrap, color_picker,
+    color_swatch, curve_editor, curve_points, equal_button_row, error_caption, focus_control,
     histogram_inspector, icon_button, icon_button_row, inline_menu, inline_notice, inline_value,
     label_line, labelled_button, list_heading, menu_choice, menu_list, module_section,
     number_field, popover, range_rail, readout_card, row_icon_button, section_body, section_label,
@@ -155,7 +155,14 @@ fn revealable(row: Element<'_, Message>, marked: bool) -> Element<'_, Message> {
 
 /// Whether `control` is the one a reveal marks in its section.
 fn is_marked(control: &ControlModel, mark: Option<&RevealKey>) -> bool {
-    mark.is_some_and(|mark| control.reveal_key().as_ref() == Some(mark))
+    mark.is_some_and(|mark| {
+        control.reveal_key().as_ref() == Some(mark)
+            || matches!(
+                (control, mark),
+                (ControlModel::Curve(curve), RevealKey::Field((action, parameter)))
+                    if &curve.action == action && curve.draws_split(parameter)
+            )
+    })
 }
 
 /// The whole tools panel.
@@ -690,7 +697,7 @@ fn tab_rows<'a>(
         control_rows(module_id, shown, &visible.controls, menu, plot, false, mark)
     }));
     for control in controls {
-        if !matches!(control, ControlModel::Group(_)) && !drawn_by_range(controls, control) {
+        if !matches!(control, ControlModel::Group(_)) && !drawn_elsewhere(controls, control) {
             rows.push(PanelRow::Plain(revealable(
                 control_view(module_id, enabled, control, menu, plot),
                 is_marked(control, mark),
@@ -783,7 +790,7 @@ fn control_rows<'a>(
             continue;
         }
         // A field a band draws under itself is drawn there and not again.
-        if drawn_by_range(controls, control)
+        if drawn_elsewhere(controls, control)
             || (under_header
                 && matches!(control, ControlModel::Action(action) if action.style == ActionControlStyle::GroupHeader))
         {
@@ -812,6 +819,12 @@ fn control_rows<'a>(
     }
     flush_wheels(&mut rows, &mut wheels);
     flush(&mut rows, &mut buttons);
+    // A curve's points in numbers come after everything that shapes it.
+    for control in controls {
+        if let ControlModel::Curve(curve) = control {
+            rows.push(PanelRow::Plain(curve_points_view(enabled, curve)));
+        }
+    }
     rows
 }
 
@@ -2092,6 +2105,105 @@ fn curve_view<'a>(
     } else {
         None
     };
+    let version = curve_version(curve.version, curve.background, plot);
+    let regions = curve.regions.as_ref();
+    let model = CurveEditorModel {
+        background,
+        enabled,
+        version,
+        splits: regions.map_or_else(Vec::new, |regions| curve_splits(regions)),
+        ..curve_editor_model(enabled, curve)
+    };
+    let splits: Vec<(String, f64, f64)> = regions
+        .into_iter()
+        .flat_map(|regions| &regions.splits)
+        .map(|split| {
+            (
+                split.parameter.clone(),
+                split.spec.soft_min,
+                split.spec.soft_max,
+            )
+        })
+        .collect();
+    let action = curve.action.clone();
+    let parameter = channel.parameter.clone();
+    let mut widget = column![].spacing(theme::SLIDER_GAP);
+    if curve.label_shown {
+        widget = widget.push(label_line(curve.label.clone(), enabled));
+    }
+    let widget = widget.push(curve_editor(&model, move |event| {
+        let action = action.clone();
+        let split = match &event {
+            CurveEditorEvent::Split { index, .. } => splits.get(*index),
+            _ => None,
+        };
+        Message::Control(match (event, split) {
+            // A split is a slider's gesture on its own field.
+            (CurveEditorEvent::Split { event, .. }, Some((parameter, min, max))) => {
+                let parameter = parameter.clone();
+                match event {
+                    SplitEvent::Move(value) => ControlMessage::Fraction {
+                        action,
+                        parameter,
+                        fraction: luxforge_ui::geometry::fraction_from_value(*min, *max, value),
+                    },
+                    SplitEvent::Release => ControlMessage::Released { action, parameter },
+                    SplitEvent::Reset => ControlMessage::ResetField { action, parameter },
+                }
+            }
+            (event, _) => ControlMessage::Curve {
+                action,
+                parameter: parameter.clone(),
+                event,
+            },
+        })
+    }));
+    with_control_menu(widget.into(), &curve.action, Some(&channel.parameter), menu)
+}
+
+/// The split handles under a curve's plot, each held a gap from its neighbours.
+fn curve_splits(regions: &CurveRegionsModel) -> Vec<CurveSplit> {
+    let splits = &regions.splits;
+    (0..splits.len())
+        .map(|index| {
+            let SliderControl { spec, value, .. } = &splits[index];
+            let below = index
+                .checked_sub(1)
+                .map(|below| splits[below].value + regions.least_gap);
+            let above = splits
+                .get(index + 1)
+                .map(|above| above.value - regions.least_gap);
+            let min = below.map_or(spec.soft_min, |below| below.max(spec.soft_min));
+            CurveSplit {
+                value: *value,
+                min,
+                max: above
+                    .map_or(spec.soft_max, |above| above.min(spec.soft_max))
+                    .max(min),
+                step: spec.step,
+                dragging: splits[index].dragging,
+            }
+        })
+        .collect()
+}
+
+/// A curve's Points disclosure: its points as numbers, typed in place.
+fn curve_points_view(enabled: bool, curve: &CurveControl) -> Element<'_, Message> {
+    let Some(channel) = curve.channels.get(curve.selected_channel) else {
+        return column![].into();
+    };
+    let (action, parameter) = (curve.action.clone(), channel.parameter.clone());
+    curve_points(&curve_editor_model(enabled, curve), move |event| {
+        Message::Control(ControlMessage::Curve {
+            action: action.clone(),
+            parameter: parameter.clone(),
+            event,
+        })
+    })
+}
+
+/// What the plot and the point rows of a curve both read, with nothing behind the plot.
+fn curve_editor_model(enabled: bool, curve: &CurveControl) -> CurveEditorModel {
     let point_rows = curve
         .point_rows
         .iter()
@@ -2100,13 +2212,14 @@ fn curve_view<'a>(
             edit: std::array::from_fn(|axis| ui_edit(&row.edit[axis], &row.display[axis], &None)),
         })
         .collect();
-    let version = curve_version(curve.version, curve.background, plot);
-    let model = CurveEditorModel {
+    CurveEditorModel {
         points: curve.points.clone(),
         sampled: curve.sampled.clone(),
+        result: curve.result.clone(),
+        splits: Vec::new(),
         point_rows,
         selected: curve.selected_point,
-        background,
+        background: None,
         identity: curve.identity,
         channels: curve
             .channels
@@ -2116,25 +2229,11 @@ fn curve_view<'a>(
         selected_channel: curve.selected_channel,
         dragging: curve.dragging,
         enabled,
-        version,
+        version: curve.version,
         points_open: curve.points_open,
         points_max: curve.points_max,
         hint: curve.hint.clone(),
-    };
-    let action = curve.action.clone();
-    let parameter = channel.parameter.clone();
-    let mut widget = column![].spacing(theme::SLIDER_GAP);
-    if curve.label_shown {
-        widget = widget.push(label_line(curve.label.clone(), enabled));
     }
-    let widget = widget.push(curve_editor(&model, move |event| {
-        Message::Control(ControlMessage::Curve {
-            action: action.clone(),
-            parameter: parameter.clone(),
-            event,
-        })
-    }));
-    with_control_menu(widget.into(), &curve.action, Some(&channel.parameter), menu)
 }
 
 /// A group's rows: its header, then (while expanded) its controls flush under it.

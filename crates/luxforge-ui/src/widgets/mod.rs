@@ -93,7 +93,10 @@ pub use color_picker::{
 };
 pub use color_swatch::{ColorSwatchModel, color_swatch};
 pub use coverage_thumbnail::CoverageThumbnailModel;
-pub use curve_editor::{CurveEditorEvent, CurveEditorModel, CurvePointRow, curve_editor};
+pub use curve_editor::{
+    CurveEditorEvent, CurveEditorModel, CurvePointRow, CurveSplit, SplitEvent, curve_editor,
+    curve_points,
+};
 pub use disclosure_heading::disclosure_heading;
 pub use dropdown::{
     DropdownButtonModel, MenuEntry, MenuItem, dropdown_button, menu_list, menu_list_with_width,

@@ -256,9 +256,9 @@ pub fn plan(_: &[PathBuf]) -> Plan {
             .label("Reset Tone curve")
             .payload(CURVE_EFFECT, json!({}))
             .same_layer(CURVE_EFFECT, "identity"),
-        // Drag on photo, from the Region tab: a press on the ramp's darker middle dragged up raises
-        // Darks as one entry, and a reset returns the layer to neutral for the mask below.
-        Step::new("region-tab", tab(1)).commits(0),
+        // Drag on photo: a press on the ramp's darker middle dragged up raises Darks as one entry,
+        // the plot shows the curve it makes, and a reset returns the layer to neutral for the mask
+        // below.
         Step::new(
             "photo-mode",
             luxforge_evidence::WorkspaceStep::default().mode(CURVE_MODULE),
@@ -279,7 +279,6 @@ pub fn plan(_: &[PathBuf]) -> Plan {
             .commits(1)
             .no_draft()
             .payload(CURVE_EFFECT, json!({})),
-        Step::new("curve-tab", tab(0)).commits(0),
         // 13-16: Mask mode, and a radial drawn and committed by its release as the first mask.
         quiet(
             "mask-mode",
@@ -326,14 +325,6 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         .payload(CURVE_EFFECT, json!({}))
         .same_layer(CURVE_EFFECT, "identity"),
     ])
-}
-
-fn tab(index: usize) -> luxforge_evidence::TabStep {
-    luxforge_evidence::TabStep {
-        module: CURVE_MODULE.into(),
-        group: None,
-        index,
-    }
 }
 
 /// A capture pixel's position for the centre of fixture pixel `(x, y)`.
@@ -616,8 +607,13 @@ fn correlate(checks: &mut Checks, launch: &Checked) -> Result {
             drawn["dragging"] == json!(draft.is_some()),
             format!("{name}: the editor's drag state is {}", drawn["dragging"]),
         )?;
-        // A curve behind the Region tab is sampled once its own tab is back on screen.
-        if draft.is_none() && !["photo-drag", "photo-reset"].contains(&name.as_str()) {
+        let shaped = name == "photo-drag";
+        ensure(
+            drawn["splits"] == json!([25.0, 50.0, 75.0])
+                && drawn["result_count"] == json!(if shaped { 257 } else { 0 }),
+            format!("{name}: the plot does not draw the regions as they are: {drawn}"),
+        )?;
+        if draft.is_none() {
             ensure(
                 drawn["sample_count"] == json!(257)
                     && single(&drawn["sample_source"]) == expected

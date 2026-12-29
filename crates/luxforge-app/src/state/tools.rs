@@ -165,6 +165,9 @@ pub(crate) struct CurveSamples {
     pub(crate) entry: EntryId,
     pub(crate) source: Value,
     pub(crate) points: Vec<[f32; 2]>,
+    /// The region values asked with the points, and the curve they make together.
+    pub(crate) regions: serde_json::Map<String, Value>,
+    pub(crate) result: Vec<[f32; 2]>,
     pub(crate) version: u64,
 }
 
@@ -584,6 +587,13 @@ pub(crate) struct CurveControl {
     pub(crate) selected_point: Option<usize>,
     pub(crate) points: Vec<[f32; 2]>,
     pub(crate) sampled: Vec<[f32; 2]>,
+    /// The curve the photo is drawn with while a region slider is moved: the points' over the
+    /// regions'. Empty otherwise.
+    pub(crate) result: Vec<[f32; 2]>,
+    /// The regions that shape the shown channel ahead of its points.
+    pub(crate) regions: Option<CurveRegionsModel>,
+    /// The parameters of the regions that shape another channel, which the panel does not draw.
+    pub(crate) hidden_regions: Vec<String>,
     pub(crate) identity: bool,
     pub(crate) point_rows: Vec<CurvePointRowModel>,
     pub(crate) dragging: bool,
@@ -595,6 +605,14 @@ pub(crate) struct CurveControl {
     /// [`CURVE_HINT`] when points can be added and removed: the kind fixes no `x` and its point
     /// count may vary.
     pub(crate) hint: Option<String>,
+}
+
+/// A curve's regions as its plot draws them: the splits are handles on the tone axis, each its own
+/// number field, dark to light.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct CurveRegionsModel {
+    pub(crate) splits: Vec<SliderControl>,
+    pub(crate) least_gap: f64,
 }
 
 /// The line under a curve plot whose points can be added and removed.
@@ -812,13 +830,34 @@ impl RangeControl {
 /// band, so a list that holds both draws the field once. A declarer may list a band's fields as
 /// number controls of their own — the host does, so every field keeps its declared label and an
 /// agent reads it as one — and the panel still shows each field exactly once.
-pub(crate) fn drawn_by_range(controls: &[ControlModel], control: &ControlModel) -> bool {
+///
+/// A curve's splits are drawn by its plot in the same way, and while it shows a channel its regions
+/// do not shape, neither they nor the region sliders are drawn at all.
+pub(crate) fn drawn_elsewhere(controls: &[ControlModel], control: &ControlModel) -> bool {
     let ControlModel::Slider(field) = control else {
         return false;
     };
-    controls.iter().any(|other| {
-        matches!(other, ControlModel::Range(range) if range.draws(&field.action, &field.parameter))
+    controls.iter().any(|other| match other {
+        ControlModel::Range(range) => range.draws(&field.action, &field.parameter),
+        ControlModel::Curve(curve) => {
+            curve.action == field.action
+                && (curve.draws_split(&field.parameter)
+                    || curve.hidden_regions.contains(&field.parameter))
+        }
+        _ => false,
     })
+}
+
+impl CurveControl {
+    /// Whether the plot draws `parameter` as one of its split handles.
+    pub(crate) fn draws_split(&self, parameter: &str) -> bool {
+        self.regions.as_ref().is_some_and(|regions| {
+            regions
+                .splits
+                .iter()
+                .any(|split| split.parameter == parameter)
+        })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1317,10 +1356,15 @@ fn module_controls(
                     &[0, index],
                 ));
             }
-            // A curve that is the headerless group's only control is named by the band above
-            // it, so it draws no label line of its own.
-            if let [ControlModel::Curve(curve)] = controls.as_mut_slice() {
-                curve.label_shown = false;
+            // A curve that is the headerless group's only control, or is labelled as its section
+            // is, is named by the band above it, so it draws no label line of its own.
+            let alone = controls.len() == 1;
+            for control in &mut controls {
+                if let ControlModel::Curve(curve) = control
+                    && (alone || curve.label == module.title)
+                {
+                    curve.label_shown = false;
+                }
             }
             // So is a tab row that is its only group: the tabs are the section.
             let mut groups = controls.iter_mut().filter_map(|control| match control {
@@ -1957,7 +2001,7 @@ fn resolved_model(
             }
             model
         }
-        Control::Curve(curve) => curve_model(inputs, curve),
+        Control::Curve(curve) => curve_model(owner, inputs, curve),
         Control::Action(button) => {
             let action = button.action.as_str();
             let params = declared_action(inputs.modules, action)
@@ -2384,7 +2428,11 @@ fn unit_symbol(unit: &str) -> String {
     }
 }
 
-fn curve_model(inputs: &Inputs<'_>, curve: &luxforge_core::CurveControl) -> ControlModel {
+fn curve_model(
+    owner: ControlOwner<'_>,
+    inputs: &Inputs<'_>,
+    curve: &luxforge_core::CurveControl,
+) -> ControlModel {
     let action = curve.action.as_str();
     let channels = &curve.channels;
     let id = (
@@ -2485,7 +2533,34 @@ fn curve_model(inputs: &Inputs<'_>, curve: &luxforge_core::CurveControl) -> Cont
                     .as_ref()
                     .is_some_and(|state| state.asset.id == samples.asset)
         });
+    // The regions shape the first channel. Each is the number field its parameter is.
+    let field = |name: &String| match value_model(owner, inputs, action, name, "") {
+        ControlModel::Slider(field) => Some(field),
+        _ => None,
+    };
+    let declared_regions = curve.regions.as_ref();
+    let shaping = declared_regions.filter(|_| selected_channel == 0);
+    let moved = shaping.is_some_and(|regions| {
+        regions
+            .sliders
+            .iter()
+            .filter_map(field)
+            .any(|slider| slider.value != slider.spec.zero)
+    });
+    let result = samples
+        .filter(|_| moved)
+        .map(|samples| samples.result.clone())
+        .unwrap_or_default();
+    let regions = shaping.map(|regions| CurveRegionsModel {
+        splits: regions.splits.iter().filter_map(field).collect(),
+        least_gap: f64::from(regions.least_gap),
+    });
+    let hidden_regions = match (declared_regions, shaping) {
+        (Some(regions), None) => regions.parameters().cloned().collect(),
+        _ => Vec::new(),
+    };
     let mut hasher = DefaultHasher::new();
+    moved.hash(&mut hasher);
     text.hash(&mut hasher);
     selected_channel.hash(&mut hasher);
     selected_point.hash(&mut hasher);
@@ -2515,6 +2590,9 @@ fn curve_model(inputs: &Inputs<'_>, curve: &luxforge_core::CurveControl) -> Cont
         sampled: samples
             .map(|samples| samples.points.clone())
             .unwrap_or_default(),
+        result,
+        regions,
+        hidden_regions,
         point_rows,
         dragging,
         version: hasher.finish(),

@@ -9,6 +9,7 @@ use super::{
         settings::SettingsMessage, theme::ThemeMessage, view::ViewMessage,
     },
 };
+use crate::state::control_tree::walk;
 use crate::state::palette::{PaletteAction, Panel, RevealTarget, Revealed};
 use crate::state::tools::{self, RevealKey};
 use crate::view;
@@ -204,6 +205,31 @@ impl Editor {
                     _ => break,
                 };
                 controls = control.children();
+            }
+        }
+        // A region slider is under its curve's first channel, the one it shapes.
+        if let Some((_, RevealKey::Field((action, parameter)))) = &target.control {
+            let curve = self.modules.iter().find_map(|module| {
+                walk(&module.controls).find_map(|control| match control {
+                    Control::Curve(curve)
+                        if &curve.action == action
+                            && curve.regions.as_ref().is_some_and(|regions| {
+                                regions.parameters().any(|name| name == parameter)
+                            }) =>
+                    {
+                        Some((
+                            curve.action.clone(),
+                            curve.channels.first()?.parameter.clone(),
+                        ))
+                    }
+                    _ => None,
+                })
+            });
+            if let Some(key) = curve {
+                let curve = self.controls.ui.curve_mut(key);
+                if curve.channel != 0 {
+                    (curve.channel, curve.point) = (0, None);
+                }
             }
         }
         let views = if views.is_empty() {

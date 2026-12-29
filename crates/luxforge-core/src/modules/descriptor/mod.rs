@@ -27,7 +27,7 @@ pub use chord::{Chord, HOST_CHORDS, host_chord};
 pub(crate) use labels::{label_value, not_applicable, title_case};
 pub use types::{
     ActionControl, ActionDescriptor, ActionStyle, AnalysisAction, Availability, CanvasInteraction,
-    ChoiceStyle, ColorStyle, Control, CurveBackground, CurveChannel, CurveControl,
+    ChoiceStyle, ColorStyle, Control, CurveBackground, CurveChannel, CurveControl, CurveRegions,
     EffectDescriptor, EffectStage, GroupControl, GroupSwatch, ModuleDescriptor, ModuleLayout,
     NumberControl, NumberStyle, ParameterDescriptor, ParameterKind, PickerControl, PresetsControl,
     QueryChoiceControl, RailDecoration, ResetAction, StoredControl, resolve_control,

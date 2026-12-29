@@ -14,9 +14,12 @@
 //! host-supplied sample.
 //!
 //! The plot is square and fills the width it is given up to [`PLOT_MAX_SIDE`], centred in any
-//! width beyond that. Under it: the host's hint, when it gives one, then a Points disclosure row
-//! whose numeric point rows are drawn only while it is open.
+//! width beyond that. Right under it, when the host gives splits, runs a rail as wide as the plot
+//! with one triangular handle per split, each at its own place on the plot's tone axis. The Points
+//! disclosure row is drawn on its own ([`curve_points`]), so a host can put controls between the
+//! two; its hint and numeric point rows are drawn only while it is open.
 
+use super::double_click::ClickRun;
 use crate::{Element, Theme, Token};
 use crate::{
     Icon, IconButtonModel, SegmentedModel, SubGroupHeaderModel, ValueEdit, icon_button, segmented,
@@ -169,6 +172,11 @@ pub struct CurveEditorModel {
     pub points: Vec<[f32; 2]>,
     /// Interpolated samples are supplied by the host; this widget never computes a spline.
     pub sampled: Vec<[f32; 2]>,
+    /// The curve the photo is drawn with, when something besides the points shapes it. It is drawn
+    /// as the curve, with the points' own faint under it. Empty when the points' is all there is.
+    pub result: Vec<[f32; 2]>,
+    /// The handles on the rail under the plot, dark to light. None draws no rail.
+    pub splits: Vec<CurveSplit>,
     pub point_rows: Vec<CurvePointRow>,
     pub selected: Option<usize>,
     pub background: Option<[f32; 256]>,
@@ -183,12 +191,35 @@ pub struct CurveEditorModel {
     pub points_open: bool,
     /// The most points the curve holds, shown in the Points row's count.
     pub points_max: usize,
-    /// A line under the plot saying which gestures edit the points, when the host gives one.
+    /// A line under the open Points row saying which gestures edit them, when the host gives one.
     pub hint: Option<String>,
+}
+
+/// One handle on the rail under the plot, in percent of the tone axis.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CurveSplit {
+    pub value: f64,
+    /// How far a drag may take it.
+    pub min: f64,
+    pub max: f64,
+    pub step: f64,
+    pub dragging: bool,
+}
+
+/// What a gesture on a split handle did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SplitEvent {
+    Move(f64),
+    Release,
+    Reset,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CurveEditorEvent {
+    Split {
+        index: usize,
+        event: SplitEvent,
+    },
     Move {
         index: usize,
         position: [f32; 2],
@@ -268,16 +299,43 @@ pub fn curve_editor<'a, M: Clone + 'a>(
         })
         .center_x(Length::Fill),
     );
-    if let Some(hint) = &model.hint {
+    if !model.splits.is_empty() {
+        body = body.push(
+            container(
+                container(
+                    canvas::Canvas::new(SplitRail {
+                        splits: model.splits.clone(),
+                        enabled: model.enabled,
+                        on_event,
+                    })
+                    .width(Length::Fill)
+                    .height(SPLIT_RAIL_HEIGHT),
+                )
+                .max_width(PLOT_MAX_SIDE),
+            )
+            .center_x(Length::Fill),
+        );
+    }
+    body.into()
+}
+
+/// The Points disclosure: its header, then the host's hint and the numeric point rows while open.
+pub fn curve_points<'a, M: Clone + 'a>(
+    model: &CurveEditorModel,
+    on_event: impl Fn(CurveEditorEvent) -> M + 'a,
+) -> Element<'a, M> {
+    let on_event: Rc<dyn Fn(CurveEditorEvent) -> M + 'a> = Rc::new(on_event);
+    let mut body = column![].spacing(5.0);
+    let (header, toggle) = points_header(model);
+    let toggle = on_event(toggle);
+    body = body.push(sub_group_header(&header, Some(toggle.clone()), toggle));
+    if let Some(hint) = model.hint.as_ref().filter(|_| model.points_open) {
         body = body.push(
             text(hint.clone())
                 .size(theme::SIZE_CAPTION)
                 .style(theme::ink(Token::TextTertiary)),
         );
     }
-    let (header, toggle) = points_header(model);
-    let toggle = on_event(toggle);
-    body = body.push(sub_group_header(&header, Some(toggle.clone()), toggle));
     for (index, fields) in shown_rows(model).iter().enumerate() {
         let select_callback = on_event.clone();
         let mut point_row = row![
@@ -331,6 +389,171 @@ pub fn curve_editor<'a, M: Clone + 'a>(
         body = body.push(point_row);
     }
     body.into()
+}
+
+/// The split rail's height: room for the handles under their line.
+const SPLIT_RAIL_HEIGHT: f32 = 16.0;
+/// Half a split handle's width, and its height.
+const SPLIT_HANDLE: Size = Size::new(6.0, 10.0);
+/// How far from a handle's centre a press still takes it.
+const SPLIT_REACH: f32 = 10.0;
+
+/// The value a split takes when the pointer is at `x` on a rail `width` wide: a whole number of
+/// steps within the handle's reach.
+fn split_value(split: &CurveSplit, x: f32, width: f32) -> f64 {
+    if width <= 0.0 {
+        return split.value;
+    }
+    let raw = f64::from(x / width) * 100.0;
+    let value = if split.step > 0.0 {
+        (raw / split.step).round() * split.step
+    } else {
+        raw
+    };
+    value.clamp(split.min, split.max)
+}
+
+fn split_x(split: &CurveSplit, width: f32) -> f32 {
+    (split.value / 100.0).clamp(0.0, 1.0) as f32 * width
+}
+
+/// The handles under the plot. A press takes the nearest within reach, a drag moves it from where
+/// it was taken, and a double-click resets it.
+struct SplitRail<'a, M> {
+    splits: Vec<CurveSplit>,
+    enabled: bool,
+    on_event: Rc<dyn Fn(CurveEditorEvent) -> M + 'a>,
+}
+
+#[derive(Default)]
+struct SplitState {
+    /// The handle held and how far from its centre the pointer took it.
+    held: Option<(usize, f32)>,
+    /// The hold has moved the handle, so its release ends a gesture.
+    moved: bool,
+    clicks: ClickRun,
+}
+
+impl<M> SplitRail<'_, M> {
+    fn hit(&self, x: f32, width: f32) -> Option<usize> {
+        let distance = |split: &CurveSplit| (split_x(split, width) - x).abs();
+        self.splits
+            .iter()
+            .enumerate()
+            .filter(|(_, split)| distance(split) <= SPLIT_REACH)
+            .min_by(|(_, a), (_, b)| distance(a).total_cmp(&distance(b)))
+            .map(|(index, _)| index)
+    }
+
+    fn publish(&self, index: usize, event: SplitEvent) -> Action<M> {
+        Action::publish((self.on_event)(CurveEditorEvent::Split { index, event })).and_capture()
+    }
+}
+
+impl<M> canvas::Program<M, Theme> for SplitRail<'_, M> {
+    type State = SplitState;
+
+    fn update(
+        &self,
+        state: &mut SplitState,
+        event: &Event,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> Option<Action<M>> {
+        if !self.enabled {
+            state.held = None;
+            return None;
+        }
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                let point = cursor.position_in(bounds)?;
+                let index = self.hit(point.x, bounds.width)?;
+                state.moved = false;
+                if state.clicks.double(point) {
+                    state.held = None;
+                    return Some(self.publish(index, SplitEvent::Reset));
+                }
+                state.held = Some((index, point.x - split_x(&self.splits[index], bounds.width)));
+                Some(Action::capture())
+            }
+            Event::Mouse(mouse::Event::CursorMoved { .. }) => {
+                let (index, offset) = state.held?;
+                let split = self.splits.get(index)?;
+                let x = cursor.position()?.x - bounds.x - offset;
+                let value = split_value(split, x, bounds.width);
+                (value != split.value).then(|| {
+                    state.moved = true;
+                    self.publish(index, SplitEvent::Move(value))
+                })
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                let (index, _) = state.held.take()?;
+                std::mem::take(&mut state.moved).then(|| self.publish(index, SplitEvent::Release))
+            }
+            _ => None,
+        }
+    }
+
+    fn draw(
+        &self,
+        state: &SplitState,
+        renderer: &Renderer,
+        theme: &Theme,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> Vec<canvas::Geometry> {
+        let palette = theme.palette();
+        let mut frame = canvas::Frame::new(renderer, bounds.size());
+        let width = bounds.width;
+        let hovered = cursor
+            .position_in(bounds)
+            .filter(|_| self.enabled)
+            .and_then(|point| self.hit(point.x, width));
+        frame.fill_rectangle(Point::new(0.0, 3.0), Size::new(width, 2.0), palette.rail);
+        for (index, split) in self.splits.iter().enumerate() {
+            let x = split_x(split, width);
+            let held = split.dragging || state.held.is_some_and(|(held, _)| held == index);
+            let color = if !self.enabled {
+                palette.text_tertiary
+            } else if held {
+                palette.accent
+            } else if hovered == Some(index) {
+                palette.text
+            } else {
+                palette.text_secondary
+            };
+            let handle = Path::new(|path| {
+                path.move_to(Point::new(x, 2.0));
+                path.line_to(Point::new(
+                    x + SPLIT_HANDLE.width,
+                    2.0 + SPLIT_HANDLE.height,
+                ));
+                path.line_to(Point::new(
+                    x - SPLIT_HANDLE.width,
+                    2.0 + SPLIT_HANDLE.height,
+                ));
+                path.close();
+            });
+            frame.fill(&handle, color);
+        }
+        vec![frame.into_geometry()]
+    }
+
+    fn mouse_interaction(
+        &self,
+        state: &SplitState,
+        bounds: Rectangle,
+        cursor: Cursor,
+    ) -> mouse::Interaction {
+        let over = cursor
+            .position_in(bounds)
+            .is_some_and(|point| self.hit(point.x, bounds.width).is_some());
+        if self.enabled && (over || state.held.is_some()) {
+            mouse::Interaction::ResizingHorizontally
+        } else {
+            mouse::Interaction::None
+        }
+    }
 }
 
 struct FocusableCurveCanvas<'a, M> {
@@ -622,16 +845,28 @@ impl<M: Clone> canvas::Program<M, Theme> for FocusableCurveCanvas<'_, M> {
                         .with_width(1.0),
                 );
             }
-            if let Some(first) = model.sampled.first() {
-                let mut path = canvas::path::Builder::new();
-                path.move_to(plot_point(*first, size));
-                for point in &model.sampled[1..] {
-                    path.line_to(plot_point(*point, size));
-                }
-                frame.stroke(
-                    &path.build(),
-                    Stroke::default().with_color(palette.text).with_width(2.0),
-                );
+            // The curve the photo is drawn with is the bright one; the points' own is faint under it
+            // when that is another.
+            let (curve, under) = if model.result.is_empty() {
+                (&model.sampled, None)
+            } else {
+                (&model.result, Some(&model.sampled))
+            };
+            let lines = under
+                .map(|line| (line, palette.text_tertiary, 1.0))
+                .into_iter()
+                .chain([(curve, palette.text, 2.0)]);
+            for (line, color, width) in lines {
+                let Some((first, rest)) = line.split_first() else {
+                    continue;
+                };
+                let path = Path::new(|path| {
+                    path.move_to(plot_point(*first, size));
+                    for point in rest {
+                        path.line_to(plot_point(*point, size));
+                    }
+                });
+                frame.stroke(&path, Stroke::default().with_color(color).with_width(width));
             }
             for (index, point) in model.points.iter().enumerate() {
                 frame.fill(
@@ -790,6 +1025,8 @@ mod tests {
 
     fn model() -> CurveEditorModel {
         CurveEditorModel {
+            result: Vec::new(),
+            splits: Vec::new(),
             points: vec![[0.2, 0.2]],
             sampled: vec![[0.0, 0.0], [1.0, 1.0]],
             point_rows: vec![],
@@ -1200,7 +1437,7 @@ mod tests {
         ] {
             let published = Rc::new(Cell::new(None));
             let sink = published.clone();
-            let _: Element<'_, ()> = curve_editor(&model, move |event| {
+            let _: Element<'_, ()> = curve_points(&model, move |event| {
                 if matches!(event, CurveEditorEvent::Points(_)) {
                     sink.set(Some(event));
                 }

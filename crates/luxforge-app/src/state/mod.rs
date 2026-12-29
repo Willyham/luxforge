@@ -3555,6 +3555,7 @@ mod tests {
                 source: json!([[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]]),
                 points: vec![[0.0, 0.0], [1.0, 1.0]],
                 version: 7,
+                ..Default::default()
             },
         );
         // A recorded collapse of the only group changes nothing: that group has no header, so
@@ -3679,9 +3680,9 @@ mod tests {
         assert_eq!(scene.modules, modules);
     }
 
-    /// The Tone curve section, directly after Presence, has two tabs: the curve, drawn with no label
-    /// line of its own (the tab names it), and the region sliders. The curve has the add-and-remove hint shown, the Points list closed and room for sixteen
-    /// points.
+    /// The Tone curve section, directly after Presence, draws the curve with no label line of its
+    /// own (the band names it), then the region sliders, all in one stack. The Points list starts
+    /// closed and has room for sixteen points.
     #[test]
     fn the_tone_curve_section_draws_its_curve_without_a_label_line_with_the_hint_and_points_closed()
     {
@@ -3709,28 +3710,17 @@ mod tests {
             "Basic, Presence, the Tone curve and the Colour mixer lead the adjustments: {order:?}"
         );
         let drawn = section(&workspace, "luxforge.curve");
-        assert_eq!(drawn.layout, tools::SectionLayout::Tabs { selected: 0 });
-        let [ControlModel::Group(point), ControlModel::Group(region)] = drawn.controls.as_slice()
-        else {
-            panic!("the Tone curve has two tabs: {:?}", drawn.controls);
+        assert_eq!(drawn.layout, tools::SectionLayout::Stacked);
+        let Some(ControlModel::Curve(curve)) = drawn.controls.first() else {
+            panic!("the section starts with its curve: {:?}", drawn.controls);
         };
         assert_eq!(
-            (point.label.as_str(), region.label.as_str()),
-            ("Curve", "Regions")
+            drawn.controls.len(),
+            9,
+            "the curve, four regions, three splits and the picker"
         );
-        assert_eq!(
-            region.controls.len(),
-            8,
-            "four regions, three splits and the picker"
-        );
-        let [ControlModel::Curve(curve)] = point.controls.as_slice() else {
-            panic!(
-                "the first tab draws exactly its curve: {:?}",
-                point.controls
-            );
-        };
         assert_eq!(curve.label, "Tone curve");
-        assert!(!curve.label_shown, "the tab already names the curve");
+        assert!(!curve.label_shown, "the band already names the curve");
         assert_eq!(curve.hint.as_deref(), Some(tools::CURVE_HINT));
         assert!(!curve.points_open, "the Points list starts closed");
         assert_eq!(curve.points_max, 16);

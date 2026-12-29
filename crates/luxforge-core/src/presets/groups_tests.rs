@@ -38,7 +38,6 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             "luxforge.basic/colour",
             "luxforge.presence/presence",
             "luxforge.curve/tone-curve",
-            "luxforge.curve/region",
             "luxforge.mixer/hsl",
             "luxforge.mixer/grading",
             "luxforge.mixer/black-and-white",

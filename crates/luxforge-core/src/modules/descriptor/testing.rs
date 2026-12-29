@@ -498,6 +498,7 @@ pub(super) fn controls_descriptor() -> ModuleDescriptor {
             label: "Curve".into(),
             sample_query: "sample-curve".into(),
             background: CurveBackground::Histogram,
+            regions: None,
         }),
         Control::Action(ActionControl {
             action: "set-controls".into(),

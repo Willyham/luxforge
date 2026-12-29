@@ -931,6 +931,7 @@ fn proof_curve_query_samples_the_active_channel_through_the_json_method_table() 
                 parameter: "master".into(),
                 channel: 0,
                 points,
+                regions: Default::default(),
             },
             result: Ok(sampled),
         }));

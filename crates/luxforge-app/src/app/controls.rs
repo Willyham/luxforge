@@ -18,7 +18,7 @@ use luxforge_core::{AssetId, Control, EntryId, ParameterKind, check_value};
 use luxforge_ui::{
     ColorPickerEvent, CurveEditorEvent, WheelEvent, hex_to_rgb, hsv_to_rgb, rgb_to_hsv,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 /// A query result can only update the exact curve, entry, channel and points that requested it.
@@ -31,6 +31,8 @@ pub(crate) struct CurveSampleIdentity {
     pub(crate) parameter: String,
     pub(crate) channel: usize,
     pub(crate) points: Value,
+    /// The region sliders and splits asked with the points, empty while no region is moved.
+    pub(crate) regions: Map<String, Value>,
 }
 
 #[derive(Clone, Debug)]
@@ -71,9 +73,9 @@ pub(crate) struct CurveSampling {
     pub(crate) sequence: u64,
     /// The sequence each (action, parameter) last asked under.
     pub(crate) requested: BTreeMap<(String, String), u64>,
-    /// The asset, entry and points each (action, parameter) last asked about.
+    /// The asset, entry, points and regions each (action, parameter) last asked about.
     pub(crate) requested_source:
-        BTreeMap<(String, String), (luxforge_core::AssetId, luxforge_core::EntryId, Value)>,
+        BTreeMap<(String, String), (AssetId, EntryId, Value, Map<String, Value>)>,
     pub(crate) slot: Coalesce<CurveSampleRequest>,
 }
 
@@ -444,6 +446,7 @@ impl Editor {
                 let channel = curve.selected_channel;
                 let parameter = &curve.channels.get(channel)?.parameter;
                 let value = self.control_field_value(&curve.action, parameter)?;
+                let regions = self.curve_regions(&curve.action, parameter);
                 let key = (curve.action.clone(), parameter.clone());
                 let sampled = self
                     .controls
@@ -451,11 +454,17 @@ impl Editor {
                     .curve(&curve.id)
                     .and_then(|local| local.samples.get(parameter))
                     .is_some_and(|samples| {
-                        samples.source == value && samples.entry == entry && &samples.asset == asset
+                        samples.source == value
+                            && samples.regions == regions
+                            && samples.entry == entry
+                            && &samples.asset == asset
                     });
                 let requested = self.curve_sampling.requested_source.get(&key).is_some_and(
-                    |(requested_asset, requested_entry, points)| {
-                        requested_asset == asset && requested_entry == &entry && points == &value
+                    |(requested_asset, requested_entry, points, requested_regions)| {
+                        requested_asset == asset
+                            && requested_entry == &entry
+                            && points == &value
+                            && requested_regions == &regions
                     },
                 );
                 (!sampled && !requested).then_some((key, channel, value))
@@ -466,6 +475,35 @@ impl Editor {
             }
             None => Task::none(),
         }
+    }
+    /// The region sliders and splits the curve drawing `parameter` of `action` is shaped by, as
+    /// their fields show them: empty for a channel they do not shape, and while every slider is at
+    /// its default, when the points alone are the curve.
+    fn curve_regions(&self, action: &str, parameter: &str) -> Map<String, Value> {
+        let regions = curve_declaring(&self.modules, action, parameter)
+            .filter(|curve| {
+                curve
+                    .channels
+                    .first()
+                    .is_some_and(|channel| channel.parameter == parameter)
+            })
+            .and_then(|curve| curve.regions.as_ref());
+        let Some(regions) = regions else {
+            return Map::new();
+        };
+        if !regions.sliders.iter().any(|name| {
+            fields::declared(&self.modules, action, name).is_some_and(|declared| {
+                self.control_field_value(action, name)
+                    .and_then(|value| value.as_f64())
+                    != declared.default.as_ref().and_then(Value::as_f64)
+            })
+        }) {
+            return Map::new();
+        }
+        regions
+            .parameters()
+            .filter_map(|name| Some((name.clone(), self.control_field_value(action, name)?)))
+            .collect()
     }
     pub(crate) fn control_release(&mut self, action: String, parameter: String) -> Task<Message> {
         if let Some((drafting, field)) = self.drafting_control() {
@@ -863,6 +901,8 @@ impl Editor {
                 points.remove(index);
                 self.curve_changed(action, parameter, points, false, channel, Some(None))
             }
+            // The panel sends a split's gesture as its own field's.
+            CurveEditorEvent::Split { .. } => Task::none(),
             CurveEditorEvent::Points(open) => {
                 let local = self.controls.ui.curve_mut(curve_key);
                 local.points_open = open;
@@ -1034,6 +1074,7 @@ impl Editor {
             parameter: parameter.into(),
             channel,
             points,
+            regions: self.curve_regions(action, parameter),
         };
         self.curve_sampling
             .requested
@@ -1044,6 +1085,7 @@ impl Editor {
                 identity.asset.clone(),
                 identity.entry.clone(),
                 identity.points.clone(),
+                identity.regions.clone(),
             ),
         );
         let request = CurveSampleRequest { identity, query };
@@ -1069,10 +1111,9 @@ impl Editor {
         crate::app::tasks::owner_task(
             move || {
                 let mut params = json!({"asset_id":sent.asset,"entry_id":sent.entry});
-                params
-                    .as_object_mut()
-                    .unwrap()
-                    .insert(sent.parameter.clone(), sent.points.clone());
+                let asked = params.as_object_mut().unwrap();
+                asked.insert(sent.parameter.clone(), sent.points.clone());
+                asked.extend(sent.regions.clone());
                 call(&owner, client, &format!("query.{query}"), params).map(|(value, _)| value)
             },
             move |result| {
@@ -1113,16 +1154,25 @@ impl Editor {
         if valid {
             match result {
                 Ok(value) => {
-                    if let Some(points) = value.get("points").and_then(sampled_from_value) {
+                    let line = |name: &str| -> Option<Vec<[f32; 2]>> {
+                        let samples = sampled_from_value(value.get(name)?)?;
+                        Some(
+                            samples
+                                .into_iter()
+                                .map(|[x, y]| [x as f32, y as f32])
+                                .collect(),
+                        )
+                    };
+                    if let Some(points) = line("points") {
+                        let result = line("result").unwrap_or_default();
                         self.controls.ui.curve_mut(key).samples.insert(
                             identity.parameter,
                             tools::CurveSamples {
                                 asset: identity.asset,
                                 entry: identity.entry,
-                                points: points
-                                    .into_iter()
-                                    .map(|[x, y]| [x as f32, y as f32])
-                                    .collect(),
+                                points,
+                                result,
+                                regions: identity.regions,
                                 version: identity.sequence,
                                 source: identity.points,
                             },
@@ -1240,6 +1290,24 @@ fn curve_query(
         })
     })
 }
+/// The curve control that draws `parameter` of `action` as one of its channels.
+fn curve_declaring<'a>(
+    modules: &'a [luxforge_core::ModuleDescriptor],
+    action: &str,
+    parameter: &str,
+) -> Option<&'a luxforge_core::CurveControl> {
+    modules.iter().find_map(|module| {
+        walk(&module.controls).find_map(|control| match control {
+            Control::Curve(curve)
+                if curve.action == action
+                    && curve.channels.iter().any(|c| c.parameter == parameter) =>
+            {
+                Some(curve)
+            }
+            _ => None,
+        })
+    })
+}
 /// The key the curve drawing `parameter` of `action` holds its local state under: the action and
 /// its first channel ([`tools::ControlKey`]).
 fn curve_key(
@@ -1259,20 +1327,8 @@ fn curve_label(
     action: &str,
     parameter: &str,
 ) -> String {
-    modules
-        .iter()
-        .find_map(|module| {
-            walk(&module.controls).find_map(|control| match control {
-                Control::Curve(curve)
-                    if curve.action == action
-                        && curve.channels.iter().any(|c| c.parameter == parameter) =>
-                {
-                    Some(curve.label.clone())
-                }
-                _ => None,
-            })
-        })
-        .unwrap_or_else(|| parameter.to_owned())
+    curve_declaring(modules, action, parameter)
+        .map_or_else(|| parameter.to_owned(), |curve| curve.label.clone())
 }
 fn curve_channel_parameters(
     modules: &[luxforge_core::ModuleDescriptor],

@@ -34,6 +34,9 @@ impl Editor {
                             "points":curve.points,"identity":curve.identity,
                             "background":curve.background,"points_open":curve.points_open,
                             "points_max":curve.points_max,"hint":curve.hint,
+                            "result_count":curve.result.len(),
+                            "splits":curve.regions.as_ref().map(|regions| regions.splits.iter()
+                                .map(|split| split.value).collect::<Vec<_>>()),
                             "label_shown":curve.label_shown}));
                     }
                     tools::ControlModel::Wheel(wheel) => {
