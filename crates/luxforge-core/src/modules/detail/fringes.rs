@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
 pub(super) const ID: &str = "auto-colour-fringes";
-const SET_DETAIL: &str = "set-detail";
+pub(super) const SET_DETAIL: &str = "set-detail";
 
 /// The side of a block, in stage pixels, on a photograph and on a small picture.
 const BLOCK: u32 = 128;

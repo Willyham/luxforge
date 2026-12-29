@@ -20,8 +20,8 @@ pub(crate) use gpu::functions as gpu_functions;
 mod oracle;
 
 use super::{
-    ActionInput, ActionPlan, CompileStage, Control, EffectStage, Processing, SpatialOperation,
-    SpatialUnit, StageContext,
+    ActionInput, ActionPlan, CompileStage, Control, EffectStage, Processing, RailDecoration,
+    RangeControl, SpatialOperation, SpatialUnit, StageContext,
     field_patch::{Field, FieldPatch, FieldPatchModule, Group, Spec, Values},
 };
 use crate::Error;
@@ -52,6 +52,24 @@ const GREEN_FRINGE: &str = "green-fringe";
 const GREEN_FROM: &str = "green-fringe-from";
 const GREEN_TO: &str = "green-fringe-to";
 
+/// The hues each fringe colour's range runs over, evenly from 0 to 100, as sRGB codes.
+const PURPLE_RAIL: [[u8; 3]; 6] = [
+    [4, 125, 241],
+    [96, 105, 255],
+    [144, 79, 254],
+    [190, 5, 244],
+    [214, 2, 189],
+    [228, 1, 135],
+];
+const GREEN_RAIL: [[u8; 3]; 6] = [
+    [254, 106, 0],
+    [199, 150, 8],
+    [134, 176, 9],
+    [8, 186, 135],
+    [13, 179, 193],
+    [31, 166, 255],
+];
+
 #[derive(Debug, Default)]
 pub(crate) struct Detail;
 pub(crate) type DetailModule = FieldPatchModule<Detail>;
@@ -81,6 +99,21 @@ fn hue(name: &'static str, label: &str, default: f64, amount: &str, ends: &str) 
     .range(0.0, 100.0)
     .default(default)
     .history(label)
+}
+
+/// The two ends of a fringe colour's hue range as one band over its hues.
+fn hues(label: &str, from: &str, to: &str, stops: [[u8; 3]; 6]) -> Control {
+    Control::Range(RangeControl {
+        action: fringes::SET_DETAIL.to_owned(),
+        low: from.to_owned(),
+        high: to.to_owned(),
+        low_feather: None,
+        high_feather: None,
+        label: label.to_owned(),
+        rail: Some(RailDecoration::Gradient {
+            stops: stops.to_vec(),
+        }),
+    })
 }
 
 /// One of the lateral shift's fields: ten-thousandths of the half-diagonal, either way.
@@ -128,7 +161,9 @@ impl FieldPatch for Detail {
             .group(Group::new("Colour fringes",[RED_SHIFT,RED_SHIFT_CURVE,BLUE_SHIFT,BLUE_SHIFT_CURVE]).per_photo()
                 .extra(Control::action(fringes::ID,"Auto").action_style(crate::ActionStyle::GroupHeader)))
             .group(Group::new("Lens vignetting",[VIGNETTING,VIGNETTING_MIDPOINT]).per_photo())
-            .group(Group::new("Defringe",[PURPLE_FRINGE,PURPLE_FROM,PURPLE_TO,GREEN_FRINGE,GREEN_FROM,GREEN_TO]))
+            .group(Group::new("Defringe",[PURPLE_FRINGE,PURPLE_FROM,PURPLE_TO,GREEN_FRINGE,GREEN_FROM,GREEN_TO])
+                .extra(hues("Purple hues",PURPLE_FROM,PURPLE_TO,PURPLE_RAIL))
+                .extra(hues("Green hues",GREEN_FROM,GREEN_TO,GREEN_RAIL)))
             .action(fringes::descriptor())
             .query(fringes::query_descriptor())
             .collapsed()

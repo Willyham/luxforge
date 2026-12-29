@@ -5246,6 +5246,92 @@
                 "kind": "number",
                 "label": "Green to",
                 "parameter": "green-fringe-to"
+              },
+              {
+                "action": "set-detail",
+                "high": "purple-fringe-to",
+                "kind": "range",
+                "label": "Purple hues",
+                "low": "purple-fringe-from",
+                "rail": {
+                  "gradient": {
+                    "stops": [
+                      [
+                        4,
+                        125,
+                        241
+                      ],
+                      [
+                        96,
+                        105,
+                        255
+                      ],
+                      [
+                        144,
+                        79,
+                        254
+                      ],
+                      [
+                        190,
+                        5,
+                        244
+                      ],
+                      [
+                        214,
+                        2,
+                        189
+                      ],
+                      [
+                        228,
+                        1,
+                        135
+                      ]
+                    ]
+                  }
+                }
+              },
+              {
+                "action": "set-detail",
+                "high": "green-fringe-to",
+                "kind": "range",
+                "label": "Green hues",
+                "low": "green-fringe-from",
+                "rail": {
+                  "gradient": {
+                    "stops": [
+                      [
+                        254,
+                        106,
+                        0
+                      ],
+                      [
+                        199,
+                        150,
+                        8
+                      ],
+                      [
+                        134,
+                        176,
+                        9
+                      ],
+                      [
+                        8,
+                        186,
+                        135
+                      ],
+                      [
+                        13,
+                        179,
+                        193
+                      ],
+                      [
+                        31,
+                        166,
+                        255
+                      ]
+                    ]
+                  }
+                }
               }
             ],
             "kind": "group",
