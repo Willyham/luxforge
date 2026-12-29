@@ -8635,7 +8635,7 @@
             ],
             "sha256": "d71b5f1e727c85a359e6f74dca9e2016c9d8fc3e2f7ac3e9b347d80ceca969af",
             "title": "AI noise reduction: Fast (RawNIND)",
-            "tradeoff": "Quick and good for most RAW photos; about 58 MB",
+            "tradeoff": "Quick and good for most RAW photos; about 55 MB",
             "url": "https://github.com/darktable-org/darktable-ai/releases/download/release-5.6.0/rawdenoise-nind.dtmodel",
             "version": "rawdenoise-nind-1.0-d71b5f1e"
           },
@@ -8654,7 +8654,7 @@
             ],
             "sha256": "9f27ccc29a3926e2940df33e300a276407af5cbdcde8d6f9ce776301e307419b",
             "title": "AI noise reduction: Best quality (Okeinla)",
-            "tradeoff": "Keeps more detail and takes several times longer; about 217 MB",
+            "tradeoff": "Keeps more detail and takes several times longer; about 207 MB",
             "url": "https://huggingface.co/AyedaOk/okeinla/resolve/58c5c5c732d259ac55250bfb05df68e972e4bf1c/darktable/okeinla.dtmodel",
             "version": "okeinla-1.2-58c5c5c7"
           }

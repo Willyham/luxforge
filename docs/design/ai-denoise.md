@@ -7,7 +7,7 @@ AI noise reduction cleans a RAW photo's sensor data with a model on this compute
 ## Behaviour
 
 - The **AI noise reduction** section follows Detail and is offered for RAW photos only. It holds a switch, **Fast** or **Best quality**, a line on what the chosen one is for, and one button, **Reduce noise**, which cleans the photo and applies the result: [one-step task controls that offer a choice](module-capabilities.md#desktop).
-- Each quality downloads its own model the first time it is used, through the host's consent and progress: 58 MB for Fast, 217 MB for Best quality. Settings › Models removes either. The photo stays on the computer.
+- Each quality downloads its own model the first time it is used, through the host's consent and progress: 55 MB for Fast, 207 MB for Best quality. Settings › Models removes either. The photo stays on the computer.
 - Once the photo is cleaned, the button gives way to **Amount** (0 to 100, first 80, so a fifth of the noise stays as grain). At 0 the photo is developed as it was.
 - A photo keeps the result of each quality it was cleaned with, so changing between them again is immediate. Choosing one it does not hold shows the button.
 - White balance, exposure and every later edit use the cleaned photo without cleaning it again, and so does export. The original file is never touched.

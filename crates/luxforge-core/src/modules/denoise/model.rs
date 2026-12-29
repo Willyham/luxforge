@@ -50,7 +50,7 @@ pub(super) const FAST: Model = Model {
             darktable-org/darktable-ai release-5.6.0",
         download: "download-denoise-rawnind",
         files: &[],
-        tradeoff: Some("Quick and good for most RAW photos; about 58 MB"),
+        tradeoff: Some("Quick and good for most RAW photos; about 55 MB"),
         use_restriction: None,
         min_memory_bytes: None,
         redirect_origins: &[
@@ -85,7 +85,7 @@ pub(super) const BEST: Model = Model {
             AyedaOk/okeinla@58c5c5c7 (darktable/okeinla.dtmodel)",
         download: "download-denoise-okeinla",
         files: &[],
-        tradeoff: Some("Keeps more detail and takes several times longer; about 217 MB"),
+        tradeoff: Some("Keeps more detail and takes several times longer; about 207 MB"),
         use_restriction: None,
         min_memory_bytes: None,
         redirect_origins: HUGGING_FACE_REDIRECTS,
