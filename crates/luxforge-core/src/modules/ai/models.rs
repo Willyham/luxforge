@@ -448,9 +448,7 @@ pub(crate) const KLEIN_TEXT_ENCODER: ModelFile = ModelFile {
         sha256: "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
         format: "json",
     }],
-    tradeoff: Some(
-        "Needed only to describe what Replace puts in the region; needs 24 GB of memory",
-    ),
+    tradeoff: Some("Reads what you ask Replace to put in the photo"),
     use_restriction: None,
     min_memory_bytes: Some(24 * GIB),
     redirect_origins: HUGGING_FACE_REDIRECTS,

@@ -415,10 +415,7 @@ fn the_tab_and_the_status_bar_show_what_each_theme_became() {
         [
             ("Imported: Dusk, Linen", false),
             ("Already built in: Nord", false),
-            (
-                "no-accent: unsupported-input: colors.toml has no accent",
-                true
-            ),
+            ("no-accent: colors.toml has no accent", true),
         ]
     );
     let rows: Vec<_> = editor

@@ -49,27 +49,37 @@ const THIRDS_TOOLTIP: &str = "Thirds (O)";
 const INFORMATION_TOOLTIP: &str = "Information (I)";
 
 /// The whole bar: the identity and the actions at its two edges, with the view controls centred
-/// on the window over them rather than between them, so they stay put whatever the file's name.
+/// on the window over them rather than between them, so they stay put whatever the file's name. In
+/// a window too narrow for that they sit between the two, so nothing covers Open or Export.
 pub(crate) fn title_bar(model: &Workspace) -> Element<'_, Message> {
-    let edges = row![
+    let centred = model.title.fitted.centred;
+    let mut edges = row![
         // The workspace switch at the bar's leading edge, Develop raised.
         crate::view::select::switch(crate::state::select::Shown::Develop, true),
         identity(&model.title),
         Space::new().width(Length::Fill),
-        crate::view::copy_settings::buttons(&model.copy_settings),
-        actions(&model.title),
-    ]
-    .spacing(theme::TITLE_GROUP_SPACING)
-    .align_y(Alignment::Center)
-    .height(Length::Fill)
-    .padding(Padding {
-        top: 0.0,
-        right: theme::TITLE_BAR_INSET,
-        bottom: 0.0,
-        left: window_frame::title_bar_leading(model.title.fullscreen),
-    });
-    let centre = container(view_controls(model)).center(Length::Fill);
-    let bar = stack![edges, centre];
+    ];
+    if !centred {
+        edges = edges
+            .push(view_controls(model))
+            .push(Space::new().width(Length::Fill));
+    }
+    let edges = edges
+        .push(crate::view::copy_settings::buttons(&model.copy_settings))
+        .push(actions(&model.title))
+        .spacing(theme::TITLE_GROUP_SPACING)
+        .align_y(Alignment::Center)
+        .height(Length::Fill)
+        .padding(Padding {
+            top: 0.0,
+            right: theme::TITLE_BAR_INSET,
+            bottom: 0.0,
+            left: window_frame::title_bar_leading(model.title.fullscreen),
+        });
+    let mut bar = stack![edges];
+    if centred {
+        bar = bar.push(container(view_controls(model)).center(Length::Fill));
+    }
     if window_frame::INTEGRATED_TITLE_BAR {
         mouse_area(bar)
             .on_press(Message::View(ViewMessage::DragWindow))
@@ -85,7 +95,7 @@ fn identity(model: &TitleBarModel) -> Element<'_, Message> {
     let mut content = row![]
         .spacing(theme::TITLE_GROUP_SPACING)
         .align_y(Alignment::Center);
-    if let Some(name) = &model.file_name {
+    if let Some(name) = &model.fitted.name {
         content = content.push(
             text(name.clone())
                 .size(theme::SIZE_TITLE)
@@ -94,7 +104,7 @@ fn identity(model: &TitleBarModel) -> Element<'_, Message> {
                 .wrapping(text::Wrapping::None),
         );
     }
-    if let Some(identity) = &model.identity {
+    if let Some(identity) = &model.fitted.identity {
         content = content.push(
             text(identity.clone())
                 .size(theme::SIZE_IDENTITY)

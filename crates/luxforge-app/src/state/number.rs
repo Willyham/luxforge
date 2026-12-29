@@ -95,6 +95,18 @@ impl NumberSpec {
         format_decimals(value, decimals)
     }
 
+    /// A value as a slider shows it: [`Self::format`], with a `+` on a positive value of a range
+    /// that runs both ways, as the history names the same edit.
+    pub(crate) fn signed(&self, value: f64) -> String {
+        let text = self.format(value);
+        let both_ways = self.soft_min < 0.0 && self.soft_max > 0.0 && !self.wraps;
+        if both_ways && value > 0.0 && text.bytes().any(|byte| matches!(byte, b'1'..=b'9')) {
+            format!("+{text}")
+        } else {
+            text
+        }
+    }
+
     /// The value a fraction of the rail stands for: snapped to the fine step, clamped into the
     /// hard range and rounded to the decimals a fine value is shown with.
     pub(crate) fn at_fraction(&self, fraction: f64) -> Value {

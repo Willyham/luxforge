@@ -607,7 +607,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     checks.note(
         straightened,
         "the crop section reading the straightened crop at 7 degrees",
-        idle_section(straightened, straightened_reads, "7.0")?,
+        idle_section(straightened, straightened_reads, "+7.0")?,
     );
     ensure(
         committed_payload.angle == ANGLE
@@ -689,7 +689,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     checks.note(
         cancelled,
         "the committed crop again after Cancel",
-        json!({"pixels":shows_committed(cancelled, false)?,"section":idle_section(cancelled, straightened_reads, "7.0")?}),
+        json!({"pixels":shows_committed(cancelled, false)?,"section":idle_section(cancelled, straightened_reads, "+7.0")?}),
     );
 
     // (d) A second draft, one nudge and Apply, which the plan holds as one commit to the same
@@ -730,7 +730,7 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     checks.note(
         applied,
         "the applied crop",
-        json!({"pixels":shows_committed(applied, false)?,"section":idle_section(applied, reads_as(STAGE, nudged_output), "7.5")?}),
+        json!({"pixels":shows_committed(applied, false)?,"section":idle_section(applied, reads_as(STAGE, nudged_output), "+7.5")?}),
     );
     checks.write(&launch.evidence, "crop", json!({}))
 }
@@ -871,7 +871,7 @@ pub fn verify_draft(_: &mut Run, launches: &[Checked]) -> Result {
     checks.note(
         applied,
         "the idle section reading the committed square at 2.4 degrees",
-        idle_section(applied, expected, "2.4")?,
+        idle_section(applied, expected, "+2.4")?,
     );
 
     // 16:9 pressed in the idle section opens a draft on the committed layer, seeded as Start seeds
@@ -941,7 +941,7 @@ pub fn verify_draft(_: &mut Run, launches: &[Checked]) -> Result {
     checks.note(
         cancelled,
         "the idle section again after Cancel, the committed square untouched",
-        json!({"section":idle_section(cancelled, expected, "2.4")?,"pixels":shows_committed(cancelled, false)?}),
+        json!({"section":idle_section(cancelled, expected, "+2.4")?,"pixels":shows_committed(cancelled, false)?}),
     );
     checks.write(&launch.evidence, "crop", json!({}))
 }

@@ -586,8 +586,8 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         stroke["summary"]
             .as_str()
-            .is_some_and(|text| text.contains("colour-held")),
-        "the stored stroke row is not colour-held",
+            .is_some_and(|text| text.contains("one colour")),
+        "the stored stroke row does not say it keeps to one colour",
     )?;
     let listed = &launch.at("brush-list")?["step"]["result"]["masks"][0]["components"][1]["strokes"]
         [1]["settings"]["colour"];
@@ -860,7 +860,7 @@ pub fn verify_raw(_: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         section["chosen"] == "4:3"
             && section["rail"] == 5.0
-            && section["angle"] == "5.0"
+            && section["angle"] == "+5.0"
             && cropped != uncropped
             && cropped[0] * cropped[1] < uncropped[0] * uncropped[1]
             && (cropped[0] as f64 / cropped[1] as f64 - 4.0 / 3.0).abs() < 0.001,
