@@ -1154,6 +1154,9 @@ const SOURCE_RULES: &[SourceRule] = &[
             "crates/luxforge-core/src/tiles/analysis.rs",
             // The one usage statistics worker, alive only while collection is effective.
             "crates/luxforge-core/src/usage/supervisor.rs",
+            // The loupe's decode worker: at most two scoped threads beside its own, alive only
+            // while one plan of decodes runs, so a held arrow does not outrun one decode at a time.
+            "crates/luxforge-app/src/app/loupe_frames.rs",
             // Permission observation is lazy and stops when the owner's last relevant job ends.
             "crates/luxforge-core/src/capabilities/permission_watch.rs",
             // Four lazy process-level DNS workers with bounded queued and retained admissions.
