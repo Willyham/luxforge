@@ -12,6 +12,7 @@
 //!
 //! Nothing here touches the file system: whether a chosen folder exists is the caller's to check,
 //! once, where it plans or writes.
+use super::colour::ColourSpace;
 use crate::{
     Error,
     tiles::{
@@ -255,6 +256,8 @@ pub struct ExportSettings {
     pub optimise: bool,
     /// Output sharpening after resizing, if any ([`crate::tiles::sharpen`]).
     pub sharpen: Option<Sharpen>,
+    /// The colour space the file is written in.
+    pub colour_space: ColourSpace,
     pub metadata: MetadataLevel,
     /// The density the file names, if any.
     pub pixels_per_inch: Option<u16>,
@@ -269,7 +272,7 @@ pub struct ExportSettings {
 }
 
 /// Every settings field, in the order the JSON shape writes them.
-const FIELDS: [&str; 14] = [
+const FIELDS: [&str; 15] = [
     "format",
     "size",
     "quality",
@@ -278,6 +281,7 @@ const FIELDS: [&str; 14] = [
     "limit_bytes",
     "bit_depth",
     "sharpen",
+    "colour_space",
     "metadata",
     "pixels_per_inch",
     "folder",
@@ -286,8 +290,8 @@ const FIELDS: [&str; 14] = [
     "copyright",
 ];
 
-/// The fields a settings object may leave out, as it does when they are empty.
-const OPTIONAL: [&str; 2] = ["creator", "copyright"];
+/// The fields a settings object may leave out, as it does when they are empty and for sRGB.
+const OPTIONAL: [&str; 3] = ["colour_space", "creator", "copyright"];
 
 /// Whether `field` applies to `format`.
 fn applies(field: &str, format: ExportFormat) -> bool {
@@ -318,6 +322,7 @@ impl ExportSettings {
             size: OutputSize::Full,
             optimise: false,
             sharpen: None,
+            colour_space: ColourSpace::Srgb,
             metadata,
             pixels_per_inch: None,
             folder: ExportFolder::Original,
@@ -547,6 +552,13 @@ impl ExportSettings {
                 .as_bool()
                 .ok_or_else(|| refused("optimise", "must be true or false"))?,
             sharpen: parse_sharpen(field("sharpen"))?,
+            colour_space: match object.get("colour_space") {
+                None => ColourSpace::Srgb,
+                Some(value) => value
+                    .as_str()
+                    .and_then(ColourSpace::parse)
+                    .ok_or_else(|| refused("colour_space", "must be srgb or display-p3"))?,
+            },
             metadata: field("metadata")
                 .as_str()
                 .and_then(MetadataLevel::parse)
@@ -581,7 +593,7 @@ impl ExportSettings {
     }
 
     /// The JSON shape: every field that applies to the format, nullable ones as `null` when
-    /// unset, and none that does not. An empty creator or copyright is left out.
+    /// unset, and none that does not. An empty creator or copyright is left out, and so is sRGB.
     pub fn to_json(&self) -> Value {
         let mut object = Map::new();
         object.insert("format".into(), json!(self.format().as_str()));
@@ -622,6 +634,9 @@ impl ExportSettings {
                 json!({"medium": sharpen.medium.as_str(), "amount": sharpen.amount.as_str()})
             }),
         );
+        if self.colour_space != ColourSpace::Srgb {
+            object.insert("colour_space".into(), json!(self.colour_space.as_str()));
+        }
         object.insert("metadata".into(), json!(self.metadata.as_str()));
         object.insert("pixels_per_inch".into(), json!(self.pixels_per_inch));
         object.insert(
@@ -660,6 +675,7 @@ impl ExportSettings {
                     quality,
                     chroma,
                     optimise: self.optimise,
+                    colour: self.colour_space,
                 };
                 let coefficients = super::encode::encoder_bytes(width, height, &options);
                 match limit_bytes {
@@ -945,14 +961,15 @@ pub(crate) fn schema() -> Value {
             "limit_bytes": {"range": [LIMIT_RANGE.start(), LIMIT_RANGE.end()], "nullable": true, "applies": ["jpeg", "webp"]},
             "bit_depth": {"values": [8, 16], "applies": ["tiff"]},
             "sharpen": {"values": {"medium": SharpenMedium::ALL.map(SharpenMedium::as_str), "amount": SharpenAmount::ALL.map(SharpenAmount::as_str)}, "nullable": true, "applies": "all", "notes": "output sharpening, null for none: {medium, amount}, applied after resizing at the output's size to luminance only, on the encoded codes, adding no colour fringes; screen sharpens with a small fixed radius, matte and glossy with one from pixels_per_inch (300 ppi when it is null), matte the stronger; low, standard and high scale the amount"},
-            "metadata": {"values": MetadataLevel::ALL.map(MetadataLevel::as_str), "applies": "all", "notes": "none: no EXIF; copyright: Artist and Copyright; no_location: every supported field but the GPS group; all: every supported field; every level but none also writes Orientation 1, ColorSpace sRGB, the output's pixel dimensions, ExifVersion and Software"},
+            "colour_space": {"values": ColourSpace::ALL.map(ColourSpace::as_str), "optional": true, "applies": "all", "notes": "the space the pixels are written in, with its ICC profile embedded; srgb when left out; display-p3 keeps the saturated colours of a RAW photo that sRGB cuts off, and adds nothing to a photo whose original is sRGB"},
+            "metadata": {"values": MetadataLevel::ALL.map(MetadataLevel::as_str), "applies": "all", "notes": "none: no EXIF; copyright: Artist and Copyright; no_location: every supported field but the GPS group; all: every supported field; every level but none also writes Orientation 1, ColorSpace, the output's pixel dimensions, ExifVersion and Software"},
             "pixels_per_inch": {"range": [DENSITY_RANGE.start(), DENSITY_RANGE.end()], "nullable": true, "applies": "all"},
             "folder": {"values": "\"original\" (each photo's own original's folder) or {path}, an absolute path to an existing folder", "applies": "all"},
             "suffix": {"max_characters": MAX_SUFFIX, "applies": "all", "notes": "no path separator, no control character and no leading dot"},
             "creator": {"max_characters": MAX_CREDIT, "optional": true, "applies": "all", "notes": "written as the file's EXIF Artist in place of the original's; empty or left out keeps the original's; no control character; metadata none writes neither"},
             "copyright": {"max_characters": MAX_CREDIT, "optional": true, "applies": "all", "notes": "written as the file's EXIF Copyright in place of the original's, as creator is"},
         },
-        "notes": "ExportSettings, one flat JSON object. Every field that applies to the chosen format is required but creator and copyright, a nullable one as null when it is unset; every field that does not apply is left out, and sending one, even as null, is validation naming it; so jpeg has quality, chroma and limit_bytes and no bit_depth, webp has quality and limit_bytes, and tiff has bit_depth and none of quality, chroma or limit_bytes. Every refusal is validation naming the field as settings.<field> in the message and in data.field. The output size scales the output stage, after orientation, transforms and crop, by one factor never above 1 and rounds each side to whole pixels, half up, at least 1, so an output is never enlarged. A file is named <original stem><suffix>.<extension> (jpg, webp or tif), counting up <stem><suffix>-2.<extension> and so on while a name is taken, reading at most 64 names; nothing is ever replaced.",
+        "notes": "ExportSettings, one flat JSON object. Every field that applies to the chosen format is required but colour_space, creator and copyright, a nullable one as null when it is unset; every field that does not apply is left out, and sending one, even as null, is validation naming it; so jpeg has quality, chroma and limit_bytes and no bit_depth, webp has quality and limit_bytes, and tiff has bit_depth and none of quality, chroma or limit_bytes. Every refusal is validation naming the field as settings.<field> in the message and in data.field. The output size scales the output stage, after orientation, transforms and crop, by one factor never above 1 and rounds each side to whole pixels, half up, at least 1, so an output is never enlarged. A file is named <original stem><suffix>.<extension> (jpg, webp or tif), counting up <stem><suffix>-2.<extension> and so on while a name is taken, reading at most 64 names; nothing is ever replaced.",
     })
 }
 

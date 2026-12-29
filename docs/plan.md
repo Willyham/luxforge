@@ -93,7 +93,7 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 - A full-size sharpened or 16-bit GPU export without the held output stage, which makes it slower than the reference's on a light JPEG stack
 - Output sharpening's judgement in print
 - Native Windows and Linux GPU evidence
-- Wide-gamut output needs its own decision and tolerance
+- Adobe RGB output, and a canvas that shows wide colours
 
 ## Library
 

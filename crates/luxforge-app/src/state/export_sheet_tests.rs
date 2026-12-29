@@ -19,6 +19,7 @@ fn web() -> ExportPreset {
                 medium: SharpenMedium::Screen,
                 amount: SharpenAmount::Standard,
             }),
+            colour_space: luxforge_core::ColourSpace::Srgb,
             metadata: MetadataLevel::Copyright,
             pixels_per_inch: None,
             folder: ExportFolder::Original,

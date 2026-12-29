@@ -7,6 +7,7 @@ use super::{
     ASCII, BYTE, EXIF_POINTER, FIELDS, GPS_POINTER, Ifd, LONG, RATIONAL, SHORT, SRATIONAL,
     UNDEFINED, Value,
 };
+use crate::export::colour::ColourSpace;
 
 // The structural fields the export defines itself.
 const ORIENTATION: u16 = 0x0112;
@@ -163,12 +164,17 @@ struct Ifds {
     gps: Vec<Entry>,
 }
 
-pub(super) fn payload(fields: &[(usize, Value)], width: u32, height: u32) -> Vec<u8> {
+pub(super) fn payload(
+    fields: &[(usize, Value)],
+    colour: ColourSpace,
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
     let Ifds {
         mut primary,
         exif,
         gps,
-    } = ifds(fields, width, height);
+    } = ifds(fields, colour, width, height);
     // The pointers are inline LONGs, so IFD0's size does not depend on their values.
     let pointers = if gps.is_empty() { 1 } else { 2 };
     let exif_at = 8 + ifd_len(&primary) + pointers * 12;
@@ -189,7 +195,7 @@ pub(super) fn payload(fields: &[(usize, Value)], width: u32, height: u32) -> Vec
     out
 }
 
-fn ifds(fields: &[(usize, Value)], width: u32, height: u32) -> Ifds {
+fn ifds(fields: &[(usize, Value)], colour: ColourSpace, width: u32, height: u32) -> Ifds {
     let mut primary = vec![
         Entry::short(ORIENTATION, 1),
         Entry::ascii(SOFTWARE, b"Luxforge"),
@@ -201,8 +207,7 @@ fn ifds(fields: &[(usize, Value)], width: u32, height: u32) -> Ifds {
             count: 4,
             data: b"0232".to_vec(),
         },
-        // sRGB.
-        Entry::short(COLOR_SPACE, 1),
+        Entry::short(COLOR_SPACE, colour.exif()),
         Entry::long(PIXEL_X_DIMENSION, width),
         Entry::long(PIXEL_Y_DIMENSION, height),
     ];
@@ -227,9 +232,9 @@ impl super::CaptureMetadata {
     /// bytes. IFD0 holds the image's structure (RGB, `image.bits_per_sample` per sample,
     /// uncompressed or Deflate with the horizontal predictor, its strips), its density
     /// (XResolution and YResolution at `pixels_per_inch` with ResolutionUnit inch, or 1/1 with
-    /// no unit) and its ICC profile when not empty. `metadata` adds IFD0's descriptive fields, the
+    /// no unit) and its colour space's ICC profile. `metadata` adds IFD0's descriptive fields, the
     /// structural fields [`Self::exif_payload`] writes (Orientation 1, Software, ExifVersion,
-    /// ColorSpace sRGB and the pixel dimensions) and the Exif and GPS IFDs with their pointers;
+    /// ColorSpace and the pixel dimensions) and the Exif and GPS IFDs with their pointers;
     /// without it IFD0 holds no EXIF field and there is no other IFD. The caller keeps the whole
     /// file within 4 GiB, so every offset fits a LONG.
     pub(crate) fn tiff_directories(
@@ -281,9 +286,7 @@ impl super::CaptureMetadata {
             // Horizontal differencing.
             primary.push(Entry::short(PREDICTOR, 2));
         }
-        if !image.icc.is_empty() {
-            primary.push(Entry::undefined(ICC_PROFILE, image.icc));
-        }
+        primary.push(Entry::undefined(ICC_PROFILE, image.colour.profile()));
         let base = base as usize;
         let Some(metadata) = metadata else {
             let mut out = Vec::with_capacity(ifd_len(&primary));
@@ -294,7 +297,7 @@ impl super::CaptureMetadata {
             primary: kept,
             exif,
             gps,
-        } = ifds(&metadata.fields, image.width, image.height);
+        } = ifds(&metadata.fields, image.colour, image.width, image.height);
         primary.extend(kept);
         let pointers = if gps.is_empty() { 1 } else { 2 };
         let exif_at = base + ifd_len(&primary) + pointers * 12;

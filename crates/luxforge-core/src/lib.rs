@@ -129,6 +129,7 @@ pub use error::{AnalysisRefusal, Error, ErrorKind, Preparation, PreparationNeeds
 pub use export::{CaptureInfo, CaptureMetadata};
 /// An export's settings, its presets and what a plan says of it (`docs/design/export-settings.md`).
 pub use export::{
+    colour::ColourSpace,
     presets::ExportPreset,
     settings::{
         Chroma, ExportFolder, ExportFormat, ExportSettings, FormatSettings, MetadataLevel, Notice,

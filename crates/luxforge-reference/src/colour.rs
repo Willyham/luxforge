@@ -82,6 +82,44 @@ pub struct Oklab {
     pub b: f64,
 }
 
+/// The matrix from an RGB space with these red, green and blue chromaticities and a D65 white to
+/// CIE XYZ, by rows.
+fn rgb_to_xyz(primaries: [[f64; 2]; 3]) -> [[f64; 3]; 3] {
+    let xyz = |[x, y]: [f64; 2]| [x / y, 1.0, (1.0 - x - y) / y];
+    let columns = primaries.map(xyz);
+    let matrix: [[f64; 3]; 3] =
+        std::array::from_fn(|row| std::array::from_fn(|column| columns[column][row]));
+    let scale = matvec(&inverse(&matrix), xyz([0.3127, 0.3290]));
+    std::array::from_fn(|row| std::array::from_fn(|column| matrix[row][column] * scale[column]))
+}
+
+/// The inverse of an invertible matrix, by its adjugate.
+fn inverse(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
+    let cofactor = |row: usize, column: usize| {
+        let (r1, r2) = ((row + 1) % 3, (row + 2) % 3);
+        let (c1, c2) = ((column + 1) % 3, (column + 2) % 3);
+        m[r1][c1] * m[r2][c2] - m[r1][c2] * m[r2][c1]
+    };
+    let determinant: f64 = (0..3)
+        .map(|column| m[0][column] * cofactor(0, column))
+        .sum();
+    std::array::from_fn(|row| std::array::from_fn(|column| cofactor(column, row) / determinant))
+}
+
+/// Linear sRGB to linear Display P3, by rows, from the two spaces' published chromaticities and
+/// their shared D65 white (`docs/design/export-settings.md`, "Colour space").
+pub fn srgb_to_display_p3() -> [[f64; 3]; 3] {
+    let srgb = rgb_to_xyz([[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]]);
+    let from_xyz = inverse(&rgb_to_xyz([
+        [0.680, 0.320],
+        [0.265, 0.690],
+        [0.150, 0.060],
+    ]));
+    std::array::from_fn(|row| {
+        std::array::from_fn(|column| (0..3).map(|k| from_xyz[row][k] * srgb[k][column]).sum())
+    })
+}
+
 fn matvec(m: &[[f64; 3]; 3], v: [f64; 3]) -> [f64; 3] {
     [
         m[0][0] * v[0] + m[0][1] * v[1] + m[0][2] * v[2],

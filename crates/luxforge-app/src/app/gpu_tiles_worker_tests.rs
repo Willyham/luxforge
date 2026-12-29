@@ -1509,7 +1509,8 @@ fn class_of(family: &str) -> Class {
 }
 
 /// Every family on both paths, and a staged stack whose output stage is cut in several bands,
-/// streamed smaller at 8 and 16 bits and at full size at 16 bits — its tiles drawn into the held
+/// streamed smaller at 8 and 16 bits and at full size at 16 bits, in sRGB and
+/// Display P3 — its tiles drawn into the held
 /// output stage, its cuts resampled and encoded and read back at the output's depth, the worker's
 /// scratch starting from NaN — is within its class's display limit of the reference output over
 /// every pixel, a 16-bit output judged from its 16-bit values. Each stream is counted resampled,
@@ -1545,11 +1546,14 @@ fn a_resampled_stream_is_within_the_display_limit_of_the_reference_output() {
         family,
         recipe,
     ));
-    for (path, source, family, recipe) in cases {
-        let stack = stack(&source, &recipe);
+    let cases = cases
+        .iter()
+        .flat_map(|case| luxforge_core::ColourSpace::ALL.map(|space| (case, space)));
+    for ((path, source, family, recipe), space) in cases {
+        let stack = stack(source, recipe).in_space(space);
         let class = class_of(family);
         for (asked, output) in resampled_outputs(whole(&stack)) {
-            let what = format!("{family} on {path}, {asked}");
+            let what = format!("{family} on {path}, {asked}, {}", space.label());
             settle(&service, client);
             let before = service.figures();
             let bands = service

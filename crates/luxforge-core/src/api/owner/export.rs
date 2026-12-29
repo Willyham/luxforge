@@ -516,6 +516,7 @@ impl Route {
                     quality,
                     chroma,
                     optimise,
+                    colour: settings.colour_space,
                 };
                 match limit_bytes {
                     None => Self::Streamed(Streaming::Jpeg(options)),
@@ -691,10 +692,10 @@ impl Encoding<'_> {
     /// The EXIF payload of a `size` output, JPEG's APP1 and WebP's EXIF chunk: none at level
     /// none, and otherwise the level's fields with the structural ones.
     fn exif(&self, (width, height): (u32, u32)) -> Option<Vec<u8>> {
-        self.settings
-            .metadata
-            .writes_exif()
-            .then(|| self.capture.exif_payload(width, height))
+        self.settings.metadata.writes_exif().then(|| {
+            self.capture
+                .exif_payload(self.settings.colour_space, width, height)
+        })
     }
 
     /// A TIFF's metadata for its directories: none at level none.
@@ -761,6 +762,7 @@ pub(super) fn write(
         evaluation,
         capture,
     } = plan;
+    let evaluation = evaluation.in_space(settings.colour_space);
     let mut capture = capture.at_level(settings.metadata);
     if settings.metadata.writes_exif() {
         capture = capture.credited(&settings.creator, &settings.copyright);
@@ -965,7 +967,7 @@ fn encode_streamed<P: Rows>(
                 size.0,
                 size.1,
                 options,
-                encode::srgb_profile(),
+                encoding.settings.colour_space,
                 encoding.tiff_metadata(),
             )?;
             for band in bands {
@@ -1020,7 +1022,7 @@ fn encode_held(
                 size.1,
                 rgba,
                 &options,
-                encode::srgb_profile(),
+                encoding.settings.colour_space.profile(),
                 exif.as_deref(),
                 &mut |fraction| report.at(Phase::Encoding, fraction),
                 &cancel,
@@ -1039,7 +1041,7 @@ fn encode_held(
                     size.1,
                     rgba,
                     &options,
-                    encode::srgb_profile(),
+                    encoding.settings.colour_space.profile(),
                     exif.as_deref(),
                     fraction,
                     &cancel,

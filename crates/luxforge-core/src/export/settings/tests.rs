@@ -443,6 +443,7 @@ fn the_held_memory_estimate_is_the_encoders_own_at_24_and_60_megapixels() {
                     quality: 80,
                     chroma,
                     optimise: true,
+                    colour: crate::ColourSpace::Srgb,
                 },
             )
         };

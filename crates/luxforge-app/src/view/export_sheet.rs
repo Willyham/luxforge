@@ -2,7 +2,7 @@
 //! panel over the dimmed workspace with the Settings sheet's scrim and stacking. From top to
 //! bottom: the preset cards, then one row per setting with its label in the leading column —
 //! Format, Bit depth (TIFF), Size with its readout, Print size while a density is set, Quality with
-//! Optimise, Chroma and Limit file size (JPEG and WebP) or Compress (TIFF), Sharpen, Metadata and
+//! Optimise, Chroma and Limit file size (JPEG and WebP) or Compress (TIFF), Sharpen, Colour, Metadata and
 //! Save to —
 //! and the footer's summary, Update "Name"…, Save as preset…, Cancel and Export. Everything it
 //! draws is [`ExportSheetModel`]; it holds nothing of its own.
@@ -16,8 +16,8 @@ use crate::{
         export::{ExportMessage, SheetMessage},
     },
     state::export_sheet::{
-        CardModel, Chroma, Depth, ExportFormat, ExportSheetModel, Field, Fit, MetadataLevel,
-        NamingTarget, QualityModel, SHARPEN_MEDIA, SharpenAmount, SharpenModel,
+        CardModel, Chroma, ColourSpace, Depth, ExportFormat, ExportSheetModel, Field, Fit,
+        MetadataLevel, NamingTarget, QualityModel, SHARPEN_MEDIA, SharpenAmount, SharpenModel,
     },
 };
 use iced::{
@@ -139,6 +139,24 @@ pub(crate) fn export_sheet(model: Option<&ExportSheetModel>) -> Option<Element<'
         }
     }
     rows = rows.push(rule()).push(sharpen_row(&model.sharpen));
+    rows = rows.push(setting(
+        "Colour",
+        column![
+            segmented(
+                &SegmentedModel {
+                    options: ColourSpace::ALL.map(|space| space.label().into()).to_vec(),
+                    selected: model.colour,
+                    enabled: true,
+                },
+                |index| sheet_message(SheetMessage::ColourSpace(
+                    ColourSpace::ALL[index.min(ColourSpace::ALL.len() - 1)]
+                )),
+            ),
+            caption(model.colour_caption.to_owned()),
+        ]
+        .spacing(theme::SPACING)
+        .into(),
+    ));
     rows = rows.push(rule()).push(setting(
         "Metadata",
         column![

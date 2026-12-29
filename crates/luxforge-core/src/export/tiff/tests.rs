@@ -3,6 +3,7 @@
 //! reader) read the metadata, and `kamadak-exif` reads the structural fields.
 
 use super::*;
+use crate::ColourSpace;
 use crate::{
     ErrorKind,
     export::{encode::srgb_profile, metadata::header::FileHeader},
@@ -162,7 +163,7 @@ fn write(
         width,
         height,
         options,
-        srgb_profile(),
+        ColourSpace::Srgb,
         metadata,
     )
     .unwrap();
@@ -357,7 +358,7 @@ fn a_file_too_large_for_32_bit_offsets_is_refused_before_anything_is_written() {
     // 16-bit samples: about 4.7 GB of samples.
     let mut out = Cursor::new(Vec::new());
     let options = options(Depth::Sixteen, true, None);
-    let error = TiffWriter::start(&mut out, 28_000, 28_000, &options, &[], None)
+    let error = TiffWriter::start(&mut out, 28_000, 28_000, &options, ColourSpace::Srgb, None)
         .err()
         .unwrap();
     assert_eq!(error.kind, ErrorKind::Validation);
@@ -373,8 +374,15 @@ fn the_writer_writes_from_the_outputs_position() {
     let pixels = frame(40, 30, Depth::Eight);
     let mut out = Cursor::new(b"before".to_vec());
     out.set_position(6);
-    let mut writer =
-        TiffWriter::start(out, 40, 30, &options(Depth::Eight, true, None), &[], None).unwrap();
+    let mut writer = TiffWriter::start(
+        out,
+        40,
+        30,
+        &options(Depth::Eight, true, None),
+        ColourSpace::Srgb,
+        None,
+    )
+    .unwrap();
     for (rows, band) in bands(&pixels, 40, 9) {
         writer
             .write_rows(rows, band, &mut |_| {}, &|| Ok(()))
@@ -402,7 +410,8 @@ fn the_bands_and_the_pool_change_no_byte_of_a_compressed_file() {
         let file = |rows: u32| {
             let out = Cursor::new(Vec::new());
             let options = options(depth, true, None);
-            let mut writer = TiffWriter::start(out, width, height, &options, &[], None).unwrap();
+            let mut writer =
+                TiffWriter::start(out, width, height, &options, ColourSpace::Srgb, None).unwrap();
             assert!(!height.is_multiple_of(writer.strips.rows_per_strip()));
             for (rows, band) in bands(&pixels, width, rows) {
                 writer
@@ -431,8 +440,15 @@ fn progress_rises_to_one_and_a_cancel_stops_between_strips() {
     let strips = height.div_ceil(strips::rows_per_strip(width, Depth::Sixteen));
     let mut seen = Vec::new();
     let checks = Cell::new(0u32);
-    let mut writer =
-        TiffWriter::start(Cursor::new(Vec::new()), width, height, &options, &[], None).unwrap();
+    let mut writer = TiffWriter::start(
+        Cursor::new(Vec::new()),
+        width,
+        height,
+        &options,
+        ColourSpace::Srgb,
+        None,
+    )
+    .unwrap();
     for (rows, band) in bands(&pixels, width, 5) {
         writer
             .write_rows(rows, band, &mut |fraction| seen.push(fraction), &|| {
@@ -446,8 +462,15 @@ fn progress_rises_to_one_and_a_cancel_stops_between_strips() {
     assert!(seen.windows(2).all(|pair| pair[0] < pair[1]), "{seen:?}");
     assert_eq!(seen.last(), Some(&1.0));
 
-    let mut writer =
-        TiffWriter::start(Cursor::new(Vec::new()), width, height, &options, &[], None).unwrap();
+    let mut writer = TiffWriter::start(
+        Cursor::new(Vec::new()),
+        width,
+        height,
+        &options,
+        ColourSpace::Srgb,
+        None,
+    )
+    .unwrap();
     checks.set(0);
     let cancel = || {
         checks.set(checks.get() + 1);
@@ -474,7 +497,7 @@ fn bands_that_are_not_their_rows_and_an_early_finish_are_refused() {
             20,
             10,
             &options(Depth::Eight, false, None),
-            &[],
+            ColourSpace::Srgb,
             None,
         )
         .unwrap()
@@ -556,7 +579,7 @@ fn a_write_failure_is_a_file_access_error() {
         64,
         64,
         &options(Depth::Eight, false, None),
-        &[],
+        ColourSpace::Srgb,
         None,
     )
     .unwrap();
