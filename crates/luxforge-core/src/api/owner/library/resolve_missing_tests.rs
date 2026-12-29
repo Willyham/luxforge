@@ -437,14 +437,23 @@ fn each_photograph_gets_its_own_result_and_only_what_was_verified_relinks() {
         fs::rename(from, to).unwrap();
         to.canonicalize().unwrap()
     };
+    // An original that is gone from its folder and from the search. It is kept elsewhere rather than
+    // deleted: a Linux file system gives a deleted file's inode to the next one created, which is
+    // then taken for the photograph's own file.
+    let gone = |index: usize| {
+        place(
+            &originals[index],
+            &harness.dir.join("gone").join(index.to_string()),
+        );
+    };
     let moved_to = place(&originals[0], &search.join("a").join("moved.jpg"));
     // Another photograph of the same length under the same name.
-    fs::remove_file(&originals[1]).unwrap();
+    gone(1);
     let rewritten_at = harness.copy("orientation-7.jpg", &search.join("b").join("rewritten.jpg"));
     // The original with bytes added.
     let mut added = fs::read(&originals[2]).unwrap();
     added.extend_from_slice(b"rewritten metadata");
-    fs::remove_file(&originals[2]).unwrap();
+    gone(2);
     fs::create_dir_all(search.join("b")).unwrap();
     fs::write(search.join("b").join("longer.jpg"), added).unwrap();
     let longer_at = search.join("b").join("longer.jpg").canonicalize().unwrap();
@@ -455,14 +464,14 @@ fn each_photograph_gets_its_own_result_and_only_what_was_verified_relinks() {
             &search.join("d").join("duplicated.jpg"),
         ),
     ];
-    fs::remove_file(&originals[4]).unwrap();
+    gone(4);
     // A file with the original's bytes that another photograph names: that photograph's own
     // file, since overwritten with a copy of the original (a Develop never makes two photographs
     // of one file's bytes).
     let taken = harness.copy("greyscale.jpg", &search.join("e").join("claimed.jpg"));
     let other = harness.import(&taken);
     fs::write(&taken, fs::read(&originals[5]).unwrap()).unwrap();
-    fs::remove_file(&originals[5]).unwrap();
+    gone(5);
 
     let refs: Vec<&AssetId> = assets.iter().collect();
     assert_eq!(harness.check(&refs), ["missing"; 6]);
