@@ -22,12 +22,12 @@ use crate::{
 };
 
 /// The Tone unit's GPU program (`tone.wgsl`): Contrast's branch, the eight coefficients below, the
-/// four of its domain and the lifted black.
+/// four of its domain, the lifted black and the domain ratios' roots.
 pub(crate) static PROGRAM: GpuProgram = GpuProgram {
     entry: "lf_basic_tone",
     source: include_str!("tone.wgsl"),
     kind: GpuProgramKind::Colour,
-    words: 14,
+    words: 16,
     enabled: true,
 };
 
@@ -54,6 +54,9 @@ fn tanhc(value: f32) -> f32 {
         value.tanh() / value
     }
 }
+
+/// The encoded value where sRGB's linear segment ends.
+const ENCODED_KNEE: f32 = 0.04045;
 
 /// Whites/Blacks endpoint range and the crossing-prevention clamp's minimum gap. See "Whites and
 /// Blacks" in the design doc.
@@ -107,10 +110,32 @@ pub(super) struct Tone {
     inv_white: f32,
     to_shadows: f32,
     from_shadows: f32,
+    /// Those two ratios to the power 1/2.4: what [`carry`] scales an encoded value by.
+    to_shadows_root: f32,
+    from_shadows_root: f32,
     /// The linear luminance black is lifted to: the curve's own output at black for a positive
     /// Blacks, exactly 0 otherwise. RGB is reconstructed above it, so the lift greys near-black
     /// noise rather than scaling it by a ratio that grows as the floor over the luminance.
     floor: f32,
+}
+
+/// The encoded value of `ratio` times the linear value `x` encodes, `encode(decode(x) * ratio)`,
+/// where `root` is `ratio^(1/2.4)`. With both ends in the encoding's power segment that is a scale
+/// about its offset, and with both in its linear segment a plain product; only a value the ratio
+/// carries from one segment into the other takes the powers.
+fn carry(x: f32, ratio: f32, root: f32) -> f32 {
+    if x > ENCODED_KNEE {
+        let carried = (x + 0.055) * root - 0.055;
+        if carried > ENCODED_KNEE {
+            return carried;
+        }
+    } else {
+        let carried = x * ratio;
+        if carried <= ENCODED_KNEE {
+            return carried;
+        }
+    }
+    encode_f32(decode_f32(x) * ratio)
 }
 
 /// The rendered domain: the curve's white is linear 1 for every stage.
@@ -202,6 +227,8 @@ impl Tone {
             inv_white: (1.0 / domain[0]) as f32,
             to_shadows: (domain[0] / domain[1]) as f32,
             from_shadows: (domain[1] / domain[0]) as f32,
+            to_shadows_root: (domain[0] / domain[1]).powf(1.0 / 2.4) as f32,
+            from_shadows_root: (domain[1] / domain[0]).powf(1.0 / 2.4) as f32,
             floor: 0.0,
         };
         if blacks > 0.0 {
@@ -288,8 +315,12 @@ impl Tone {
         let x = if self.to_shadows == 1.0 {
             self.shadows_stage(x)
         } else {
-            let over = encode_f32(decode_f32(x) * self.to_shadows);
-            encode_f32(decode_f32(self.shadows_stage(over)) * self.from_shadows)
+            let over = carry(x, self.to_shadows, self.to_shadows_root);
+            carry(
+                self.shadows_stage(over),
+                self.from_shadows,
+                self.from_shadows_root,
+            )
         };
         let x = self.highlights_stage(x);
         self.contrast_stage(x)
@@ -331,6 +362,8 @@ impl PointwiseColor for Tone {
                 self.to_shadows,
                 self.from_shadows,
                 self.floor,
+                self.to_shadows_root,
+                self.from_shadows_root,
             ]
             .map(|v| u64::from(v.to_bits())),
         )
@@ -367,6 +400,8 @@ impl PointwiseColor for Tone {
                 self.inv_white,
                 self.to_shadows,
                 self.from_shadows,
+                self.to_shadows_root,
+                self.from_shadows_root,
             ]
             .iter()
             .all(|c| c.is_finite() && *c > 0.0)
@@ -387,7 +422,7 @@ impl PointwiseColor for Tone {
     }
 
     /// Contrast's branch, decided by the stored value's sign as `contrast_stage` decides it, then
-    /// the thirteen `f32` coefficients the CPU unit holds: all pure functions of the values the
+    /// the fifteen `f32` coefficients the CPU unit holds: all pure functions of the values the
     /// description writes.
     fn gpu(&self) -> Option<GpuDescription> {
         let branch: u32 = if self.contrast == 0.0 {
@@ -415,6 +450,8 @@ impl PointwiseColor for Tone {
                 self.to_shadows,
                 self.from_shadows,
                 self.floor,
+                self.to_shadows_root,
+                self.from_shadows_root,
             ]
             .map(f32::to_bits),
         );
@@ -433,6 +470,29 @@ mod tests {
 
     fn fixture_path() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/basic/tone-cases.json")
+    }
+
+    #[test]
+    fn the_carry_between_domains_is_the_encodings_own() {
+        for ratio in [C_HIGHLIGHTS / C_SHADOWS, C_SHADOWS / C_HIGHLIGHTS] {
+            let root = ratio.powf(1.0 / 2.4) as f32;
+            for step in -2_000..=20_000 {
+                let x = step as f32 * 1e-4;
+                let linear = match f64::from(x) {
+                    x if x <= 0.04045 => x / 12.92,
+                    x => ((x + 0.055) / 1.055).powf(2.4),
+                } * ratio;
+                let exact = match linear {
+                    l if l <= 0.003_130_8 => l * 12.92,
+                    l => 1.055 * l.powf(1.0 / 2.4) - 0.055,
+                };
+                let carried = f64::from(carry(x, ratio as f32, root));
+                assert!(
+                    (carried - exact).abs() < 5e-7,
+                    "{x} by {ratio}: {carried}, {exact}"
+                );
+            }
+        }
     }
 
     #[derive(Deserialize)]

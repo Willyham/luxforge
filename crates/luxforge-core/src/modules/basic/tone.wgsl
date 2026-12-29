@@ -20,6 +20,8 @@
 //  11  the ratio carrying a luminance into Shadows' domain, 1 where the domains are equal
 //  12  the ratio carrying it back
 //  13  the linear luminance black is lifted to, 0 where Blacks does not lift it
+//  14  word 11 to the power 1/2.4, and
+//  15  word 12 to the power 1/2.4: what the carry scales an encoded value by
 // Each is the f32 the CPU unit holds, computed once in f64 and narrowed exactly as its own.
 
 const lf_basic_tone_near_black: f32 = 1e-6;
@@ -41,6 +43,24 @@ fn lf_basic_tone_decode(encoded: f32) -> f32 {
         return encoded / 12.92;
     }
     return pow((encoded + 0.055) / 1.055, 2.4);
+}
+
+// encode(decode(x) * ratio), `root` the ratio to the power 1/2.4: a scale about the encoding's
+// offset with both ends in its power segment, a plain product with both in its linear one, and the
+// powers only for a value carried from one into the other.
+fn lf_basic_tone_carry(x: f32, ratio: f32, root: f32) -> f32 {
+    if x > 0.04045 {
+        let carried = (x + 0.055) * root - 0.055;
+        if carried > 0.04045 {
+            return carried;
+        }
+    } else {
+        let carried = x * ratio;
+        if carried <= 0.04045 {
+            return carried;
+        }
+    }
+    return lf_basic_tone_encode(lf_basic_tone_decode(x) * ratio);
 }
 
 // B_k(x) = x / (x + (1 - x) e^-k) on (0, 1), passed straight through outside it.
@@ -76,12 +96,12 @@ fn lf_basic_tone_curve(input: f32, words: u32) -> f32 {
     // Shadows, in its own domain where that differs.
     let to_shadows = lf_f32(words + 11u);
     if to_shadows != 1.0 {
-        x = lf_basic_tone_encode(lf_basic_tone_decode(x) * to_shadows);
+        x = lf_basic_tone_carry(x, to_shadows, lf_f32(words + 14u));
     }
     let shadows = lf_basic_tone_blend_weight(x);
     x = shadows * lf_basic_tone_odds_bias(x, lf_f32(words + 5u)) + (1.0 - shadows) * x;
     if to_shadows != 1.0 {
-        x = lf_basic_tone_encode(lf_basic_tone_decode(x) * lf_f32(words + 12u));
+        x = lf_basic_tone_carry(x, lf_f32(words + 12u), lf_f32(words + 15u));
     }
     // Highlights, mirrored about the midpoint.
     let mirrored = 1.0 - x;

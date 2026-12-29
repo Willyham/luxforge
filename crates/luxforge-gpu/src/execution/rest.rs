@@ -219,6 +219,9 @@ pub struct RestSweep {
     pub input: Option<u64>,
     /// The stage texture its tiles' rectangles are copied into; `None` for the last.
     pub writes: Option<u32>,
+    /// The rectangle of the texture it reads copied into the one it writes before its first tile's,
+    /// where its tiles cover only a part of it: a masked sweep's, which leaves the rest as it is.
+    pub carries: Option<[u32; 4]>,
 }
 
 impl RestStages {
@@ -237,6 +240,8 @@ impl RestStages {
                     && sweep.writes.is_none() == last
                     && texture(sweep.reads)
                     && texture(sweep.writes)
+                    && (sweep.carries.is_none()
+                        || (index > 0 && !last && sweep.reads != sweep.writes))
                     && !sweep.tiles.is_empty()
                     && sweep.tiles.iter().all(|plan| {
                         plan.region.is_some()
@@ -877,6 +882,9 @@ struct OverviewReduce {
 struct Place {
     reads: Option<u32>,
     writes: Option<u32>,
+    /// What is copied from the one into the other before its rectangle, its sweep's first tile's
+    /// ([`RestSweep::carries`]).
+    carries: Option<[u32; 4]>,
     /// For a light sweep's tile, the sweep, and the place of the tile after its last.
     light: Option<(usize, usize)>,
 }
@@ -1422,6 +1430,12 @@ impl Executor {
                             device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                                 label: Some("luxforge.gpu_rest.stage_in_encoder"),
                             });
+                        if let Some((from, rect)) = place.and_then(|place| {
+                            let from = slot.stages.get(place.reads? as usize)?;
+                            Some((from, place.carries?))
+                        }) {
+                            from.carry(&mut encoder, stage, rect);
+                        }
                         stage.copy_in(
                             &mut encoder,
                             intermediate,
@@ -1831,7 +1845,7 @@ impl Executor {
             (None, Some(planned), Some(last), Some((key, _))) => {
                 let written = planned.sweeps.iter().rev().nth(1);
                 written
-                    .and_then(|sweep| written_over(&sweep.tiles))
+                    .and_then(|sweep| sweep.carries.or_else(|| written_over(&sweep.tiles)))
                     .zip(last.reads)
                     .map(|(covers, at)| (key, covers, at as usize))
             }
@@ -1859,9 +1873,10 @@ impl Executor {
                 let mut places = Vec::new();
                 for sweep in planned.sweeps.iter() {
                     tiles.extend(sweep.tiles.iter().cloned());
-                    places.extend(sweep.tiles.iter().map(|_| Place {
+                    places.extend((0..sweep.tiles.len()).map(|at| Place {
                         reads: sweep.reads,
                         writes: sweep.writes,
+                        carries: sweep.carries.filter(|_| at == 0),
                         light: None,
                     }));
                 }

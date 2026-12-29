@@ -430,6 +430,9 @@ pub enum TileOutput {
     Stage {
         writes: u32,
         rect: [u32; 4],
+        /// Before its own rectangle, this rectangle of the stage texture named first copied into the
+        /// one it writes: a masked sweep's first tile's, whose sweep leaves the rest as it is.
+        carries: Option<(u32, [u32; 4])>,
     },
     /// A light sweep's tile: its rectangle (`[x0, y0, x1, y1)` of the content stage) of its last
     /// link's output reduced into the light the runner computes ([`TileRunner::begin_light`]).
@@ -1204,8 +1207,17 @@ impl TileRunner {
         if let TileInput::Stage(k) = input {
             stage(k, &self.stages)?;
         }
-        if let TileOutput::Stage { writes, .. } = output {
+        if let TileOutput::Stage {
+            writes, carries, ..
+        } = output
+        {
             stage(writes, &self.stages)?;
+            if let Some((from, _)) = carries {
+                stage(from, &self.stages)?;
+                if from == writes {
+                    return Err(TileFailure::PIPELINE_FAILED);
+                }
+            }
         }
         if let TileOutput::Light { .. } = output
             && self.light_sweep.is_none()
@@ -2616,7 +2628,11 @@ impl TileRunner {
             }
             // The tile's rectangle of its last link's intermediate, which covers its boundary from
             // the cut's origin, into the stage texture at the rectangle.
-            TileOutput::Stage { writes, rect } => {
+            TileOutput::Stage {
+                writes,
+                rect,
+                carries,
+            } => {
                 let Derivation::Cut { origin: (x, y) } = derivation else {
                     return Err(TileFailure::PIPELINE_FAILED);
                 };
@@ -2633,6 +2649,13 @@ impl TileRunner {
                     || u64::from(rect[3]) > u64::from(*y) + u64::from(height)
                 {
                     return Err(TileFailure::PIPELINE_FAILED);
+                }
+                if let Some((from, rect)) = carries {
+                    self.stages[from as usize].carry(
+                        &mut encoder,
+                        &self.stages[writes as usize],
+                        rect,
+                    );
                 }
                 self.stages[writes as usize].copy_in(
                     &mut encoder,

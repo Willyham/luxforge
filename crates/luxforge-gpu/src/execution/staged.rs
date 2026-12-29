@@ -192,6 +192,28 @@ impl StageHolder {
         }
     }
 
+    /// Copy `rect` (`[x0, y0, x1, y1)` of the stage) on `encoder` into `to`, another holder of the
+    /// same stage, format and textures: what a masked sweep leaves as it is.
+    pub fn carry(&self, encoder: &mut wgpu::CommandEncoder, to: &Self, rect: [u32; 4]) {
+        for ((from, held), (texture, _)) in self.cells().zip(to.cells()) {
+            let Some([x0, y0, x1, y1]) = meet(rect, held) else {
+                continue;
+            };
+            let origin = wgpu::Origin3d {
+                x: x0 - held[0],
+                y: y0 - held[1],
+                z: 0,
+            };
+            let place = |texture| wgpu::TexelCopyTextureInfo {
+                texture,
+                mip_level: 0,
+                origin,
+                aspect: wgpu::TextureAspect::All,
+            };
+            encoder.copy_texture_to_texture(place(from), place(texture), extent(x1 - x0, y1 - y0));
+        }
+    }
+
     /// Copy `window` (`[x, y, width, height]` of the stage) out on `encoder` into `to` at its
     /// first texel: the boundary a later sweep's tile reads. Split at the seams; the part past the
     /// stage is not copied.
