@@ -75,8 +75,8 @@ A draft of a composite action resolves the same way. `EditorService::draft_recip
 | Parameter | Kind | Required | Meaning |
 | --- | --- | --- | --- |
 | `amount` | number, 0–200 | no | Omitted means 100%. Scales supported named fields from their module defaults; unsupported sets require 100% |
-| `settings` | `settings` | yes | The settings set to apply, inline. Analysis steps such as `{"auto-tone": {}}` are accepted |
-| `origin` | `settings-origin` | yes | Where the set came from, which labels the entry: `{kind: "preset", name, preset_id?}` or `{kind: "paste", source, source_asset?, source_entry?, include?}`. `name` is 1 to 128 characters; `source`, the source photograph's file name, 1 to 255, so any file name a platform allows fits. Neither may be blank or hold a control character. `preset_id` and `source_asset` are typed identities kept as provenance; the host looks up the source only when `include` names what to bring from it: any of `crop`, `perspective` and `masks`, which need both `source_asset` and `source_entry` and allow empty `settings` ([copied parts](copy-settings.md#what-is-copied)) |
+| `settings` | `settings` | unless `origin` has `include` | The settings set to apply, inline. Analysis steps such as `{"auto-tone": {}}` are accepted |
+| `origin` | `settings-origin` | yes | Where the set came from, which labels the entry: `{kind: "preset", name, preset_id?}` or `{kind: "paste", source, source_asset?, source_entry?, include?}`. `name` is 1 to 128 characters; `source`, the source photograph's file name, 1 to 255, so any file name a platform allows fits. Neither may be blank or hold a control character. `preset_id` and `source_asset` are typed identities kept as provenance; the host looks up the source only when `include` names what to bring from it: any of `crop`, `perspective` and `masks`, which need both `source_asset` and `source_entry` and allow `settings` to be left out ([copied parts](copy-settings.md#what-is-copied)) |
 
 The generic check reads the origin whole (the `settings-origin` kind), so `parse` has nothing left to refuse and stores `{settings, origin}` exactly as sent, untrimmed. `plan` returns `Compose` with one step per settings key, in key order. `label` reads the origin: `Preset: <name>`, or `Paste settings from <source>` with a source over 64 characters shortened in the middle, keeping its start and its extension. Like every action, `apply-settings` is refused with `incompatible: unavailable module luxforge.presets` when its own module is registered as unavailable; a module with no effects has nothing the commit-time compile could refuse, so the host checks the requested module's availability before planning any action.
 
@@ -126,7 +126,7 @@ Every method is a host method listed by `schema.list`. The four mutating methods
 | `preset.read` | no | `preset_id` | `{preset: record with the full report and source_text}` |
 | `preset.create` | yes | `name`, `settings`, `mutation`; optional `group` | `{preset, deduplicated}` |
 | `preset.groups` | no | optional `asset_id`, `entry_id` (default: the session's selection) | `{groups, analysis, photo?}`: the [settings groups](#settings-groups) and, with `asset_id`, each one on that entry |
-| `preset.capture` | no | `asset_id`, and `fields` or `groups`; optional `entry_id` (default: the session's selection) | `{settings}` read from that entry's stack |
+| `preset.capture` | no | `asset_id`, and one of `fields`, `groups` and `changed_from`; optional `entry_id` (default: the session's selection) | `{settings}` read from that entry's stack |
 | `preset.update` | yes | `preset_id`, `mutation`; optional `name`, `group`, `settings` | `{outcome, preset, deduplicated}`, with `outcome: no-op` when nothing changes |
 | `preset.delete` | yes | `preset_id`, `mutation` | `{outcome, deleted, deduplicated}`, with `outcome: no-op` and `deleted: false` when the preset is absent |
 | `preset.export` | no | `preset_id` | `{file_name, content}`, a Luxforge preset document |
@@ -149,6 +149,8 @@ Every method is a host method listed by `schema.list`. The four mutating methods
 `analysis` lists each declared analysis step a set may carry, `{id, module, module_title, label, title, writes, overwrites}`, `overwrites` naming the groups a set carrying it cannot carry. With `asset_id`, `photo` is `{asset_id, entry_id, kind}`, each group adds `state` — `custom` when a field capture reads there differs from its declared default, `original`, or `refused` — with capture's own `reason`, and each step a `reason` when capture would refuse it. Each group is captured exactly as `preset.capture` with its `fields` would capture it, from one read of the entry: payloads only, no source opened and nothing rendered.
 
 `preset.capture {groups}` names group and analysis-step identities instead of `fields`: each group is read as its `fields`, merged per action in the order named, and each step as `true`. An unknown or repeated identity, more than 64, or both `fields` and `groups` is `validation`.
+
+`preset.capture {changed_from}` names another entry of the photograph and reads every settings field whose value differs from it, over every group capture accepts in both entries. A field that went back to nothing reads its declared default. No difference is `{}`. Auto Sync sends this ([Copy and paste settings](copy-settings.md#auto-sync)).
 
 **Auto tone.** A settings set can carry `"auto-tone": {}`. A set also naming any of its eight overwritten `set-basic` fields is refused when stored. `preset.capture` accepts `{"auto-tone": true}` to capture the step rather than the photograph's numbers. Every target, including a batch target, is analysed separately. [Auto tone](auto-tone.md#presets-and-import) records the full contract.
 

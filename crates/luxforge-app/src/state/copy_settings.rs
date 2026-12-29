@@ -75,10 +75,12 @@ impl Clipboard {
         }
     }
 
-    /// `edit.apply-settings`'s parameters: the settings and their origin.
+    /// `edit.apply-settings`'s parameters: the settings, when any were copied, and their origin.
     pub(crate) fn parameters(&self) -> Map<String, Value> {
         let mut parameters = Map::new();
-        parameters.insert("settings".into(), Value::Object(self.settings.clone()));
+        if !self.settings.is_empty() {
+            parameters.insert("settings".into(), Value::Object(self.settings.clone()));
+        }
         parameters.insert(
             "origin".into(),
             serde_json::to_value(self.origin()).unwrap_or(Value::Null),
@@ -242,7 +244,7 @@ impl Clipboard {
 /// A file name as a paste's origin carries it: a control character, which a file name may hold on
 /// some platforms but a history label may not, is shown as U+FFFD, and a name longer than any
 /// platform allows keeps its first characters.
-fn source_name(name: &str) -> String {
+pub(crate) fn source_name(name: &str) -> String {
     let shown: String = name
         .chars()
         .map(|character| {

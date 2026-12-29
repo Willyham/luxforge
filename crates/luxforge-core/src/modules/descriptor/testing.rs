@@ -349,18 +349,7 @@ pub(super) fn presets_cases() -> Vec<(&'static str, ModuleDescriptor, &'static s
                 },
                 origin("origin"),
             ]),
-            "needs a required settings parameter settings",
-        ),
-        (
-            "a presets action whose settings is optional",
-            presets_with(vec![
-                ParameterDescriptor {
-                    required: false,
-                    ..settings("settings")
-                },
-                origin("origin"),
-            ]),
-            "needs a required settings parameter settings",
+            "needs a settings parameter settings",
         ),
         (
             "a presets action without an origin",

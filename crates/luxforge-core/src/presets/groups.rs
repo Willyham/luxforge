@@ -643,6 +643,48 @@ fn same_value(left: &Value, right: &Value) -> bool {
 }
 
 impl EditorService {
+    /// `preset.capture` with `changed_from`: every settings field whose value in entry `to` differs
+    /// from its value in `from`. A group capture refuses in either entry, such as one whose module
+    /// is unavailable or a white balance of the other kind of photograph, holds nothing.
+    pub(crate) fn changed_settings(
+        &self,
+        asset_id: &AssetId,
+        from: &EntryId,
+        to: &EntryId,
+    ) -> Result<Map<String, Value>, Error> {
+        let kind = self.state(asset_id)?.asset.source.tag();
+        let (from, to) = (self.entry(asset_id, from)?, self.entry(asset_id, to)?);
+        let mut changed = Map::new();
+        for group in settings_groups(self.registry().descriptors()).groups {
+            let request = capture_request(&group);
+            let read = |entry: &crate::HistoryEntry| {
+                self.capture_from(kind, &entry.snapshot.recipe.layers, &request)
+            };
+            let (Ok(before), Ok(after)) = (read(&from), read(&to)) else {
+                continue;
+            };
+            for (action, values) in after {
+                let Value::Object(mut values) = values else {
+                    continue;
+                };
+                let held = before.get(&action);
+                values.retain(|name, value| {
+                    held.and_then(|held| held.get(name.as_str())) != Some(value)
+                });
+                if values.is_empty() {
+                    continue;
+                }
+                match changed.get_mut(&action).and_then(Value::as_object_mut) {
+                    Some(fields) => fields.append(&mut values),
+                    None => {
+                        changed.insert(action, Value::Object(values));
+                    }
+                }
+            }
+        }
+        Ok(changed)
+    }
+
     /// `preset.groups`: the registry's settings groups ([`settings_groups`]) and, for a
     /// photograph's entry, each group's state there: captured exactly as `preset.capture` with the
     /// group's `fields` would capture it, then Custom when a captured field differs from its
@@ -664,21 +706,7 @@ impl EditorService {
         let entry = self.entry(asset_id, entry_id)?;
         let layers = &entry.snapshot.recipe.layers;
         for group in &mut answer.groups {
-            let request: Map<String, Value> = group
-                .fields
-                .iter()
-                .map(|(action, names)| {
-                    (
-                        action.clone(),
-                        Value::Array(
-                            names
-                                .iter()
-                                .map(|name| Value::from(name.as_str()))
-                                .collect(),
-                        ),
-                    )
-                })
-                .collect();
+            let request = capture_request(group);
             match self.capture_from(kind, layers, &request) {
                 Ok(settings) => {
                     group.state = Some(if custom(registry, &settings) {
@@ -728,6 +756,18 @@ impl EditorService {
         });
         Ok(answer)
     }
+}
+
+/// The group as `preset.capture`'s `fields` names it.
+fn capture_request(group: &SettingsGroup) -> Map<String, Value> {
+    group
+        .fields
+        .iter()
+        .map(|(action, names)| {
+            let names = names.iter().map(|name| Value::from(name.as_str()));
+            (action.clone(), Value::Array(names.collect()))
+        })
+        .collect()
 }
 
 /// Whether a captured set differs from its declared defaults: a field with no default, or one the

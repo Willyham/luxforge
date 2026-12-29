@@ -812,6 +812,77 @@ fn filmstrip_a_preview_of_another_entry_is_withdrawn() {
 /// before the edit: the canvas is empty, saying why in `develop_preview_withheld`, until the new
 /// entry's preview is decoded, which is then drawn while the original prepares, at the entry the
 /// open shows.
+/// Auto Sync passes each settings change of the open photograph, and nothing else, to the others
+/// selected, and ends when one photograph is selected alone.
+#[test]
+#[slow]
+fn filmstrip_auto_sync_passes_on_what_changed() {
+    let (mut scene, set) = developed("auto-sync");
+    let editor = &mut scene.editor;
+    let strip = |editor: &Editor| editor.develop.state.strip.clone().unwrap();
+    // A single photograph has nothing to keep in step.
+    send(editor, DevelopMessage::AutoSync);
+    assert_eq!(strip(editor).synced, None);
+    let _ = slide(editor, "set-basic", "contrast", 30.0);
+    let _ = let_go(editor, "set-basic", "contrast");
+    assert!(run_commit(editor));
+
+    send(
+        editor,
+        DevelopMessage::Select {
+            index: 1,
+            command: true,
+            shift: false,
+        },
+    );
+    send(editor, DevelopMessage::AutoSync);
+    let from = strip(editor).synced.expect("on");
+    let _ = slide(editor, "set-basic", "exposure", 1.0);
+    let _ = let_go(editor, "set-basic", "exposure");
+    assert!(run_commit(editor));
+    let head = strip(editor).synced.expect("still on");
+    assert_ne!(head, from);
+    assert!(editor.view_state.copy_settings.batch_pending);
+
+    let ask = |editor: &Editor, method: &str, params| {
+        crate::app::tasks::call(&editor.owner, editor.client, method, params)
+            .unwrap()
+            .0
+    };
+    let answer = ask(
+        editor,
+        "preset.capture",
+        json!({"asset_id": set[0], "entry_id": head, "changed_from": from}),
+    );
+    send(
+        editor,
+        DevelopMessage::SyncRead {
+            source: crate::state::copy_settings::Source {
+                asset: set[0].clone(),
+                entry: Some(head),
+                name: "one.jpg".into(),
+            },
+            targets: vec![set[1].clone()],
+            result: Ok(answer),
+        },
+    );
+    let sent = editor.view_state.copy_settings.request.clone().unwrap();
+    assert_eq!(sent["method"], "batch.apply-settings");
+    assert_eq!(
+        sent["params"]["targets"],
+        json!({"kind": "assets", "asset_ids": [set[1]]})
+    );
+    assert_eq!(
+        sent["params"]["settings"],
+        json!({"set-basic": {"exposure": 1.0}}),
+        "the contrast set before Auto Sync stays"
+    );
+
+    send(editor, DevelopMessage::SelectOnly);
+    assert_eq!(strip(editor).synced, None);
+    finish(scene);
+}
+
 #[test]
 #[slow]
 fn filmstrip_an_edited_photograph_never_shows_its_picture_from_before_the_edit() {

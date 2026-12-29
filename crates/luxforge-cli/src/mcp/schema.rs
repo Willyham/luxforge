@@ -639,6 +639,11 @@ fn kind_schema(
                                 "kind": {"const": "paste"},
                                 "source": text,
                                 "source_asset": identity,
+                                "source_entry": identity,
+                                "include": {
+                                    "type": "array",
+                                    "items": {"enum": ["crop", "perspective", "masks"]},
+                                },
                             },
                             "required": ["kind", "source"],
                             "additionalProperties": false,

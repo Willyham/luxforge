@@ -13,7 +13,7 @@
 use super::{
     ActionDescriptor, ActionInput, ActionPlan, Availability, Control, LayerReport,
     ModuleDescriptor, ModuleLayout, ParameterDescriptor, Processing, StageContext, ToolModule,
-    descriptor::{PRESET_SETTINGS, SETTINGS_ORIGIN, check_settings},
+    descriptor::{PRESET_SETTINGS, SETTINGS_ORIGIN},
 };
 #[cfg(test)]
 use crate::ErrorKind;
@@ -235,9 +235,8 @@ impl PresetsModule {
                             .precision(0)
                             .notes("Preset strength: omitted or 100 preserves the set; numbers scale from their module defaults and clamp to bounds, identity curves blend y from x. Unsupported fields and analysis steps require 100. Unnamed fields keep their values."),
                         ParameterDescriptor::settings(PRESET_SETTINGS)
-                            .required(true)
                             .notes(
-                                "the settings set to apply, empty only when origin includes parts, inline (a library preset's settings \
+                                "the settings set to apply, left out only when origin includes parts, inline (a library preset's settings \
                                  are read with preset.read or preset.list): field-patch action \
                                  identities with non-empty field objects, or declared analysis \
                                  actions with empty objects, such as {\"auto-tone\": {}}, which \
@@ -316,10 +315,10 @@ impl ToolModule for PresetsModule {
             action_id: action_id.to_owned(),
             parameters: parameters.clone(),
         };
-        if let Some(settings) = parameters.get(PRESET_SETTINGS).and_then(Value::as_object)
-            && !(settings.is_empty() && includes(&input))
-        {
-            check_settings(PRESET_SETTINGS, settings)?;
+        if !parameters.contains_key(PRESET_SETTINGS) && !includes(&input) {
+            return Err(Error::validation(
+                "settings may be left out only when origin includes parts of its source",
+            ));
         }
         Ok(input)
     }
@@ -329,15 +328,13 @@ impl ToolModule for PresetsModule {
     /// host places by a stage and order none of the others shares, so for them the result does not
     /// depend on the order of the steps. Planning reads the request only: the host plans each step.
     fn plan(&self, input: &ActionInput, context: &StageContext<'_>) -> Result<ActionPlan, Error> {
-        let settings = input
-            .parameters
-            .get(PRESET_SETTINGS)
-            .and_then(Value::as_object)
-            .ok_or_else(|| Error::validation("preset settings must be an object"))?;
-        if settings.is_empty() && includes(input) {
+        let Some(settings) = input.parameters.get(PRESET_SETTINGS) else {
             // Nothing but what the host brings from the paste's source.
             return Ok(ActionPlan::Compose(Vec::new()));
-        }
+        };
+        let settings = settings
+            .as_object()
+            .ok_or_else(|| Error::validation("preset settings must be an object"))?;
         if settings.is_empty() {
             return Err(Error::validation("preset settings name no action"));
         }
@@ -438,7 +435,7 @@ mod tests {
             parameters.iter().map(shape).collect::<Vec<_>>(),
             vec![
                 json!({"name": "amount", "kind": "number", "required": false, "default": 100.0}),
-                json!({"name": "settings", "kind": "settings", "required": true, "default": null}),
+                json!({"name": "settings", "kind": "settings", "required": false, "default": null}),
                 json!({"name": "origin", "kind": "settings-origin", "required": true, "default": null}),
             ]
         );
@@ -564,11 +561,6 @@ mod tests {
             assert!(error.detail.contains(fragment), "{case}: {error}");
         }
         for (case, request, fragment) in [
-            (
-                "missing settings",
-                json!({"origin": {"kind": "preset", "name": "Soft"}}),
-                "missing required parameter settings",
-            ),
             (
                 "missing origin",
                 json!({"settings": settings}),

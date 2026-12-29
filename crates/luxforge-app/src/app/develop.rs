@@ -547,6 +547,12 @@ impl Editor {
                     }
                 }
             }
+            DevelopMessage::AutoSync => self.toggle_auto_sync(),
+            DevelopMessage::SyncRead {
+                source,
+                targets,
+                result,
+            } => return self.sync_changes(source, targets, result),
             DevelopMessage::SelectOnly => {
                 self.view_state.copy_settings.cell_menu = None;
                 if let Some(strip) = &mut self.develop.state.strip {

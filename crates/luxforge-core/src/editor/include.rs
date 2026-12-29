@@ -300,7 +300,7 @@ mod tests {
 
     fn paste(service: &EditorService, from: &AssetId, include: Value) -> Value {
         let entry = service.state(from).unwrap().current_entry.id;
-        json!({"settings": {}, "origin": {
+        json!({"origin": {
             "kind": "paste", "source": "source.png",
             "source_asset": from, "source_entry": entry, "include": include,
         }})
@@ -358,6 +358,18 @@ mod tests {
             service.history(&assets[1], None, 10).unwrap().entries.len(),
             2
         );
+        // Without a part to bring, a paste needs settings.
+        let revision = service.state(&assets[1]).unwrap().revision;
+        let bare = json!({"origin": {"kind": "paste", "source": "source.png"}});
+        let refused = service
+            .run_action(
+                &assets[1],
+                mutation(revision, "bare"),
+                "apply-settings",
+                bare,
+            )
+            .unwrap_err();
+        assert!(refused.detail.starts_with("settings may be left out only"));
         // Again changes nothing.
         let again = act(
             &mut service,

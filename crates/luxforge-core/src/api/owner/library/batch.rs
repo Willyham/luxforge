@@ -64,8 +64,12 @@ pub(in crate::api) fn batch_apply_settings(
     call: &Call<'_>,
     params: BatchApplySettings,
 ) -> Result<Value, Error> {
-    let (settings, origin) = match (params.settings, params.preset_id, params.origin) {
+    let (settings, origin) = match (params.settings, params.preset_id.clone(), params.origin) {
         (Some(settings), None, Some(origin)) => (settings, origin),
+        // Nothing but its source's crop or masks is a paste too.
+        (None, None, Some(origin)) if origin.included().is_some() => {
+            (serde_json::Map::new(), origin)
+        }
         (Some(_), None, None) => {
             return Err(Error::validation("origin is required with inline settings"));
         }
@@ -89,9 +93,10 @@ pub(in crate::api) fn batch_apply_settings(
         }
     };
     let registry = owner.service.registry();
-    // Nothing but its source's crop or masks is a paste too.
-    if !settings.is_empty() || origin.included().is_none() {
+    let mut parameters = json!({"origin": origin});
+    if params.preset_id.is_some() || !settings.is_empty() || origin.included().is_none() {
         crate::presets::validate_composite(registry, &settings)?;
+        parameters["settings"] = json!(settings);
     }
     if let Some((asset, entry, _)) = origin.included() {
         owner.service.entry(asset, entry)?;
@@ -103,12 +108,8 @@ pub(in crate::api) fn batch_apply_settings(
         .flat_map(|step| registry.needed_flags(step, None))
         .collect();
     owner.flags_on(&needed)?;
-    let input = PreparedAction::new(
-        owner.service.registry(),
-        APPLY_SETTINGS,
-        json!({"settings": settings, "origin": origin}),
-    )?
-    .into_input();
+    let input =
+        PreparedAction::new(owner.service.registry(), APPLY_SETTINGS, parameters)?.into_input();
     let assets = targets::assets(&owner.service, &params.targets, || {
         selected(owner, call.client)
     })?;

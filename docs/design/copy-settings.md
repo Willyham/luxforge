@@ -104,6 +104,16 @@ With more than one photograph selected, `⌘V` pastes to **all** of them. After 
 
 **The cell menu.** On a selected cell, the menu offers Paste settings to N photographs… (`⌘V`), Copy settings from that photograph, Copy settings from that photograph…, Select all N (`⌘A`) and Select only the open photograph. On a cell outside the selection, it offers Paste settings to that photograph and the two copies, and leaves the selection unchanged. A paste to one photograph that is not open is a batch of one, with no confirmation.
 
+### Auto Sync
+
+While several photographs are selected in the filmstrip, its header offers **Auto Sync**. While it is on, each settings change the open photograph makes is passed on to the others selected once it is made: letting go of a slider, a reset, a preset, a paste, an undo. Only the fields that changed are sent, so what the others hold in every other field stays, and what the open photograph had before Auto Sync was turned on is not sent.
+
+- The change is `preset.capture {asset_id, entry_id, changed_from}` between the entry last passed on and the current one, sent as `batch.apply-settings` with a `paste` origin naming the open photograph. Each photograph gets its own history entry and is undone there.
+- One change is passed on at a time. Entries made while a batch runs are sent together when it ends, so a quick series of edits arrives as one entry on the others.
+- The other photographs follow when the slider is let go, not while it moves.
+- Geometry, masks and the other parts of the photograph itself are not passed on.
+- It ends when one photograph is selected alone, which opening another photograph does.
+
 ### In Select
 
 `⌘C` and `⇧⌘C` copy from the active photograph. `⌘V`, the grid's right-press menu (Copy settings, Copy settings…, Paste settings to N) and the Info panel's **Paste settings to N** all paste to the selection. They send `batch.apply-settings {targets: {kind: selection}}` synchronously in the update of the gesture, as Apply preset… does, so it names the selection on screen; a stale view's refusal reads the view again.
@@ -200,7 +210,7 @@ Recorded defaults, which the implementer may refine within this contract: the ti
 | --- | --- |
 | Orientation and lens correction | A transfer rule for photographs of other cameras and lenses: a lens profile only where it matches |
 | Model-selected masks | Running the selection again on each target, as Lightroom does for Subject and Sky |
-| Sync and Auto Sync | A multi-photograph draft, so every selected photograph follows a slider while it moves |
+| Auto Sync while a slider moves | A multi-photograph draft; today the others follow when the slider is let go |
 | System clipboard document | A `luxforge.settings` text format and a bounded clipboard read, so a copy pastes across windows and into agents |
 | Save the clipboard as a preset | A `preset.create` from the clipboard's settings and a name |
 | A session clipboard on the owner | A `session.state` slot, if agents need to paste what a person copied |

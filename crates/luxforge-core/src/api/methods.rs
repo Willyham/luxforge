@@ -1160,7 +1160,7 @@ pub(super) const METHODS: &[MethodSpec] = &[
         "preset.capture",
         PresetCapture,
         preset_capture,
-        "{settings} read from one entry's stack: fields maps field-patch actions to an array of their parameter names or true for all of them, or groups names preset.groups group and analysis-step ids, resolved to the same fields (exactly one of the two); a declared analysis action accepts true and captures an empty step (auto-tone: {}), without analysing this photo; overlap with fields that step overwrites is refused; each field takes the value of its module's one layer, or its declared default when the stack has none; two or more layers are validation: ambiguous; reads stored payloads only, so it opens no source and renders nothing; send the result to preset.create"
+        "{settings} read from one entry's stack: fields maps field-patch actions to an array of their parameter names or true for all of them, or groups names preset.groups group and analysis-step ids, resolved to the same fields, or changed_from names another entry and every field that differs between the two is read (exactly one of the three); a declared analysis action accepts true and captures an empty step (auto-tone: {}), without analysing this photo; overlap with fields that step overwrites is refused; each field takes the value of its module's one layer, or its declared default when the stack has none; two or more layers are validation: ambiguous; reads stored payloads only, so it opens no source and renders nothing; send the result to preset.create"
     )
     .read(),
     mutating!(
@@ -2742,6 +2742,7 @@ host_params! {
         asset_id: AssetId = asset(),
         fields: Option<Map<String, Value>> = json("{action: [field, ...] or true}: the fields of each field-patch action to read, true for all of them; give this or groups"),
         groups: Option<Vec<String>> = json("[id, ...]: 1 to 64 preset.groups group or analysis-step ids, each group read as its fields and each step as true; give this or fields"),
+        changed_from: Option<EntryId> = entry().notes("read every settings field whose value differs from this entry of the photograph's, in place of fields and groups; {} when none does"),
         entry_id: Option<EntryId> = entry().notes("entry to read; default the session's selection"),
     }
 }
@@ -3073,6 +3074,15 @@ fn preset_capture(
     session: &mut ClientSession,
     p: PresetCapture,
 ) -> Result<Value, Error> {
+    if let Some(from) = &p.changed_from {
+        if p.fields.is_some() || p.groups.is_some() {
+            return Err(Error::validation(
+                "preset.capture takes changed_from in place of fields and groups",
+            ));
+        }
+        let entry_id = selected_entry(service, session, &p.asset_id, p.entry_id)?;
+        return Ok(json!({"settings": service.changed_settings(&p.asset_id, from, &entry_id)?}));
+    }
     let fields = match (p.fields, p.groups) {
         (Some(fields), None) => fields,
         (None, Some(groups)) => {

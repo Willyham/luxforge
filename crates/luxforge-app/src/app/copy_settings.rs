@@ -1,12 +1,13 @@
 //! Settings capture runs off the update loop; every paste follows the shared command path.
 use super::{
     Editor,
-    message::{Message, copy_settings::CopySettingsMessage as C},
+    message::{Message, copy_settings::CopySettingsMessage as C, develop::DevelopMessage},
     tasks::{call, owner_task, request},
 };
 use crate::state::{
     copy_settings::{
         Chooser, Clipboard, Confirmation, CopyModel, Group, Source, Targets, part_checked, part_id,
+        source_name,
     },
     presets::{PresetForm, settings_groups},
     select::{SelectionModel, Shown},
@@ -14,8 +15,8 @@ use crate::state::{
 };
 use iced::Task;
 use luxforge_core::{
-    ClientId, EditorState, GroupState, OwnerHandle, PastePart, SettingsGroups, SourceTag,
-    catalog_types::RowItem,
+    ClientId, EditorState, GroupState, OwnerHandle, PastePart, SettingsGroups, SettingsOrigin,
+    SourceTag, catalog_types::RowItem,
 };
 use serde_json::{Value, json};
 use std::{
@@ -641,6 +642,116 @@ impl Editor {
                 Task::none()
             }
         }
+    }
+
+    /// Auto Sync starts from the open photograph as it is: only what changes from here is passed on.
+    pub(crate) fn toggle_auto_sync(&mut self) {
+        let head = self
+            .document
+            .state
+            .as_ref()
+            .map(|state| state.current_entry.id.clone());
+        if let Some(strip) = &mut self.develop.state.strip {
+            strip.synced = match strip.synced.take() {
+                Some(_) => None,
+                None => head.filter(|_| strip.selected_count() > 1),
+            };
+            self.status.text = if strip.synced.is_some() {
+                format!(
+                    "Auto Sync on: {} photos take each settings change",
+                    strip.selected_count()
+                )
+            } else {
+                "Auto Sync off".into()
+            };
+        }
+    }
+
+    /// With Auto Sync on and the open photograph at a new entry, read which settings changed since
+    /// the last one passed on. One change is passed on at a time: entries made while a batch runs
+    /// go together once it ends. Selecting one photograph alone ends it.
+    pub(crate) fn auto_sync(&mut self) -> Task<Message> {
+        let busy = self.view_state.copy_settings.batch_pending
+            || self.select.state.catalog.running().is_some();
+        let (Some(strip), Some(state)) = (&mut self.develop.state.strip, &self.document.state)
+        else {
+            return Task::none();
+        };
+        let Some(from) = strip.synced.clone() else {
+            return Task::none();
+        };
+        let mut targets = strip.selected_assets();
+        if targets.len() < 2 || !targets.contains(&state.asset.id) {
+            strip.synced = None;
+            return Task::none();
+        }
+        let head = state.current_entry.id.clone();
+        if busy || head == from {
+            return Task::none();
+        }
+        strip.synced = Some(head.clone());
+        targets.retain(|asset| *asset != state.asset.id);
+        let source = Source {
+            asset: state.asset.id.clone(),
+            entry: Some(head.clone()),
+            name: state
+                .asset
+                .locator
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        };
+        self.view_state.copy_settings.batch_pending = true;
+        let (owner, client) = (self.owner.clone(), self.client);
+        let params = json!({"asset_id": source.asset, "entry_id": head, "changed_from": from});
+        owner_task(
+            move || call(&owner, client, "preset.capture", params).map(|(answer, _)| answer),
+            move |result| {
+                Message::Develop(DevelopMessage::SyncRead {
+                    source,
+                    targets,
+                    result,
+                })
+            },
+        )
+    }
+
+    /// Paste what changed onto the photographs that were selected when it did.
+    pub(crate) fn sync_changes(
+        &mut self,
+        source: Source,
+        targets: Vec<luxforge_core::AssetId>,
+        result: Result<Value, String>,
+    ) -> Task<Message> {
+        self.view_state.copy_settings.batch_pending = false;
+        let settings = match result {
+            Ok(mut answer) => answer["settings"].take(),
+            Err(reason) => {
+                self.status.text = format!("Auto Sync could not read the change: {reason}");
+                return Task::none();
+            }
+        };
+        if settings.as_object().is_none_or(serde_json::Map::is_empty) {
+            return Task::none();
+        }
+        let targets = Targets::Assets(targets);
+        let origin = SettingsOrigin::Paste {
+            source: source_name(&source.name),
+            source_asset: Some(source.asset),
+            source_entry: None,
+            include: Vec::new(),
+        };
+        let params = json!({"targets": targets.params(), "settings": settings, "origin": origin, "mutation": request()});
+        self.view_state.copy_settings.request =
+            Some(json!({"method": "batch.apply-settings", "params": params}));
+        self.start_settings_batch(
+            BatchKind::Paste {
+                source: source.name,
+            },
+            params,
+            targets,
+        )
     }
 
     fn paste_to(&mut self, clipboard: Arc<Clipboard>, targets: Targets) -> Task<Message> {

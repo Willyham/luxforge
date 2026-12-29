@@ -5019,6 +5019,7 @@ impl Editor {
                 }),
                 S::Chosen => Message::CopySettings(C::Chosen),
                 S::Confirm => Message::CopySettings(C::Confirm),
+                S::AutoSync => Message::Develop(D::AutoSync),
                 S::Cancel => Message::CopySettings(C::Cancel),
                 S::Cell {
                     index,
