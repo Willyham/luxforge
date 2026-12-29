@@ -116,18 +116,18 @@ impl RawSource {
         let n = image.plane_len();
         let width = image.width as usize;
         let lanes = develop::development_lanes(n, 0, true);
-        for channel in 0..3 {
+        for (channel, gain) in gains.into_iter().enumerate() {
             let rows = image.data[channel * n..(channel + 1) * n].chunks_mut(width * JOB_ROWS);
             native_tiles::refill_each(lanes, rows.enumerate(), |(job, rows)| {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(RawError::Cancelled);
                 }
                 match &demosaiced {
-                    None => rows.iter_mut().for_each(|value| *value *= gains[channel]),
+                    None => rows.iter_mut().for_each(|value| *value *= gain),
                     Some(demosaiced) => {
                         let start = channel * n + job * JOB_ROWS * width;
                         for (value, original) in rows.iter_mut().zip(&demosaiced.data[start..]) {
-                            *value = original + (*value * gains[channel] - original) * amount;
+                            *value = original + (*value * gain - original) * amount;
                         }
                     }
                 }

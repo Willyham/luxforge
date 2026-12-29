@@ -8,7 +8,7 @@ use std::{
     io::{Read, Write},
     sync::{
         Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
 };
 
@@ -30,44 +30,16 @@ pub(super) fn each<T: Send>(
     cancel: &AtomicBool,
     job: impl Fn(usize) -> Result<T, Error> + Sync,
 ) -> Result<Vec<T>, Error> {
-    let lanes = std::thread::available_parallelism()
-        .map_or(4, usize::from)
-        .min(count.max(1));
-    let next = AtomicUsize::new(0);
-    let failed = Mutex::new(None);
-    let mut slots: Vec<Option<T>> = std::iter::repeat_with(|| None).take(count).collect();
-    let done = Mutex::new(&mut slots);
-    let lock_failed = || failed.lock().unwrap_or_else(PoisonError::into_inner);
-    std::thread::scope(|scope| {
-        for _ in 0..lanes {
-            scope.spawn(|| {
-                loop {
-                    let at = next.fetch_add(1, Ordering::Relaxed);
-                    if at >= count || lock_failed().is_some() {
-                        return;
-                    }
-                    let answer = if cancel.load(Ordering::Relaxed) {
-                        Err(Error::cancelled("noise reduction was cancelled"))
-                    } else {
-                        job(at)
-                    };
-                    match answer {
-                        Ok(value) => {
-                            done.lock().unwrap_or_else(PoisonError::into_inner)[at] = Some(value);
-                        }
-                        Err(error) => {
-                            lock_failed().get_or_insert(error);
-                        }
-                    }
-                }
-            });
-        }
-    });
-    drop(done);
-    if let Some(error) = failed.into_inner().unwrap_or_else(PoisonError::into_inner) {
-        return Err(error);
-    }
-    Ok(slots.into_iter().flatten().collect())
+    use rayon::prelude::*;
+    (0..count)
+        .into_par_iter()
+        .map(|at| {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(Error::cancelled("noise reduction was cancelled"));
+            }
+            job(at)
+        })
+        .collect()
 }
 
 /// The median of the left, the upper and the gradient's own prediction.
