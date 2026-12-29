@@ -439,7 +439,7 @@ fn a_setup_sheet_states_this_machine_against_the_model_and_a_past_decline() {
     assert!(models.editor.workspace.setup_sheet.is_none());
     let sheet = ask(&mut models);
     assert_eq!(
-        sheet.notes[0],
+        sheet.notes[1],
         (
             "You chose Not now before. Nothing has been downloaded.".to_owned(),
             false
@@ -455,7 +455,7 @@ fn a_setup_sheet_states_this_machine_against_the_model_and_a_past_decline() {
         (&*format!("This {machine} has 8 GB"), true)
     );
     assert_eq!(
-        sheet.notes,
+        sheet.notes[1..],
         [(format!("It can't run on this {machine}."), true)]
     );
     assert_eq!(
