@@ -65,7 +65,8 @@ pub(crate) fn corrections_band<'a>(
     body = body.push(group_rule(
         &GroupRuleModel {
             label: "Stack".into(),
-            caption: Some("applied bottom to top".into()),
+            // The order only means something once there are two to order.
+            caption: (model.rows.len() > 1).then(|| "applied bottom to top".into()),
             caption_accent: false,
             menu_tooltip: None,
             menu_open: false,
@@ -102,6 +103,9 @@ pub(crate) fn corrections_band<'a>(
     }
     if model.waiting {
         list = list.push(caption("Reading corrections\u{2026}"));
+    }
+    if model.rows.is_empty() && model.drafting.is_none() && !model.waiting {
+        list = list.push(caption("No corrections yet"));
     }
     for row_model in &model.rows {
         list = list.push(row_view(model, row_model));

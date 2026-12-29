@@ -18682,7 +18682,7 @@
           ],
           "sha256": "f6f851777709861056efcdad3af01da38b31223a3ba26e61a4f8bf3a2195813a",
           "title": "Text encoder for Replace (Qwen3-4B)",
-          "tradeoff": "Needed only to describe what Replace puts in the region; needs 24 GB of memory",
+          "tradeoff": "Reads what you ask Replace to put in the photo",
           "url": "https://huggingface.co/unsloth/Qwen3-4B-GGUF/resolve/22c9fc8a8c7700b76a1789366280a6a5a1ad1120/Qwen3-4B-Q4_K_M.gguf",
           "version": "qwen3-4b-q4_k_m-22c9fc8a-tokenizer-e7b7dc27"
         },

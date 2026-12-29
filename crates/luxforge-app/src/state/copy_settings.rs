@@ -34,6 +34,27 @@ impl Clipboard {
             .collect()
     }
 
+    /// How many groups were copied, in words.
+    pub(crate) fn count(&self) -> String {
+        match self.groups.len() {
+            1 => "1 group".to_owned(),
+            count => format!("{count} groups"),
+        }
+    }
+
+    /// How long ago, at `now` in Unix seconds, the settings were copied.
+    pub(crate) fn age(&self, now: u64) -> String {
+        let ago = |count: u64, unit: &str| {
+            format!("{count} {unit}{} ago", if count == 1 { "" } else { "s" })
+        };
+        match now.saturating_sub(self.copied_at) {
+            0..60 => "just now".to_owned(),
+            seconds @ 60..3600 => ago(seconds / 60, "minute"),
+            seconds @ 3600..86400 => ago(seconds / 3600, "hour"),
+            seconds => ago(seconds / 86400, "day"),
+        }
+    }
+
     /// Where the settings came from, as `edit.apply-settings` and `batch.apply-settings` take it:
     /// the source photograph's file name, any a platform allows, and its identity.
     pub(crate) fn origin(&self) -> SettingsOrigin {
@@ -386,6 +407,24 @@ mod tests {
             ],
             copied_at: 0,
             capture: Value::Null,
+        }
+    }
+
+    #[test]
+    fn a_copy_says_its_groups_and_its_age_in_words() {
+        let mut copied = clipboard(SourceTag::Jpeg);
+        copied.copied_at = 1_000;
+        assert_eq!(copied.count(), "2 groups");
+        copied.groups.pop();
+        assert_eq!(copied.count(), "1 group");
+        for (now, said) in [
+            (900, "just now"),
+            (1_059, "just now"),
+            (1_060, "1 minute ago"),
+            (1_000 + 7_200, "2 hours ago"),
+            (1_000 + 86_400, "1 day ago"),
+        ] {
+            assert_eq!(copied.age(now), said);
         }
     }
 

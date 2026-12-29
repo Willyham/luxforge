@@ -277,15 +277,15 @@ fn photo_changed(a: &Frame, b: &Frame, photo: [u32; 4]) -> Result<u64> {
         .count() as u64)
 }
 
-/// The Settings sheet in a 1440 × 900 window: 720 × 480 points, centred, its tab rail 160 points
+/// The Settings sheet in a 1440 × 900 window: 720 × 640 points, centred, its tab rail 160 points
 /// wide. The rail's empty foot, drawn on the surface; and the band under its header where the
 /// Appearance tab's title and import buttons are, in fractions of the window.
-const RAIL_FOOT: [f64; 2] = [(360.0 + 80.0) / 1440.0, (690.0 - 40.0) / 900.0];
+const RAIL_FOOT: [f64; 2] = [(360.0 + 80.0) / 1440.0, (770.0 - 40.0) / 900.0];
 const SHEET_HEADER: [f64; 4] = [
     (360.0 + 161.0) / 1440.0,
-    (210.0 + 44.0) / 900.0,
+    (130.0 + 44.0) / 900.0,
     1080.0 / 1440.0,
-    (210.0 + 110.0) / 900.0,
+    (130.0 + 110.0) / 900.0,
 ];
 
 fn fraction_region(frame: &Frame, region: [f64; 4]) -> Result<[u32; 4]> {
@@ -558,9 +558,12 @@ fn folder_imports(launch: &Checked, checks: &mut Checks) -> Result<Value> {
         format!("The import step does not record each theme's report or reason: {answers:?}"),
     )?;
     let library = &theme(imported)["library"]["themes"];
+    let built_in = built_in_themes().len();
     ensure(
-        library.as_array().map(Vec::len) == Some(9),
-        format!("The library after the set is not the seven built in and two imports: {library}"),
+        library.as_array().map(Vec::len) == Some(built_in + 2),
+        format!(
+            "The library after the set is not the {built_in} built in and two imports: {library}"
+        ),
     )?;
     let again = launch.at("again")?;
     ensure(

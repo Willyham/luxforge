@@ -1590,7 +1590,11 @@ impl Editor {
                     viewport: self.select.viewport,
                     rows: &self.select.state.rows,
                     content: &self.select.state.content,
-                    images: self.select.previews.grid(&self.select.state.rows),
+                    images: self
+                        .select
+                        .previews
+                        .grid(&self.select.state.rows)
+                        .with_focused(&self.select.focused),
                     loupe: self.loupe_images(),
                     merge_picture: self
                         .select

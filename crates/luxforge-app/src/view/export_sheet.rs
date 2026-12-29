@@ -646,7 +646,8 @@ fn save_to(model: &ExportSheetModel) -> Element<'_, Message> {
             true,
             |text| sheet_message(SheetMessage::Text(Field::Suffix, text)),
             sheet_message(SheetMessage::Text(Field::Suffix, suffix)),
-        ),
+        )
+        .align_x(Alignment::Start),
         caption(model.extension.clone()),
     ]
     .spacing(theme::SPACING)

@@ -974,7 +974,11 @@ fn bar(state: &MissingState, counts: &Counts) -> Option<BarModel> {
         verified: thousands(counts.found as u32),
         detail: (!detail.is_empty()).then(|| format!("\u{b7} {}", detail.join(" \u{b7} "))),
         stop: live.is_some_and(|(_, search)| matches!(search.status, SearchStatus::Running { .. })),
-        relink: format!("Relink {}", thousands(pairs as u32)),
+        relink: if pairs == 0 {
+            "Relink".to_owned()
+        } else {
+            format!("Relink {}", thousands(pairs as u32))
+        },
         pairs: if state.relinking { 0 } else { pairs },
         reason,
     })
@@ -1050,7 +1054,7 @@ fn info(state: &MissingState, list: &MissingOriginals, home: Option<&Path>) -> M
         several => format!("One of {}", folders_text(several)),
     };
     let edits = match facts {
-        Some(Ok(PhotoFacts { entries: 0, .. })) => "The Original alone".to_owned(),
+        Some(Ok(PhotoFacts { entries: 0, .. })) => "None".to_owned(),
         Some(Ok(PhotoFacts { entries, .. })) => format!(
             "{} {} \u{b7} kept as they are",
             entries,

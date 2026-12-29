@@ -121,7 +121,12 @@ pub(crate) enum PaletteAction {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct PaletteEntry {
     pub(crate) label: String,
+    /// The API methods the entry runs, which a query also matches, or `section`, `group` or
+    /// `control` for one that opens the tools panel there.
     pub(crate) detail: String,
+    /// What the row says beside the label: why it is refused, or `detail` when that is words
+    /// rather than method names.
+    pub(crate) hint: Option<String>,
     pub(crate) action: PaletteAction,
     pub(crate) refusal: Option<String>,
     /// The chord that runs the entry without the palette, as the row shows it beside the label:
@@ -185,6 +190,7 @@ pub(crate) fn derive(
         .map(|(label, detail, action)| PaletteEntry {
             shortcut: shortcut(&action, &chords).map(glyphs),
             label,
+            hint: (!detail.contains('.')).then(|| detail.clone()),
             detail,
             action,
             refusal: None,

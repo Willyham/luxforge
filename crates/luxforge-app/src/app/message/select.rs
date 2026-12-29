@@ -171,6 +171,8 @@ pub(crate) enum SelectMessage {
     Checked(Result<Box<ClientSession>, String>),
     /// The grid's decoded previews: a batch of `preview.read` answers, or their signal.
     Previews(crate::app::select_previews::SelectPreviewMessage),
+    /// The Info panel's own preview was answered.
+    Focused(crate::app::select_previews::SelectPreviewMessage),
     /// The loupe, entered from the grid.
     Loupe(crate::app::message::loupe::LoupeMessage),
     /// Missing originals, shown in place of the grid, and Develop's Locate original….

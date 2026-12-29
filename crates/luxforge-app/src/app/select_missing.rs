@@ -282,13 +282,7 @@ impl Editor {
                         // The desktop's own change wakes nothing: the list is read again here.
                         state.read_for = None;
                         let count = pairs.len();
-                        self.status.text = match answer["change"].as_u64() {
-                            Some(change) => format!(
-                                "Relinked {} \u{b7} library change {change}",
-                                originals(count)
-                            ),
-                            None => format!("Relinked {}", originals(count)),
-                        };
+                        self.status.text = format!("Relinked {}", originals(count));
                     }
                     Err(error) => {
                         self.status.text = format!("Nothing was relinked: {error}");

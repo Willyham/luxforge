@@ -315,6 +315,10 @@ pub(crate) fn place(detail: &str, home: Option<&Path>) -> String {
 /// settings or an export), so the status bar leaves them no sentence of its own.
 const WORDED_BY_THEIR_VIEW: [CatalogJob; 2] = [BATCH_SETTINGS, BATCH_EXPORT];
 
+/// The previews Luxforge makes on its own while a person works. One that completes, or that newer
+/// work replaced, leaves no sentence: it would cover what the person's own last action said.
+const BACKGROUND_PREVIEWS: [&str; 3] = ["preview.extract", "preview.region", "preview.photo"];
+
 /// Whether the status bar leaves a finished job of board kind `kind` a sentence.
 pub(crate) fn leaves_sentence(kind: &str) -> bool {
     !WORDED_BY_THEIR_VIEW.iter().any(|job| job.activity == kind)
@@ -331,6 +335,9 @@ pub(crate) fn finished_sentence(
 ) -> Option<String> {
     let entry = &job.entry;
     if !followed(entry) || !leaves_sentence(&entry.kind) || job.duration_ms < FINISHED_SENTENCE_MS {
+        return None;
+    }
+    if job.outcome != Outcome::Failed && BACKGROUND_PREVIEWS.contains(&entry.kind.as_ref()) {
         return None;
     }
     let what = work_label(entry, home);
@@ -382,9 +389,6 @@ pub(crate) fn finished_sentence(
 fn past_tense(entry: &ActivityEntry, home: Option<&Path>) -> String {
     let verb = catalog_job(&entry.kind).map_or(entry.label.as_ref(), |job| match job.activity {
         "index.refresh" => "Indexed",
-        "preview.extract" => "Read previews",
-        "preview.region" => "Checked focus",
-        "preview.photo" => "Updated thumbnails",
         "pick.develop" => "Developed picks",
         "source.check" => "Checked originals",
         "source.find" => "Searched for originals",
