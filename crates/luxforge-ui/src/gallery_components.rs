@@ -397,8 +397,8 @@ pub(crate) fn gallery_labels() -> Vec<Element<'static, ()>> {
     let history = |leading: &str, label: &str, actor: Option<&str>, tag: Option<&str>| {
         list_row(
             &ListRowModel {
+                shown: tag.is_some(),
                 marker: if tag.is_some() {
-                shown: (if tag.is_some() {) == Marker::Current,
                     Marker::Plain
                 } else {
                     Marker::Current
