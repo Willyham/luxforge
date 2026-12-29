@@ -163,7 +163,6 @@ impl KleinGenerator {
                 tokenizer,
                 threads: 0,
                 flash_attn: true,
-                reload: true,
             })
             .map_err(|detail| {
                 Error::incompatible(detail).with_data(json!({"model": identity.id}))

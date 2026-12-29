@@ -262,9 +262,6 @@ pub struct OpenOptions<'a> {
     /// 0 for the physical core count.
     pub threads: i32,
     pub flash_attn: bool,
-    /// Read the text encoder and the transformer from their files each time a generation gets to
-    /// them and let them go after, so each step holds only the model it runs.
-    pub reload: bool,
 }
 
 /// One generation.
@@ -340,11 +337,9 @@ impl Context {
             tokenizer: tokenizer.as_ref().map_or(std::ptr::null(), |s| s.as_ptr()),
             n_threads: options.threads,
             flash_attn: i32::from(options.flash_attn),
-            params_backend: if options.reload {
-                c"te=disk,diffusion=disk".as_ptr()
-            } else {
-                std::ptr::null()
-            },
+            // The text encoder and the diffusion model are read from their files each time a
+            // generation gets to them and let go after, so each step holds only the model it runs.
+            params_backend: c"te=disk,diffusion=disk".as_ptr(),
         };
         let mut error = vec![0u8; ERROR_LEN];
         // SAFETY: every pointer is to a live NUL-terminated string or null, the error buffer is
