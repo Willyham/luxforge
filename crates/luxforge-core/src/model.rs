@@ -575,12 +575,11 @@ pub struct Recipe {
 }
 
 /// Equality on the stored recipe, which is what two recipes being the same means: the format, the
-/// layers and the mask table, and the same proof, whose picture is another one. The resolved stroke table, the bound artifacts and the scene white are
-/// excluded
-/// because they are not stored — they are what the addresses and identities in those layers
-/// resolved to, so two recipes that compare equal reference the same strokes and artifacts by
-/// construction, and a hydrated or bound recipe must not compare unequal to the recipe it was
-/// hydrated or bound from.
+/// layers and the mask table. The same proof too, because it changes the picture. The resolved
+/// stroke table, the bound artifacts and the scene white are excluded because they are not stored
+/// — they are what the addresses and identities in those layers resolved to, so two recipes that
+/// compare equal reference the same strokes and artifacts by construction, and a hydrated or bound
+/// recipe must not compare unequal to the recipe it was hydrated or bound from.
 impl PartialEq for Recipe {
     fn eq(&self, other: &Self) -> bool {
         self.format == other.format

@@ -425,7 +425,7 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> TitleBarModel {
             export_menu(
                 inputs.export_last,
                 inputs.export_presets.unwrap_or_default(),
-                inputs.session.proof.as_ref(),
+                inputs.session.proof.as_deref(),
             )
         }),
         // The core answers an undo with no parent entry, or a redo with nothing undone, as a no-op,
