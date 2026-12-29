@@ -2112,9 +2112,10 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     assert_eq!(choice.selected, 1);
     assert!(!editor.busy, "nothing is edited before the button");
 
+    let id = |digit: &str| format!("artifact-{}", digit.repeat(64));
     let held = |fast: &str, best: &str, quality: &str| json!({"fast": fast, "best": best, "quality": quality, "amount": 80});
     choose(&mut editor, "clean-noise-fast");
-    show(&mut editor, 5, held("artifact-a", "", "fast"));
+    show(&mut editor, 5, held(&id("a"), "", "fast"));
     let controls = section(&editor);
     let [
         ControlModel::TaskChoice(choice),
@@ -2127,7 +2128,7 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     choose(&mut editor, "clean-noise-best");
     assert!(!editor.busy, "the photo holds no such version");
 
-    show(&mut editor, 6, held("artifact-a", "artifact-b", "fast"));
+    show(&mut editor, 6, held(&id("a"), &id("b"), "fast"));
     choose(&mut editor, "clean-noise-best");
     assert!(editor.busy, "the held version is used at once");
     drop(editor);
