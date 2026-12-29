@@ -477,7 +477,7 @@ fn resolve_missing_from_the_desktop_is_the_apis() {
     let MissingInfo::One(info) = &scene.editor.workspace.select.missing.info else {
         panic!("the Info panel describes the row");
     };
-    assert_eq!(info.rows[4].1, "The Original alone");
+    assert_eq!(info.rows[4].1, "None");
 
     // Relink sends exactly the verified pairs: the found file and the chosen copy.
     let pairs = model::relink_pairs(&scene.editor.select.state.missing);

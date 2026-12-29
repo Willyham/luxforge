@@ -1061,16 +1061,16 @@ fn info<'a>(model: &'a InfoModel, images: GridImages<'a>) -> Element<'a, Message
     let content: Element<'_, Message> = match model {
         InfoModel::Nothing => caption("Nothing selected"),
         InfoModel::Reading => caption("Reading\u{2026}"),
-        InfoModel::Several { count, active } => {
+        InfoModel::Several { count, pick } => {
             let mut content = column![
                 text(count.clone())
                     .size(theme::SIZE_TITLE)
                     .font(theme::FONT_SEMIBOLD)
                     .style(theme::ink(Token::TextBright)),
             ]
-            .spacing(theme::ROW_SPACING);
-            if let Some(active) = active {
-                content = content.push(caption(format!("{active} is active")));
+            .spacing(theme::PANEL_SECTION_SPACING);
+            if let Some(pick) = pick {
+                content = content.push(pick_band(pick));
             }
             content.into()
         }
@@ -1107,9 +1107,9 @@ fn pick_band(band: &PickBand) -> Element<'_, Message> {
     let button = labelled_button(
         &LabelledButtonModel {
             label: if band.picked {
-                "Picked for Develop"
+                "Picked for Develop".to_owned()
             } else {
-                "Pick"
+                band.label.clone()
             }
             .into(),
             icon: band.picked.then_some(Icon::Check),

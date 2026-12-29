@@ -159,10 +159,11 @@ pub(crate) fn masks_panel<'a>(
     plot: &'a HistogramModel,
 ) -> Element<'a, Message> {
     let count = model.masks.len();
-    let hint = format!(
-        "{count} {} \u{b7} Esc to close",
-        if count == 1 { "mask" } else { "masks" }
-    );
+    let hint = match count {
+        0 => "Esc to close".to_owned(),
+        1 => "1 mask \u{b7} Esc to close".to_owned(),
+        _ => format!("{count} masks \u{b7} Esc to close"),
+    };
     let band = band_header(
         "Masks",
         count > 0,
@@ -571,7 +572,11 @@ fn new_mask_row<'a>(model: &'a MasksModel, menu: Option<&'a MenuTarget>) -> Elem
             menu,
         ),
         Space::new().width(Length::Fill),
-        note(model.count.clone()),
+        note(if model.masks.is_empty() {
+            String::new()
+        } else {
+            model.count.clone()
+        }),
     ]
     .align_y(Alignment::Center)
     .height(Length::Fixed(theme::NEW_MASK_ROW_HEIGHT))

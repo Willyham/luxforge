@@ -2268,8 +2268,10 @@ impl Editor {
                     "expanded": band.expanded,
                 })),
             }),
-            model::InfoModel::Several { count, active } => {
-                json!({"kind": "several", "count": count, "active": active})
+            model::InfoModel::Several { count, pick } => {
+                json!({"kind": "several", "count": count, "pick": pick.as_ref().map(|band| {
+                    json!({"label": band.label, "picked": band.picked})
+                })})
             }
         };
         // The sources panel's cards, volumes and catalog counts, as drawn.

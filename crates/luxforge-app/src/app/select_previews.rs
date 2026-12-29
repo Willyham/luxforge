@@ -658,6 +658,12 @@ impl SelectPreviews {
         );
     }
 
+    /// Whether the owner's wake is registered.
+    #[cfg(test)]
+    pub(crate) fn is_watching(&self) -> bool {
+        self.watching
+    }
+
     /// Take in what is wanted now, and plan: the read batch to send, if any, and the decodes.
     pub(crate) fn plan_for(&mut self, wanted: Wanted) -> Option<ReadBatch> {
         self.drain();

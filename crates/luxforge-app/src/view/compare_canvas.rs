@@ -115,11 +115,17 @@ impl canvas::Program<Message, Theme> for CompareCanvas {
                     .with_width(1.5),
             );
         }
-        for (label, left, shown) in [
-            ("Before", rect.x + 12.0, rect.width * self.position >= 76.0),
+        for (label, width, left, shown) in [
+            (
+                "Before",
+                54.0,
+                rect.x + 12.0,
+                rect.width * self.position >= 76.0,
+            ),
             (
                 "After",
-                rect.x + rect.width - 66.0,
+                43.0,
+                rect.x + rect.width - 55.0,
                 rect.width * (1.0 - self.position) >= 76.0,
             ),
         ] {
@@ -127,7 +133,7 @@ impl canvas::Program<Message, Theme> for CompareCanvas {
                 let origin = Point::new(left, rect.y + 12.0);
                 frame.fill_rectangle(
                     origin,
-                    iced::Size::new(54.0, 23.0),
+                    iced::Size::new(width, 23.0),
                     Color {
                         a: 0.78,
                         ..theme::CANVAS

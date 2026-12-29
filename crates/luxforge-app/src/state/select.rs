@@ -1864,10 +1864,12 @@ pub(crate) struct ItemInfo {
     pub(crate) stack: Option<super::select_merge::StackBand>,
 }
 
-/// The Info panel's Pick band for a file: "Picked for Develop" or "Pick", which `P` does too, and
-/// once picked, what that means.
+/// The Info panel's Pick band for a file or several: "Picked for Develop" or "Pick", which `P` does
+/// too, and once picked, what that means.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct PickBand {
+    /// What the button says while it would pick: `Pick`, or `Pick 3 photos`.
+    pub(crate) label: String,
     pub(crate) picked: bool,
     pub(crate) note: Option<String>,
 }
@@ -1880,10 +1882,10 @@ pub(crate) enum InfoModel {
     /// The active item, whose row is not read yet.
     Reading,
     One(ItemInfo),
-    /// Several selected: their count and the active item's name.
+    /// Several selected: their count, and the band that picks them all when they are files.
     Several {
         count: String,
-        active: Option<String>,
+        pick: Option<PickBand>,
     },
 }
 
@@ -2802,9 +2804,13 @@ pub(crate) fn info(state: &SelectState, selection: &SelectionModel) -> InfoModel
     if selection.count > 1 {
         return InfoModel::Several {
             count: format!("{} selected", thousands(selection.count)),
-            active: focus
-                .and_then(|item| state.rows.row(item))
-                .map(|row| row.file_name.clone()),
+            pick: (!state.over_catalog() && pick_toast(selection, &state.rows).is_none()).then(
+                || PickBand {
+                    label: format!("Pick {} photos", thousands(selection.count)),
+                    picked: !pick_value(selection, &state.rows),
+                    note: None,
+                },
+            ),
         };
     }
     let Some(item) = focus else {
@@ -2821,6 +2827,7 @@ pub(crate) fn info(state: &SelectState, selection: &SelectionModel) -> InfoModel
             if matches!(row.item, RowItem::File { .. }) {
                 let picks = title(state).picks;
                 info.pick = Some(PickBand {
+                    label: "Pick".to_owned(),
                     picked: row.picked,
                     note: row.picked.then(|| {
                         format!(
