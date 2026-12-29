@@ -5532,8 +5532,8 @@ mod tests {
         let curve = message(Control::Slider, "set-curve", "luminance");
         assert!(curve.contains("luminance"), "{curve}");
         assert!(curve.contains("--control curve"), "{curve}");
-        let missing = message(Control::Curve, "set-curve", "red");
-        assert!(missing.contains("red"), "{missing}");
+        let missing = message(Control::Curve, "set-curve", "cyan");
+        assert!(missing.contains("cyan"), "{missing}");
         assert!(message(Control::Curve, "edit.nothing", "luminance").contains("edit.nothing"));
         // The proof's action is not a product module's: without --action is how it is measured.
         assert!(message(Control::Curve, SET_CONTROLS, MASTER).contains(SET_CONTROLS));

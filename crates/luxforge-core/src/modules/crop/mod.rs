@@ -3,7 +3,7 @@
 //! The geometry is separated from the module so the host, the module and the desktop share exactly
 //! one implementation of the rotated box, coverage and fitting math.
 pub(super) mod geometry;
-mod level;
+pub(super) mod level;
 mod module;
 mod transform;
 

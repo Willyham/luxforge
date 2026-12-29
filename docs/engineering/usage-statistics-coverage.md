@@ -110,6 +110,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.add-correction` | `tool.commit` corrections | One commit when the add commits, with the image. An add without a source is parked while its search is answered off the owner and records once, at its replay's commit; a painted stroke's `draft.commit` records the same event, and a retry records nothing. |
 | `edit.apply-settings` | `tool.commit` × changed groups, then `interaction` `preset-apply` or `settings-paste` | One commit per built-in group the settings set changed, then the interaction (by the request's origin: a preset, or a paste), with the image. A no-op or a retry records nothing. |
 | `edit.auto-tone` | `tool.commit` basic | Applying Auto tone's solve: one commit per changed group (Basic). The solve itself is `query.auto-tone`. |
+| `edit.auto-upright` | `tool.commit` perspective | Applying Auto upright's search: one commit when it changes Vertical. The search itself is `query.auto-upright`. |
 | `edit.crop` | `tool.commit` crop | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.crop-fit` | `tool.commit` crop | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.crop-reset` | `tool.commit` crop | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
@@ -273,6 +274,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `preview.return-current` | Exempt (internal) | Ends a history preview or an Original hold; the desktop records the operation that began it. |
 | `preview.select` | Exempt (internal) | A per-client selection that is also the Original hold's and a comparison's mechanism; the desktop records `history-preview`, `version-select` and `compare-original` at the gesture. |
 | `query.auto-tone` | `operation.end` auto-tone | The solve's terminal outcome (completed; cancelled when superseded or disconnected; failed) and duration, with the open photograph's image; its commit is `edit.auto-tone`. |
+| `query.auto-upright` | Exempt (read) | A pixel query (Auto upright); its commit is `edit.auto-upright`. |
 | `query.correction-sources` | Exempt (read) | Ranks automatic sources without writing; the add or update that uses one is the commit. |
 | `query.corrections` | Exempt (read) | Reads the Corrections layer as stored (pins, outlines and rows). |
 | `query.lens-profiles` | Exempt (read) | Lists lens profiles. |
@@ -280,6 +282,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `query.pick-object` | Exempt (read) | Picks objects from a cached analysis, per hover move; the selection or removal that uses one is the commit. |
 | `query.sample-curve` | Exempt (read) | A pixel query for the curve picker. |
 | `query.sample-look` | Exempt (read) | A pixel query for the Look. |
+| `query.suggest-angle` | Exempt (read) | A pixel query (Auto straighten); its commit is `edit.crop-fit`. |
 | `recipe.describe` | Exempt (read) | Reads the recipe. |
 | `render.locate` | Exempt (read) | A point query. |
 | `render.sample` | Exempt (read) | A point query (the hover readout). |

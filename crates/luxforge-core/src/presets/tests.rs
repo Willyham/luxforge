@@ -1044,7 +1044,6 @@ fn panel_switches_gate_their_panels_and_unknown_switches_are_reported() {
                 json!(0)
             )],
             neutral: vec![
-                neutral("ParametricDarks", "20"),
                 neutral("RetouchInfo", "spot"),
                 neutral("ToneCurve", "0, 10; 255, 255"),
             ],
@@ -1058,6 +1057,7 @@ fn panel_switches_gate_their_panels_and_unknown_switches_are_reported() {
                     "5",
                     "panel switch EnableEffects is not a boolean"
                 ),
+                because("ParametricDarks", "20", "disabled in the preset"),
                 because(
                     "PostCropVignetteAmount",
                     "10",
@@ -1620,11 +1620,11 @@ fn a_disabled_tone_curve_is_refused_as_disabled() {
             )],
             neutral: vec![
                 neutral("CurveRefineSaturation", "80"),
-                neutral("ParametricLights", "20"),
                 neutral("ToneCurveName2012", "Strong Contrast"),
             ],
             unsupported: vec![],
             refused: vec![
+                because("ParametricLights", "20", "disabled in the preset"),
                 because(
                     "ToneCurvePV2012",
                     "0, 0; 64, 48; 192, 210; 255, 255",

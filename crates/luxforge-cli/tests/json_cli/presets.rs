@@ -158,6 +158,12 @@ fn settings_groups_and_capture_by_groups_over_the_pipe() {
         "{states:?}"
     );
 
+    let hsl = listed["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|group| group["id"] == json!("luxforge.mixer/hsl"))
+        .expect("the mixer's HSL group");
     let by_groups = client.call(
         "preset.capture",
         json!({"asset_id": asset, "groups": ["luxforge.basic/white-balance", "luxforge.mixer/hsl", "auto-tone"]}),
@@ -166,11 +172,10 @@ fn settings_groups_and_capture_by_groups_over_the_pipe() {
         "preset.capture",
         json!({"asset_id": asset, "fields": {
             "set-basic": white["fields"]["set-basic"],
-            "set-mixer": listed["groups"][7]["fields"]["set-mixer"],
+            "set-mixer": hsl["fields"]["set-mixer"],
             "auto-tone": true,
         }}),
     );
-    assert_eq!(listed["groups"][7]["id"], json!("luxforge.mixer/hsl"));
     assert_eq!(by_groups, by_fields);
     assert_eq!(by_groups["settings"]["auto-tone"], json!({}));
     let by_groups = client.call(
