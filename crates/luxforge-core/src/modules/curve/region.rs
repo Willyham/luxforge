@@ -36,13 +36,27 @@ impl Regions {
         self.values == [0.0; 4]
     }
 
+    /// The splits as fractions, dark to light. Splits a client brings together or out of order keep
+    /// the least gap, from the dark end.
+    fn spaced(&self) -> [f64; 3] {
+        let first = self.splits[0] / 100.0;
+        let second = (self.splits[1] / 100.0).max(first + LEAST_GAP);
+        [
+            first,
+            second,
+            (self.splits[2] / 100.0).max(second + LEAST_GAP),
+        ]
+    }
+
+    /// The region the encoded luminance `tone` lies in, counted from the dark end.
+    pub(super) fn holding(&self, tone: f64) -> usize {
+        self.spaced().iter().filter(|split| tone >= **split).count()
+    }
+
     /// The regions' curve as points the curve kind would admit: ends fixed, `x` increasing and `y`
     /// never falling, however the sliders oppose each other.
     pub(super) fn points(&self) -> Vec<[f64; 2]> {
-        // Splits a client brings together or out of order keep the least gap, from the dark end.
-        let first = self.splits[0] / 100.0;
-        let second = (self.splits[1] / 100.0).max(first + LEAST_GAP);
-        let third = (self.splits[2] / 100.0).max(second + LEAST_GAP);
+        let [first, second, third] = self.spaced();
         let [shadows, darks, lights, highlights] = self.values.map(|value| value / 100.0);
         let centres = [
             first / 2.0,

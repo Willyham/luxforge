@@ -12,23 +12,40 @@ use crate::{Error, Orientation, render::MAX_PERSPECTIVE_TURN};
 use serde_json::{Map, Value, json};
 
 pub const PERSPECTIVE_EFFECT: &str = "luxforge.perspective";
+
+/// Where the Perspective layer is or would be put, and where the layers after it start.
+fn place(context: &StageContext<'_>) -> Result<(usize, usize), Error> {
+    Ok(match context.own_layer(PERSPECTIVE_EFFECT)? {
+        Some((index, _)) => (index, index + 1),
+        None => {
+            let index = context.insertion_index_for(PERSPECTIVE_EFFECT);
+            (index, index)
+        }
+    })
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Perspective;
 pub(crate) type PerspectiveModule = FieldPatchModule<Perspective>;
 impl FieldPatch for Perspective {
     fn spec() -> Spec {
+        let [auto, full] = upright::descriptors();
+        let [find_auto, find_full] = upright::query_descriptors();
         Spec::new("luxforge.perspective","Perspective","Keystone correction",PERSPECTIVE_EFFECT,EffectStage::Geometry)
             .order(4).presettable(false)
             .fields([("horizontal","Horizontal"),("vertical","Vertical")].map(|(name,label)|
                 Field::new(ParameterDescriptor::integer(name,-100,100).default(0).step(1.0).precision(0).notes("manual keystone amount; positive values compress the right or bottom side"),label)))
             .fields([Field::new(ParameterDescriptor::number("rotate",-MAX_PERSPECTIVE_TURN,MAX_PERSPECTIVE_TURN).default(0.0).step(0.1).fine_step(0.05).precision(2).unit("deg").notes("turn after the keystone, about the centre; positive turns the image clockwise on screen, and the photograph is zoomed to keep covering the frame"),"Rotate")])
             .group(Group::new("Perspective",["horizontal","vertical","rotate"])
-                .extra(Control::action(upright::ID, "Auto upright"))
+                .extra(Control::action(upright::ID, upright::AUTO_LABEL))
+                .extra(Control::action(upright::FULL, upright::FULL_LABEL))
                 .extra(guided::picker()))
-            .action(upright::descriptor())
+            .action(auto)
+            .action(full)
             .action(guided::descriptor())
             .canvas(guided::canvas())
-            .query(upright::query_descriptor())
+            .query(find_auto)
+            .query(find_full)
             .collapsed()
     }
     fn plan_extra(
@@ -43,11 +60,11 @@ impl FieldPatch for Perspective {
     }
     fn query(
         &self,
-        _: &str,
+        query_id: &str,
         _: &Map<String, Value>,
         context: &StageContext<'_>,
     ) -> Result<Value, Error> {
-        upright::query(context)
+        upright::query(query_id, context)
     }
     fn compile(&self, values: &Values<'_>, at: crate::CompileStage) -> Result<Processing, Error> {
         let stage = at.stage;

@@ -3706,7 +3706,11 @@ mod tests {
             (point.label.as_str(), region.label.as_str()),
             ("Tone curve", "Region")
         );
-        assert_eq!(region.controls.len(), 7, "four regions and three splits");
+        assert_eq!(
+            region.controls.len(),
+            8,
+            "four regions, three splits and the picker"
+        );
         let [ControlModel::Curve(curve)] = point.controls.as_slice() else {
             panic!(
                 "the first tab draws exactly its curve: {:?}",

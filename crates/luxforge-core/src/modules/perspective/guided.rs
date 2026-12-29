@@ -4,7 +4,7 @@
 //! Each line gives one equation, its corrected tilt from the axis it lies nearest, and the three
 //! values are the least that meet them: two uprights leave Horizontal alone, and one slightly
 //! turned corner is a turn rather than a keystone.
-use super::{PERSPECTIVE_EFFECT, PerspectiveModule};
+use super::{PerspectiveModule, upright::twentieth};
 use crate::{
     ActionDescriptor, ActionInput, ActionPlan, CanvasInteraction, Control, Error,
     ParameterDescriptor, StageContext, ToolModule, render::MAX_PERSPECTIVE_TURN,
@@ -70,13 +70,7 @@ pub(super) fn plan(input: &ActionInput, context: &StageContext<'_>) -> Result<Ac
             "Guided upright: a line has two ends, and the last one has only one",
         ));
     }
-    let (index, next) = match context.own_layer(PERSPECTIVE_EFFECT)? {
-        Some((index, _)) => (index, index + 1),
-        None => {
-            let index = context.insertion_index_for(PERSPECTIVE_EFFECT);
-            (index, index)
-        }
-    };
+    let (index, next) = super::place(context)?;
     let map = context.questions.map_before(index)?;
     // A straightened crop turns what this layer makes, so the lines are squared for after it.
     let after = context.questions.turn_after(next)?;
@@ -248,8 +242,7 @@ fn correction(lines: &[Line]) -> Result<[f64; 3], Error> {
     let whole = |value: f64| (value * 400.0).round();
     let (h, v) = (whole(met[0]), whole(met[1]));
     let (met, _) = meet(lines, [h / 400.0, v / 400.0, met[2]], [true, true, false]);
-    // `+ 0.0` keeps a value that rounds to nothing from reading as negative zero.
-    Ok([h, v, (met[2].to_degrees() * 20.0).round() / 20.0].map(|value| value + 0.0))
+    Ok([h + 0.0, v + 0.0, twentieth(met[2].to_degrees())])
 }
 
 #[cfg(test)]

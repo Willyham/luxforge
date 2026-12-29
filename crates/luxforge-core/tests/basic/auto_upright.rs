@@ -46,7 +46,7 @@ fn perspective(owner: &OwnerHandle, client: luxforge_core::ClientId, asset: &Val
 
 #[test]
 #[slow]
-fn auto_upright_sets_vertical_alone_and_repeats_as_a_no_op() {
+fn auto_upright_leaves_horizontal_allows_for_the_crop_and_repeats_as_a_no_op() {
     let image = photo("owner", Some(40.0));
     let flat = photo("flat", None);
     let catalog = paths::temp_catalog("auto-upright-owner");
@@ -84,6 +84,19 @@ fn auto_upright_sets_vertical_alone_and_repeats_as_a_no_op() {
     )
     .unwrap();
     assert_eq!(repeat["outcome"], "no-op");
+    call(&owner, client, "edit.crop", json!({"asset_id":asset,"mutation":mutation(2,"crop","test"),"angle":3.0,"x":0.2,"y":0.2,"width":0.6,"height":0.6})).unwrap();
+    call(
+        &owner,
+        client,
+        "edit.full-upright",
+        json!({"asset_id":asset,"mutation":mutation(3,"full","test")}),
+    )
+    .unwrap();
+    // The bars have no level to go by, so Full puts Horizontal back to nothing.
+    assert_eq!(
+        perspective(&owner, client, &asset),
+        json!({"vertical":vertical,"rotate":-3.0})
+    );
 
     let asset = open(&owner, client, &flat, "test").unwrap()["asset"]["id"].clone();
     let refused = call(

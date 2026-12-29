@@ -9,7 +9,7 @@ Photographs you have already edited look the same in this version.
 ### New tools
 
 - **Black and white** joins the Colour mixer as a tab of its own: convert with one switch, then set how light each of eight colours turns, or let **Auto mix** set them for the photograph. Works inside masks, and black-and-white Lightroom presets now import.
-- **Drag on photo** in the Colour mixer moves a colour without your naming it: press on the sky and drag up or down to change its hue, saturation, luminance or black-and-white grey.
+- **Drag on photo** in the Colour mixer moves a colour without your naming it: press on the sky and drag up or down to change its hue, saturation, luminance or black-and-white grey. The Tone curve’s Region tab has it too, for lightening or darkening the tone you press on.
 - **Red, green and blue curves** join the Tone curve beside Luminance, and presets that use them import whole.
 - **Region sliders** in the Tone curve lighten or darken Highlights, Lights, Darks and Shadows, with movable splits, and import from Lightroom presets.
 - **Calibration** joins the Colour mixer: a hue and saturation for each of the red, green and blue primaries, and a shadow tint. Lightroom presets that use Camera Calibration bring it with them.
@@ -19,7 +19,7 @@ Photographs you have already edited look the same in this version.
 - **Creator and Copyright** in the Export sheet write your name and copyright line into the files you export. Save them in a preset to use them every time.
 - **Defringe** in Detail fades purple and green edges, such as branches against a bright sky.
 - **Auto** beside Straighten levels a photograph by its horizon or longest straight line.
-- **Auto upright** in Perspective stands up buildings that lean together when the camera was tilted.
+- **Auto upright** in Perspective stands up buildings that lean together when the camera was tilted. **Full upright** also squares a wall photographed from the side.
 - **Guided upright** beside it squares the picture by lines you draw: drag along two to four edges that should be upright or level. **Rotate** joins Horizontal and Vertical.
 
 ### Files that now open

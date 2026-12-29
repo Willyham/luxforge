@@ -112,11 +112,12 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.auto-tone` | `tool.commit` basic | Applying Auto tone's solve: one commit per changed group (Basic). The solve itself is `query.auto-tone`. |
 | `edit.auto-black-and-white` | `tool.commit` mixer | Applying the found black and white mix: one commit when it changes the mixer. The search itself is `query.auto-black-and-white`. |
 | `edit.auto-colour-fringes` | `tool.commit` detail | Applying the measured colour fringes: one commit when it changes a shift. The measurement itself is `query.auto-colour-fringes`. |
-| `edit.auto-upright` | `tool.commit` perspective | Applying Auto upright's search: one commit when it changes Vertical. The search itself is `query.auto-upright`. |
+| `edit.auto-upright` | `tool.commit` perspective | Applying Auto upright's search: one commit when it changes Vertical or Rotate. The search itself is `query.auto-upright`. |
 | `edit.crop` | `tool.commit` crop | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.crop-fit` | `tool.commit` crop | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.crop-reset` | `tool.commit` crop | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.delete-correction` | `tool.commit` corrections | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.full-upright` | `tool.commit` perspective | Applying Full upright's search: one commit when it changes Perspective. The search itself is `query.full-upright`. |
 | `edit.guided-upright` | `tool.commit` perspective | One commit for each change of the drawn lines that changes Perspective. |
 | `edit.pick-raw-neutral` | `tool.commit` basic | The RAW neutral pick's commit to the RAW development, which Basic presents. |
 | `edit.reorder-correction` | `tool.commit` corrections | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
@@ -284,6 +285,8 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `query.auto-upright` | Exempt (read) | A pixel query (Auto upright); its commit is `edit.auto-upright`. |
 | `query.correction-sources` | Exempt (read) | Ranks automatic sources without writing; the add or update that uses one is the commit. |
 | `query.corrections` | Exempt (read) | Reads the Corrections layer as stored (pins, outlines and rows). |
+| `query.curve-region-sample` | Exempt (read) | A pixel query (the Tone curve's drag on photo); its commit is `edit.set-curve`. |
+| `query.full-upright` | Exempt (read) | A pixel query (Full upright); its commit is `edit.full-upright`. |
 | `query.lens-profiles` | Exempt (read) | Lists lens profiles. |
 | `query.mixer-range-sample` | Exempt (read) | A pixel query (the Colour mixer's drag on photo); its commit is `edit.set-mixer`. |
 | `query.neutral-sample` | Exempt (read) | A pixel query (the neutral picker); its commit is `edit.set-basic`/`edit.set-raw`. |

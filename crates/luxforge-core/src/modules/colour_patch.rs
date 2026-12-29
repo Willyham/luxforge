@@ -13,6 +13,16 @@ pub(super) fn mean(
     index: usize,
     context: &StageContext<'_>,
 ) -> Result<oklab::Oklab, Error> {
+    linear_mean(query, parameters, index, context).map(oklab::to_oklab)
+}
+
+/// [`mean`] in linear RGB.
+pub(super) fn linear_mean(
+    query: &str,
+    parameters: &Map<String, Value>,
+    index: usize,
+    context: &StageContext<'_>,
+) -> Result<[f32; 3], Error> {
     let coordinate = |name: &str| {
         parameters
             .get(name)
@@ -47,5 +57,5 @@ pub(super) fn mean(
     if mean.iter().any(|value| !value.is_finite()) {
         return Err(Error::validation("this place holds no finite colour"));
     }
-    Ok(oklab::to_oklab(mean))
+    Ok(mean)
 }

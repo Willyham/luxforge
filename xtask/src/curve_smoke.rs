@@ -256,6 +256,30 @@ pub fn plan(_: &[PathBuf]) -> Plan {
             .label("Reset Tone curve")
             .payload(CURVE_EFFECT, json!({}))
             .same_layer(CURVE_EFFECT, "identity"),
+        // Drag on photo, from the Region tab: a press on the ramp's darker middle dragged up raises
+        // Darks as one entry, and a reset returns the layer to neutral for the mask below.
+        Step::new("region-tab", tab(1)).commits(0),
+        Step::new(
+            "photo-mode",
+            luxforge_evidence::WorkspaceStep::default().mode(CURVE_MODULE),
+        )
+        .commits(0)
+        .mode(CURVE_MODULE),
+        Step::new(
+            "photo-drag",
+            script::Step::pick_drag([200, 100], [200, 50], false),
+        )
+        .commits(1)
+        .no_draft()
+        .label("Curve darks +25")
+        .payload(CURVE_EFFECT, json!({ "region-darks": 25.0 }))
+        .same_layer(CURVE_EFFECT, "identity")
+        .mode(CURVE_MODULE),
+        Step::new("photo-reset", script::Step::reset(CURVE_MODULE, None))
+            .commits(1)
+            .no_draft()
+            .payload(CURVE_EFFECT, json!({})),
+        Step::new("curve-tab", tab(0)).commits(0),
         // 13-16: Mask mode, and a radial drawn and committed by its release as the first mask.
         quiet(
             "mask-mode",
@@ -302,6 +326,14 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         .payload(CURVE_EFFECT, json!({}))
         .same_layer(CURVE_EFFECT, "identity"),
     ])
+}
+
+fn tab(index: usize) -> luxforge_evidence::TabStep {
+    luxforge_evidence::TabStep {
+        module: CURVE_MODULE.into(),
+        group: None,
+        index,
+    }
 }
 
 /// A capture pixel's position for the centre of fixture pixel `(x, y)`.
@@ -584,7 +616,8 @@ fn correlate(checks: &mut Checks, launch: &Checked) -> Result {
             drawn["dragging"] == json!(draft.is_some()),
             format!("{name}: the editor's drag state is {}", drawn["dragging"]),
         )?;
-        if draft.is_none() {
+        // A curve behind the Region tab is sampled once its own tab is back on screen.
+        if draft.is_none() && !["photo-drag", "photo-reset"].contains(&name.as_str()) {
             ensure(
                 drawn["sample_count"] == json!(257)
                     && single(&drawn["sample_source"]) == expected
@@ -672,8 +705,9 @@ fn correlate_log(checks: &mut Checks, launch: &Checked) -> Result {
                 Some("preview_pixels_reused") => Some(&e["detail"]["identity"]["entry_id"]),
                 _ => None,
             });
+            // A drag on the photograph is pressed, moved and released in its one step.
             ensure(
-                shown == Some(entry) && drafts == 0,
+                shown == Some(entry) && drafts == usize::from(name == "photo-drag"),
                 format!(
                     "{name}: the log's last frame for this commit is of {shown:?}, not {entry}, with {drafts} draft set(s)"
                 ),
