@@ -24,6 +24,7 @@ Photographs you have already edited look the same in this version.
 - **Auto Sync**: select several photographs in the filmstrip, turn on Auto Sync, and each change you make to the open one is made to the others.
 - **Crop guides**: press `O` while cropping for golden ratio, diagonals, triangles, a spiral or a grid instead of thirds, and `⇧O` to turn them.
 - **Colour fringes** in Detail lines red and blue up with green again where the lens put them apart, toward the corners. **Auto** measures the fringes from the photograph, and Lightroom presets that remove chromatic aberration bring it with them.
+- **AI noise reduction**, a new section after Detail, cleans the noise out of RAW photos taken in low light while keeping their detail. Choose **Fast**, or **Best quality**, which takes several times longer and helps most on Fujifilm photos. Both run on your computer, and each downloads its model the first time you use it.
 - **Lens blur**, a new section after Detail, blurs what is in front of and behind your subject, as a wide aperture would. A model that runs on your computer finds the distances, and you choose how strong the blur is and click on what should stay sharp.
 - **Lens vignetting** in Detail brightens corners the lens left dark, and imports from Lightroom presets.
 - **Creator and Copyright** in the Export sheet write your name and copyright line into the files you export. Save them in a preset to use them every time.

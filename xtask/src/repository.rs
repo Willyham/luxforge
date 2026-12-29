@@ -708,8 +708,8 @@ const SOURCE_RULES: &[SourceRule] = &[
     // resolves a look into stored knots, chroma and knee no action sets, which a field patch's
     // payload cannot hold; Corrections' `update-correction` patches one operation of its ordered
     // list, addressed by its correction identity, which a layer's field patch cannot address; and
-    // `set-creative-profile` and `set-lens-blur` name the artifact their layer binds, which a field
-    // patch cannot. A module that wants a patch declares a `field_patch::Spec` instead of
+    // `set-creative-profile`, `set-lens-blur` and `set-ai-denoise` name the artifacts their layer
+    // binds, which a field patch cannot. A module that wants a patch declares a `field_patch::Spec` instead of
     // hand-writing merge and canonical form. The tokens are a patch action's declaration in Rust
     // and in a JSON descriptor.
     SourceRule {
@@ -724,6 +724,7 @@ const SOURCE_RULES: &[SourceRule] = &[
             "crates/luxforge-core/src/modules/corrections/module.rs",
             "crates/luxforge-core/src/modules/creative/mod.rs",
             "crates/luxforge-core/src/modules/lens_blur/mod.rs",
+            "crates/luxforge-core/src/modules/denoise/mod.rs",
         ],
         mode: Match::Whole,
         tests: false,

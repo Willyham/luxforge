@@ -2059,3 +2059,75 @@ fn perspective_fields_follow_local_commits_and_external_refresh_while_a_mask_is_
     );
     finish(editor, catalog);
 }
+
+/// Two one-step tasks that offer a choice draw one switch and one button. Choosing a version the
+/// photo holds uses it at once; one it does not hold waits for the button.
+#[test]
+fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
+    use super::message::capability::CapabilityMessage;
+    use crate::state::tools::ControlModel;
+    const DENOISE: &str = "luxforge.denoise";
+    let (mut editor, catalog, asset, _) = opened(Vec::new(), 4);
+    let _ = editor.update(Message::Sync(SyncMessage::ModulesLoaded(Ok(descriptors()))));
+    let raw = RawPayload::for_as_shot(Z6_AS_SHOT, Z6_CAM_XYZ).unwrap();
+    let current = raw_entry(&asset, 4, None, &raw);
+    let show = |editor: &mut Editor, values: Value| {
+        let mut read = raw_refresh(&asset, &current);
+        if let Value::Object(values) = values {
+            let mut row = read.recipe.layers[0].clone();
+            row.id = luxforge_core::LayerId::new();
+            row.effect = luxforge_core::DENOISE_EFFECT.into();
+            row.module = Some(DENOISE.into());
+            row.values = values;
+            read.recipe.layers.push(row);
+        }
+        let _ = editor.update(Message::Sync(SyncMessage::Refreshed(Ok(Box::new(read)))));
+        editor.busy = false;
+    };
+    let section = |editor: &Editor| {
+        let tools = &editor.workspace.tools;
+        let section = tools.all().find(|section| section.module_id == DENOISE);
+        section.expect("a RAW photo's section").controls.clone()
+    };
+    let choose = |editor: &mut Editor, task: &str| {
+        let _ = editor.update(Message::Capability(CapabilityMessage::ChooseTask {
+            module_id: DENOISE.into(),
+            task: task.into(),
+        }));
+    };
+
+    show(&mut editor, Value::Null);
+    let controls = section(&editor);
+    let [ControlModel::TaskChoice(choice)] = controls.as_slice() else {
+        panic!("the switch and its button alone: {controls:?}");
+    };
+    let labels: Vec<_> = choice.options.iter().map(|(_, label)| &label[..]).collect();
+    assert_eq!((labels, choice.selected), (vec!["Fast", "Best quality"], 0));
+    choose(&mut editor, "clean-noise-best");
+    let controls = section(&editor);
+    let [ControlModel::TaskChoice(choice)] = controls.as_slice() else {
+        panic!("still the switch alone: {controls:?}");
+    };
+    assert_eq!(choice.selected, 1);
+    assert!(!editor.busy, "nothing is edited before the button");
+
+    let held = |fast: &str, best: &str, quality: &str| json!({"fast": fast, "best": best, "quality": quality, "amount": 80});
+    show(&mut editor, held("artifact-a", "", "fast"));
+    let controls = section(&editor);
+    let [
+        ControlModel::TaskChoice(choice),
+        ControlModel::Slider(amount),
+    ] = controls.as_slice()
+    else {
+        panic!("Amount joins the switch: {controls:?}");
+    };
+    assert_eq!((choice.selected, &amount.parameter[..]), (0, "amount"));
+    choose(&mut editor, "clean-noise-best");
+    assert!(!editor.busy, "the photo holds no such version");
+
+    show(&mut editor, held("artifact-a", "artifact-b", "fast"));
+    choose(&mut editor, "clean-noise-best");
+    assert!(editor.busy, "the held version is used at once");
+    drop(editor);
+    let _ = std::fs::remove_file(catalog);
+}

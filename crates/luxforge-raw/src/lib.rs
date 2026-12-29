@@ -1480,7 +1480,7 @@ mod tests {
         };
         for (samples, meta) in [
             synthetic_bayer(97, 80, [1, 2, 0, 1]),
-            synthetic_xtrans(126, 90),
+            synthetic_xtrans(126, 126),
         ] {
             let raw = layout_tests::mosaic_source(samples, &meta);
             assert_eq!(
