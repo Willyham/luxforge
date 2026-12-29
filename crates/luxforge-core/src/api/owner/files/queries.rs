@@ -28,14 +28,14 @@
 //!   opening nor recreating it happens on the owner.
 use super::{super::requests::RequestKey, FilesLane, FilesMessage, indexed_folders};
 use crate::{
-    Error,
+    AssetId, Error,
     api::{
         ApiResponse,
         owner::{ClientId, Owner, OwnerCall, catalog::CatalogMessage},
         response::ResponseSender,
     },
-    artifacts::{ArtifactRead, read_verified},
-    editor::now_ms,
+    artifacts::ArtifactRead,
+    editor::{Prepared, SourceWork, now_ms},
     index::{
         IndexDb,
         query::{Job, Worker},
@@ -79,7 +79,7 @@ pub(in crate::api::owner) enum Deferred {
     Survey,
     /// Answer the call again once the query thread has read these artifacts, which the owner then
     /// keeps ready.
-    Tables(Vec<ArtifactRead>),
+    Tables(AssetId, Vec<ArtifactRead>),
 }
 
 /// Hand `ask` to the query thread and answer the call when it has run: the handler's answer. Also
@@ -290,7 +290,7 @@ pub(in crate::api::owner) fn defer(owner: &mut Owner, call: OwnerCall, deferred:
     }
     match deferred {
         Deferred::Survey => files.surveys.waiting.push(call),
-        Deferred::Tables(reads) => {
+        Deferred::Tables(asset_id, reads) => {
             // The call goes with the question and answers itself, so what is parked in its place
             // answers nobody; its client's leaving still drops it.
             let (unheard, _) = sync_channel(1);
@@ -302,14 +302,14 @@ pub(in crate::api::owner) fn defer(owner: &mut Owner, call: OwnerCall, deferred:
             };
             let ask: Ask = Box::new(move || {
                 let never = AtomicBool::new(false);
-                let read = reads.iter().map(|read| read_verified(read, &never));
-                let read = read.collect::<Result<Vec<_>, Error>>();
+                let read = SourceWork::Artifacts(asset_id).run(&reads, &never);
                 Box::new(move |owner: &mut Owner| {
                     match read {
-                        Ok(tables) => {
+                        Ok(Prepared::Artifacts(_, tables)) => {
                             owner.service.adopt_artifacts(tables);
                             again(owner, call);
                         }
+                        Ok(_) => unreachable!("artifact work prepares artifacts"),
                         Err(error) => refuse(owner.log.sequence, call, error),
                     }
                     Ok(Value::Null)

@@ -2661,8 +2661,8 @@ impl Owner {
             // A call that wants only a creative profile's table waits for it to be read, whoever
             // asked, as it waits for a pixel.
             Err(refused) => match self.missing_tables(&refused) {
-                Some(reads) if self.call_parks => {
-                    self.deferred = Some(files::Deferred::Tables(reads));
+                Some((asset_id, reads)) if self.call_parks => {
+                    self.deferred = Some(files::Deferred::Tables(asset_id, reads));
                     Ok(Planned::Value(Value::Null))
                 }
                 Some(_) => Err(Error::not_ready(
@@ -3057,11 +3057,11 @@ impl Owner {
     /// How to read the artifacts a refusal wants, when every one is a creative profile's table: at
     /// most 3.3 MB each, applied to a photo that has never used it, so no preparation of the photo
     /// reads it first.
-    fn missing_tables(&self, refused: &Error) -> Option<Vec<ArtifactRead>> {
-        let wanted = &refused.needs()?.artifacts;
-        let reads = self.service.artifact_reads(wanted).ok()?;
+    fn missing_tables(&self, refused: &Error) -> Option<(AssetId, Vec<ArtifactRead>)> {
+        let needs = refused.needs()?;
+        let reads = self.service.artifact_reads(&needs.artifacts).ok()?;
         let tables = |read: &ArtifactRead| read.meta.kind == crate::modules::PROFILE_KIND;
-        (!reads.is_empty() && reads.iter().all(tables)).then_some(reads)
+        (!reads.is_empty() && reads.iter().all(tables)).then(|| (needs.asset_id.clone(), reads))
     }
 
     /// The one answer to a refusal that names what it needs prepared: queue exactly that as one
