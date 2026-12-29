@@ -170,10 +170,23 @@ fn seed_controls(owner: ControlOwner<'_>, controls: &[Control], fields: &mut Fie
                     seed(&swatch.action, parameter);
                 }
             }
+            // A one-step task reads which result, and which version of it, the photo holds.
+            Control::Task(control) if control.one_step.is_some() => {
+                if let ControlOwner::Module(module) = owner
+                    && let Some(apply) = module
+                        .task(&control.task)
+                        .and_then(|task| task.apply.as_ref())
+                {
+                    seed(&apply.action, &apply.parameter);
+                    if let Some(choice) = &control.choice {
+                        seed(&apply.action, &choice.parameter);
+                    }
+                }
+            }
             // None carries a field of its own: a group's fields are its children's, an action
             // button submits the fields already seeded, a picker only enters its module's canvas
-            // mode, a preset row submits a library preset's own settings, name and identity, and a
-            // task sends the open asset and a profile.
+            // mode, a preset row submits a library preset's own settings, name and identity, and any
+            // other task sends the open asset and a profile.
             Control::Group(_)
             | Control::View(_)
             | Control::Action(_)
