@@ -1695,9 +1695,7 @@ fn encode_pass_over(
             ops: wgpu::Operations {
                 load: match drawn {
                     Drawn::Kept(_) => wgpu::LoadOp::Load,
-                    Drawn::Whole | Drawn::Alone(_) => {
-                        wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
-                    }
+                    Drawn::Whole | Drawn::Alone(_) => wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                 },
                 store: wgpu::StoreOp::Store,
             },
