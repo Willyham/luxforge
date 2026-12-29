@@ -418,11 +418,11 @@ fn prepare(dir: &Path, folder: &Path) -> Result<Prepared> {
     answers
 }
 
-/// The steps that bring a launch to the loupe open on `position`: `G`, the folder browsed, the
-/// cell at `position` clicked and `E`.
+/// The steps that bring a launch to the loupe open on `position`: Select shown, where an empty
+/// catalog already starts, the folder browsed, the cell at `position` clicked and `E`.
 fn open_loupe(prepared: &Prepared, position: u32) -> Vec<script::Step> {
     vec![
-        script::Step::key("g"),
+        script::Step::Select(SelectStep::Switch(script::SelectWorkspace::Select)),
         script::Step::Select(SelectStep::Folder(
             prepared.folder.to_string_lossy().into_owned(),
         )),

@@ -72,10 +72,10 @@ fn measure(
     Ok(answer)
 }
 
-/// `G`, the folder browsed, and the scroll.
+/// Select shown, where an empty catalog already starts, the folder browsed, and the scroll.
 fn script(prepared: &Prepared, frames: u32) -> Vec<script::Step> {
     vec![
-        script::Step::key("g"),
+        script::Step::Select(script::SelectStep::Switch(script::SelectWorkspace::Select)),
         script::Step::Select(script::SelectStep::Folder(
             prepared.folder.to_string_lossy().into_owned(),
         )),
