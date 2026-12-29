@@ -1701,7 +1701,7 @@ mod tests {
         row(&mut scene).input_stage = None;
         let model = crop_model(&scene.derive(), &crop.id);
         assert_eq!(chosen(&model), ["Free"]);
-        assert_eq!(model.angle.expect("the angle's stepper").display, "3.0");
+        assert_eq!(model.angle.expect("the angle's stepper").display, "+3.0");
     }
 
     /// The idle controls read the displayed entry, not the current one, and a historical preview or
