@@ -48,7 +48,7 @@ pub(super) fn descriptor() -> ActionDescriptor {
 }
 
 pub(super) fn picker() -> Control {
-    Control::picker(LABEL).into()
+    Control::picker("Guided").into()
 }
 
 pub(super) fn canvas() -> CanvasInteraction {

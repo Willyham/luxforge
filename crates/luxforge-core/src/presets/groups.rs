@@ -7,7 +7,7 @@
 //! A group is one capture scope of control groups whose value controls belong to a presettable
 //! field patch, or a module's patch controls declared outside any group. Scopes follow which
 //! groups own fields, never how a client lays them out ([`collect`]). Its identity is the module's
-//! and the scope's label (`luxforge.basic/tone`), or the module's alone for its loose controls. A
+//! and the scope's own id, or its label's slug (`luxforge.basic/tone`), or the module's alone for its loose controls. A
 //! group's request (`fields`) names controls as the photo's section shows them; capture resolves
 //! it per source kind exactly as [`EditorService::capture_preset`] does, and what a set captured on
 //! one kind loses on another is the composite plan's own skip rule: a step whose module does not
@@ -55,7 +55,7 @@ pub struct SettingsPhoto {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SettingsGroup {
-    /// `<module id>/<group label as a slug>`, or the module's id for its loose controls.
+    /// `<module id>/<group id, or its label as a slug>`, or the module's id for its loose controls.
     pub id: String,
     pub module: String,
     pub module_title: String,
@@ -234,9 +234,10 @@ pub fn settings_groups<'a>(
         );
         let mut ids: Vec<String> = Vec::new();
         for draft in drafts.into_iter().filter(|draft| !draft.fields.is_empty()) {
-            let base = match draft.label {
-                Some(label) => format!("{}/{}", module.id, slug(label)),
-                None => module.id.clone(),
+            let base = match (draft.id, draft.label) {
+                (Some(id), _) => format!("{}/{id}", module.id),
+                (None, Some(label)) => format!("{}/{}", module.id, slug(label)),
+                (None, None) => module.id.clone(),
             };
             let mut id = base.clone();
             let mut ordinal = 1;
@@ -339,6 +340,8 @@ fn overlaps(
 /// per photo, and its `(action, field)` pairs in declaration order.
 struct Draft<'d> {
     label: Option<&'d str>,
+    /// The group's declared id, where it has one: its identity outlives a change of its label.
+    id: Option<&'d str>,
     per_photo: bool,
     fields: Vec<(&'d str, &'d str)>,
 }
@@ -359,6 +362,11 @@ fn collect<'d>(
     drafts: &mut Vec<Draft<'d>>,
     loose: &mut Option<usize>,
 ) {
+    let presettable = |action: &str, parameter: &str| {
+        module.action(action).is_some_and(|declared| {
+            declared.patch && declared.preset && declared.parameter(parameter).is_some()
+        })
+    };
     for control in controls {
         // A view's fields are its holder's.
         if let Control::View(view) = control {
@@ -368,10 +376,7 @@ fn collect<'d>(
         }
         let Control::Group(declared) = control else {
             for (action, parameter) in control_fields(control) {
-                let presettable = module.action(action).is_some_and(|declared| {
-                    declared.patch && declared.preset && declared.parameter(parameter).is_some()
-                });
-                if presettable {
+                if presettable(action, parameter) {
                     let index = scope_or_loose(scope, drafts, loose);
                     drafts[index].fields.push((action, parameter));
                 }
@@ -385,11 +390,20 @@ fn collect<'d>(
         } else {
             drafts.push(Draft {
                 label: Some(&declared.label),
+                id: declared.id.as_deref(),
                 per_photo: declared.per_photo,
                 fields: Vec::new(),
             });
             (drafts.len() - 1, !owns_fields(declared))
         };
+        // The colour on the group's tab is the group's as much as its sliders are.
+        if let Some(swatch) = &declared.swatch {
+            for name in [&swatch.hue, &swatch.chroma, &swatch.lightness] {
+                if presettable(&swatch.action, name) {
+                    drafts[index].fields.push((&swatch.action, name));
+                }
+            }
+        }
         collect(
             module,
             &declared.controls,
@@ -411,6 +425,7 @@ fn scope_or_loose(
         *loose.get_or_insert_with(|| {
             drafts.push(Draft {
                 label: None,
+                id: None,
                 per_photo: false,
                 fields: Vec::new(),
             });

@@ -10,8 +10,8 @@ mod unit;
 pub(crate) use unit::PROGRAM as POINT_COLOUR_PROGRAM;
 
 use super::{
-    ActionDescriptor, CanvasInteraction, ColorOperation, Control, EffectStage, NumberStyle,
-    ParameterDescriptor, Processing, StageContext, colour_patch,
+    ActionDescriptor, CanvasInteraction, ColorOperation, Control, EffectStage, ParameterDescriptor,
+    Processing, StageContext, colour_patch,
     field_patch::{Field, FieldControl, FieldPatch, FieldPatchModule, Group, Spec, Values},
 };
 use crate::{Error, colour::oklab};
@@ -71,7 +71,8 @@ const POINTS: [Point; unit::COUNT] = [
 ];
 
 impl Point {
-    /// The fields in the order the panel draws them: what the point does, then the colour it holds.
+    /// The fields in the order the payload lists them: what the point does, which the panel draws as
+    /// sliders, then the colour it holds, which it draws as the point's swatch.
     fn names(&self) -> [&'static str; 7] {
         [
             self.hue,
@@ -97,7 +98,7 @@ impl Point {
                 .default(start)
                 .step(0.1)
                 .precision(1)
-                .control(FieldControl::Number(NumberStyle::Field))
+                .control(FieldControl::Swatch)
         };
         [
             shift(
@@ -179,7 +180,13 @@ impl FieldPatch for PointColour {
     fn spec() -> Spec {
         let points = POINTS.iter().fold(
             Group::new("Colours", []).id("points").tabs(),
-            |row, point| row.subgroup(Group::new(point.label, point.names()).id(point.id)),
+            |row, point| {
+                row.subgroup(Group::new(point.label, point.names()).id(point.id).swatch(
+                    point.colour_hue,
+                    point.colour_chroma,
+                    point.colour_lightness,
+                ))
+            },
         );
         Spec::named(
             "luxforge.point",
@@ -197,8 +204,8 @@ impl FieldPatch for PointColour {
         .group(
             Group::new(TITLE, [])
                 .id("point-colour")
-                .subgroup(points)
-                .extra(Control::picker(PICKER_LABEL)),
+                .lead(Control::picker(PICKER_LABEL))
+                .subgroup(points),
         )
         .collapsed()
         .query(ActionDescriptor {

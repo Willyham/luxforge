@@ -323,14 +323,17 @@ pub(crate) fn gallery_labels() -> Vec<Element<'static, ()>> {
                     Tab {
                         label: "Hue".into(),
                         custom: true,
+                        swatch: None,
                     },
                     Tab {
                         label: "Saturation".into(),
                         custom: true,
+                        swatch: None,
                     },
                     Tab {
                         label: "Luminance".into(),
                         custom: false,
+                        swatch: None,
                     },
                 ],
                 selected,
@@ -394,6 +397,7 @@ pub(crate) fn gallery_labels() -> Vec<Element<'static, ()>> {
     let history = |leading: &str, label: &str, actor: Option<&str>, tag: Option<&str>| {
         list_row(
             &ListRowModel {
+                shown: tag.is_some(),
                 marker: if tag.is_some() {
                     Marker::Plain
                 } else {

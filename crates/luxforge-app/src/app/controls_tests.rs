@@ -860,7 +860,17 @@ fn group_module_and_field_resets_each_run_one_declared_action() {
                             into.extend(channels.iter().map(|channel| channel.parameter.as_str()))
                         }
                         luxforge_core::Control::Wheel(wheel) => into.extend(wheel.parameters()),
-                        luxforge_core::Control::Group(group) => drawn(&group.controls, into),
+                        luxforge_core::Control::Group(group) => {
+                            // The colour on the group's tab is three of its fields.
+                            if let Some(swatch) = &group.swatch {
+                                into.extend([
+                                    swatch.hue.as_str(),
+                                    swatch.chroma.as_str(),
+                                    swatch.lightness.as_str(),
+                                ]);
+                            }
+                            drawn(&group.controls, into)
+                        }
                         luxforge_core::Control::View(view) => drawn(&view.controls, into),
                         _ => {}
                     }

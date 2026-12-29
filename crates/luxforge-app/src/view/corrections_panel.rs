@@ -1,5 +1,5 @@
 //! The Corrections band (`docs/design/corrections-workspace.md`, "The Corrections band"): the band
-//! header with its count and reset, the **New correction** group, the stack of rows top first with
+//! header with its count and reset, the **New correction** group, the photo's corrections, newest first, with
 //! the selected row expanded in place, and the footer. Everything is rendered straight from
 //! [`CorrectionsModel`]; every control publishes one [`CorrectionMessage`] and decides nothing.
 use crate::{
@@ -64,9 +64,8 @@ pub(crate) fn corrections_band<'a>(
     }
     body = body.push(group_rule(
         &GroupRuleModel {
-            label: "Stack".into(),
-            // The order only means something once there are two to order.
-            caption: (model.rows.len() > 1).then(|| "applied bottom to top".into()),
+            label: "On this photo".into(),
+            caption: None,
             caption_accent: false,
             menu_tooltip: None,
             menu_open: false,
@@ -226,42 +225,38 @@ fn new_group(model: &CorrectionsModel) -> Element<'_, Message> {
             message(CorrectionMessage::FieldReleased),
         ));
     }
-    let source = segmented(
-        &SegmentedModel {
-            options: vec!["Auto".into(), "Set".into()],
-            selected: usize::from(model.source_set),
-            enabled: true,
-        },
-        |index| {
-            if index == 0 {
-                message(CorrectionMessage::SourceAuto)
-            } else {
-                // Set is chosen on the photograph, with `⌥`-click.
-                message(CorrectionMessage::Nothing)
-            }
-        },
-    );
+    let chosen: Element<'_, Message> = match &model.source_offset {
+        Some(offset) => row![
+            note(offset.clone(), Token::Accent),
+            labelled_button(
+                &LabelledButtonModel {
+                    label: "Use automatic".into(),
+                    icon: None,
+                    key_hint: None,
+                    tone: ButtonTone::Control,
+                    size: ButtonSize::Compact,
+                    fill: false,
+                    enabled: true,
+                },
+                Some(message(CorrectionMessage::SourceAuto)),
+            ),
+        ]
+        .spacing(theme::SPACING)
+        .align_y(Alignment::Center)
+        .into(),
+        None => text("Automatic").size(theme::SIZE_CONTROL).into(),
+    };
     group = group.push(
         row![
             text("Source")
                 .size(theme::SIZE_CONTROL)
                 .style(theme::ink(Token::TextLabel)),
             Space::new().width(Length::Fill),
-            container(source).width(Length::Fixed(112.0)),
+            chosen,
         ]
         .align_y(Alignment::Center),
     );
-    let note_line: Element<'_, Message> = match &model.source_offset {
-        Some(offset) => row![
-            note(offset.clone(), Token::Accent),
-            note(
-                format!(" \u{b7} {}", model.source_note),
-                Token::TextTertiary
-            ),
-        ]
-        .into(),
-        None => note(model.source_note.clone(), Token::TextTertiary),
-    };
+    let note_line = note(model.source_note.clone(), Token::TextTertiary);
     group = group.push(note_line);
     group.into()
 }

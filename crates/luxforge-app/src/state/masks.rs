@@ -1178,7 +1178,12 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> MasksModel {
             .cloned(),
         typing: inputs.mask_panel.typing.clone(),
         drag: inputs.mask_panel.drag.clone(),
-        count: format!("{} of {}", reports.len(), luxforge_core::MASKS_PER_RECIPE),
+        // The limit is news only to someone close to it.
+        count: if reports.len() + 4 >= luxforge_core::MASKS_PER_RECIPE {
+            format!("{} of {}", reports.len(), luxforge_core::MASKS_PER_RECIPE)
+        } else {
+            String::new()
+        },
         brush_visible,
         picker: picker_model(inputs, open),
         select: select_options(inputs),

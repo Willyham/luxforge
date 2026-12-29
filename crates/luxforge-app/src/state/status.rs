@@ -449,6 +449,11 @@ pub(crate) struct StatusBarModel {
     pub(crate) agents_connected: bool,
     /// What the renderer is doing, or what kind of frame is on screen and how long it took.
     pub(crate) render: String,
+    /// Draw `render`: always while a picture is still on its way, and its timing afterwards only
+    /// beside the open Performance section, whose figure it is.
+    pub(crate) render_shown: bool,
+    /// Draw `view`, which the title bar's zoom already says, beside the open Performance section.
+    pub(crate) view_shown: bool,
     /// The GPU frame's figure `render` gives, in microseconds, while it names one.
     pub(crate) gpu_us: Option<u64>,
     /// Why the picture is drawn on the slower CPU path: while the session's renderer is the
@@ -563,6 +568,8 @@ pub(crate) fn plain(status: &str) -> String {
 }
 
 pub(crate) fn derive(inputs: &Inputs<'_>) -> StatusBarModel {
+    let waiting = inputs.develop.preview.is_some()
+        || (inputs.gpu_frame_us.is_none() && (inputs.render_bar.is_some() || inputs.rendering));
     StatusBarModel {
         message: plain(inputs.status),
         clients: clients_text(inputs.clients),
@@ -591,6 +598,8 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> StatusBarModel {
                 None => "Idle".into(),
             }
         },
+        render_shown: waiting || inputs.performance_expanded,
+        view_shown: inputs.performance_expanded,
         gpu_us: inputs.gpu_frame_us,
         // The notice and a GPU frame never share the bar: the next GPU frame clears it. The
         // reference renderer's notice is the session's, so it is said at rest too, and before any

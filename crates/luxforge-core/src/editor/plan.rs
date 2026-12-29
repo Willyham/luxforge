@@ -3721,7 +3721,7 @@ mod tests {
             (
                 "set-perspective",
                 json!({"horizontal":0,"vertical":0,"rotate":0}),
-                "Reset Perspective",
+                "Reset Transform",
             ),
             ("set-perspective", json!({}), "Set Perspective"),
             ("reset-perspective", json!({}), "Reset Perspective"),
@@ -3763,7 +3763,7 @@ mod tests {
             (
                 "set-point-colour",
                 json!({"point-2-colour-hue":30.0,"point-2-colour-chroma":12.0,"point-2-colour-lightness":60.0}),
-                "Point colour (3 fields)",
+                "Point 2 colour",
             ),
             ("set-point-colour", json!({}), "Set Point colour"),
             ("reset-point-colour", json!({}), "Reset Point colour"),

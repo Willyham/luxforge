@@ -242,6 +242,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
             id: None,
             variants: Vec::new(),
             per_photo: false,
+            swatch: None,
         })],
         ..sample_descriptor()
     };
@@ -592,6 +593,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
                     id: None,
                     variants: Vec::new(),
                     per_photo: false,
+                    swatch: None,
                 })],
                 ..descriptor()
             },
@@ -611,6 +613,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
                     id: None,
                     variants: Vec::new(),
                     per_photo: false,
+                    swatch: None,
                 })],
                 ..descriptor()
             },
@@ -830,6 +833,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
                         id: None,
                         variants: Vec::new(),
                         per_photo: false,
+                        swatch: None,
                     }),
                 ],
                 ..sample_descriptor()
@@ -957,6 +961,7 @@ fn a_presets_control_needs_its_own_action_with_exactly_the_preset_parameters() {
             id: None,
             variants: Vec::new(),
             per_photo: false,
+            swatch: None,
         })],
         ..presets_descriptor()
     };
@@ -1070,7 +1075,7 @@ fn invalid_new_bindings_and_hints_name_the_control_or_parameter() {
                 if let Control::Number(NumberControl { enabled_when, .. }) = &mut d.controls[2] {
                     *enabled_when = Some(crate::ControlCondition {
                         parameter: "enabled".into(),
-                        values: vec!["true".into()],
+                        values: vec!["maybe".into()],
                     });
                 }
             }),

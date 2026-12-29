@@ -114,12 +114,12 @@ fn settings_modules_groups_every_module_at_home_in_the_persons_order() {
             "luxforge.basic",
             "luxforge.presence",
             "luxforge.curve",
-            "luxforge.detail",
-            "luxforge.lensblur",
             "luxforge.mixer",
             "luxforge.point",
+            "luxforge.detail",
             "luxforge.lens",
             "luxforge.perspective",
+            "luxforge.lensblur",
             "luxforge.vignette",
             "luxforge.grain",
         ]
@@ -261,7 +261,7 @@ fn settings_modules_moves_and_drops_write_the_whole_order() {
     );
     assert_eq!(
         tab.moved(&curve, Move::Down).unwrap().1.text,
-        "Moved Tone curve below Detail"
+        "Moved Tone curve below Colour mixer"
     );
     let (top, toast) = tab.moved(&curve, Move::Top).unwrap();
     assert!(matches!(top, LayoutWrite::Order { order, .. } if order[0] == "luxforge.curve"));

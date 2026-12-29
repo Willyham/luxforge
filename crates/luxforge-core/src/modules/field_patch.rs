@@ -64,6 +64,9 @@ pub(crate) enum FieldControl {
     /// No control of its own: a curve field is one channel of a curve control its group lists
     /// among [`Group::extra`].
     Channel,
+    /// No control of its own: a number the group's swatch shows as a colour
+    /// ([`Group::swatch`]).
+    Swatch,
 }
 
 impl FieldControl {
@@ -89,6 +92,7 @@ impl FieldControl {
                 | (Self::Choice(_), ParameterKind::Enum { .. })
                 | (Self::Color(_), ParameterKind::Color)
                 | (Self::Channel, ParameterKind::Curve { .. })
+                | (Self::Swatch, ParameterKind::Number { .. })
         )
     }
 
@@ -100,6 +104,7 @@ impl FieldControl {
             Self::Choice(_) => "choice",
             Self::Color(_) => "color",
             Self::Channel => "curve channel",
+            Self::Swatch => "swatch",
         }
     }
 }
@@ -125,6 +130,9 @@ pub(crate) struct Field {
     /// a photo the field is superseded: the host refuses it and the variant is its one path, and
     /// the module's reset leaves it to the group reset's variant.
     pub variants: Vec<ControlVariant>,
+    /// The boolean field whose being on is what gives this one an effect: its number control is
+    /// disabled while that field is off ([`NumberControl::enabled_when`]).
+    pub needs: Option<&'static str>,
 }
 
 impl Field {
@@ -140,6 +148,7 @@ impl Field {
             label,
             rail: None,
             variants: Vec::new(),
+            needs: None,
         }
     }
 
@@ -213,6 +222,12 @@ impl Field {
         self
     }
 
+    /// This field does something only while the boolean field `switch` is on.
+    pub(crate) fn needs(mut self, switch: &'static str) -> Self {
+        self.needs = Some(switch);
+        self
+    }
+
     /// The payload key and the `set-<name>` parameter.
     pub(crate) fn name(&self) -> &str {
         &self.parameter.name
@@ -283,6 +298,10 @@ impl Field {
                     Some(rail) => control.rail(rail),
                     None => control,
                 };
+                let control = match self.needs {
+                    Some(switch) => control.enabled_when(switch, ["true"]),
+                    None => control,
+                };
                 self.variants
                     .iter()
                     .cloned()
@@ -296,7 +315,7 @@ impl Field {
             FieldControl::Color(style) => Control::color_field(action, name, label)
                 .color_style(style)
                 .into(),
-            FieldControl::Channel => return None,
+            FieldControl::Channel | FieldControl::Swatch => return None,
         })
     }
 
@@ -372,7 +391,8 @@ impl Field {
 /// whole group tree, so it belongs to one top-level group and at most one subgroup path, which
 /// [`Spec`]'s build checks.
 ///
-/// A group draws its own fields' controls, then its subgroups, then its extra controls. A group
+/// A group draws its lead controls, its own fields' controls (each followed by the control placed
+/// after it), then its subgroups, then its extra controls. A group
 /// with views is a tab row of them ([`Group::view`]) and draws its views instead of its own
 /// fields: each view is a presentation-only tab ([`View`]) that may show any member field, so one
 /// field can appear in several views, and every own field must appear in at least one.
@@ -389,6 +409,13 @@ pub(crate) struct Group {
     fields: Vec<Text>,
     /// The group's values usually belong to one photograph ([`GroupControl::per_photo`]).
     per_photo: bool,
+    /// The hue, chroma and lightness fields that hold the colour the group works on
+    /// ([`GroupControl::swatch`]).
+    swatch: Option<[Text; 3]>,
+    /// Controls drawn before the group's own, such as the picker the rest of the group depends on.
+    lead: Vec<Control>,
+    /// Controls each drawn right after one of the group's own fields, by that field's name.
+    placed: Vec<(Text, Control)>,
     /// Controls drawn after the group's own field controls, such as Basic's neutral picker or the
     /// curve control whose channels are the group's curve fields.
     extra: Vec<Control>,
@@ -416,6 +443,9 @@ impl Group {
             id: None,
             fields: fields.into_iter().map(Text::from).collect(),
             per_photo: false,
+            swatch: None,
+            lead: Vec::new(),
+            placed: Vec::new(),
             extra: Vec::new(),
             reset_variants: Vec::new(),
             layout: ModuleLayout::Stacked,
@@ -447,6 +477,29 @@ impl Group {
     /// The group's values usually belong to one photograph, as white balance's do.
     pub(crate) fn per_photo(mut self) -> Self {
         self.per_photo = true;
+        self
+    }
+
+    /// The colour the group works on, by the fields that hold it.
+    pub(crate) fn swatch(
+        mut self,
+        hue: impl Into<Text>,
+        chroma: impl Into<Text>,
+        lightness: impl Into<Text>,
+    ) -> Self {
+        self.swatch = Some([hue.into(), chroma.into(), lightness.into()]);
+        self
+    }
+
+    /// A control drawn before the group's own.
+    pub(crate) fn lead(mut self, control: impl Into<Control>) -> Self {
+        self.lead.push(control.into());
+        self
+    }
+
+    /// A control drawn right after the group's own `field`.
+    pub(crate) fn after(mut self, field: impl Into<Text>, control: impl Into<Control>) -> Self {
+        self.placed.push((field.into(), control.into()));
         self
     }
 
@@ -882,6 +935,19 @@ impl Spec {
             }
         }
         for group in &groups {
+            let named = group
+                .swatch
+                .iter()
+                .flatten()
+                .chain(group.placed.iter().map(|(after, _)| after));
+            for name in named {
+                if !group.fields.contains(name) {
+                    return Err(format!(
+                        "group {} names {name}, which is not one of its fields",
+                        group.label
+                    ));
+                }
+            }
             let not_a_field = |what: String, name: &str| {
                 Err(format!(
                     "{what} of group {} draws {name}, which is not a field of the group",
@@ -960,7 +1026,7 @@ impl Spec {
     /// with the reset that patches every member field to its default.
     fn group_control(&self, group: &Group) -> Control {
         let set = &self.set.id;
-        let mut controls: Vec<Control> = Vec::new();
+        let mut controls: Vec<Control> = group.lead.clone();
         if group.views.is_empty() {
             for name in &group.fields {
                 match group
@@ -976,6 +1042,13 @@ impl Spec {
                         controls.extend(self.field(name).and_then(|field| field.own_control(set)))
                     }
                 }
+                controls.extend(
+                    group
+                        .placed
+                        .iter()
+                        .filter(|(after, _)| after == name)
+                        .map(|(_, control)| control.clone()),
+                );
             }
         } else {
             for view in &group.views {
@@ -1001,10 +1074,27 @@ impl Spec {
                 .map(|subgroup| self.group_control(subgroup)),
         );
         controls.extend(group.extra.iter().cloned());
+        let members = group.members();
         let control = Control::group(&*group.label, controls)
-            .reset(self.defaults_of(&group.members()))
             .group_layout(group.layout)
-            .per_photo(group.per_photo);
+            .per_photo(group.per_photo)
+            .swatch(
+                group
+                    .swatch
+                    .as_ref()
+                    .map(|[hue, chroma, lightness]| crate::GroupSwatch {
+                        action: set.clone(),
+                        hue: hue.to_string(),
+                        chroma: chroma.to_string(),
+                        lightness: lightness.to_string(),
+                    }),
+            );
+        // A group of buttons alone holds nothing to reset.
+        let control = if members.is_empty() {
+            control
+        } else {
+            control.reset(self.defaults_of(&members))
+        };
         let control = match &group.id {
             Some(id) => control.id(&**id),
             None => control,
@@ -1422,7 +1512,8 @@ impl<M: FieldPatch> FieldPatchModule<M> {
     /// keep the same order.
     fn reset_group(&self, sent: &[(&String, Value)]) -> Option<&str> {
         let at_defaults = |fields: &[&str]| {
-            sent.len() == fields.len()
+            !fields.is_empty()
+                && sent.len() == fields.len()
                 && sent.iter().all(|(name, value)| {
                     fields.contains(&name.as_str())
                         && self
@@ -1462,6 +1553,22 @@ impl<M: FieldPatch> FieldPatchModule<M> {
         })
     }
 
+    /// The group whose colour a patch sets, when it is exactly that: a pick reads `Point 1 colour`.
+    fn whole_swatch(&self, sent: &[(&String, Value)]) -> Option<String> {
+        self.spec
+            .all_groups()
+            .into_iter()
+            .find(|group| {
+                group.swatch.as_ref().is_some_and(|colour| {
+                    sent.len() == colour.len()
+                        && sent
+                            .iter()
+                            .all(|(name, _)| colour.iter().any(|field| **field == ***name))
+                })
+            })
+            .map(|group| format!("{} colour", group.label))
+    }
+
     /// The group a patch sets entirely, when it is one: a patch holding exactly one group's fields
     /// reads as that group, such as a neutral pick's temperature and tint as `White balance`.
     fn whole_group(&self, sent: &[(&String, Value)]) -> Option<&str> {
@@ -1470,7 +1577,8 @@ impl<M: FieldPatch> FieldPatchModule<M> {
             .into_iter()
             .find(|group| {
                 let members = group.members();
-                sent.len() == members.len()
+                !members.is_empty()
+                    && sent.len() == members.len()
                     && sent
                         .iter()
                         .all(|(name, _)| members.contains(&name.as_str()))
@@ -1682,6 +1790,7 @@ impl<M: FieldPatch> ToolModule for FieldPatchModule<M> {
                 .whole_group(&sent)
                 .map(str::to_owned)
                 .or_else(|| self.whole_wheel(&sent))
+                .or_else(|| self.whole_swatch(&sent))
         {
             return scope;
         }
