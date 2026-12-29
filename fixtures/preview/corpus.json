@@ -131,6 +131,16 @@
       ]
     },
     {
+      "id": "mixer-calibration",
+      "family": "mixer",
+      "class": "pointwise",
+      "description": "Camera calibration: every primary turned and scaled, with a shadow tint.",
+      "sources": ["jpeg-24mp", "jpeg-60mp", "zone-plate", "presence-fixture", "raw-z6", "raw-x100vi", "raw-air2s", "derived-merge"],
+      "steps": [
+        {"api": {"method": "edit.set-mixer", "params": {"calibration-shadow-tint": 40, "calibration-red-hue": 35, "calibration-red-saturation": -20, "calibration-green-hue": 60, "calibration-green-saturation": -30, "calibration-blue-hue": -45, "calibration-blue-saturation": 50}}}
+      ]
+    },
+    {
       "id": "mixer-grading",
       "family": "mixer",
       "class": "pointwise",

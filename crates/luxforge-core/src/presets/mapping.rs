@@ -274,7 +274,6 @@ const NO_LENS_VIGNETTE: &str = "Luxforge has no lens vignetting correction";
 const NO_DEFRINGE: &str = "Luxforge has no earlier-process defringe";
 const NO_DEFRINGE_HUES: &str = "Luxforge's defringe hues are fixed";
 const NO_TRANSFORM: &str = "different perspective model";
-const NO_CALIBRATION: &str = "Luxforge has no calibration";
 const NO_PROFILES: &str = "Luxforge has no profiles";
 const NO_MASKS: &str = "Lightroom masks and local corrections are not imported";
 const NO_SPOTS: &str = "spot removal belongs to one photo, not to a preset";
@@ -1007,47 +1006,47 @@ pub(super) const ROWS: &[Row] = &[
         TRANSFORM,
     ),
     // Calibration.
-    unsupported_row(
+    transfer(
         "ShadowTint",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-shadow-tint",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row("RedHue", NO_CALIBRATION, Zero, Unless::Nothing, CALIBRATION),
-    unsupported_row(
+    transfer("RedHue", MIXER, "calibration-red-hue", SIGNED, CALIBRATION),
+    transfer(
         "RedSaturation",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-red-saturation",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row(
+    transfer(
         "GreenHue",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-green-hue",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row(
+    transfer(
         "GreenSaturation",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-green-saturation",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row(
+    transfer(
         "BlueHue",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-blue-hue",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row(
+    transfer(
         "BlueSaturation",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-blue-saturation",
+        SIGNED,
         CALIBRATION,
     ),
     // Auto Tone, masks, retouching and moiré.
@@ -2042,7 +2041,7 @@ mod tests {
         }
         // Basic 10, Presence 3, mixer HSL 24, grading 14 and black and white 8, vignette 4, grain 3, Detail 8; and the Tone
         // curve's luminance, red, green and blue.
-        assert_eq!(transfers, 76);
+        assert_eq!(transfers, 83);
         assert_eq!(curves, 4);
     }
 

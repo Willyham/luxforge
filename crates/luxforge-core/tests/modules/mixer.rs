@@ -449,6 +449,10 @@ fn set_mixer_declares_every_hsl_grading_and_black_and_white_field() {
         .chain(grade_fields())
         .chain(["black-and-white".to_owned()])
         .chain(RANGE_NAMES.map(|range| format!("{range}-grey")))
+        .chain(["calibration-shadow-tint".to_owned()])
+        .chain(["red", "green", "blue"].iter().flat_map(|primary| {
+            ["hue", "saturation"].map(|property| format!("calibration-{primary}-{property}"))
+        }))
         .collect();
     assert_eq!(names, expected);
 }

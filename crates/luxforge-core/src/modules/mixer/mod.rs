@@ -13,10 +13,16 @@
 //! the HSL stage, whose equations are frozen in `docs/design/mixer-study.md` and implemented in
 //! [`unit::Hsl`], or in black and white the monochrome stage [`unit::Monochrome`]
 //! (`docs/design/black-and-white.md`) in its place, followed by the grading stage (`docs/design/colour-grading.md`, implemented in
-//! [`grade::Grade`]); each stage is omitted when it would change nothing. This file owns only the
-//! field table, the controls' rails and the compilation into that unit.
+//! [`grade::Grade`]); each stage is omitted when it would change nothing. Camera calibration
+//! (`docs/design/calibration.md`) is a unit of its own ahead of it, [`calibration::Calibration`],
+//! compiled only while one of its fields is moved. This file owns only the field table, the
+//! controls' rails and the compilation into those units.
+mod calibration;
 mod grade;
 mod unit;
+
+/// The calibration unit's GPU program, which runs ahead of [`MIXER_PROGRAM`].
+pub(crate) use calibration::PROGRAM as MIXER_CALIBRATION_PROGRAM;
 
 /// The mixer's GPU program, which [`super::GPU_PROGRAMS`] lists: its one colour unit's, HSL and
 /// grading together.
@@ -153,6 +159,25 @@ const GREY_FIELDS: [&str; unit::RANGE_COUNT] = [
     "magenta-grey",
 ];
 
+const CALIBRATION_GROUP: &str = "Calibration";
+const SHADOW_TINT: &str = "calibration-shadow-tint";
+/// The calibration's fields: the shadow tint, then each primary's hue and saturation. The first
+/// word keeps `red-hue` the mixer's own red range.
+const CALIBRATION_FIELDS: [&str; 7] = [
+    SHADOW_TINT,
+    "calibration-red-hue",
+    "calibration-red-saturation",
+    "calibration-green-hue",
+    "calibration-green-saturation",
+    "calibration-blue-hue",
+    "calibration-blue-saturation",
+];
+const PRIMARIES: [(&str, [u8; 3]); 3] = [
+    ("Red", [235, 40, 40]),
+    ("Green", [50, 190, 60]),
+    ("Blue", [50, 90, 235]),
+];
+
 /// The neutral value of every slider.
 const NEUTRAL: f64 = 0.0;
 
@@ -275,6 +300,72 @@ fn monochrome_fields() -> Vec<Field> {
     fields
 }
 
+/// The shadow tint, then each primary's hue and saturation, in [`CALIBRATION_FIELDS`] order.
+fn calibration_fields() -> Vec<Field> {
+    let mut fields = vec![
+        Field::slider(
+            SHADOW_TINT,
+            "Shadow tint",
+            "tints the shadows and leaves the lights: negative toward green, positive toward magenta",
+        )
+        .history("Shadow tint")
+        .zero(NEUTRAL)
+        .rail(RailDecoration::Gradient {
+            stops: vec![[70, 150, 70], MID_GREY, [170, 80, 170]],
+        }),
+    ];
+    for (index, (label, colour)) in PRIMARIES.into_iter().enumerate() {
+        let next = PRIMARIES[(index + 1) % 3];
+        let previous = PRIMARIES[(index + 2) % 3];
+        let toward = |other: [u8; 3]| -> [u8; 3] {
+            std::array::from_fn(|channel| colour[channel].max(other[channel] / 2))
+        };
+        let [hue, saturation] = [1 + 2 * index, 2 + 2 * index].map(|at| CALIBRATION_FIELDS[at]);
+        fields.push(
+            Field::slider(
+                hue,
+                format!("{label} hue"),
+                format!(
+                    "turns the {} primary, and every colour made of it, toward {} when positive and {} when negative; greys do not move",
+                    label.to_lowercase(),
+                    next.0.to_lowercase(),
+                    previous.0.to_lowercase(),
+                ),
+            )
+            .history(format!("{label} primary hue"))
+            .zero(NEUTRAL)
+            .rail(RailDecoration::Gradient {
+                stops: vec![toward(previous.1), colour, toward(next.1)],
+            }),
+        );
+        fields.push(
+            Field::slider(
+                saturation,
+                format!("{label} saturation"),
+                format!(
+                    "moves the {} primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
+                    label.to_lowercase(),
+                ),
+            )
+            .history(format!("{label} primary saturation"))
+            .zero(NEUTRAL)
+            .rail(RailDecoration::Gradient {
+                stops: vec![MID_GREY, colour],
+            }),
+        );
+    }
+    fields
+}
+
+/// The calibration values a payload holds, defaults filled.
+fn calibration_values(values: &Values<'_>) -> calibration::Values {
+    calibration::Values {
+        shadow_tint: values.number(SHADOW_TINT),
+        hue: [1, 3, 5].map(|at| values.number(CALIBRATION_FIELDS[at])),
+        saturation: [2, 4, 6].map(|at| values.number(CALIBRATION_FIELDS[at])),
+    }
+}
+
 /// The colour mixer's table and compilation.
 #[derive(Debug, Default)]
 pub(crate) struct Mixer;
@@ -287,7 +378,7 @@ impl FieldPatch for Mixer {
         Spec::new(
             "luxforge.mixer",
             "Colour mixer",
-            "Hue, saturation and luminance by range, black and white, and colour grading",
+            "Hue, saturation and luminance by range, black and white, colour grading and calibration",
             MIXER_EFFECT,
             EffectStage::Color,
         )
@@ -295,11 +386,12 @@ impl FieldPatch for Mixer {
         .order(10)
         .maskable()
         .set_notes("merges the named mixer fields into the stack's one Colour mixer layer, which the host places after Basic by declared order on the first value away from its default and updates in place afterwards; omitted fields keep their stored values and a patch that changes nothing is a reported no-op. A grading hue, Blending or Balance with every grading saturation and luminance at 0 is kept as a setting but changes no pixel, and so are the black and white mix while black-and-white is off and the HSL fields while it is on")
-        .reset_notes("returns the stack's one Colour mixer layer to its all-default payload, HSL, black and white and grading together (Blending 50), keeping its identity and position; a no-op without one and when it is already all default")
+        .reset_notes("returns the stack's one Colour mixer layer to its all-default payload, HSL, black and white, grading and calibration together (Blending 50), keeping its identity and position; a no-op without one and when it is already all default")
         .fields(HSL_FIELDS.map(hsl_field))
         .fields(grade_fields())
         .fields(monochrome_fields())
-        // HSL, Grading and Black & white are the band's tabs, each its own reset and preset-capture scope.
+        .fields(calibration_fields())
+        // HSL, Grading, Black & white and Calibration are the band's tabs, each its own reset and preset-capture scope.
         // HSL's Hue, Saturation and Luminance are three parallel subgroups over the same eight
         // ranges, drawn as nested tabs and each resetting its own eight fields.
         .group(
@@ -322,6 +414,7 @@ impl FieldPatch for Mixer {
             )
             .id("black-and-white"),
         )
+        .group(Group::new(CALIBRATION_GROUP, CALIBRATION_FIELDS).id("calibration"))
         .collapsed()
         .layout(crate::ModuleLayout::Tabs)
     }
@@ -366,6 +459,12 @@ impl FieldPatch for Mixer {
         let grading = grading(values);
         let grade = grading.is_active().then(|| grade::Grade::new(grading));
         let mut units: Vec<Arc<dyn PointwiseColor>> = Vec::new();
+        // Its own program ahead of the mixer's, so it costs nothing until it is used: the GPU shape
+        // does not hold its place, and a drag that leaves neutral builds the pipeline once.
+        let calibration = calibration_values(values);
+        if !calibration.is_neutral() {
+            units.push(Arc::new(calibration::Calibration::new(calibration)));
+        }
         if at.gpu_shape || colour.is_some() || grade.is_some() {
             units.push(Arc::new(unit::Mixer::new(colour, grade)));
         }

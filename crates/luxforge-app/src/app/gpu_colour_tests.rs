@@ -892,6 +892,50 @@ fn gpu_colour_mixer_meets_the_pointwise_limits() {
     );
 }
 
+/// The mixer's calibration unit: the shadow tint alone at both ends, every primary at both ends of
+/// each slider, and all seven together.
+#[test]
+#[slow]
+fn gpu_colour_calibration_meets_the_pointwise_limits() {
+    let mut cases: Vec<(String, Layer)> = Vec::new();
+    for value in [-100, 100] {
+        cases.push((
+            format!("shadow tint {value:+}"),
+            Layer::new(MIXER_EFFECT, json!({"calibration-shadow-tint": value})),
+        ));
+        for primary in ["red", "green", "blue"] {
+            cases.push((
+                format!("{primary} {value:+}"),
+                Layer::new(
+                    MIXER_EFFECT,
+                    json!({
+                        (format!("calibration-{primary}-hue")): value,
+                        (format!("calibration-{primary}-saturation")): -value,
+                    }),
+                ),
+            ));
+        }
+    }
+    cases.push((
+        "every control".to_owned(),
+        Layer::new(
+            MIXER_EFFECT,
+            json!({
+                "calibration-shadow-tint": 40, "calibration-red-hue": 35,
+                "calibration-red-saturation": -20, "calibration-green-hue": 60,
+                "calibration-green-saturation": -30, "calibration-blue-hue": -45,
+                "calibration-blue-saturation": 50
+            }),
+        ),
+    ));
+    qualify(
+        "gpu_colour_calibration_meets_the_pointwise_limits",
+        "lf_mixer_calibration",
+        cases,
+        GRID,
+    );
+}
+
 /// The mixer program's grading stage over every range alone at full strength and both luminance
 /// extremes, Global, the hue seam, Blending and Balance extremes, luminance alone, Global folded
 /// into the tonal luminance at a shared and a separate width, Global's luminance alone, opposing

@@ -48,6 +48,7 @@ pub static GPU_PROGRAMS: &[&crate::GpuProgram] = &[
     &look::LOOK_PROGRAM,
     &curve::TONE_CURVE_PROGRAM,
     &curve::CHANNEL_CURVES_PROGRAM,
+    &mixer::MIXER_CALIBRATION_PROGRAM,
     &mixer::MIXER_PROGRAM,
     &vignette::VIGNETTE_PROGRAM,
     &grain::GRAIN_PROGRAM,

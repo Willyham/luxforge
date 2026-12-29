@@ -132,6 +132,7 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 
 **Black and white and auto straighten** ([black and white](design/black-and-white.md), [auto straighten](design/auto-straighten.md)). Both are delivered ([feature status](features.md)).
 - M4 qualification of the black and white and channel curve GPU programs, and fitting the black and white mix to Lightroom's from the owner's exports
+- Fitting [calibration](design/calibration.md)'s strengths to Lightroom's, and its M4 qualification
 - An automatic black and white mix; measuring auto straighten on natural photographs
 
 **Corrections** ([design](design/corrections.md), [workspace](design/corrections-workspace.md), [numerics](design/corrections-numerics.md)). Delivered and qualified on the M4 against the corpus and on JPEG and RAW; the owner accepted Heal after a blinded review ([feature status](features.md)). Offline Clone/Heal, the repair stage before Detail, the shared brush, the `luxforge.corrections` module, the desktop workflow, and frozen patches with the candidate accept, input identity and stale-export acknowledgement are implemented.
