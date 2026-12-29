@@ -40,6 +40,9 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 toml_edit.workspace = true
+# PNG and TIFF originals; LZW is what most editors write a TIFF in.
+image.workspace = true
+tiff = { workspace = true, features = ["lzw"] }
 # Existing pinned runtime, with one current-thread event loop on each already bounded TCP client
 # thread: a held job wait races its reply against socket EOF without polling or waiter threads.
 tokio = { workspace = true, features = ["rt", "net", "io-util"] }
@@ -90,7 +93,6 @@ image = { workspace = true, features = ["jpeg"] }
 kamadak-exif.workspace = true
 # Independent decoders for the WebP and TIFF export tests.
 image-webp.workspace = true
-tiff.workspace = true
 luxforge-reference = { path = "../luxforge-reference" }
 luxforge-testbase = { path = "../luxforge-testbase" }
 # Parses and validates the WGSL of every GPU program the core ships, with the surface's calling

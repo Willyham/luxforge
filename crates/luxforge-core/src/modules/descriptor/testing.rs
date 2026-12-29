@@ -55,6 +55,7 @@ pub(super) fn frame_canvas(action: &str, fit_action: &str) -> CanvasInteraction 
         height: "height".into(),
         fit_action: fit_action.into(),
         aspect: "aspect".into(),
+        level: None,
         title: "Frame".into(),
         shortcut: Some("R".into()),
         icon: None,

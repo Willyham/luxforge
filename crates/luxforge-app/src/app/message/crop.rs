@@ -1,6 +1,7 @@
 //! The crop draft.
 use crate::{app::crop::StagePlan, crop_draft::Handle};
-use luxforge_core::PreviewJob;
+use luxforge_core::{EntryId, PreviewJob};
+use serde_json::Value;
 
 /// One pointer step of a crop gesture, already mapped to box pixels by the canvas.
 #[derive(Clone, Copy, Debug)]
@@ -31,6 +32,13 @@ pub(crate) enum CropMessage {
     Lock,
     /// Arm or put down the one-shot Straighten tool; its next drag draws a levelling line.
     Guide(bool),
+    /// Ask the frame's module for the angle that levels the picture.
+    Level,
+    /// Its answer, for the entry it was asked about.
+    Levelled {
+        entry: EntryId,
+        result: Result<Value, String>,
+    },
     /// Option (Alt) is held, so a handle scales uniformly about the centre.
     Option(bool),
     /// Space is held, so a drag pans instead of touching the draft.

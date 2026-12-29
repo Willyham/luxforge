@@ -2008,3 +2008,57 @@ fn the_input_stage_at_fit_is_the_gpus_picture_of_the_prefix() {
     );
     finish(editor, catalog);
 }
+
+/// Auto asks for the current entry's angle once, however often it is pressed, and its answer opens
+/// the draft at that angle without committing. No line changes nothing and says what to do, and an
+/// answer about an entry the photo has left is dropped.
+#[test]
+fn auto_opens_the_draft_at_the_suggested_angle_and_drops_a_stale_answer() {
+    let (mut editor, catalog, _, _) = opened(vec![], 1);
+    let entry = editor
+        .document
+        .state
+        .as_ref()
+        .expect("a state")
+        .current_entry
+        .id
+        .clone();
+    let answer = |editor: &mut Editor, entry: &luxforge_core::EntryId, value: Value| {
+        let _ = editor.update(Message::Crop(CropMessage::Levelled {
+            entry: entry.clone(),
+            result: Ok(value),
+        }));
+    };
+    let _ = editor.update(Message::Crop(CropMessage::Level));
+    let _ = editor.update(Message::Crop(CropMessage::Level));
+    assert_eq!(editor.crop_section.levelling.as_ref(), Some(&entry));
+    assert!(editor.crop().is_none(), "nothing opens before the answer");
+    answer(&mut editor, &entry, json!({"outcome": "no-line"}));
+    assert!(editor.crop().is_none());
+    assert_eq!(
+        editor.status.text,
+        "No line long enough to level; draw one with Straighten"
+    );
+
+    let _ = editor.update(Message::Crop(CropMessage::Level));
+    let other = luxforge_core::EntryId::new();
+    answer(
+        &mut editor,
+        &other,
+        json!({"outcome": "found", "angle": 9.0}),
+    );
+    assert!(editor.crop().is_none(), "another entry's answer");
+    answer(
+        &mut editor,
+        &entry,
+        json!({"outcome": "found", "angle": -2.35}),
+    );
+    assert_eq!(editor.crop().expect("a draft").stage.angle, -2.35);
+    assert_eq!(editor.crop_section.levelling, None);
+    assert_eq!(
+        editor.document.state.as_ref().expect("a state").revision,
+        1,
+        "nothing commits until Apply"
+    );
+    finish(editor, catalog);
+}

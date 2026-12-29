@@ -651,7 +651,7 @@ fn planned_frame(named: &Named) -> FrameMetadata {
         .unwrap_or_default();
     let jpeg = match named.kind {
         Some(kind) => kind == SourceTag::Jpeg,
-        None => matches!(extension.as_str(), "jpg" | "jpeg"),
+        None => matches!(extension.as_str(), "jpg" | "jpeg" | "png" | "tif" | "tiff"),
     };
     let header = named.header.clone().unwrap_or_default();
     let orientation = header

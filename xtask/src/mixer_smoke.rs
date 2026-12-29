@@ -158,6 +158,25 @@ pub fn plan(_: &[PathBuf]) -> Plan {
             },
         )
         .commits(0),
+        // 11 and 12: the module's own Black & white and Calibration tabs.
+        Step::new(
+            "black-and-white-tab",
+            TabStep {
+                module: MIXER_MODULE.into(),
+                group: None,
+                index: 2,
+            },
+        )
+        .commits(0),
+        Step::new(
+            "calibration-tab",
+            TabStep {
+                module: MIXER_MODULE.into(),
+                group: None,
+                index: 3,
+            },
+        )
+        .commits(0),
     ])
 }
 
@@ -239,14 +258,17 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
         Tolerance::Under(UNCHANGED),
     )?;
 
-    // The Saturation and Luminance tabs of the HSL tab's own row, each session view state alone.
-    for (step, view) in [
-        ("saturation-tab", "saturation"),
-        ("luminance-tab", "luminance"),
+    // The Saturation and Luminance tabs of the HSL tab's own row, then two of the module's own, each
+    // session view state alone.
+    for (step, group, view) in [
+        ("saturation-tab", Some(HSL_GROUP), "saturation"),
+        ("luminance-tab", Some(HSL_GROUP), "luminance"),
+        ("black-and-white-tab", None, "black-and-white"),
+        ("calibration-tab", None, "calibration"),
     ] {
         let state = launch.at(step)?.state();
         ensure(
-            selected_view(state, MIXER_MODULE, Some(HSL_GROUP), view),
+            selected_view(state, MIXER_MODULE, group, view),
             format!(
                 "The {step} step selected {}, not {view}",
                 state["workspace"]["views"]

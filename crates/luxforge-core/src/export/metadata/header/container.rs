@@ -4,6 +4,7 @@
 //!
 //! Dimensions, before orientation, as each container declares them:
 //! - JPEG: the frame header (SOF).
+//! - PNG: the `IHDR` chunk.
 //! - TIFF, ORF: the largest full-resolution raw IFD (NewSubfileType 0 or absent, and not a
 //!   rendered preview) among IFD0, its SubIFDs and the IFD chain, cropped to its DefaultCropSize
 //!   (DNG, 0xc620) or Sony's crop size (0x74c8) when it declares one; when no raw IFD declares a
@@ -58,6 +59,8 @@ const MAX_IFDS: usize = 24;
 const MAX_CHAIN: usize = 8;
 /// The most JPEG segments walked before the frame header.
 const MAX_JPEG_SEGMENTS: usize = 64;
+/// The most PNG chunks walked before the pixels.
+const MAX_PNG_CHUNKS: usize = 64;
 /// The most bytes scanned for one JPEG marker, fill and stray bytes included.
 const MAX_MARKER_SCAN: u64 = 1024;
 /// The most boxes of one ISO-BMFF level walked.
@@ -77,6 +80,7 @@ pub(super) fn read(source: &mut impl Source) -> FileHeader {
         Container::Rw2 => rw2(source, &mut walk, &mut found),
         Container::Raf => raf(source, &mut walk, &mut found),
         Container::Cr3 => cr3(source, &mut found),
+        Container::Png => png(source, &mut walk, &mut found),
         Container::Unknown => {}
     }
     found.finish(container)
@@ -92,6 +96,9 @@ fn recognize(source: &mut impl Source) -> Container {
     }
     if head.starts_with(&[0xff, 0xd8, 0xff]) {
         return Container::Jpeg;
+    }
+    if head.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Container::Png;
     }
     if head.starts_with(b"FUJIFILMCCD-RAW ") {
         return Container::Raf;
@@ -189,7 +196,57 @@ fn raw_tiff(source: &mut impl Source, magic: Magic, walk: &mut Walk, found: &mut
         image(source, &tiff, &ifd, Some(&mut raw), found);
         next = ifd.next;
     }
-    found.dimensions = raw.finish().or_else(|| found.exif_size());
+    // A plain picture's TIFF has no raw image: its first image's size is the picture's.
+    found.dimensions = raw.finish().or_else(|| found.exif_size()).or_else(|| {
+        let mut uint = |tag| ifd0.find(tag).and_then(|entry| tiff.uint(source, &entry));
+        if uint(NEW_SUBFILE_TYPE).unwrap_or(0) != 0 || matches!(uint(COMPRESSION), Some(6 | 7)) {
+            return None;
+        }
+        dimensions(uint(IMAGE_WIDTH), uint(IMAGE_LENGTH))
+    });
+}
+
+/// A PNG's size from its first chunk and the fields of its `eXIf` chunk, among the chunks before
+/// its pixels.
+fn png(source: &mut impl Source, walk: &mut Walk, found: &mut Found) {
+    let end = source.len();
+    let mut at = 8;
+    for _ in 0..MAX_PNG_CHUNKS {
+        let Some(head) = source.array::<8>(at) else {
+            return;
+        };
+        let length = u64::from(u32::from_be_bytes([head[0], head[1], head[2], head[3]]));
+        let data = at + 8;
+        if data + length > end {
+            return;
+        }
+        match &head[4..] {
+            b"IHDR" => {
+                if let Some(size) = source.array::<8>(data) {
+                    let side = |from: usize| {
+                        u32::from_be_bytes([
+                            size[from],
+                            size[from + 1],
+                            size[from + 2],
+                            size[from + 3],
+                        ])
+                    };
+                    found.dimensions = dimensions(Some(side(0)), Some(side(4)));
+                }
+            }
+            b"eXIf" => {
+                if let Some((tiff, ifd0)) = Tiff::open(source, data, data + length, Magic::Standard)
+                {
+                    let size = found.dimensions;
+                    exif_tiff(source, &tiff, ifd0, walk, found);
+                    found.dimensions = size;
+                }
+            }
+            b"IDAT" | b"IEND" => return,
+            _ => {}
+        }
+        at = data + length + 4;
+    }
 }
 
 /// The Exif IFD, its maker note and the GPS IFD that `ifd0` points at.

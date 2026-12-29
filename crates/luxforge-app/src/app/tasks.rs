@@ -1358,6 +1358,30 @@ pub(crate) fn crop_preview_task(
     )
 }
 
+/// One parameterless read-only query of the crop frame's module, answered with the angle it
+/// suggests for `entry`. It commits nothing.
+pub(crate) fn level_task(
+    owner: OwnerHandle,
+    client: ClientId,
+    asset_id: AssetId,
+    entry: EntryId,
+    query: String,
+) -> Task<Message> {
+    let asked = entry.clone();
+    owner_task(
+        move || {
+            let params = json!({"asset_id": asset_id, "entry_id": entry});
+            call(&owner, client, &format!("query.{query}"), params).map(|(value, _)| value)
+        },
+        move |result| {
+            Message::Crop(crate::app::message::crop::CropMessage::Levelled {
+                entry: asked,
+                result,
+            })
+        },
+    )
+}
+
 /// How a crop draft's input stage is asked for: at the stage's display bounds, with the GPU's
 /// picture at rest of the layer prefix planned at them when the GPU is to draw it, or exactly, as
 /// a percentage zoom that draws the stage at its own size asks.

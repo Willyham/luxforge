@@ -19,6 +19,7 @@ use crate::{
     Error, ErrorKind, Raster,
     colour::mat3::matvec_f32,
     export::{CaptureMetadata, metadata::jpeg_orientation},
+    picture,
 };
 use luxforge_jpeg::JpegError;
 use luxforge_raw::{RawError, RawMetadata, RawSource};
@@ -36,6 +37,9 @@ use std::{
 /// The encoded-byte limit for a JPEG original; a RAW original's own limit is
 /// `luxforge_raw::MAX_SOURCE_BYTES`.
 pub(crate) const MAX_JPEG_BYTES: usize = 128 * 1024 * 1024;
+/// The most bytes any byte-path original holds: a JPEG's own bound is [`MAX_JPEG_BYTES`], while a
+/// 16-bit TIFF of a full frame is as large as a RAW.
+pub(crate) const MAX_PICTURE_BYTES: usize = luxforge_raw::MAX_SOURCE_BYTES;
 
 /// The largest JPEG original decoded: [`luxforge_raw::MAX_SIDE`] px per side (the same side limit
 /// every other source obeys) and 64 megapixels, so its RGBA frame stays inside the 512 MiB
@@ -208,6 +212,9 @@ fn decode_upright_with<T>(
     bytes: &[u8],
     profile: impl FnOnce(Option<&[u8]>, u8) -> Result<T, Error>,
 ) -> Result<(Upright, T), Error> {
+    if let Some(format) = picture::format(bytes) {
+        return picture_upright_with(bytes, format, profile);
+    }
     // The codec walks the container and bounds the declared frame by these limits before libjpeg
     // reads anything, then checks libjpeg's own reading of it against them.
     let mut decoder = luxforge_jpeg::Decoder::new(through_last_eoi(bytes), JPEG_LIMITS)?;
@@ -257,6 +264,73 @@ fn decode_upright_with<T>(
     ))
 }
 
+/// [`decode_upright_with`] of a PNG or TIFF, which is decoded whole as stored and then turned.
+fn picture_upright_with<T>(
+    bytes: &[u8],
+    format: picture::Format,
+    profile: impl FnOnce(Option<&[u8]>, u8) -> Result<T, Error>,
+) -> Result<(Upright, T), Error> {
+    let header = picture::header(bytes, format)?;
+    let colour = profile(header.icc.as_deref(), header.components)?;
+    let (header, stored) = picture::decode(bytes, format)?;
+    let (width, height) = (header.width as usize, header.height as usize);
+    let orientation = header.orientation;
+    let (rgba, upright_width, upright_height) = if orientation == 1 {
+        (stored, width, height)
+    } else {
+        let (upright_width, upright_height) = if orientation >= 5 {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        let mut rgba = vec![0; stored.len()];
+        for y in 0..height {
+            for x in 0..width {
+                let (ux, uy) = upright_position(orientation, width, height, x, y);
+                let from = (y * width + x) * 4;
+                let to = (uy * upright_width + ux) * 4;
+                rgba[to..to + 4].copy_from_slice(&stored[from..from + 4]);
+            }
+        }
+        (rgba, upright_width, upright_height)
+    };
+    Ok((
+        Upright {
+            rgba: Arc::new(rgba),
+            width: upright_width as u32,
+            height: upright_height as u32,
+            orientation,
+        },
+        colour,
+    ))
+}
+
+/// The capture metadata of a JPEG, PNG or TIFF.
+fn picture_capture(bytes: &[u8]) -> CaptureMetadata {
+    match picture::format(bytes) {
+        None => CaptureMetadata::from_jpeg(bytes),
+        Some(picture::Format::Tiff) => CaptureMetadata::from_raw(bytes),
+        Some(picture::Format::Png) => picture::header(bytes, picture::Format::Png)
+            .ok()
+            .and_then(|header| header.exif)
+            .map(|exif| CaptureMetadata::from_raw(&exif))
+            .unwrap_or_default(),
+    }
+}
+
+/// A JPEG's, PNG's or TIFF's stored size and EXIF orientation, from its header alone, with its
+/// colour checked as a decode checks it.
+pub(crate) fn picture_header(bytes: &[u8]) -> Result<((u32, u32), u8), Error> {
+    if let Some(format) = picture::format(bytes) {
+        let header = picture::header(bytes, format)?;
+        crate::profile::conversion(header.icc.as_deref(), header.components)?;
+        return Ok(((header.width, header.height), header.orientation));
+    }
+    let decoder = luxforge_jpeg::Decoder::new(through_last_eoi(bytes), JPEG_LIMITS)?;
+    crate::profile::conversion(decoder.icc_profile(), decoder.components())?;
+    Ok(((decoder.width(), decoder.height()), jpeg_orientation(bytes)))
+}
+
 /// Decode the complete upright source once for non-destructive recipe evaluation.
 pub fn open_source(path: &Path) -> Result<SourceImage, Error> {
     let mut file = File::open(path).map_err(|e| Error::file_access(e.kind().to_string()))?;
@@ -277,7 +351,7 @@ pub(crate) fn open_source_bytes(bytes: Vec<u8>) -> Result<SourceImage, Error> {
 /// [`open_source_bytes`] of bytes already hashed, whose SHA-256 is `fingerprint`: what a
 /// preparation decodes when a Develop has just read and hashed the file.
 pub(crate) fn decode_source(bytes: &[u8], fingerprint: String) -> Result<SourceImage, Error> {
-    let capture = Arc::new(CaptureMetadata::from_jpeg(bytes));
+    let capture = Arc::new(picture_capture(bytes));
     let upright = decode_upright(bytes)?;
     Ok(source_image(upright, fingerprint, capture))
 }
@@ -291,7 +365,7 @@ pub(crate) fn decode_source_with<T>(
     fingerprint: String,
     profile: impl FnOnce(Option<&[u8]>, u8) -> Result<T, Error>,
 ) -> Result<(SourceImage, T), Error> {
-    let capture = Arc::new(CaptureMetadata::from_jpeg(bytes));
+    let capture = Arc::new(picture_capture(bytes));
     let (upright, colour) = decode_upright_with(bytes, profile)?;
     Ok((source_image(upright, fingerprint, capture), colour))
 }

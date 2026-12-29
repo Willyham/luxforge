@@ -211,6 +211,8 @@ pub(crate) struct CropSection {
     pub(crate) previous_expanded: Option<BTreeMap<String, bool>>,
     /// The one-shot Straighten tool: a drag draws a levelling line, then returns to crop handles.
     pub(crate) guide: bool,
+    /// The entry an angle has been asked for with Auto, until the answer arrives.
+    pub(crate) levelling: Option<luxforge_core::EntryId>,
     /// Option (Alt) is held, so a handle scales uniformly about the centre.
     pub(crate) option: bool,
     /// Space is held, so a drag pans instead of touching the draft.
@@ -223,6 +225,7 @@ impl Default for CropSection {
             custom: ("5".into(), "4".into()),
             previous_expanded: None,
             guide: false,
+            levelling: None,
             option: false,
             space: false,
         }
@@ -3637,11 +3640,7 @@ mod tests {
         }
         assert_eq!(groups(section(&workspace, "luxforge.basic")), 3);
         let mixer = section(&workspace, "luxforge.mixer");
-        assert_eq!(
-            groups(mixer),
-            2,
-            "a tabbed module keeps its groups, HSL and Grading, as tabs"
-        );
+        assert_eq!(groups(mixer), 4, "a tabbed module keeps its groups as tabs");
         assert!(matches!(mixer.layout, tools::SectionLayout::Tabs { .. }));
 
         // The only group has nothing to collapse: a recorded collapse, however it got there,
@@ -3667,9 +3666,8 @@ mod tests {
         assert_eq!(scene.modules, modules);
     }
 
-    /// The Tone curve section, directly after Presence, is the headerless single-curve case: its one
-    /// group draws its curve straight under the band, with no label line of its own (the band
-    /// names it), the add-and-remove hint shown, the Points list closed and room for sixteen
+    /// The Tone curve section, directly after Presence, has two tabs: the curve, drawn with no label
+    /// line of its own (the tab names it), and the region sliders. The curve has the add-and-remove hint shown, the Points list closed and room for sixteen
     /// points.
     #[test]
     fn the_tone_curve_section_draws_its_curve_without_a_label_line_with_the_hint_and_points_closed()
@@ -3698,14 +3696,24 @@ mod tests {
             "Basic, Presence, the Tone curve and Detail lead the adjustments: {order:?}"
         );
         let drawn = section(&workspace, "luxforge.curve");
-        let [ControlModel::Curve(curve)] = drawn.controls.as_slice() else {
+        assert_eq!(drawn.layout, tools::SectionLayout::Tabs { selected: 0 });
+        let [ControlModel::Group(point), ControlModel::Group(region)] = drawn.controls.as_slice()
+        else {
+            panic!("the Tone curve has two tabs: {:?}", drawn.controls);
+        };
+        assert_eq!(
+            (point.label.as_str(), region.label.as_str()),
+            ("Tone curve", "Region")
+        );
+        assert_eq!(region.controls.len(), 7, "four regions and three splits");
+        let [ControlModel::Curve(curve)] = point.controls.as_slice() else {
             panic!(
-                "the Tone curve draws exactly its curve: {:?}",
-                drawn.controls
+                "the first tab draws exactly its curve: {:?}",
+                point.controls
             );
         };
         assert_eq!(curve.label, "Tone curve");
-        assert!(!curve.label_shown, "the band already names the curve");
+        assert!(!curve.label_shown, "the tab already names the curve");
         assert_eq!(curve.hint.as_deref(), Some(tools::CURVE_HINT));
         assert!(!curve.points_open, "the Points list starts closed");
         assert_eq!(curve.points_max, 16);

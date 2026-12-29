@@ -330,6 +330,7 @@ impl ModuleDescriptor {
                 height,
                 fit_action,
                 aspect,
+                level,
                 title,
                 shortcut,
                 icon,
@@ -358,6 +359,13 @@ impl ModuleDescriptor {
                 }
                 // Fitting a ratio needs the draft angle, so the fit action declares one too.
                 self.canvas_number(fit, angle)?;
+                if let Some(level) = level
+                    && !self.declared_query(level)?.parameters.is_empty()
+                {
+                    return Err(Error::validation(format!(
+                        "crop-frame level query {level} takes parameters, which the frame has none for"
+                    )));
+                }
             }
             Some(CanvasInteraction::BrushMask {
                 action,
