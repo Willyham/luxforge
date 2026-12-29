@@ -28,6 +28,11 @@ use std::ops::Range;
 /// Frames the look-ahead decodes past the active one in the direction of travel, before the next
 /// moment's first frame.
 pub(crate) const LOOK_AHEAD_FRAMES: u32 = 3;
+/// The same once a key has stepped frame by frame: a held arrow asks for a frame every 30 ms at
+/// macOS's fastest repeat, and a RAW's loupe picture takes several of those to extract and decode,
+/// so each has to be asked for that much sooner. With the active frame and the next moment's, ten
+/// frames of the largest picture cached (2560 × 1707 pixels) are 167 MiB of the loupe's budget.
+pub(crate) const STEPPING_AHEAD_FRAMES: u32 = 8;
 /// The most frames compare shows side by side.
 pub(crate) const COMPARE_FRAMES: u32 = 4;
 
@@ -246,11 +251,21 @@ pub(crate) fn target(summary: &ViewSummary, position: u32, goto: Goto) -> Option
 }
 
 /// The frames the look-ahead wants decoded after the active one, nearest first: the next
-/// [`LOOK_AHEAD_FRAMES`] frames in the direction of travel, then the first frame of the next moment
-/// that way when they do not already reach it.
-pub(crate) fn look_ahead(summary: &ViewSummary, active: u32, travel: Travel) -> Vec<u32> {
-    let mut frames = Vec::with_capacity(LOOK_AHEAD_FRAMES as usize + 1);
-    for step in 1..=LOOK_AHEAD_FRAMES {
+/// [`LOOK_AHEAD_FRAMES`] frames in the direction of travel, [`STEPPING_AHEAD_FRAMES`] when
+/// `stepping`, then the first frame of the next moment that way when they do not already reach it.
+pub(crate) fn look_ahead(
+    summary: &ViewSummary,
+    active: u32,
+    travel: Travel,
+    stepping: bool,
+) -> Vec<u32> {
+    let ahead = if stepping {
+        STEPPING_AHEAD_FRAMES
+    } else {
+        LOOK_AHEAD_FRAMES
+    };
+    let mut frames = Vec::with_capacity(ahead as usize + 1);
+    for step in 1..=ahead {
         let at = match travel {
             Travel::Forward => active.checked_add(step).filter(|at| *at < summary.count),
             Travel::Back => active.checked_sub(step),
@@ -458,6 +473,8 @@ pub(crate) struct LoupeState {
     /// `Z`: the 100% focus check under the pointer.
     pub(crate) focus: bool,
     pub(crate) travel: Travel,
+    /// The last key moved a frame, not a moment or a jump: the look-ahead goes further.
+    pub(crate) stepping: bool,
     /// The pointer over the picture, as fractions of it; none while it is elsewhere, when the focus
     /// check looks at the middle.
     pub(crate) pointer: Option<(f32, f32)>,
@@ -993,7 +1010,7 @@ pub(crate) fn wanted(state: &SelectState, browse: &BrowseSession) -> Vec<WantedF
         }
         None => push(subject.position, full, true),
     }
-    for position in look_ahead(summary, subject.position, loupe.travel) {
+    for position in look_ahead(summary, subject.position, loupe.travel, loupe.stepping) {
         push(position, full, false);
     }
     let unit = unit_of(summary, subject.position);
@@ -1283,21 +1300,30 @@ mod tests {
     #[test]
     fn loupe_look_ahead_follows_the_direction_of_travel() {
         let view = bursts(1, 20, &[(2, 6), (10, 3)]);
-        assert_eq!(look_ahead(&view, 2, Travel::Forward), vec![3, 4, 5, 8]);
-        assert_eq!(look_ahead(&view, 6, Travel::Forward), vec![7, 8, 9]);
         assert_eq!(
-            look_ahead(&view, 11, Travel::Back),
+            look_ahead(&view, 2, Travel::Forward, false),
+            vec![3, 4, 5, 8]
+        );
+        assert_eq!(look_ahead(&view, 6, Travel::Forward, false), vec![7, 8, 9]);
+        assert_eq!(
+            look_ahead(&view, 11, Travel::Back, false),
             vec![10, 9, 8],
             "the frame before the moment is the single frame before it, already ahead"
         );
         assert_eq!(
-            look_ahead(&view, 8, Travel::Back),
+            look_ahead(&view, 8, Travel::Back, false),
             vec![7, 6, 5, 2],
             "back into a moment: its first frame"
         );
-        assert_eq!(look_ahead(&view, 3, Travel::Back), vec![2, 1, 0]);
-        assert_eq!(look_ahead(&view, 18, Travel::Forward), vec![19]);
-        assert_eq!(look_ahead(&view, 0, Travel::Back), Vec::<u32>::new());
+        assert_eq!(look_ahead(&view, 3, Travel::Back, false), vec![2, 1, 0]);
+        assert_eq!(look_ahead(&view, 18, Travel::Forward, false), vec![19]);
+        assert_eq!(look_ahead(&view, 0, Travel::Back, false), Vec::<u32>::new());
+        // Stepping frame by frame looks further, and still ends with the view.
+        assert_eq!(
+            look_ahead(&view, 2, Travel::Forward, true),
+            (3..=10).collect::<Vec<_>>()
+        );
+        assert_eq!(look_ahead(&view, 18, Travel::Forward, true), vec![19]);
     }
 
     /// Compare shows up to four frames of the active frame's moment, keeping the active one in its

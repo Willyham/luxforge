@@ -525,6 +525,62 @@ fn loupe_frames_a_real_owner_answers_and_the_tier_is_decoded() {
     let _ = fs::remove_dir_all(&root);
 }
 
+/// The worker decodes a whole look-ahead, several frames at once, each landing once under its own
+/// slot, and decodes it again for a loupe opened again.
+#[test]
+fn loupe_frames_the_worker_lands_every_frame_of_a_look_ahead_and_again_once_released() {
+    let mut frames = LoupeFrames::default();
+    let ahead: Vec<i64> = (2..=9).collect();
+    let real = |id: i64| {
+        let mut preview = info(id, PreviewTier::Loupe, PreviewOrigin::Embedded, 480, 320);
+        preview.path = luxforge_testbase::paths::jpeg();
+        Ok(PreviewAnswer::Ready { preview })
+    };
+    let wants: Vec<Want> = wanting(1, &ahead)
+        .into_iter()
+        .map(|want| Want {
+            pixels: (240, 240),
+            ..want
+        })
+        .collect();
+    for _ in 0..2 {
+        let mut batch = frames.want(wants.clone());
+        while let Some(reads) = batch {
+            batch = frames.answered(answer(&reads, real));
+        }
+        wait_until("every frame decoded", || {
+            let _ = frames.woken(false);
+            frames.all_settled(&wants)
+        });
+        assert!(wants.iter().all(|want| frames.ready(want)));
+        assert_eq!(frames.held_bytes(), (9 * 240 * 160 * 4, 9));
+        let _ = frames.release();
+        assert_eq!(frames.held_bytes(), (0, 0));
+    }
+}
+
+/// A newer plan abandons only the running decodes it does not want, and no older plan starts
+/// another.
+#[test]
+fn loupe_frames_a_newer_plan_abandons_only_the_decodes_it_passed() {
+    let decode = |id: i64| Decode {
+        slot: frame(id),
+        key: format!("key-{id}"),
+        path: PathBuf::new(),
+        side: 240,
+        bytes: 1,
+    };
+    let decoding = Decoding::default();
+    decoding.supersede(1, &[decode(1), decode(2), decode(3)]);
+    let passed = decoding.begin(1, &decode(1)).unwrap();
+    let kept = decoding.begin(1, &decode(2)).unwrap();
+    decoding.supersede(2, &[decode(2), decode(3)]);
+    assert!(passed.check().is_err());
+    assert!(kept.check().is_ok());
+    assert!(decoding.begin(1, &decode(3)).is_none(), "the older plan");
+    assert!(decoding.begin(2, &decode(3)).is_some());
+}
+
 /// Photograph `id`, at its current entry.
 fn photo(id: u32) -> PreviewItem {
     PreviewItem::Photo {
