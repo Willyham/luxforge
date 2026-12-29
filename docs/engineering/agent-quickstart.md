@@ -31,6 +31,21 @@ build, whole-suite run or rerun slows everyone else's down.
 - Timing runs wait until the feature is complete, unless the task is performance work
   ([when to verify](development.md#when-to-verify)).
 
+## Checking a branch on mish
+
+mish is the owner's Linux machine: 16 cores, 32 threads. It runs what the hosted Linux lint, build
+and test jobs run, in about six minutes from nothing and less from its warm checkouts, against eight
+or more on hosted runners. Sessions that can run commands on it (Claude Desktop's SSH tool, which
+asks the owner once) push their branch, then run there:
+
+    ~/projects/luxforge-check/check BRANCH [lint|tests]
+
+It prints each step's result and time, a failing step's errors and where its log is. Two checks run
+at once and more wait their turn. It builds only this repository's own branches, never a fork's
+pull request, and always runs `main`'s copy of `tools/branch-check`. It is x64 Linux with every
+graphics driver hidden, so it stands in for the hosted Linux jobs alone: macOS, the release job and
+GPU evidence still come from elsewhere.
+
 ## Before hand-off, once
 
 1. `tools/cargo-cached fmt --all`

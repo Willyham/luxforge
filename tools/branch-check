@@ -37,6 +37,8 @@ if ! commit="$(git rev-parse -q --verify "refs/remotes/origin/$ref^{commit}")"; 
 fi
 # Unchanged files keep their dates, so Cargo rebuilds what differs from this checkout's last check.
 git checkout -q --force --detach "$commit" && git clean -fdq || exit 1
+# Outputs of every branch checked here pile up; past 60 GB the next check starts from nothing.
+[[ "$(du -s --block-size=1G target 2>/dev/null | cut -f1)" -gt 60 ]] 2>/dev/null && rm -rf target
 echo "$(git log -1 --format='%h %s') in $repo"
 
 # The pinned toolchain itself: a version manager's shims may choose another.
