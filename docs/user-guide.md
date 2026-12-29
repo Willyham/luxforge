@@ -533,6 +533,10 @@ Saturation tints greys too, which is the point of grading; black and white stay 
 
 The mixer is one layer in the recipe, always evaluated after Basic whichever you touched first, with HSL, or the black and white mix, applied before grading. Each slider and wheel drafts, previews and commits as Basic's do, labelled with what it moved: "Red hue +20", "Shadows tint", "Highlights luminance -20", "Blending 70", "Reset Hue", "Reset Grading", "Reset Colour mixer". Inside a mask the same tabs edit that mask's own mixer layer ([masks](#masks)), and a preset can hold HSL and Grading separately ([presets](#presets)). Lightroom presets carry their Color Grading and split toning ([importing](#presets)). The grading response is Luxforge's own: it has not been measured against Lightroom, so equal values look similar, not identical. Lightroom's per-colour view, targeted adjustment drag and automatic black-and-white mix are not built.
 
+### Point colour
+
+**Point colour**, the section after the Colour mixer, changes one colour and leaves the others. Choose **Pick colour** and click the colour in the photograph, then move **Hue**, **Saturation** and **Luminance**. **Range** sets how far around that colour the change reaches. There are four points, one to a tab: each pick fills the first point that has not changed anything yet, so if you pick the wrong place, just pick again. Until you pick, the points hold an orange, a green, a blue and a red, and a point's reset returns it to its own. A grey place has no hue and cannot be picked ([design](design/point-colour.md)).
+
 ### RAW development
 
 The NEF, RAF or DNG remains the original throughout editing. Exposure, white balance and composition are saved as recipe settings. History and versions retain those settings; reopening rebuilds the needed high-precision image from the original directly at the saved white balance. Display previews are disposable.

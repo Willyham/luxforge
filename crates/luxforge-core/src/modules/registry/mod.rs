@@ -33,8 +33,8 @@ use super::{
     BasicModule, CandidateProofModule, CanvasInteraction, CapabilitiesProofModule,
     CorrectionsModule, CropModule, CurveModule, DetailModule, ExternalModule, GrainModule,
     LensModule, LookModule, MixerModule, ModelsProofModule, ModuleDescriptor, PerspectiveModule,
-    PresenceModule, PresetsModule, RawModule, SelectionProofModule, ToolModule, VignetteModule,
-    ai::AiModule, controls_module,
+    PointColourModule, PresenceModule, PresetsModule, RawModule, SelectionProofModule, ToolModule,
+    VignetteModule, ai::AiModule, controls_module,
 };
 use crate::Error;
 #[cfg(test)]
@@ -46,7 +46,7 @@ use std::{
 
 /// The linked providers a run serves, in the order a registry lists them, which is the order a
 /// client's tools panel draws their sections in: crop first, then presets (which owns no layer),
-/// Corrections, RAW, the RAW look, Basic, Presence, Tone curve, Detail, the colour mixer, lens
+/// Corrections, RAW, the RAW look, Basic, Presence, Tone curve, Detail, the colour mixer, point colour, lens
 /// correction, perspective, the vignette, grain, the controls proof, the candidate proof, the selection
 /// proof and AI editing (`luxforge.ai`, which draws no section). The list is a presentation order,
 /// not the pipeline's: a layer's place in a stack is its effect's declared stage and order, so the
@@ -55,7 +55,7 @@ use std::{
 /// the developer models in one. [`ModuleRegistry::assemble`] registers these; a test that builds a variant registry of its
 /// own starts from them too. External modules register after these ([`RegistryOptions::external`]).
 pub(crate) fn linked_modules(developer: bool) -> Vec<Arc<dyn ToolModule>> {
-    let linked: [Arc<dyn ToolModule>; 18] = [
+    let linked: [Arc<dyn ToolModule>; 19] = [
         Arc::new(CropModule::new()),
         Arc::new(PresetsModule::new()),
         Arc::new(CorrectionsModule::new()),
@@ -66,6 +66,7 @@ pub(crate) fn linked_modules(developer: bool) -> Vec<Arc<dyn ToolModule>> {
         Arc::new(CurveModule::new()),
         Arc::new(DetailModule::new()),
         Arc::new(MixerModule::new()),
+        Arc::new(PointColourModule::new()),
         Arc::new(LensModule::new()),
         Arc::new(PerspectiveModule::new()),
         Arc::new(VignetteModule::new()),

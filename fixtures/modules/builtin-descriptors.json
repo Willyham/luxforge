@@ -7221,6 +7221,790 @@
       {
         "actions": [
           {
+            "id": "set-point-colour",
+            "notes": "merges the named fields into the stack's one Point colour layer, which the host places after the Colour mixer on the first value away from its default and updates in place afterwards; omitted fields keep their stored values and a patch that changes nothing is a reported no-op. Set a point's colour with the fields point-colour-sample returns, then shift it; until then the points hold an orange, a green, a blue and a red",
+            "parameters": [
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-1-hue",
+                "notes": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-1-saturation",
+                "notes": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-1-luminance",
+                "notes": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 50.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "point-1-range",
+                "notes": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
+              },
+              {
+                "default": 55.0,
+                "kind": "number",
+                "max": 360.0,
+                "min": 0.0,
+                "name": "point-1-colour-hue",
+                "notes": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 12.0,
+                "kind": "number",
+                "max": 40.0,
+                "min": 0.0,
+                "name": "point-1-colour-chroma",
+                "notes": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 60.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "point-1-colour-lightness",
+                "notes": "the Oklab lightness of the point's colour, in hundredths",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-2-hue",
+                "notes": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-2-saturation",
+                "notes": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-2-luminance",
+                "notes": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 50.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "point-2-range",
+                "notes": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
+              },
+              {
+                "default": 140.0,
+                "kind": "number",
+                "max": 360.0,
+                "min": 0.0,
+                "name": "point-2-colour-hue",
+                "notes": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 12.0,
+                "kind": "number",
+                "max": 40.0,
+                "min": 0.0,
+                "name": "point-2-colour-chroma",
+                "notes": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 60.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "point-2-colour-lightness",
+                "notes": "the Oklab lightness of the point's colour, in hundredths",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-3-hue",
+                "notes": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-3-saturation",
+                "notes": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-3-luminance",
+                "notes": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 50.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "point-3-range",
+                "notes": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
+              },
+              {
+                "default": 255.0,
+                "kind": "number",
+                "max": 360.0,
+                "min": 0.0,
+                "name": "point-3-colour-hue",
+                "notes": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 12.0,
+                "kind": "number",
+                "max": 40.0,
+                "min": 0.0,
+                "name": "point-3-colour-chroma",
+                "notes": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 60.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "point-3-colour-lightness",
+                "notes": "the Oklab lightness of the point's colour, in hundredths",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-4-hue",
+                "notes": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-4-saturation",
+                "notes": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "point-4-luminance",
+                "notes": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 50.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "point-4-range",
+                "notes": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
+              },
+              {
+                "default": 25.0,
+                "kind": "number",
+                "max": 360.0,
+                "min": 0.0,
+                "name": "point-4-colour-hue",
+                "notes": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 12.0,
+                "kind": "number",
+                "max": 40.0,
+                "min": 0.0,
+                "name": "point-4-colour-chroma",
+                "notes": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              },
+              {
+                "default": 60.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "point-4-colour-lightness",
+                "notes": "the Oklab lightness of the point's colour, in hundredths",
+                "precision": 1,
+                "required": false,
+                "step": 0.1,
+                "unit": null
+              }
+            ],
+            "patch": true,
+            "title": "Set Point colour"
+          },
+          {
+            "id": "reset-point-colour",
+            "notes": "returns the stack's one Point colour layer to its all-default payload, every point back on its starting colour, keeping its identity and position; a no-op without one and when it is already all default",
+            "parameters": [],
+            "patch": false,
+            "title": "Reset Point colour"
+          }
+        ],
+        "availability": {
+          "kind": "available"
+        },
+        "canvas": {
+          "action": "set-point-colour",
+          "kind": "sample-apply",
+          "query": "point-colour-sample",
+          "shortcut": null,
+          "title": "Pick colour",
+          "x": "x",
+          "y": "y"
+        },
+        "collapsed": true,
+        "controls": [
+          {
+            "controls": [
+              {
+                "controls": [
+                  {
+                    "controls": [
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Hue",
+                        "parameter": "point-1-hue"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Saturation",
+                        "parameter": "point-1-saturation"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Luminance",
+                        "parameter": "point-1-luminance"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Range",
+                        "parameter": "point-1-range"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour hue",
+                        "parameter": "point-1-colour-hue",
+                        "style": "field"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour chroma",
+                        "parameter": "point-1-colour-chroma",
+                        "style": "field"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour lightness",
+                        "parameter": "point-1-colour-lightness",
+                        "style": "field"
+                      }
+                    ],
+                    "id": "point-1",
+                    "kind": "group",
+                    "label": "Point 1",
+                    "reset": {
+                      "action": "set-point-colour",
+                      "preset": {
+                        "point-1-colour-chroma": 12.0,
+                        "point-1-colour-hue": 55.0,
+                        "point-1-colour-lightness": 60.0,
+                        "point-1-hue": 0.0,
+                        "point-1-luminance": 0.0,
+                        "point-1-range": 50.0,
+                        "point-1-saturation": 0.0
+                      }
+                    }
+                  },
+                  {
+                    "controls": [
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Hue",
+                        "parameter": "point-2-hue"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Saturation",
+                        "parameter": "point-2-saturation"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Luminance",
+                        "parameter": "point-2-luminance"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Range",
+                        "parameter": "point-2-range"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour hue",
+                        "parameter": "point-2-colour-hue",
+                        "style": "field"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour chroma",
+                        "parameter": "point-2-colour-chroma",
+                        "style": "field"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour lightness",
+                        "parameter": "point-2-colour-lightness",
+                        "style": "field"
+                      }
+                    ],
+                    "id": "point-2",
+                    "kind": "group",
+                    "label": "Point 2",
+                    "reset": {
+                      "action": "set-point-colour",
+                      "preset": {
+                        "point-2-colour-chroma": 12.0,
+                        "point-2-colour-hue": 140.0,
+                        "point-2-colour-lightness": 60.0,
+                        "point-2-hue": 0.0,
+                        "point-2-luminance": 0.0,
+                        "point-2-range": 50.0,
+                        "point-2-saturation": 0.0
+                      }
+                    }
+                  },
+                  {
+                    "controls": [
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Hue",
+                        "parameter": "point-3-hue"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Saturation",
+                        "parameter": "point-3-saturation"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Luminance",
+                        "parameter": "point-3-luminance"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Range",
+                        "parameter": "point-3-range"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour hue",
+                        "parameter": "point-3-colour-hue",
+                        "style": "field"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour chroma",
+                        "parameter": "point-3-colour-chroma",
+                        "style": "field"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour lightness",
+                        "parameter": "point-3-colour-lightness",
+                        "style": "field"
+                      }
+                    ],
+                    "id": "point-3",
+                    "kind": "group",
+                    "label": "Point 3",
+                    "reset": {
+                      "action": "set-point-colour",
+                      "preset": {
+                        "point-3-colour-chroma": 12.0,
+                        "point-3-colour-hue": 255.0,
+                        "point-3-colour-lightness": 60.0,
+                        "point-3-hue": 0.0,
+                        "point-3-luminance": 0.0,
+                        "point-3-range": 50.0,
+                        "point-3-saturation": 0.0
+                      }
+                    }
+                  },
+                  {
+                    "controls": [
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Hue",
+                        "parameter": "point-4-hue"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Saturation",
+                        "parameter": "point-4-saturation"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Luminance",
+                        "parameter": "point-4-luminance"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Range",
+                        "parameter": "point-4-range"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour hue",
+                        "parameter": "point-4-colour-hue",
+                        "style": "field"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour chroma",
+                        "parameter": "point-4-colour-chroma",
+                        "style": "field"
+                      },
+                      {
+                        "action": "set-point-colour",
+                        "kind": "number",
+                        "label": "Colour lightness",
+                        "parameter": "point-4-colour-lightness",
+                        "style": "field"
+                      }
+                    ],
+                    "id": "point-4",
+                    "kind": "group",
+                    "label": "Point 4",
+                    "reset": {
+                      "action": "set-point-colour",
+                      "preset": {
+                        "point-4-colour-chroma": 12.0,
+                        "point-4-colour-hue": 25.0,
+                        "point-4-colour-lightness": 60.0,
+                        "point-4-hue": 0.0,
+                        "point-4-luminance": 0.0,
+                        "point-4-range": 50.0,
+                        "point-4-saturation": 0.0
+                      }
+                    }
+                  }
+                ],
+                "id": "points",
+                "kind": "group",
+                "label": "Colours",
+                "layout": "tabs",
+                "reset": {
+                  "action": "set-point-colour",
+                  "preset": {
+                    "point-1-colour-chroma": 12.0,
+                    "point-1-colour-hue": 55.0,
+                    "point-1-colour-lightness": 60.0,
+                    "point-1-hue": 0.0,
+                    "point-1-luminance": 0.0,
+                    "point-1-range": 50.0,
+                    "point-1-saturation": 0.0,
+                    "point-2-colour-chroma": 12.0,
+                    "point-2-colour-hue": 140.0,
+                    "point-2-colour-lightness": 60.0,
+                    "point-2-hue": 0.0,
+                    "point-2-luminance": 0.0,
+                    "point-2-range": 50.0,
+                    "point-2-saturation": 0.0,
+                    "point-3-colour-chroma": 12.0,
+                    "point-3-colour-hue": 255.0,
+                    "point-3-colour-lightness": 60.0,
+                    "point-3-hue": 0.0,
+                    "point-3-luminance": 0.0,
+                    "point-3-range": 50.0,
+                    "point-3-saturation": 0.0,
+                    "point-4-colour-chroma": 12.0,
+                    "point-4-colour-hue": 25.0,
+                    "point-4-colour-lightness": 60.0,
+                    "point-4-hue": 0.0,
+                    "point-4-luminance": 0.0,
+                    "point-4-range": 50.0,
+                    "point-4-saturation": 0.0
+                  }
+                }
+              },
+              {
+                "kind": "picker",
+                "label": "Pick colour"
+              }
+            ],
+            "id": "point-colour",
+            "kind": "group",
+            "label": "Point colour",
+            "reset": {
+              "action": "set-point-colour",
+              "preset": {
+                "point-1-colour-chroma": 12.0,
+                "point-1-colour-hue": 55.0,
+                "point-1-colour-lightness": 60.0,
+                "point-1-hue": 0.0,
+                "point-1-luminance": 0.0,
+                "point-1-range": 50.0,
+                "point-1-saturation": 0.0,
+                "point-2-colour-chroma": 12.0,
+                "point-2-colour-hue": 140.0,
+                "point-2-colour-lightness": 60.0,
+                "point-2-hue": 0.0,
+                "point-2-luminance": 0.0,
+                "point-2-range": 50.0,
+                "point-2-saturation": 0.0,
+                "point-3-colour-chroma": 12.0,
+                "point-3-colour-hue": 255.0,
+                "point-3-colour-lightness": 60.0,
+                "point-3-hue": 0.0,
+                "point-3-luminance": 0.0,
+                "point-3-range": 50.0,
+                "point-3-saturation": 0.0,
+                "point-4-colour-chroma": 12.0,
+                "point-4-colour-hue": 25.0,
+                "point-4-colour-lightness": 60.0,
+                "point-4-hue": 0.0,
+                "point-4-luminance": 0.0,
+                "point-4-range": 50.0,
+                "point-4-saturation": 0.0
+              }
+            }
+          }
+        ],
+        "developer": false,
+        "effects": [
+          {
+            "format": 1,
+            "id": "luxforge.point.colour",
+            "maskable": true,
+            "order": 20,
+            "single": true,
+            "stage": "color"
+          }
+        ],
+        "enabled": true,
+        "hint": "Shift the hue, saturation and luminance of colours picked in the photograph",
+        "id": "luxforge.point",
+        "layout": "stacked",
+        "origin": "built-in",
+        "placements": [
+          {
+            "toolset": "adjustments"
+          }
+        ],
+        "queries": [
+          {
+            "id": "point-colour-sample",
+            "notes": "reads the mean of a 5x5 patch of the stage the Point colour layer receives, centred on the named content pixel and clipped at that stage's edges, and returns it as the colour fields of the first point that shifts nothing, for set-point-colour. It reads before the layer, so the answer does not depend on the shifts already made. A patch too grey to have a hue, a pick when all four points shift a colour and a point outside the stage are each refused with their reason; nothing is committed",
+            "parameters": [
+              {
+                "default": null,
+                "kind": "integer",
+                "max": 16383,
+                "min": 0,
+                "name": "x",
+                "notes": "the x coordinate, in pixels of the stage the Point colour layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+                "precision": null,
+                "required": true,
+                "step": null,
+                "unit": "px"
+              },
+              {
+                "default": null,
+                "kind": "integer",
+                "max": 16383,
+                "min": 0,
+                "name": "y",
+                "notes": "the y coordinate, in pixels of the stage the Point colour layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+                "precision": null,
+                "required": true,
+                "step": null,
+                "unit": "px"
+              }
+            ],
+            "patch": false,
+            "title": "Point colour sample"
+          }
+        ],
+        "reset": {
+          "action": "reset-point-colour",
+          "preset": {}
+        },
+        "title": "Point colour",
+        "toolset": "adjustments"
+      },
+      {
+        "actions": [
+          {
             "id": "select-lens-profile",
             "notes": "resolves an offline profile against this photo and freezes its terms; a new RAW import whose distortion is known uncorrected selects its detected profile once, as a system entry",
             "parameters": [
@@ -9290,6 +10074,34 @@
         "reversible": true,
         "revision_of": "asset"
       },
+      "edit.reset-point-colour": {
+        "mutates": true,
+        "mutation": "revision",
+        "notes": "returns the stack's one Point colour layer to its all-default payload, every point back on its starting colour, keeping its identity and position; a no-op without one and when it is already all default",
+        "optional": {
+          "mask": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target"
+        },
+        "parameters": [],
+        "patch": false,
+        "read_only": false,
+        "required": [
+          "asset_id",
+          "mutation"
+        ],
+        "reversible": true,
+        "revision_of": "asset",
+        "target": {
+          "default": null,
+          "kind": "identity",
+          "name": "mask",
+          "notes": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+          "of": "mask",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        }
+      },
       "edit.reset-presence": {
         "mutates": true,
         "mutation": "revision",
@@ -10948,6 +11760,411 @@
         ],
         "reversible": true,
         "revision_of": "asset"
+      },
+      "edit.set-point-colour": {
+        "mutates": true,
+        "mutation": "revision",
+        "notes": "merges the named fields into the stack's one Point colour layer, which the host places after the Colour mixer on the first value away from its default and updates in place afterwards; omitted fields keep their stored values and a patch that changes nothing is a reported no-op. Set a point's colour with the fields point-colour-sample returns, then shift it; until then the points hold an orange, a green, a blue and a red",
+        "optional": {
+          "mask": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+          "point-1-colour-chroma": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+          "point-1-colour-hue": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+          "point-1-colour-lightness": "the Oklab lightness of the point's colour, in hundredths",
+          "point-1-hue": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+          "point-1-luminance": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+          "point-1-range": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+          "point-1-saturation": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+          "point-2-colour-chroma": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+          "point-2-colour-hue": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+          "point-2-colour-lightness": "the Oklab lightness of the point's colour, in hundredths",
+          "point-2-hue": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+          "point-2-luminance": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+          "point-2-range": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+          "point-2-saturation": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+          "point-3-colour-chroma": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+          "point-3-colour-hue": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+          "point-3-colour-lightness": "the Oklab lightness of the point's colour, in hundredths",
+          "point-3-hue": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+          "point-3-luminance": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+          "point-3-range": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+          "point-3-saturation": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+          "point-4-colour-chroma": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+          "point-4-colour-hue": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+          "point-4-colour-lightness": "the Oklab lightness of the point's colour, in hundredths",
+          "point-4-hue": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+          "point-4-luminance": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+          "point-4-range": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+          "point-4-saturation": "scales the chroma of the point's colour: -100 is grey and 100 is double"
+        },
+        "parameters": [
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-1-hue",
+            "notes": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-1-saturation",
+            "notes": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-1-luminance",
+            "notes": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 50.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "point-1-range",
+            "notes": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default": 55.0,
+            "kind": "number",
+            "max": 360.0,
+            "min": 0.0,
+            "name": "point-1-colour-hue",
+            "notes": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 12.0,
+            "kind": "number",
+            "max": 40.0,
+            "min": 0.0,
+            "name": "point-1-colour-chroma",
+            "notes": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 60.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "point-1-colour-lightness",
+            "notes": "the Oklab lightness of the point's colour, in hundredths",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-2-hue",
+            "notes": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-2-saturation",
+            "notes": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-2-luminance",
+            "notes": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 50.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "point-2-range",
+            "notes": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default": 140.0,
+            "kind": "number",
+            "max": 360.0,
+            "min": 0.0,
+            "name": "point-2-colour-hue",
+            "notes": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 12.0,
+            "kind": "number",
+            "max": 40.0,
+            "min": 0.0,
+            "name": "point-2-colour-chroma",
+            "notes": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 60.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "point-2-colour-lightness",
+            "notes": "the Oklab lightness of the point's colour, in hundredths",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-3-hue",
+            "notes": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-3-saturation",
+            "notes": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-3-luminance",
+            "notes": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 50.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "point-3-range",
+            "notes": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default": 255.0,
+            "kind": "number",
+            "max": 360.0,
+            "min": 0.0,
+            "name": "point-3-colour-hue",
+            "notes": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 12.0,
+            "kind": "number",
+            "max": 40.0,
+            "min": 0.0,
+            "name": "point-3-colour-chroma",
+            "notes": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 60.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "point-3-colour-lightness",
+            "notes": "the Oklab lightness of the point's colour, in hundredths",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-4-hue",
+            "notes": "turns the point's colour around the Oklab hue circle, by up to 60 degrees at 100: positive from red toward yellow, green and blue",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-4-saturation",
+            "notes": "scales the chroma of the point's colour: -100 is grey and 100 is double",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "point-4-luminance",
+            "notes": "darkens or lightens the point's colour through a bounded gamma on Oklab L",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 50.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "point-4-range",
+            "notes": "how far from the point's colour the shifts reach, in hue, chroma and lightness together: 0 is that colour alone and 100 most of its side of the hue circle",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default": 25.0,
+            "kind": "number",
+            "max": 360.0,
+            "min": 0.0,
+            "name": "point-4-colour-hue",
+            "notes": "the Oklab hue angle of the point's colour, in degrees; point-colour-sample reads it from the photograph",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 12.0,
+            "kind": "number",
+            "max": 40.0,
+            "min": 0.0,
+            "name": "point-4-colour-chroma",
+            "notes": "the Oklab chroma of the point's colour, in hundredths. A point at 0 holds no colour and changes nothing",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          },
+          {
+            "default": 60.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "point-4-colour-lightness",
+            "notes": "the Oklab lightness of the point's colour, in hundredths",
+            "precision": 1,
+            "required": false,
+            "step": 0.1,
+            "unit": null
+          }
+        ],
+        "patch": true,
+        "read_only": false,
+        "required": [
+          "asset_id",
+          "mutation"
+        ],
+        "reversible": true,
+        "revision_of": "asset",
+        "target": {
+          "default": null,
+          "kind": "identity",
+          "name": "mask",
+          "notes": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+          "of": "mask",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        }
       },
       "edit.set-presence": {
         "mutates": true,
@@ -14489,6 +15706,57 @@
         "required": [
           "asset_id"
         ]
+      },
+      "query.point-colour-sample": {
+        "mutates": false,
+        "notes": "reads the mean of a 5x5 patch of the stage the Point colour layer receives, centred on the named content pixel and clipped at that stage's edges, and returns it as the colour fields of the first point that shifts nothing, for set-point-colour. It reads before the layer, so the answer does not depend on the shifts already made. A patch too grey to have a hue, a pick when all four points shift a colour and a point outside the stage are each refused with their reason; nothing is committed",
+        "optional": {
+          "entry_id": "entry to ask about; default the session's selection",
+          "mask": "the mask whose stack to ask about, as this module's actions take it; omit it to ask about the layer that applies everywhere"
+        },
+        "parameters": [
+          {
+            "default": null,
+            "kind": "integer",
+            "max": 16383,
+            "min": 0,
+            "name": "x",
+            "notes": "the x coordinate, in pixels of the stage the Point colour layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+            "precision": null,
+            "required": true,
+            "step": null,
+            "unit": "px"
+          },
+          {
+            "default": null,
+            "kind": "integer",
+            "max": 16383,
+            "min": 0,
+            "name": "y",
+            "notes": "the y coordinate, in pixels of the stage the Point colour layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+            "precision": null,
+            "required": true,
+            "step": null,
+            "unit": "px"
+          }
+        ],
+        "read_only": true,
+        "required": [
+          "asset_id",
+          "x",
+          "y"
+        ],
+        "target": {
+          "default": null,
+          "kind": "identity",
+          "name": "mask",
+          "notes": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+          "of": "mask",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        }
       },
       "query.sample-curve": {
         "mutates": false,

@@ -65,6 +65,7 @@ fn module_layout_built_ins_declare_their_home_and_derive_their_placements() {
             ("luxforge.curve", A, false, vec![A]),
             ("luxforge.detail", A, false, vec![A]),
             ("luxforge.mixer", A, false, vec![A]),
+            ("luxforge.point", A, false, vec![A]),
             ("luxforge.lens", A, false, vec![A]),
             ("luxforge.perspective", A, false, vec![A]),
             ("luxforge.vignette", A, false, vec![A]),

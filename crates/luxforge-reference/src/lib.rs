@@ -36,6 +36,7 @@ pub mod lr_align;
 pub mod mask;
 pub mod mixer;
 pub mod panorama;
+pub mod point_colour;
 pub mod presence;
 pub mod preview_error;
 pub mod range;

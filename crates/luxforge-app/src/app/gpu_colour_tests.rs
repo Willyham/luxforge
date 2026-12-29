@@ -19,8 +19,8 @@ use super::gpu_plan::{program, surface_plan};
 use super::gpu_qualification::{Stream, codes, figures, grid, worst};
 use luxforge_core::{
     BASIC_EFFECT, CURVE_EFFECT, CompileStage, GPU_PROGRAMS, GpuAnswer, GpuPlanRequest,
-    GpuProgramKind, LOOK_EFFECT, Layer, MIXER_EFFECT, ModuleRegistry, PointwiseColor, Processing,
-    Recipe, Stage, VIGNETTE_EFFECT, gpu_plan,
+    GpuProgramKind, LOOK_EFFECT, Layer, MIXER_EFFECT, ModuleRegistry, POINT_COLOUR_EFFECT,
+    PointwiseColor, Processing, Recipe, Stage, VIGNETTE_EFFECT, gpu_plan,
 };
 use luxforge_gpu::{
     GpuBoundary, GpuPlan, GpuProgram, GpuStep, PositionMap, TexelMap, qualification::Qualifier,
@@ -931,6 +931,55 @@ fn gpu_colour_calibration_meets_the_pointwise_limits() {
     qualify(
         "gpu_colour_calibration_meets_the_pointwise_limits",
         "lf_mixer_calibration",
+        cases,
+        GRID,
+    );
+}
+
+/// Point colour: one point's shifts at both ends and both range ends, and four points that overlap.
+#[test]
+#[slow]
+fn gpu_colour_point_colour_meets_the_pointwise_limits() {
+    let point = |index: usize, colour: [f64; 3], shifts: [f64; 3], range: f64| {
+        let names = [
+            "colour-hue",
+            "colour-chroma",
+            "colour-lightness",
+            "hue",
+            "saturation",
+            "luminance",
+            "range",
+        ];
+        names
+            .iter()
+            .zip(colour.into_iter().chain(shifts).chain([range]))
+            .map(|(name, value)| (format!("point-{index}-{name}"), json!(value)))
+            .collect::<serde_json::Map<_, _>>()
+    };
+    let red = [29.0, 18.0, 60.0];
+    let mut cases: Vec<(String, Layer)> = Vec::new();
+    for value in [-100.0, 100.0] {
+        for range in [0.0, 50.0, 100.0] {
+            cases.push((
+                format!("red {value:+} range {range}"),
+                Layer::new(
+                    POINT_COLOUR_EFFECT,
+                    serde_json::Value::Object(point(1, red, [value, value, -value], range)),
+                ),
+            ));
+        }
+    }
+    let mut every = point(1, red, [60.0, 20.0, -30.0], 60.0);
+    every.extend(point(2, [60.0, 12.0, 70.0], [-40.0, 50.0, 20.0], 70.0));
+    every.extend(point(3, [140.0, 15.0, 55.0], [100.0, -100.0, 0.0], 50.0));
+    every.extend(point(4, [250.0, 14.0, 50.0], [-70.0, 30.0, 60.0], 80.0));
+    cases.push((
+        "four points".to_owned(),
+        Layer::new(POINT_COLOUR_EFFECT, serde_json::Value::Object(every)),
+    ));
+    qualify(
+        "gpu_colour_point_colour_meets_the_pointwise_limits",
+        "lf_point_colour",
         cases,
         GRID,
     );

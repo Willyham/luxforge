@@ -47,6 +47,7 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             "luxforge.mixer/grading",
             "luxforge.mixer/black-white",
             "luxforge.mixer/calibration",
+            "luxforge.point/point-colour",
             "luxforge.vignette/vignette",
             "luxforge.grain/grain",
         ]

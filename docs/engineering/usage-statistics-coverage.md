@@ -128,6 +128,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.reset-look` | `tool.commit` look | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-mixer` | `tool.commit` mixer | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-perspective` | `tool.commit` perspective | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.reset-point-colour` | `tool.commit` mixer | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-presence` | `tool.commit` presence | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-vignette` | `tool.commit` vignette | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.select-lens-profile` | `tool.commit` lens | One commit when the lens group changed. |
@@ -138,6 +139,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.set-look` | `tool.commit` look | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-mixer` | `tool.commit` mixer | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-perspective` | `tool.commit` perspective | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.set-point-colour` | `tool.commit` mixer | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-presence` | `tool.commit` presence | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-raw` | `tool.commit` basic (RAW white balance) | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-raw-blue-gain` | `tool.commit` basic (RAW white balance) | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
@@ -283,6 +285,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `query.corrections` | Exempt (read) | Reads the Corrections layer as stored (pins, outlines and rows). |
 | `query.lens-profiles` | Exempt (read) | Lists lens profiles. |
 | `query.neutral-sample` | Exempt (read) | A pixel query (the neutral picker); its commit is `edit.set-basic`/`edit.set-raw`. |
+| `query.point-colour-sample` | Exempt (read) | A pixel query (the point colour picker); its commit is `edit.set-point-colour`. |
 | `query.pick-object` | Exempt (read) | Picks objects from a cached analysis, per hover move; the selection or removal that uses one is the commit. |
 | `query.sample-curve` | Exempt (read) | A pixel query for the curve picker. |
 | `query.sample-look` | Exempt (read) | A pixel query for the Look. |

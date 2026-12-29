@@ -1155,7 +1155,12 @@ fn an_unbound_mask_needs_a_maskable_effect_to_read_through() {
         })
         .unwrap()
     };
-    let colourless = without(&["luxforge.basic", "luxforge.curve", "luxforge.mixer"]);
+    let colourless = without(&[
+        "luxforge.basic",
+        "luxforge.curve",
+        "luxforge.mixer",
+        "luxforge.point",
+    ]);
     assert_eq!(
         input_site(&colourless, &recipe, &mask).unwrap(),
         InputSite {
@@ -1168,6 +1173,7 @@ fn an_unbound_mask_needs_a_maskable_effect_to_read_through() {
         "luxforge.basic",
         "luxforge.curve",
         "luxforge.mixer",
+        "luxforge.point",
         "luxforge.presence",
         "luxforge.detail",
     ]);

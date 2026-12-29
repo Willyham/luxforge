@@ -113,7 +113,7 @@ impl Drop for Harness {
     }
 }
 
-const ADJUSTMENTS: [&str; 13] = [
+const ADJUSTMENTS: [&str; 14] = [
     "luxforge.crop",
     "luxforge.presets",
     "luxforge.look",
@@ -122,6 +122,7 @@ const ADJUSTMENTS: [&str; 13] = [
     "luxforge.curve",
     "luxforge.detail",
     "luxforge.mixer",
+    "luxforge.point",
     "luxforge.lens",
     "luxforge.perspective",
     "luxforge.vignette",

@@ -58,12 +58,13 @@ impl Evidence {
 /// proof, whose fields are the non-numeric kinds. A new field-patch module needs no entry here to
 /// be checked; this list only makes sure a descriptor change can never drop one of these from the
 /// suite silently.
-pub const KNOWN: [&str; 9] = [
+pub const KNOWN: [&str; 10] = [
     "luxforge.basic",
     "luxforge.curve",
     "luxforge.detail",
     "luxforge.presence",
     "luxforge.mixer",
+    "luxforge.point",
     "luxforge.perspective",
     "luxforge.vignette",
     "luxforge.grain",

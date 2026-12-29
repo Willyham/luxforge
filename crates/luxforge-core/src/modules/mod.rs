@@ -22,6 +22,7 @@ mod mixer;
 mod models_proof;
 mod module_package;
 mod perspective;
+mod point_colour;
 mod presence;
 mod presets;
 mod processing;
@@ -50,6 +51,7 @@ pub static GPU_PROGRAMS: &[&crate::GpuProgram] = &[
     &curve::CHANNEL_CURVES_PROGRAM,
     &mixer::MIXER_CALIBRATION_PROGRAM,
     &mixer::MIXER_PROGRAM,
+    &point_colour::POINT_COLOUR_PROGRAM,
     &vignette::VIGNETTE_PROGRAM,
     &grain::GRAIN_PROGRAM,
     &presence::PRESENCE_PROGRAM,
@@ -193,6 +195,8 @@ pub use module_package::{
 };
 pub use perspective::PERSPECTIVE_EFFECT;
 pub(crate) use perspective::PerspectiveModule;
+pub use point_colour::POINT_COLOUR_EFFECT;
+pub(crate) use point_colour::PointColourModule;
 pub use presence::PRESENCE_EFFECT;
 pub(crate) use presence::PresenceModule;
 #[cfg(test)]

@@ -626,6 +626,7 @@ mod tests {
                 "Colour mixer \u{00b7} Grading",
                 "Colour mixer \u{00b7} Black & white",
                 "Colour mixer \u{00b7} Calibration",
+                "Point colour \u{00b7} Point colour",
                 "Vignette \u{00b7} Vignette",
                 "Grain \u{00b7} Grain",
             ],

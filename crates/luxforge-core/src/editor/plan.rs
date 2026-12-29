@@ -3718,6 +3718,18 @@ mod tests {
             ("set-mixer", json!({}), "Set Colour mixer"),
             ("reset-mixer", json!({}), "Reset Colour mixer"),
             (
+                "set-point-colour",
+                json!({"point-1-hue":25.0}),
+                "Point 1 hue +25",
+            ),
+            (
+                "set-point-colour",
+                json!({"point-2-colour-hue":30.0,"point-2-colour-chroma":12.0,"point-2-colour-lightness":60.0}),
+                "Point colour (3 fields)",
+            ),
+            ("set-point-colour", json!({}), "Set Point colour"),
+            ("reset-point-colour", json!({}), "Reset Point colour"),
+            (
                 "set-vignette",
                 json!({"amount":-60.0}),
                 "Vignette amount -60",
