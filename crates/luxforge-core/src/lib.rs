@@ -163,17 +163,17 @@ pub use modules::{
     MAX_SOURCE_NAME, MIN_ANGLE, MIXER_EFFECT, ModuleDescriptor, ModuleLayout, ModuleRegistry,
     NewLayer, NumberControl, NumberStyle, OPERATIONS_FIELD, ORIENTATION_EFFECT, OperationIdentity,
     OutputRect, PERSPECTIVE_EFFECT, POINT_COLOUR_EFFECT, PRESENCE_EFFECT, PROOF_GENERATE_PATH,
-    PROOF_PALETTE, PROOF_PALETTE_PATH, ParameterDescriptor, ParameterKind, PickerControl,
-    PointwiseColor, PresetsControl, Processing, Provider, QueryChoiceControl, QueryRef,
-    RailDecoration, RangeControl, RawModule, RawPayload, RefusedExternal, Region, RegistryOptions,
-    RepairInput, RepairTable, Resample, ResetAction, ResolvedControl, ResolvedReset, SamplingScale,
-    SettingsOrigin, SourceFit, SpatialOperation, Stage, StageContext, StageQuestions,
-    StaleCorrection, StaleReason, StoredControl, TaskControl, ToggleControl, ToolModule,
-    VIGNETTE_EFFECT, ViewControl, WheelControl, WheelStyle, WhiteBalanceMode, basic_response,
-    check_parameters, check_value, controls_module, current_effect_format, fit_correction_source,
-    gains_from_temperature_tint, guide_angle, insertion_index_among, largest_with_ratio_inside,
-    palette_bytes, resolve_control, resolve_group_reset, slider_response,
-    temperature_tint_from_gains,
+    PROOF_PALETTE, PROOF_PALETTE_PATH, ParameterDescriptor, ParameterKind, PastePart,
+    PickerControl, PointwiseColor, PresetsControl, Processing, Provider, QueryChoiceControl,
+    QueryRef, RailDecoration, RangeControl, RawModule, RawPayload, RefusedExternal, Region,
+    RegistryOptions, RepairInput, RepairTable, Resample, ResetAction, ResolvedControl,
+    ResolvedReset, SamplingScale, SettingsOrigin, SourceFit, SpatialOperation, Stage, StageContext,
+    StageQuestions, StaleCorrection, StaleReason, StoredControl, TaskControl, ToggleControl,
+    ToolModule, VIGNETTE_EFFECT, ViewControl, WheelControl, WheelStyle, WhiteBalanceMode,
+    basic_response, check_parameters, check_value, controls_module, current_effect_format,
+    fit_correction_source, gains_from_temperature_tint, guide_angle, insertion_index_among,
+    largest_with_ratio_inside, palette_bytes, resolve_control, resolve_group_reset,
+    slider_response, temperature_tint_from_gains,
 };
 pub use modules::{Chord, HOST_CHORDS, host_chord};
 pub use modules::{DeveloperDownloads, DeveloperModels, HostView, TaskAdmission, TaskNeeds};
@@ -186,7 +186,7 @@ pub use modules::{OriginalContext, OriginalLayer, OriginalPreferences};
 pub use presets::{
     DerivedSettings, GroupOnKind, GroupState, ImportReport, ImportedPreset, KindSkip,
     MAX_PRESET_BYTES, MappedSetting, PresetOrigin, PresetRecord, PresetSummary, ReportCounts,
-    ReportedSetting, SettingsAnalysis, SettingsGroup, SettingsGroups, SettingsPhoto,
+    ReportedSetting, SettingsAnalysis, SettingsGroup, SettingsGroups, SettingsPart, SettingsPhoto,
     USER_PRESET_GROUP, inspect_preset, lightroom_calibration, settings_at_amount,
     settings_can_preview, settings_groups,
 };

@@ -18,7 +18,7 @@ In scope, in this order:
 | C | **Brushes**: multiple strokes per component, erase strokes, size and feather, flow, and brush-with-gradient combination |
 | D | Non-AI **range selections**: luminance range, colour range, and a colour-constrained brush (the honest part of Lightroom's Auto Mask) |
 
-Out of scope, with no placeholders drawn anywhere: every AI or model-based selection (Subject, Sky, People, Objects, Background, Depth), Lens Blur, clone and heal, copying masks between photographs (transfer policy is not designed), mask presets, raster mask import or export, and per-mask curves or detail controls that have no module yet. A "sky selector" without a model is **not** proposed; see [non-AI detection](#non-ai-detection-what-is-honest).
+Out of scope, with no placeholders drawn anywhere: every AI or model-based selection (Subject, Sky, People, Objects, Background, Depth), Lens Blur, clone and heal, mask presets, raster mask import or export, and per-mask curves or detail controls that have no module yet. A "sky selector" without a model is **not** proposed; see [non-AI detection](#non-ai-detection-what-is-honest).
 
 ## What a mask is
 

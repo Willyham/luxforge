@@ -18,9 +18,10 @@
 //! them: no source is opened and nothing is rendered or sampled.
 use crate::{
     ActionDescriptor, AssetId, Control, EditorService, EntryId, Error, GroupControl,
-    ModuleDescriptor, SourceTag,
+    ModuleDescriptor, PERSPECTIVE_EFFECT, PastePart, SourceTag,
     modules::{
-        Superseded, not_applicable, settings_action_in, superseded_in, superseded_refusal_in,
+        CROP_EFFECT, Superseded, not_applicable, settings_action_in, superseded_in,
+        superseded_refusal_in,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -40,6 +41,18 @@ pub struct SettingsGroups {
     /// The photograph whose entry the groups' `state` and `reason` describe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub photo: Option<SettingsPhoto>,
+    /// What a paste can also `include` from that entry, and whether it has any of its own; none
+    /// unless a photograph was named.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parts: Vec<SettingsPart>,
+}
+
+/// One part of a photograph a paste can include, and whether the entry has edited it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsPart {
+    pub part: PastePart,
+    pub custom: bool,
 }
 
 /// The photograph and entry a per-photo answer read.
@@ -321,6 +334,7 @@ pub fn settings_groups<'a>(
         groups,
         analysis,
         photo: None,
+        parts: Vec::new(),
     }
 }
 
@@ -629,6 +643,48 @@ fn same_value(left: &Value, right: &Value) -> bool {
 }
 
 impl EditorService {
+    /// `preset.capture` with `changed_from`: every settings field whose value in entry `to` differs
+    /// from its value in `from`. A group capture refuses in either entry, such as one whose module
+    /// is unavailable or a white balance of the other kind of photograph, holds nothing.
+    pub(crate) fn changed_settings(
+        &self,
+        asset_id: &AssetId,
+        from: &EntryId,
+        to: &EntryId,
+    ) -> Result<Map<String, Value>, Error> {
+        let kind = self.state(asset_id)?.asset.source.tag();
+        let (from, to) = (self.entry(asset_id, from)?, self.entry(asset_id, to)?);
+        let mut changed = Map::new();
+        for group in settings_groups(self.registry().descriptors()).groups {
+            let request = capture_request(&group);
+            let read = |entry: &crate::HistoryEntry| {
+                self.capture_from(kind, &entry.snapshot.recipe.layers, &request)
+            };
+            let (Ok(before), Ok(after)) = (read(&from), read(&to)) else {
+                continue;
+            };
+            for (action, values) in after {
+                let Value::Object(mut values) = values else {
+                    continue;
+                };
+                let held = before.get(&action);
+                values.retain(|name, value| {
+                    held.and_then(|held| held.get(name.as_str())) != Some(value)
+                });
+                if values.is_empty() {
+                    continue;
+                }
+                match changed.get_mut(&action).and_then(Value::as_object_mut) {
+                    Some(fields) => fields.append(&mut values),
+                    None => {
+                        changed.insert(action, Value::Object(values));
+                    }
+                }
+            }
+        }
+        Ok(changed)
+    }
+
     /// `preset.groups`: the registry's settings groups ([`settings_groups`]) and, for a
     /// photograph's entry, each group's state there: captured exactly as `preset.capture` with the
     /// group's `fields` would capture it, then Custom when a captured field differs from its
@@ -650,21 +706,7 @@ impl EditorService {
         let entry = self.entry(asset_id, entry_id)?;
         let layers = &entry.snapshot.recipe.layers;
         for group in &mut answer.groups {
-            let request: Map<String, Value> = group
-                .fields
-                .iter()
-                .map(|(action, names)| {
-                    (
-                        action.clone(),
-                        Value::Array(
-                            names
-                                .iter()
-                                .map(|name| Value::from(name.as_str()))
-                                .collect(),
-                        ),
-                    )
-                })
-                .collect();
+            let request = capture_request(group);
             match self.capture_from(kind, layers, &request) {
                 Ok(settings) => {
                     group.state = Some(if custom(registry, &settings) {
@@ -685,6 +727,28 @@ impl EditorService {
                 .err()
                 .map(|error| error.to_string());
         }
+        let edited = |effect: &str| {
+            layers
+                .iter()
+                .filter(|layer| layer.effect_id == effect)
+                .any(|layer| {
+                    registry.effect(effect).is_some_and(|(module, _)| {
+                        module
+                            .describe(effect, layer.effect_format, &layer.payload)
+                            .is_ok_and(|report| !report.neutral)
+                    })
+                })
+        };
+        answer.parts = PastePart::ALL
+            .map(|part| SettingsPart {
+                part,
+                custom: match part {
+                    PastePart::Crop => edited(CROP_EFFECT),
+                    PastePart::Perspective => edited(PERSPECTIVE_EFFECT),
+                    PastePart::Masks => !entry.snapshot.recipe.masks.is_empty(),
+                },
+            })
+            .into();
         answer.photo = Some(SettingsPhoto {
             asset_id: asset_id.clone(),
             entry_id: entry_id.clone(),
@@ -692,6 +756,18 @@ impl EditorService {
         });
         Ok(answer)
     }
+}
+
+/// The group as `preset.capture`'s `fields` names it.
+fn capture_request(group: &SettingsGroup) -> Map<String, Value> {
+    group
+        .fields
+        .iter()
+        .map(|(action, names)| {
+            let names = names.iter().map(|name| Value::from(name.as_str()));
+            (action.clone(), Value::Array(names.collect()))
+        })
+        .collect()
 }
 
 /// Whether a captured set differs from its declared defaults: a field with no default, or one the

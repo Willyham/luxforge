@@ -182,7 +182,7 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 
 ## Interface
 
-**Copy and paste settings** ([design](design/copy-settings.md)). Implemented and qualified on the M4. Copy chosen adjustment groups from one photograph into a per-window clipboard and paste them onto the open photograph, a Develop filmstrip multi-selection or a Select selection, or from the previous photograph, one history entry per photograph through `edit.apply-settings` and `batch.apply-settings` with a `paste` origin. Geometry, masks, Sync and a system clipboard document remain later work.
+**Copy and paste settings** ([design](design/copy-settings.md)). Implemented and qualified on the M4. Copy chosen adjustment groups from one photograph into a per-window clipboard and paste them onto the open photograph, a Develop filmstrip multi-selection or a Select selection, or from the previous photograph, one history entry per photograph through `edit.apply-settings` and `batch.apply-settings` with a `paste` origin. The crop, perspective and masks come along when checked, and Auto Sync passes each settings change to the filmstrip selection. A system clipboard document remains later work.
 
 **High-zoom minimap** ([design](design/minimap.md)). Implemented in Develop at percentage zoom ≥200: a whole-image overview with the visible region's rectangle, click to centre and drag the rectangle to pan through the existing `view.set` path, within 4 MiB of GPU and 1 MiB of CPU overview storage; qualified and measured on the M4. Outstanding: unavailable originals, a lens or perspective warp, oversubscribed memory in a real window, panning under Compare, and Windows and Linux.
 

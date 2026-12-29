@@ -1,19 +1,22 @@
 //! Settings capture runs off the update loop; every paste follows the shared command path.
 use super::{
     Editor,
-    message::{Message, copy_settings::CopySettingsMessage as C},
+    message::{Message, copy_settings::CopySettingsMessage as C, develop::DevelopMessage},
     tasks::{call, owner_task, request},
 };
 use crate::state::{
-    copy_settings::{Chooser, Clipboard, Confirmation, CopyModel, Group, Source, Targets},
+    copy_settings::{
+        Chooser, Clipboard, Confirmation, CopyModel, Group, Source, Targets, part_checked, part_id,
+        source_name,
+    },
     presets::{PresetForm, settings_groups},
     select::{SelectionModel, Shown},
     select_catalog::BatchKind,
 };
 use iced::Task;
 use luxforge_core::{
-    ClientId, EditorState, GroupState, OwnerHandle, SettingsGroups, SourceTag,
-    catalog_types::RowItem,
+    ClientId, EditorState, GroupState, OwnerHandle, PastePart, SettingsGroups, SettingsOrigin,
+    SourceTag, catalog_types::RowItem,
 };
 use serde_json::{Value, json};
 use std::{
@@ -59,18 +62,38 @@ pub(crate) fn capture_now(
     form: &PresetForm,
 ) -> Result<Arc<Clipboard>, String> {
     let ids = form.capture_ids(groups);
-    if ids.is_empty() {
+    let (source, kind) = read_source(owner, client, source)?;
+    let mut parts: Vec<_> = PastePart::ALL
+        .into_iter()
+        .filter(|part| part_checked(form, *part))
+        .collect();
+    if parts.contains(&PastePart::Masks) {
+        // A photograph without masks has none to bring, however the last choice stood.
+        let answer = groups_of(owner, client, &source)?;
+        parts.retain(|part| {
+            *part != PastePart::Masks
+                || answer
+                    .parts
+                    .iter()
+                    .any(|held| held.part == *part && held.custom)
+        });
+    }
+    if ids.is_empty() && parts.is_empty() {
         return Err("Choose at least one group of settings".into());
     }
-    let (source, kind) = read_source(owner, client, source)?;
     let params = json!({"asset_id": source.asset, "entry_id": source.entry, "groups": ids});
-    let (captured, _) = call(owner, client, "preset.capture", params.clone())?;
-    let settings = captured["settings"]
-        .as_object()
-        .ok_or("Capture returned no settings")?
-        .clone();
+    let settings = if ids.is_empty() {
+        serde_json::Map::new()
+    } else {
+        let (captured, _) = call(owner, client, "preset.capture", params.clone())?;
+        captured["settings"]
+            .as_object()
+            .ok_or("Capture returned no settings")?
+            .clone()
+    };
     Ok(Arc::new(Clipboard {
         capture: json!({"method":"preset.capture", "params":params}),
+        parts,
         source,
         kind,
         settings,
@@ -87,6 +110,21 @@ pub(crate) fn capture_now(
     }))
 }
 
+/// `preset.groups` of the source's entry.
+fn groups_of(
+    owner: &OwnerHandle,
+    client: ClientId,
+    source: &Source,
+) -> Result<SettingsGroups, String> {
+    let (answer, _) = call(
+        owner,
+        client,
+        "preset.groups",
+        json!({"asset_id": source.asset, "entry_id": source.entry}),
+    )?;
+    serde_json::from_value(answer).map_err(|error| error.to_string())
+}
+
 /// The chooser: one `preset.groups` read of the source's entry, which says for every group whether
 /// it is Custom or Original there, or why capture refuses it. A refused group starts unchecked.
 pub(crate) fn inspect_now(
@@ -96,14 +134,7 @@ pub(crate) fn inspect_now(
     mut form: PresetForm,
 ) -> Result<Chooser, String> {
     let (resolved, kind) = read_source(owner, client, source.clone())?;
-    let (answer, _) = call(
-        owner,
-        client,
-        "preset.groups",
-        json!({"asset_id": resolved.asset, "entry_id": resolved.entry}),
-    )?;
-    let answer: SettingsGroups =
-        serde_json::from_value(answer).map_err(|error| error.to_string())?;
+    let answer = groups_of(owner, client, &resolved)?;
     let rows = answer
         .groups
         .into_iter()
@@ -124,6 +155,7 @@ pub(crate) fn inspect_now(
         inspected_entry: resolved.entry.unwrap(),
         kind,
         groups: rows,
+        parts: answer.parts,
         form,
     })
 }
@@ -356,10 +388,11 @@ impl Editor {
             }
             C::Check { id, checked } => {
                 if let Some(chooser) = &mut self.view_state.copy_settings.chooser
-                    && chooser
+                    && (chooser
                         .groups
                         .iter()
                         .any(|group| group.group.id == id && group.reason.is_none())
+                        || chooser.parts.iter().any(|part| part_id(part.part) == id))
                 {
                     chooser.form.checked.insert(id, checked);
                 }
@@ -370,6 +403,12 @@ impl Editor {
                 checked,
             } => {
                 if let Some(chooser) = &mut self.view_state.copy_settings.chooser {
+                    // All means every setting; None clears what was asked for beside them too.
+                    if module.is_none() && !checked {
+                        for part in &chooser.parts {
+                            chooser.form.checked.insert(part_id(part.part), false);
+                        }
+                    }
                     for group in &chooser.groups {
                         if module
                             .as_ref()
@@ -452,8 +491,8 @@ impl Editor {
                         self.view_state.copy_settings.request = Some(clipboard.capture.clone());
                         self.status.text = format!(
                             "Copied {} group{} from {} · Paste {}",
-                            clipboard.groups.len(),
-                            if clipboard.groups.len() == 1 { "" } else { "s" },
+                            clipboard.total(),
+                            if clipboard.total() == 1 { "" } else { "s" },
                             clipboard.source.name,
                             crate::state::host_commands::HostCommand::PasteSettings.glyphs()
                         );
@@ -605,6 +644,116 @@ impl Editor {
         }
     }
 
+    /// Auto Sync starts from the open photograph as it is: only what changes from here is passed on.
+    pub(crate) fn toggle_auto_sync(&mut self) {
+        let head = self
+            .document
+            .state
+            .as_ref()
+            .map(|state| state.current_entry.id.clone());
+        if let Some(strip) = &mut self.develop.state.strip {
+            strip.synced = match strip.synced.take() {
+                Some(_) => None,
+                None => head.filter(|_| strip.selected_count() > 1),
+            };
+            self.status.text = if strip.synced.is_some() {
+                format!(
+                    "Auto Sync on: {} photos take each settings change",
+                    strip.selected_count()
+                )
+            } else {
+                "Auto Sync off".into()
+            };
+        }
+    }
+
+    /// With Auto Sync on and the open photograph at a new entry, read which settings changed since
+    /// the last one passed on. One change is passed on at a time: entries made while a batch runs
+    /// go together once it ends. Selecting one photograph alone ends it.
+    pub(crate) fn auto_sync(&mut self) -> Task<Message> {
+        let busy = self.view_state.copy_settings.batch_pending
+            || self.select.state.catalog.running().is_some();
+        let (Some(strip), Some(state)) = (&mut self.develop.state.strip, &self.document.state)
+        else {
+            return Task::none();
+        };
+        let Some(from) = strip.synced.clone() else {
+            return Task::none();
+        };
+        let mut targets = strip.selected_assets();
+        if targets.len() < 2 || !targets.contains(&state.asset.id) {
+            strip.synced = None;
+            return Task::none();
+        }
+        let head = state.current_entry.id.clone();
+        if busy || head == from {
+            return Task::none();
+        }
+        strip.synced = Some(head.clone());
+        targets.retain(|asset| *asset != state.asset.id);
+        let source = Source {
+            asset: state.asset.id.clone(),
+            entry: Some(head.clone()),
+            name: state
+                .asset
+                .locator
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        };
+        self.view_state.copy_settings.batch_pending = true;
+        let (owner, client) = (self.owner.clone(), self.client);
+        let params = json!({"asset_id": source.asset, "entry_id": head, "changed_from": from});
+        owner_task(
+            move || call(&owner, client, "preset.capture", params).map(|(answer, _)| answer),
+            move |result| {
+                Message::Develop(DevelopMessage::SyncRead {
+                    source,
+                    targets,
+                    result,
+                })
+            },
+        )
+    }
+
+    /// Paste what changed onto the photographs that were selected when it did.
+    pub(crate) fn sync_changes(
+        &mut self,
+        source: Source,
+        targets: Vec<luxforge_core::AssetId>,
+        result: Result<Value, String>,
+    ) -> Task<Message> {
+        self.view_state.copy_settings.batch_pending = false;
+        let settings = match result {
+            Ok(mut answer) => answer["settings"].take(),
+            Err(reason) => {
+                self.status.text = format!("Auto Sync could not read the change: {reason}");
+                return Task::none();
+            }
+        };
+        if settings.as_object().is_none_or(serde_json::Map::is_empty) {
+            return Task::none();
+        }
+        let targets = Targets::Assets(targets);
+        let origin = SettingsOrigin::Paste {
+            source: source_name(&source.name),
+            source_asset: Some(source.asset),
+            source_entry: None,
+            include: Vec::new(),
+        };
+        let params = json!({"targets": targets.params(), "settings": settings, "origin": origin, "mutation": request()});
+        self.view_state.copy_settings.request =
+            Some(json!({"method": "batch.apply-settings", "params": params}));
+        self.start_settings_batch(
+            BatchKind::Paste {
+                source: source.name,
+            },
+            params,
+            targets,
+        )
+    }
+
     fn paste_to(&mut self, clipboard: Arc<Clipboard>, targets: Targets) -> Task<Message> {
         if let Targets::Assets(ids) = &targets
             && ids.len() == 1
@@ -617,7 +766,9 @@ impl Editor {
         {
             return self.paste_single(&clipboard);
         }
-        let params = json!({"targets": targets.params(), "settings": clipboard.settings, "origin": clipboard.origin(), "mutation": request()});
+        let mut params = Value::Object(clipboard.parameters());
+        params["targets"] = targets.params();
+        params["mutation"] = json!(request());
         self.start_settings_batch(
             BatchKind::Paste {
                 source: clipboard.source.name.clone(),
@@ -669,6 +820,7 @@ mod tests {
                 group_with("set-basic", "exposure"),
                 group_with("set-basic", "temperature"),
             ],
+            parts: Vec::new(),
             copied_at: 0,
             capture: Value::Null,
         };
@@ -748,6 +900,7 @@ mod tests {
                 .unwrap()
                 .clone(),
             groups: vec![group_with("set-basic", "exposure")],
+            parts: Vec::new(),
             copied_at: 0,
             capture: Value::Null,
         };

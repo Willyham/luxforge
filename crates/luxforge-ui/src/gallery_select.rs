@@ -564,6 +564,7 @@ fn strip(first: usize, total: usize, active: usize, loading: &[usize]) -> Elemen
             active: Some(active),
             selected: Vec::new(),
         },
+        None,
         |_| (),
         (active > 0).then_some(()),
         (active + 1 < total).then_some(()),

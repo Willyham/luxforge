@@ -1153,14 +1153,14 @@ pub(super) const METHODS: &[MethodSpec] = &[
         "preset.groups",
         PresetGroups,
         preset_groups,
-        "{groups, analysis, photo?}: the settings groups a preset or Copy settings carries, derived from the registered modules' controls in registry order, and the analysis steps a set may carry. A group is {id, module, module_title, label, title, fields, per_photo, default_checked, unavailable?, kinds, overwritten_by?}: id is <module id>/<the group's id, or its label as a slug> (luxforge.basic/tone), or the module id for its controls outside any group; fields is the preset.capture fields value naming its controls; per_photo is the module's declaration that its values usually belong to one photograph (white balance), so default_checked is false for it and true for every other group; unavailable is the registry's refusal; kinds is, per source kind, {kind, captures, refused?, skipped?}: what capture reads for the group on a photo of that kind (a field a control variant supersedes there is captured as the variant's action, whole: {set-raw: true} for White balance on RAW), why capture refuses it there, and, per other target kind, {kind, all, reasons} for what applying a set captured there skips, by the apply rule (a module that does not apply to the target, a field superseded on it). overwritten_by names the analysis steps writing one of its fields. An analysis step is {id, module, module_title, label, title, writes, overwrites, unavailable?}, overwrites naming the groups a set carrying it cannot carry. With asset_id, photo is {asset_id, entry_id, kind} and each group adds state custom (a captured field differs from its declared default), original or refused, with reason, captured as preset.capture would capture its fields from that entry, and each step adds reason when capture would refuse it; reads stored payloads only, so it opens no source and renders nothing"
+        "{groups, analysis, photo?, parts?}: the settings groups a preset or Copy settings carries, derived from the registered modules' controls in registry order, and the analysis steps a set may carry. A group is {id, module, module_title, label, title, fields, per_photo, default_checked, unavailable?, kinds, overwritten_by?}: id is <module id>/<the group's id, or its label as a slug> (luxforge.basic/tone), or the module id for its controls outside any group; fields is the preset.capture fields value naming its controls; per_photo is the module's declaration that its values usually belong to one photograph (white balance), so default_checked is false for it and true for every other group; unavailable is the registry's refusal; kinds is, per source kind, {kind, captures, refused?, skipped?}: what capture reads for the group on a photo of that kind (a field a control variant supersedes there is captured as the variant's action, whole: {set-raw: true} for White balance on RAW), why capture refuses it there, and, per other target kind, {kind, all, reasons} for what applying a set captured there skips, by the apply rule (a module that does not apply to the target, a field superseded on it). overwritten_by names the analysis steps writing one of its fields. An analysis step is {id, module, module_title, label, title, writes, overwrites, unavailable?}, overwrites naming the groups a set carrying it cannot carry. With asset_id, photo is {asset_id, entry_id, kind} and each group adds state custom (a captured field differs from its declared default), original or refused, with reason, captured as preset.capture would capture its fields from that entry, and each step adds reason when capture would refuse it, and parts is what edit.apply-settings' paste origin can include from that entry, each {part: crop, perspective or masks, custom: whether it has any}; reads stored payloads only, so it opens no source and renders nothing"
     )
     .read(),
     service!(
         "preset.capture",
         PresetCapture,
         preset_capture,
-        "{settings} read from one entry's stack: fields maps field-patch actions to an array of their parameter names or true for all of them, or groups names preset.groups group and analysis-step ids, resolved to the same fields (exactly one of the two); a declared analysis action accepts true and captures an empty step (auto-tone: {}), without analysing this photo; overlap with fields that step overwrites is refused; each field takes the value of its module's one layer, or its declared default when the stack has none; two or more layers are validation: ambiguous; reads stored payloads only, so it opens no source and renders nothing; send the result to preset.create"
+        "{settings} read from one entry's stack: fields maps field-patch actions to an array of their parameter names or true for all of them, or groups names preset.groups group and analysis-step ids, resolved to the same fields, or changed_from names another entry and every field that differs between the two is read (exactly one of the three); a declared analysis action accepts true and captures an empty step (auto-tone: {}), without analysing this photo; overlap with fields that step overwrites is refused; each field takes the value of its module's one layer, or its declared default when the stack has none; two or more layers are validation: ambiguous; reads stored payloads only, so it opens no source and renders nothing; send the result to preset.create"
     )
     .read(),
     mutating!(
@@ -2742,6 +2742,7 @@ host_params! {
         asset_id: AssetId = asset(),
         fields: Option<Map<String, Value>> = json("{action: [field, ...] or true}: the fields of each field-patch action to read, true for all of them; give this or groups"),
         groups: Option<Vec<String>> = json("[id, ...]: 1 to 64 preset.groups group or analysis-step ids, each group read as its fields and each step as true; give this or fields"),
+        changed_from: Option<EntryId> = entry().notes("read every settings field whose value differs from this entry of the photograph's, in place of fields and groups; {} when none does"),
         entry_id: Option<EntryId> = entry().notes("entry to read; default the session's selection"),
     }
 }
@@ -3073,6 +3074,15 @@ fn preset_capture(
     session: &mut ClientSession,
     p: PresetCapture,
 ) -> Result<Value, Error> {
+    if let Some(from) = &p.changed_from {
+        if p.fields.is_some() || p.groups.is_some() {
+            return Err(Error::validation(
+                "preset.capture takes changed_from in place of fields and groups",
+            ));
+        }
+        let entry_id = selected_entry(service, session, &p.asset_id, p.entry_id)?;
+        return Ok(json!({"settings": service.changed_settings(&p.asset_id, from, &entry_id)?}));
+    }
     let fields = match (p.fields, p.groups) {
         (Some(fields), None) => fields,
         (None, Some(groups)) => {

@@ -396,7 +396,7 @@ fn box_rect(payload: &CropPayload, stage: &CropStage) -> BoxRect {
     }
 }
 
-fn payload(effect_id: &str, format: u32, payload: &Value) -> Result<CropPayload, Error> {
+pub(crate) fn payload(effect_id: &str, format: u32, payload: &Value) -> Result<CropPayload, Error> {
     if effect_id != CROP_EFFECT {
         return Err(Error::unavailable_effect(effect_id, &[]));
     }
@@ -407,6 +407,35 @@ fn payload(effect_id: &str, format: u32, payload: &Value) -> Result<CropPayload,
     }
     serde_json::from_value(payload.clone())
         .map_err(|error| Error::validation(format!("invalid crop payload: {error}")))
+}
+
+/// The crop of a stage of `from`'s size as a stage of `to`'s size takes it: the same payload where
+/// the two are one shape, else the same angle, centre, ratio (stood on end when one stage is upright
+/// and the other is not) and share of the picture, trimmed to what the stage covers.
+pub(crate) fn transferred(
+    crop: &CropPayload,
+    from: Stage,
+    to: Stage,
+) -> Result<CropPayload, Error> {
+    let shape = |stage: Stage| f64::from(stage.width) / f64::from(stage.height);
+    let (source, target) = (input_stage(from, crop.angle), input_stage(to, crop.angle));
+    if (shape(from) / shape(to) - 1.0).abs() < 0.01 && crop.output_rect(&target).is_ok() {
+        return Ok(*crop);
+    }
+    let rect = crop.output_rect(&source)?;
+    let mut ratio = f64::from(rect.width) / f64::from(rect.height);
+    if (shape(from) > 1.0) != (shape(to) > 1.0) {
+        ratio = ratio.recip();
+    }
+    let (box_width, box_height) = target.bounding_box();
+    let area = crop.width * crop.height * box_width * box_height;
+    let height = (area / ratio).sqrt();
+    let center = (
+        (crop.x + crop.width / 2.0) * box_width,
+        (crop.y + crop.height / 2.0) * box_height,
+    );
+    let fitted = target.fit_about_center(BoxRect::from_center(center, height * ratio, height));
+    Ok(fitted.normalized(&target))
 }
 
 /// Validate coverage on the input stage and choose between updating the existing crop layer,

@@ -1392,9 +1392,15 @@ impl ModuleDescriptor {
         }
         let required = |name: &str, kind: &str, matches: fn(&ParameterKind) -> bool| {
             let parameter = self.declared_parameter(action, name)?;
-            if !matches(&parameter.kind) || !parameter.required || parameter.default.is_some() {
+            // A paste of nothing but its source's crop sends no settings, so they may be optional.
+            let optional = name == PRESET_SETTINGS;
+            if !matches(&parameter.kind)
+                || !(parameter.required || optional)
+                || parameter.default.is_some()
+            {
                 return Err(Error::validation(format!(
-                    "presets control action {id} needs a required {kind} parameter {name}"
+                    "presets control action {id} needs a {}{kind} parameter {name}",
+                    if optional { "" } else { "required " }
                 )));
             }
             Ok(())

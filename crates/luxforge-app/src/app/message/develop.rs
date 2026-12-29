@@ -71,6 +71,16 @@ pub(crate) enum DevelopMessage {
         shift: bool,
     },
     SelectAll,
+    /// Auto Sync's button: the other selected photographs take each settings change the open one
+    /// makes, or stop taking them.
+    AutoSync,
+    /// `preset.capture` answered what changed on the open photograph, for the photographs selected
+    /// when it changed.
+    SyncRead {
+        source: crate::state::copy_settings::Source,
+        targets: Vec<luxforge_core::AssetId>,
+        result: Result<Value, String>,
+    },
     SelectOnly,
     CellMenu {
         index: usize,

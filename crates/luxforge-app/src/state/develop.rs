@@ -715,6 +715,9 @@ pub(crate) struct Filmstrip {
     pub(crate) reading: bool,
     /// Other selected indices; the active photograph is always selected implicitly.
     pub(crate) selected: std::collections::BTreeSet<usize>,
+    /// While Auto Sync is on, the open photograph's entry whose settings the other selected
+    /// photographs were last sent.
+    pub(crate) synced: Option<EntryId>,
 }
 
 impl Filmstrip {
@@ -730,6 +733,7 @@ impl Filmstrip {
             first: active.unwrap_or(0),
             reading: false,
             selected: Default::default(),
+            synced: None,
         }
     }
 
@@ -1030,6 +1034,8 @@ pub(crate) struct StripModel {
     pub(crate) total: usize,
     pub(crate) active: Option<usize>,
     pub(crate) selected: Vec<bool>,
+    /// Whether Auto Sync is on, while several photographs are selected.
+    pub(crate) auto_sync: Option<bool>,
     pub(crate) can_previous: bool,
     pub(crate) can_next: bool,
 }
@@ -1134,6 +1140,7 @@ pub(crate) fn derive(state: &DevelopState, progress: JobProgress<'_>) -> Develop
                 selected: (strip.first.min(end)..end)
                     .map(|index| strip.selected(index))
                     .collect(),
+                auto_sync: (strip.selected_count() > 1).then_some(strip.synced.is_some()),
                 can_previous: strip.step(-1).is_some(),
                 can_next: strip.step(1).is_some(),
             }

@@ -828,6 +828,22 @@ fn capture_reads_the_declared_defaults_then_the_stored_values_of_the_named_entry
         .expect("a mixer edit");
     let after_mixer = current(&service, &asset);
 
+    let changed = |from, to| service.changed_settings(&asset, from, to).unwrap();
+    assert_eq!(
+        Value::Object(changed(&original, &after_mixer)),
+        json!({
+            "set-basic": {"exposure": 0.5, "contrast": 20.0},
+            "set-mixer": {"red-hue": 10.0, "blue-saturation": -20.0},
+        }),
+        "only what changed between two entries"
+    );
+    assert_eq!(
+        Value::Object(changed(&after_mixer, &after_basic)),
+        json!({"set-mixer": {"red-hue": 0.0, "blue-saturation": 0.0}}),
+        "a field that went back reads its default"
+    );
+    assert!(changed(&after_mixer, &after_mixer).is_empty());
+
     assert_eq!(
         capture(
             &service,

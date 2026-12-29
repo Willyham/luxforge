@@ -18,7 +18,7 @@ use iced::{
 use luxforge_ui::{
     ButtonSize, ButtonTone, DevelopButtonModel, FilmstripModel, Icon, LabelledButtonModel,
     MenuEntry, MenuItem, ToggleModel, compact_toggle, develop_button, filmstrip, labelled_button,
-    menu_list, section_label, source_tag, theme,
+    menu_list, section_label, source_tag, text_button, theme,
 };
 use luxforge_ui::{Element, Token};
 
@@ -307,6 +307,18 @@ pub(crate) fn strip<'a>(model: &StripModel, images: StripImages<'a>) -> Element<
             active: model.active,
             selected: model.selected.clone(),
         },
+        model.auto_sync.map(|on| {
+            text_button(
+                "Auto Sync",
+                if on {
+                    ButtonTone::Selected
+                } else {
+                    ButtonTone::Quiet
+                },
+                ButtonSize::Compact,
+                Some(develop(DevelopMessage::AutoSync)),
+            )
+        }),
         |press| {
             develop(if let Some(at) = press.context {
                 DevelopMessage::CellMenu {

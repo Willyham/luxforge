@@ -114,8 +114,8 @@ pub(super) struct PlannedRequest {
 
 /// The stack one plan produces, or `None` when it changes nothing, and what a composite skipped.
 pub(super) struct Resolved {
-    recipe: Option<Recipe>,
-    skipped: Vec<SkippedSetting>,
+    pub(super) recipe: Option<Recipe>,
+    pub(super) skipped: Vec<SkippedSetting>,
 }
 
 impl Resolved {
@@ -330,6 +330,7 @@ impl EditorService {
                 self.resolve_plan(asset, bound, plan, mask)
             },
         )
+        .and_then(|resolved| self.include_parts(asset, recipe, input, resolved))
     }
 
     /// Ask `module` one question about `recipe`, the stack of `asset`, for the target `mask`
@@ -344,7 +345,7 @@ impl EditorService {
     /// ([`Self::with_stage_context`]). `question` receives the context and the whole bound stack,
     /// which is what a plan is resolved against.
     #[allow(clippy::too_many_arguments)]
-    fn ask<T>(
+    pub(super) fn ask<T>(
         &self,
         asset: &AssetRecord,
         recipe: &Recipe,
@@ -1021,7 +1022,7 @@ impl EditorService {
 
 /// Which layers a module sees when it is asked about one target.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum TargetView {
+pub(super) enum TargetView {
     /// The target's own view ([`recipe_for_target`]): the other targets' layers of the module's
     /// effects are hidden, so an action plans against its own layer alone.
     Own,

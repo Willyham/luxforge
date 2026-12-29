@@ -406,7 +406,9 @@ fn settings_origin_maps_to_its_two_wire_forms() {
             },
             {
                 "type": "object",
-                "properties": {"kind": {"const": "paste"}, "source": text, "source_asset": identity},
+                "properties": {"kind": {"const": "paste"}, "source": text, "source_asset": identity,
+                    "source_entry": identity,
+                    "include": {"type": "array", "items": {"enum": ["crop", "perspective", "masks"]}}},
                 "required": ["kind", "source"],
                 "additionalProperties": false,
             },
@@ -414,6 +416,8 @@ fn settings_origin_maps_to_its_two_wire_forms() {
         &[
             json!({"kind": "preset", "name": "Warm", "preset_id": PresetId::new()}),
             json!({"kind": "paste", "source": "DSC_0001.NEF"}),
+            json!({"kind": "paste", "source": "DSC_0001.NEF", "source_asset": AssetId::new(),
+                "source_entry": EntryId::new(), "include": ["crop", "masks"]}),
         ],
         &[
             (

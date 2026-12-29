@@ -2148,6 +2148,8 @@ pub enum CopySettingsStep {
     Confirm,
     Cancel,
     SelectAll,
+    /// The filmstrip's Auto Sync button.
+    AutoSync,
     Cell {
         index: usize,
         command: bool,

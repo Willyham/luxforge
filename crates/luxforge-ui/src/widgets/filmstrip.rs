@@ -145,10 +145,12 @@ impl<'a, M: 'a, Theme, Renderer: iced::advanced::renderer::Renderer>
 }
 
 /// Renders the filmstrip, [`theme::FILMSTRIP_HEIGHT`] tall and filling its width. Pressing a cell
-/// publishes `on_select` with its index in the strip; a header button whose message is `None` is
+/// publishes `on_select` with its index in the strip; `action` stands before the header's caption,
+/// no taller than [`theme::COMPACT_BUTTON_HEIGHT`]; a header button whose message is `None` is
 /// disabled.
 pub fn filmstrip<'a, M: Clone + 'a>(
     model: &FilmstripModel,
+    action: Option<Element<'a, M>>,
     on_select: impl Fn(FilmstripPress) -> M + 'a,
     on_previous: Option<M>,
     on_next: Option<M>,
@@ -165,6 +167,9 @@ pub fn filmstrip<'a, M: Clone + 'a>(
     ]
     .spacing(theme::FILMSTRIP_HEADER_SPACING)
     .align_y(Alignment::Center);
+    if let Some(action) = action {
+        header = header.push(action);
+    }
     if let Some(caption) = filmstrip_caption(model) {
         header = header.push(
             text(caption)
@@ -483,7 +488,7 @@ mod tests {
     fn every_state_builds() {
         for (on_previous, on_next) in [(Some(()), Some(())), (None, None)] {
             let _: Element<'_, ()> =
-                filmstrip(&model(None, Some(41)), |_| (), on_previous, on_next);
+                filmstrip(&model(None, Some(41)), None, |_| (), on_previous, on_next);
         }
     }
 }

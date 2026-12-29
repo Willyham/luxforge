@@ -144,7 +144,6 @@ pub(crate) use creative::{
     cube::{Cube, MAX_CUBE_BYTES, PROFILE_KIND},
     holds_profile, settings as creative_settings, table_operation,
 };
-pub(crate) use crop::CropModule;
 pub use crop::ORIENTATION_EFFECT;
 pub use crop::geometry::{
     BoxRect, CropPayload, CropStage, Edge, MAX_ANGLE, MIN_ANGLE, OutputRect, guide_angle,
@@ -152,6 +151,7 @@ pub use crop::geometry::{
 };
 pub(crate) use crop::stored_orientation;
 pub use crop::{CROP_EFFECT, CropAspect};
+pub(crate) use crop::{CropModule, crop_payload, transferred};
 pub use curve::CURVE_EFFECT;
 pub(crate) use curve::CurveModule;
 pub use descriptor::{
@@ -219,8 +219,9 @@ pub(crate) use presence::PresenceModule;
 pub(crate) use presence::gpu_functions as presence_gpu_functions;
 #[cfg(feature = "qualification")]
 pub use presence::qualification as presence_qualification;
+pub(crate) use presets::paste_of;
 pub(crate) use presets::{APPLY_SETTINGS, MAX_PRESET_NAME, PresetsModule};
-pub use presets::{MAX_SOURCE_NAME, SettingsOrigin};
+pub use presets::{MAX_SOURCE_NAME, PastePart, SettingsOrigin};
 pub(crate) use processing::MAX_COLOR_UNITS;
 pub use processing::{
     ColorOperation, CompileStage, OperationIdentity, PointwiseColor, Processing, SamplingScale,

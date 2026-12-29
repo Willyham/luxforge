@@ -768,10 +768,11 @@ impl Editor {
 }
 
 /// After every message: a wake that arrived while a request was in flight is read once it has
-/// been answered, and a draft's start or end tells the session its mode.
+/// been answered, a draft's start or end tells the session its mode, and Auto Sync passes on a
+/// change of the open photograph.
 pub(super) fn after_message(editor: &mut Editor, _: &Before) -> Task<Message> {
     let synced = editor.sync_when_wanted();
-    Task::batch([synced, editor.sync_mode()])
+    Task::batch([synced, editor.sync_mode(), editor.auto_sync()])
 }
 
 /// The owner's wake for another client's change. The event sync needs no timer: the owner posts a

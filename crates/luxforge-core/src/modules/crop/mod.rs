@@ -7,7 +7,7 @@ pub(super) mod level;
 mod module;
 mod transform;
 
-pub(crate) use module::CropModule;
 pub use module::{CROP_EFFECT, CropAspect};
+pub(crate) use module::{CropModule, payload as crop_payload, transferred};
 pub use transform::ORIENTATION_EFFECT;
 pub(crate) use transform::stored_orientation;
