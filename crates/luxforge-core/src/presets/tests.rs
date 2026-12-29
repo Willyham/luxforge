@@ -1099,22 +1099,22 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
     );
     assert_eq!(
         preset.report.unsupported,
-        vec![
-            because(
-                "DefringePurpleHueLo",
-                "31",
-                "Luxforge's defringe hues are fixed"
-            ),
-            because(
-                "MaskGroupBasedCorrections",
-                "What=Mask",
-                "Lightroom masks and local corrections are not imported"
-            ),
-        ]
+        vec![because(
+            "MaskGroupBasedCorrections",
+            "What=Mask",
+            "Lightroom masks and local corrections are not imported"
+        ),]
     );
     assert_eq!(
         preset.report.mapped,
         vec![
+            mapped(
+                "DefringePurpleHueLo",
+                "31",
+                "set-detail",
+                "purple-fringe-from",
+                json!(31)
+            ),
             mapped("Exposure2012", "0", "set-basic", "exposure", json!(0)),
             mapped("GrayMixerRed", "-10", "set-mixer", "red-grey", json!(-10)),
             mapped(

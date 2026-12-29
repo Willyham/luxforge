@@ -401,6 +401,10 @@ pub(super) fn slot_words(kernel: &Kernel) -> Vec<u32> {
 pub(crate) fn functions() -> (Vec<&'static str>, Vec<&'static str>) {
     use crate::modules::SpatialUnit;
     let scale = crate::modules::SamplingScale { x: 1.0, y: 1.0 };
+    let fringe = super::defringe::Fringe {
+        amount: 10.0,
+        hues: [30.0, 70.0],
+    };
     let units = [
         super::denoise::Denoise::new(40.0, 50.0, 40.0, 50.0, scale)
             .gpu()
@@ -411,7 +415,7 @@ pub(crate) fn functions() -> (Vec<&'static str>, Vec<&'static str>) {
         super::sharpen::Sharpen::new(50.0, 1.0, 25.0, 30.0, scale)
             .gpu()
             .expect("sharpening's description"),
-        super::defringe::Defringe::new(10.0, 10.0, scale)
+        super::defringe::Defringe::new(fringe, fringe, scale)
             .gpu()
             .expect("defringe's description"),
         falloff(&[0.0; 5]).expect("lens vignetting's description"),

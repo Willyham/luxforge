@@ -12,24 +12,55 @@ use crate::{
 pub(super) const AMOUNT_MAX: f64 = 20.0;
 /// How far a fringe reaches from its edge, in full-resolution pixels.
 const REACH: f64 = 3.0;
-/// The Oklab hues, in degrees, the two sliders are centred on.
-const PURPLE_HUE: f64 = 305.0;
-const GREEN_HUE: f64 = 145.0;
-/// A hue within the first of a centre is wholly a fringe's, and past the second not one's.
-const HUE_SPAN: [f64; 2] = [25.0, 45.0];
+/// Each hue slider's middle as an Oklab hue, and how far one of its steps turns it, in degrees.
+const PURPLE_HUES: Hues = Hues {
+    middle: 305.0,
+    step: 1.0,
+};
+const GREEN_HUES: Hues = Hues {
+    middle: 145.0,
+    step: 2.0,
+};
+/// How far past its range, in degrees, a hue is still wholly a fringe's, and how much further it
+/// stops being one.
+const HUE_MARGIN: f64 = 5.0;
+const HUE_FADE: f64 = 20.0;
 /// The range of lightness within reach at which an edge starts to count, and counts wholly.
 const EDGE: [f64; 2] = [0.10, 0.30];
 
+struct Hues {
+    middle: f64,
+    step: f64,
+}
+
+/// One colour's sliders: its Amount and the two ends of its hue range, in either order.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Fringe {
+    pub amount: f64,
+    pub hues: [f64; 2],
+}
+
+impl Fringe {
+    /// The words of this colour: its strength, its range's middle as a direction in the `(a, b)`
+    /// plane, the cosine where the range has faded out, and one over the cosines' distance to where
+    /// it is whole.
+    fn words(&self, scale: &Hues) -> [f32; 5] {
+        let strength = 1.0 - (1.0 - self.amount / AMOUNT_MAX).powi(2);
+        let [from, to] = self.hues;
+        let middle = scale.middle + ((from + to) / 2.0 - 50.0) * scale.step;
+        let half = (to - from).abs() / 2.0 * scale.step + HUE_MARGIN;
+        let (sin, cos) = middle.to_radians().sin_cos();
+        let [inner, outer] = [half, half + HUE_FADE].map(|span| span.to_radians().cos());
+        [strength, cos, sin, outer, 1.0 / (inner - outer)].map(|word| word as f32)
+    }
+}
+
 #[derive(Debug)]
 pub(super) struct Defringe {
-    amounts: [f64; 2],
+    fringes: [Fringe; 2],
     scale: SamplingScale,
-    /// The share of a purple and of a green fringe's chroma taken off.
-    strengths: [f32; 2],
-    /// Each centre's direction in the `(a, b)` plane.
-    centres: [[f32; 2]; 2],
-    /// The cosine of the outer hue span, and one over the cosines' distance between the spans.
-    hue: [f32; 2],
+    /// The purple and the green fringe's words ([`Fringe::words`]).
+    colours: [[f32; 5]; 2],
     /// Where an edge starts to count, and one over how much further it counts wholly.
     edge: [f32; 2],
     radius: [u32; 2],
@@ -41,20 +72,12 @@ fn smoothstep(t: f32) -> f32 {
 }
 
 impl Defringe {
-    pub fn new(purple: f64, green: f64, scale: SamplingScale) -> Self {
-        let strength = |amount: f64| (1.0 - (1.0 - amount / AMOUNT_MAX).powi(2)) as f32;
-        let centre = |hue: f64| {
-            let (sin, cos) = hue.to_radians().sin_cos();
-            [cos as f32, sin as f32]
-        };
-        let [inner, outer] = HUE_SPAN.map(|span| span.to_radians().cos());
+    pub fn new(purple: Fringe, green: Fringe, scale: SamplingScale) -> Self {
         let radius = |scale: f64| (REACH * scale).ceil().max(1.0) as u32;
         Self {
-            amounts: [purple, green],
+            fringes: [purple, green],
             scale,
-            strengths: [strength(purple), strength(green)],
-            centres: [centre(PURPLE_HUE), centre(GREEN_HUE)],
-            hue: [outer as f32, (1.0 / (inner - outer)) as f32],
+            colours: [purple.words(&PURPLE_HUES), green.words(&GREEN_HUES)],
             edge: [EDGE[0] as f32, (1.0 / (EDGE[1] - EDGE[0])) as f32],
             radius: [radius(scale.x), radius(scale.y)],
         }
@@ -67,12 +90,11 @@ impl Defringe {
         if chroma == 0.0 {
             return [0.0; 2];
         }
-        let weight = |centre: [f32; 2]| {
-            let cosine = (a * centre[0] + b * centre[1]) / chroma;
-            smoothstep((cosine - self.hue[0]) * self.hue[1])
+        let faded = |[strength, x, y, outer, scale]: [f32; 5]| {
+            let cosine = (a * x + b * y) / chroma;
+            strength * smoothstep((cosine - outer) * scale)
         };
-        let share = (self.strengths[0] * weight(self.centres[0])
-            + self.strengths[1] * weight(self.centres[1]))
+        let share = (faded(self.colours[0]) + faded(self.colours[1])).min(1.0)
             * smoothstep((range - self.edge[0]) * self.edge[1]);
         [-share * a, -share * b]
     }
@@ -82,20 +104,12 @@ impl Defringe {
     }
 
     /// The words the GPU's apply reads, in its order.
-    fn words(&self) -> [f32; 10] {
-        let [purple, green] = self.centres;
-        [
-            self.strengths[0],
-            self.strengths[1],
-            purple[0],
-            purple[1],
-            green[0],
-            green[1],
-            self.hue[0],
-            self.hue[1],
-            self.edge[0],
-            self.edge[1],
-        ]
+    fn words(&self) -> [f32; 12] {
+        let mut words = [0.0; 12];
+        words[..5].copy_from_slice(&self.colours[0]);
+        words[5..10].copy_from_slice(&self.colours[1]);
+        words[10..].copy_from_slice(&self.edge);
+        words
     }
 }
 
@@ -103,7 +117,7 @@ impl SpatialUnit for Defringe {
     fn identity(&self) -> crate::OperationIdentity {
         crate::OperationIdentity::new(
             "detail.defringe",
-            [self.scale.x, self.scale.y, self.amounts[0], self.amounts[1]].map(f64::to_bits),
+            [self.scale.x, self.scale.y].map(f64::to_bits),
         )
         .with_words(self.words().map(|word| u64::from(word.to_bits())))
         .with_words(self.radius.map(u64::from))
@@ -223,9 +237,9 @@ impl SpatialUnit for Defringe {
 
     fn describe(&self) -> String {
         format!(
-            "detail defringe(purple={}, green={}, scale={:?}, halo={})",
-            self.amounts[0],
-            self.amounts[1],
+            "detail defringe(purple={:?}, green={:?}, scale={:?}, halo={})",
+            self.fringes[0],
+            self.fringes[1],
             self.scale,
             self.halo_of()
         )
@@ -242,10 +256,20 @@ mod tests {
     const HEIGHT: u32 = 24;
 
     fn run(purple: f64, green: f64, pixels: &[[f32; 3]], out: Region) -> Vec<[f32; 3]> {
+        run_hues((purple, [30.0, 70.0]), (green, [40.0, 60.0]), pixels, out)
+    }
+
+    fn run_hues(
+        purple: (f64, [f64; 2]),
+        green: (f64, [f64; 2]),
+        pixels: &[[f32; 3]],
+        out: Region,
+    ) -> Vec<[f32; 3]> {
         let stage = Stage {
             width: WIDTH,
             height: HEIGHT,
         };
+        let [purple, green] = [purple, green].map(|(amount, hues)| Fringe { amount, hues });
         let unit = Defringe::new(purple, green, SamplingScale { x: 1.0, y: 1.0 });
         let held = out.grown(unit.halo(stage), stage);
         let input: Vec<f32> = (0..3)
@@ -304,14 +328,22 @@ mod tests {
     fn defringe_matches_the_reference_at_every_amount() {
         let pixels = picture();
         let wide: Vec<[f64; 3]> = pixels.iter().map(|p| p.map(f64::from)).collect();
-        for (purple, green) in [(20.0, 20.0), (7.0, 0.0), (0.0, 4.0), (1.0, 13.0)] {
+        let (purples, greens) = ([30.0, 70.0], [40.0, 60.0]);
+        for (purple, green) in [
+            ((20.0, purples), (20.0, greens)),
+            ((7.0, purples), (0.0, greens)),
+            ((0.0, purples), (4.0, greens)),
+            ((1.0, purples), (13.0, greens)),
+            ((20.0, [0.0, 100.0]), (20.0, [0.0, 100.0])),
+            ((20.0, [70.0, 20.0]), (15.0, [55.0, 90.0])),
+        ] {
             let expected = reference(&wide, WIDTH as usize, purple, green);
-            let found = run(purple, green, &pixels, whole());
+            let found = run_hues(purple, green, &pixels, whole());
             for (at, (found, expected)) in found.iter().zip(&expected).enumerate() {
                 for c in 0..3 {
                     assert!(
                         (f64::from(found[c]) - expected[c]).abs() < 2e-5,
-                        "purple {purple} green {green}, pixel {at}: {found:?} against {expected:?}"
+                        "purple {purple:?} green {green:?}, pixel {at}: {found:?} against {expected:?}"
                     );
                 }
             }
@@ -332,6 +364,17 @@ mod tests {
         assert_eq!(purple[at(23, 12)], pixels[at(23, 12)], "green is kept");
         assert_eq!(purple[at(2, 2)], pixels[at(2, 2)], "a flat patch is kept");
         assert_eq!(run(0.0, 0.0, &pixels, whole()), pixels);
+    }
+
+    /// A range moved off the fringe's hue leaves it, and one drawn either way round is the same.
+    #[test]
+    fn a_hue_range_chooses_which_colours_fade() {
+        let pixels = picture();
+        let fringe = (12 * WIDTH + 16) as usize;
+        let purple = |hues| run_hues((20.0, hues), (0.0, [40.0, 60.0]), &pixels, whole());
+        assert_eq!(purple([80.0, 100.0])[fringe], pixels[fringe]);
+        assert_ne!(purple([20.0, 60.0])[fringe], pixels[fringe]);
+        assert_eq!(purple([20.0, 60.0]), purple([60.0, 20.0]));
     }
 
     #[test]

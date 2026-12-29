@@ -71,7 +71,7 @@ fn defringe() -> Value {
 }
 
 fn defringe_with_the_rest() -> Value {
-    json!({"purple-fringe": 8, "green-fringe": 4, "luminance": 40, "colour": 40, "sharpening": 50})
+    json!({"purple-fringe": 8, "purple-fringe-to": 90, "green-fringe": 4, "green-fringe-from": 20, "luminance": 40, "colour": 40, "sharpening": 50})
 }
 
 /// The red and blue planes moved almost as far as the sliders go, ahead of lens vignetting and defringe.
