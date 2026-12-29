@@ -270,10 +270,15 @@ fn coded_profile(primaries: u16, transfer: u16) -> Result<Option<Vec<u8>>, Error
             "an HDR HEIC (PQ or HLG); Luxforge opens standard-range ones",
         )),
         (1 | 2, 1 | 2 | 6 | 13) => Ok(None),
-        (12, 1 | 2 | 6 | 13) => moxcms::ColorProfile::new_display_p3()
-            .encode()
-            .map(Some)
-            .map_err(|error| Error::internal(error.to_string())),
+        (12, 1 | 2 | 6 | 13) => {
+            let mut profile = moxcms::ColorProfile::new_display_p3();
+            // Its coded numbers name DCI-P3, which its matrix and curves are not.
+            profile.cicp = None;
+            profile
+                .encode()
+                .map(Some)
+                .map_err(|error| Error::internal(error.to_string()))
+        }
         _ => Err(Error::unsupported_profile(format!(
             "a HEIC in colour primaries {primaries} with transfer {transfer}; Luxforge opens sRGB, \
              Display P3 and embedded profiles"

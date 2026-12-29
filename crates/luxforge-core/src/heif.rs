@@ -221,7 +221,7 @@ pub(crate) fn parse(body: &[u8], start: u64) -> Result<Photo, Error> {
     let primary = pitm.and_then(primary_item).ok_or_else(damaged)?;
     let items = iinf.and_then(items).ok_or_else(damaged)?;
     match items.iter().find(|item| item.0 == primary) {
-        Some((_, kind)) if matches!(kind, b"hvc1" | b"grid" | b"iden" | b"iovl") => {}
+        Some((_, b"hvc1" | b"grid" | b"iden" | b"iovl")) => {}
         Some((_, kind)) => {
             return Err(Error::unsupported_input(format!(
                 "a HEIF photo coded as {}; Luxforge opens HEVC ones (HEIC)",
