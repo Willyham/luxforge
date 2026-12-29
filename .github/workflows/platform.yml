@@ -10,6 +10,8 @@ on:
       # built.
       shards: { type: string, required: true }
       lint: { type: boolean, default: false }
+      # The test build, and the tests with it.
+      build: { type: boolean, default: true }
       # Release acceptance, the package and Linux's rendered journeys.
       release: { type: boolean, default: false }
       # The tests that take minutes each.
@@ -102,6 +104,7 @@ jobs:
   # Builds every test once; the shards run them. The doctests and the native watcher gate need the
   # build itself, so they run here, once the shards have what they wait for.
   build:
+    if: inputs.build
     runs-on: ${{ inputs.os }}
     timeout-minutes: 120
     env:
@@ -206,7 +209,7 @@ jobs:
 
   tests:
     needs: build
-    if: inputs.shards != '[]'
+    if: inputs.build && inputs.shards != '[]'
     strategy:
       fail-fast: false
       matrix:
