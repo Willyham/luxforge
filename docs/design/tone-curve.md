@@ -17,7 +17,7 @@ In scope:
 - The shared curve editor's gesture and layout changes listed under [module boundaries](#module-boundaries), which every `curve` control receives.
 - Masks, presets, Lightroom preset import of the composite point curve, history, undo and redo, with the exact-image and numerical verification every module has.
 
-Out of scope, with no placeholders: a "linear versus strong contrast" preset menu, dragging the histogram, targeted-adjustment drags on the photograph, non-monotone curves, a second curve editor, the board's full-width plot, dashed reference diagonal, `# Input Output` header and row layout without remove buttons, and any approximate preview.
+Out of scope, with no placeholders: a "linear versus strong contrast" preset menu, dragging the histogram, adding a curve point from the photograph, non-monotone curves, a second curve editor, the board's full-width plot, dashed reference diagonal, `# Input Output` header and row layout without remove buttons, and any approximate preview.
 
 ## Module boundaries
 
@@ -156,6 +156,10 @@ With the splits `a < b < c` as fractions, each closer than 0.1 to the one below 
 | Highlights | `b` to 1 | `(c + 1) / 2` | half the centre's distance from 1 |
 
 The sum over `x` is read at sixteen even tones, held to `[0, 1]` and to a running maximum, so opposing sliders flatten tones and never reverse them. Those points are the curve. `luxforge_reference::curve::region_points` is the independent reference. The reaches are chosen, not fitted to Lightroom.
+
+#### Drag on photo
+
+A `picker` in the Region tab enters the module's canvas mode, a `sample-apply` with `drag: true` ([canvas](modules-and-api.md)), as [the Colour mixer's](presence-mixer-vignette.md#drag-on-photo) does. A press locates the content pixel and runs `query.curve-region-sample {x, y}`, which reads the mean of a 5 × 5 patch of the stage the layer receives and answers `{tone, fields}`: its encoded luminance in percent, and the slider of the region that tone lies in by the splits the layer holds. Dragging up or down moves that slider through its own draft, committed as one entry on release, and the mode stays on. It moves no point of the point curves.
 
 ### Production evaluation
 

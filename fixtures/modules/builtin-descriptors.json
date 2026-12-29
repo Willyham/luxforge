@@ -4375,7 +4375,16 @@
         "availability": {
           "kind": "available"
         },
-        "canvas": null,
+        "canvas": {
+          "action": "set-curve",
+          "drag": true,
+          "kind": "sample-apply",
+          "query": "curve-region-sample",
+          "shortcut": null,
+          "title": "Drag on photo",
+          "x": "x",
+          "y": "y"
+        },
         "collapsed": true,
         "controls": [
           {
@@ -4498,6 +4507,10 @@
                 "kind": "number",
                 "label": "Highlight split",
                 "parameter": "region-highlight-split"
+              },
+              {
+                "kind": "picker",
+                "label": "Drag on photo"
               }
             ],
             "id": "region",
@@ -4539,6 +4552,38 @@
           }
         ],
         "queries": [
+          {
+            "id": "curve-region-sample",
+            "notes": "names the Tone curve region the tone at a content pixel lies in, from the mean of a 5x5 patch of the stage the layer receives, clipped at that stage's edges: tone is its encoded luminance in percent, and fields the one set-curve region slider that moves it, by the splits the layer holds. It reads before the layer, so the answer does not depend on the region sliders' own values. A point outside the stage is refused with its reason; nothing is committed",
+            "parameters": [
+              {
+                "default": null,
+                "kind": "integer",
+                "max": 16383,
+                "min": 0,
+                "name": "x",
+                "notes": "the x coordinate, in pixels of the stage the Tone curve layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+                "precision": null,
+                "required": true,
+                "step": null,
+                "unit": "px"
+              },
+              {
+                "default": null,
+                "kind": "integer",
+                "max": 16383,
+                "min": 0,
+                "name": "y",
+                "notes": "the y coordinate, in pixels of the stage the Tone curve layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+                "precision": null,
+                "required": true,
+                "step": null,
+                "unit": "px"
+              }
+            ],
+            "patch": false,
+            "title": "Tone region under a point"
+          },
           {
             "id": "sample-curve",
             "notes": "257 samples of the curve through the one submitted channel's points",
@@ -15684,6 +15729,57 @@
         "required": [
           "asset_id"
         ]
+      },
+      "query.curve-region-sample": {
+        "mutates": false,
+        "notes": "names the Tone curve region the tone at a content pixel lies in, from the mean of a 5x5 patch of the stage the layer receives, clipped at that stage's edges: tone is its encoded luminance in percent, and fields the one set-curve region slider that moves it, by the splits the layer holds. It reads before the layer, so the answer does not depend on the region sliders' own values. A point outside the stage is refused with its reason; nothing is committed",
+        "optional": {
+          "entry_id": "entry to ask about; default the session's selection",
+          "mask": "the mask whose stack to ask about, as this module's actions take it; omit it to ask about the layer that applies everywhere"
+        },
+        "parameters": [
+          {
+            "default": null,
+            "kind": "integer",
+            "max": 16383,
+            "min": 0,
+            "name": "x",
+            "notes": "the x coordinate, in pixels of the stage the Tone curve layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+            "precision": null,
+            "required": true,
+            "step": null,
+            "unit": "px"
+          },
+          {
+            "default": null,
+            "kind": "integer",
+            "max": 16383,
+            "min": 0,
+            "name": "y",
+            "notes": "the y coordinate, in pixels of the stage the Tone curve layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+            "precision": null,
+            "required": true,
+            "step": null,
+            "unit": "px"
+          }
+        ],
+        "read_only": true,
+        "required": [
+          "asset_id",
+          "x",
+          "y"
+        ],
+        "target": {
+          "default": null,
+          "kind": "identity",
+          "name": "mask",
+          "notes": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+          "of": "mask",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        }
       },
       "query.full-upright": {
         "mutates": false,

@@ -86,7 +86,7 @@ Twenty-four HSL `number` parameters, beside the fourteen [grading](colour-gradin
 
 A `picker` control in the Hue, Saturation, Luminance and Black & white tabs enters the mixer's canvas mode, a `sample-apply` with `drag: true` ([canvas](modules-and-api.md)). A press locates the content pixel and runs `query.mixer-range-sample {x, y}`, which reads the mean of a 5 × 5 patch of the stage the layer receives and answers `{range, share, fields}`: the range the hue belongs to most by the sliders' own weights, its share, and that range's `set-mixer` fields, or its mix slider alone while black-and-white is on. A patch below Oklab chroma 0.02 is refused as too grey. The desktop takes the first field whose tab is open, else the first, opening its tab. The pointer's height above the press moves that slider, 400 logical points for its whole range, through the slider's own draft, so the preview, Escape and the one commit on release are the slider's. A press moved less than 3 points changes nothing. The mode stays on. An agent does the same with the query and `edit.set-mixer`.
 
-Only the strongest range moves; Lightroom divides a drag between two neighbouring ranges. The tone curve has no drag on the photograph.
+Only the strongest range moves; Lightroom divides a drag between two neighbouring ranges.
 
 ### Vignette: one positional unit
 
