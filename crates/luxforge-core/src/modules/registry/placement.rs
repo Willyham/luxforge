@@ -215,13 +215,20 @@ fn placement_index(
     order: u16,
     placement: impl Fn(&str) -> Option<(EffectStage, u16)>,
 ) -> usize {
+    // Source layers prepare the content stage and always lead the stack, in their own order.
+    let sources = |most: u16| {
+        layers
+            .iter()
+            .take_while(|layer| {
+                placement(&layer.effect_id)
+                    .is_some_and(|(stage, order)| stage == EffectStage::Source && order <= most)
+            })
+            .count()
+    };
     if stage == EffectStage::Source {
-        return 0;
+        return if order == 0 { 0 } else { sources(order) };
     }
-    // A source layer prepares the content stage and always stays at index zero.
-    let mut lower = usize::from(layers.first().is_some_and(|layer| {
-        placement(&layer.effect_id).map(|(stage, _)| stage) == Some(EffectStage::Source)
-    }));
+    let mut lower = sources(u16::MAX);
     let opens_region = |candidate: EffectStage| match stage {
         // Colour opens the repair region too, so a repair layer goes before Basic on a stack
         // with colour but no Detail: repair reads the developed source and nothing else.

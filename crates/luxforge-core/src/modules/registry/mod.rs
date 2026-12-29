@@ -31,10 +31,11 @@ pub(crate) use variants::{Superseded, superseded_in, superseded_refusal_in};
 
 use super::{
     BasicModule, CandidateProofModule, CanvasInteraction, CapabilitiesProofModule,
-    CorrectionsModule, CreativeModule, CropModule, CurveModule, DetailModule, ExternalModule,
-    GrainModule, LensBlurModule, LensModule, LookModule, MixerModule, ModelsProofModule,
-    ModuleDescriptor, PerspectiveModule, PointColourModule, PresenceModule, PresetsModule,
-    RawModule, SelectionProofModule, ToolModule, VignetteModule, ai::AiModule, controls_module,
+    CorrectionsModule, CreativeModule, CropModule, CurveModule, DenoiseModule, DetailModule,
+    ExternalModule, GrainModule, LensBlurModule, LensModule, LookModule, MixerModule,
+    ModelsProofModule, ModuleDescriptor, PerspectiveModule, PointColourModule, PresenceModule,
+    PresetsModule, RawModule, SelectionProofModule, ToolModule, VignetteModule, ai::AiModule,
+    controls_module,
 };
 use crate::Error;
 #[cfg(test)]
@@ -47,7 +48,7 @@ use std::{
 /// The linked providers a run serves, in the order a registry lists them, which is the order a
 /// client's tools panel draws their sections in: crop first, then presets (which owns no layer),
 /// Corrections, RAW, creative profiles, the RAW look, Basic, Presence, Tone curve, the colour mixer,
-/// point colour, Detail, lens correction, perspective, lens blur, the vignette, grain, the controls
+/// point colour, Detail, AI noise reduction, lens correction, perspective, lens blur, the vignette, grain, the controls
 /// proof, the candidate proof, the selection
 /// proof and AI editing (`luxforge.ai`, which draws no section). The list is a presentation order,
 /// not the pipeline's: a layer's place in a stack is its effect's declared stage and order, so the
@@ -56,7 +57,7 @@ use std::{
 /// the developer models in one. [`ModuleRegistry::assemble`] registers these; a test that builds a variant registry of its
 /// own starts from them too. External modules register after these ([`RegistryOptions::external`]).
 pub(crate) fn linked_modules(developer: bool) -> Vec<Arc<dyn ToolModule>> {
-    let linked: [Arc<dyn ToolModule>; 21] = [
+    let linked: [Arc<dyn ToolModule>; 22] = [
         Arc::new(CropModule::new()),
         Arc::new(PresetsModule::new()),
         Arc::new(CorrectionsModule::new()),
@@ -69,6 +70,7 @@ pub(crate) fn linked_modules(developer: bool) -> Vec<Arc<dyn ToolModule>> {
         Arc::new(MixerModule::new()),
         Arc::new(PointColourModule::new()),
         Arc::new(DetailModule::new()),
+        Arc::new(DenoiseModule::new()),
         Arc::new(LensModule::new()),
         Arc::new(PerspectiveModule::new()),
         Arc::new(LensBlurModule::new()),

@@ -27,7 +27,7 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Condvar, Mutex, MutexGuard, PoisonError,
         atomic::{AtomicBool, AtomicU64, Ordering},
@@ -502,7 +502,7 @@ pub(crate) struct DerivedPrepared {
 pub(crate) struct RawPrepared {
     pub(crate) sensor: Arc<RawSource>,
     pub(crate) linear: Option<LinearImage>,
-    pub(crate) gains: [f32; 3],
+    pub(crate) development: Development,
     /// The original's kept EXIF fields, read from the bytes the mosaic was decoded from; a
     /// redevelopment carries its sensor's.
     pub(crate) capture: Arc<CaptureMetadata>,
@@ -513,7 +513,36 @@ pub(crate) struct RawPrepared {
 #[derive(Clone, Debug)]
 pub(crate) struct RawPreparation {
     pub(crate) metadata: RawMetadata,
-    pub(crate) gains: [f32; 3],
+    pub(crate) development: Development,
+    /// Where the catalog keeps the cleaned frame a development names.
+    pub(crate) artifact_root: PathBuf,
+}
+
+/// What a stack asks of a RAW development: the sensor gains and, where AI noise reduction cleaned
+/// the photograph, the cleaned frame that stands in for the demosaic and how much of it
+/// (`docs/design/ai-denoise.md`). Two stacks asking the same thing share one development.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Development {
+    pub gains: [f32; 3],
+    pub cleaned: Option<Cleaned>,
+}
+
+/// The cleaned frame a development uses.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Cleaned {
+    pub frame: crate::ArtifactId,
+    /// How much of it stands in for the demosaic, 1 to 100.
+    pub amount: u8,
+}
+
+impl Development {
+    /// A development of the mosaic alone.
+    pub fn at(gains: [f32; 3]) -> Self {
+        Self {
+            gains,
+            cleaned: None,
+        }
+    }
 }
 
 impl RawPreparation {
@@ -630,14 +659,23 @@ impl RawPrepared {
         target: Option<&RawPreparation>,
         cancel: &AtomicBool,
     ) -> Result<Self, Error> {
-        let gains = match target {
+        match target {
             Some(target) => {
                 target.validate(sensor.metadata())?;
-                target.gains
+                Self::develop_with(
+                    sensor,
+                    capture,
+                    fingerprint,
+                    target.development.clone(),
+                    &target.artifact_root,
+                    cancel,
+                )
             }
-            None => sensor.metadata().as_shot_gains,
-        };
-        Self::develop(sensor, capture, fingerprint, gains, cancel)
+            None => {
+                let gains = sensor.metadata().as_shot_gains;
+                Self::develop(sensor, capture, fingerprint, gains, cancel)
+            }
+        }
     }
 
     pub(crate) fn develop(
@@ -647,7 +685,48 @@ impl RawPrepared {
         gains: [f32; 3],
         cancel: &AtomicBool,
     ) -> Result<Self, Error> {
-        let mut rgb = sensor.develop(gains, cancel).map_err(raw_error)?;
+        let rgb = sensor.develop(gains, cancel).map_err(raw_error)?;
+        Self::of_camera_planes(
+            sensor,
+            capture,
+            fingerprint,
+            Development::at(gains),
+            rgb,
+            cancel,
+        )
+    }
+
+    /// [`Self::develop`] as `development` asks, reading the cleaned frame it names from the
+    /// catalog's artifacts at `artifact_root`.
+    pub(crate) fn develop_with(
+        sensor: Arc<RawSource>,
+        capture: Arc<CaptureMetadata>,
+        fingerprint: String,
+        development: Development,
+        artifact_root: &Path,
+        cancel: &AtomicBool,
+    ) -> Result<Self, Error> {
+        let Some(cleaned) = &development.cleaned else {
+            return Self::develop(sensor, capture, fingerprint, development.gains, cancel);
+        };
+        let frame = crate::artifacts::read_object(artifact_root, &cleaned.frame, cancel)?;
+        let planes = crate::modules::decode_cleaned_frame(&frame.bytes, cancel)?;
+        drop(frame);
+        let amount = f32::from(cleaned.amount) / 100.0;
+        let rgb = sensor
+            .develop_cleaned(development.gains, planes, amount, cancel)
+            .map_err(raw_error)?;
+        Self::of_camera_planes(sensor, capture, fingerprint, development, rgb, cancel)
+    }
+
+    fn of_camera_planes(
+        sensor: Arc<RawSource>,
+        capture: Arc<CaptureMetadata>,
+        fingerprint: String,
+        development: Development,
+        mut rgb: luxforge_raw::PlanarRgb,
+        cancel: &AtomicBool,
+    ) -> Result<Self, Error> {
         let n = rgb.plane_len();
         convert_camera_planes(&mut rgb.data, n, &sensor.metadata().rgb_cam, cancel)?;
         let metadata = sensor.metadata();
@@ -662,7 +741,7 @@ impl RawPrepared {
         Ok(Self {
             sensor,
             linear: Some(linear),
-            gains,
+            development,
             capture,
         })
     }
@@ -898,7 +977,7 @@ impl std::fmt::Debug for PlanesHeld {
 /// development is exempt from the memory gate at a time.
 #[derive(Debug, Default)]
 pub(crate) struct SecondDevelopment {
-    held: Option<([f32; 3], LinearImage)>,
+    held: Option<(Development, LinearImage)>,
     /// The gate's exemption, and the development it is for: the one this slot kept when a
     /// redevelopment was last admitted, for as long as the cache holds it in either place.
     retention: Option<(u64, Retention)>,
@@ -928,56 +1007,56 @@ impl SecondDevelopment {
             .map_or(0, |(_, planes)| planes.plane_bytes())
     }
 
-    /// Whether this slot holds planes developed at `gains`.
-    pub(crate) fn holds(&self, gains: [f32; 3]) -> bool {
-        self.held.as_ref().is_some_and(|(held, _)| *held == gains)
+    /// Whether this slot holds the planes `wanted` asks for.
+    pub(crate) fn holds(&self, wanted: &Development) -> bool {
+        self.held.as_ref().is_some_and(|(held, _)| held == wanted)
     }
 
-    /// Make the development at `wanted` the current one, `gains` and `linear`, when only this
+    /// Make the development `wanted` the current one, `development` and `linear`, when only this
     /// slot holds it: the two change places, so the one just read is the most recently used and
     /// the one it replaces waits here. `O(1)`; no pixel moves.
     pub(crate) fn take_up(
         &mut self,
-        gains: &mut [f32; 3],
+        development: &mut Development,
         linear: &mut Option<LinearImage>,
-        wanted: [f32; 3],
+        wanted: &Development,
     ) {
-        if (*gains == wanted && linear.is_some()) || !self.holds(wanted) {
+        if (development == wanted && linear.is_some()) || !self.holds(wanted) {
             return;
         }
-        let Some((held_gains, held_linear)) = self.held.take() else {
+        let Some((held_development, held_linear)) = self.held.take() else {
             return;
         };
-        let previous_gains = std::mem::replace(gains, held_gains);
+        let previous_development = std::mem::replace(development, held_development);
         self.held = linear
             .replace(held_linear)
-            .map(|previous| (previous_gains, previous));
+            .map(|previous| (previous_development, previous));
     }
 
-    /// Release the current development, `gains` and `linear`, before the source worker allocates
+    /// Release the current development, `development` and `linear`, before the source worker allocates
     /// another: the most recently used of the two — the current one, else the one held here — is
     /// kept here when `retain` and its planes fit the budget, exempt from the memory gate, and
     /// every other development is dropped, so the gate waits for their last views alone.
     pub(crate) fn evict(
         &mut self,
-        gains: [f32; 3],
+        development: &Development,
         linear: &mut Option<LinearImage>,
         retain: bool,
     ) {
         let keeper = match linear.take() {
             Some(current) => {
                 self.held = None;
-                Some((gains, current))
+                Some((development.clone(), current))
             }
             None => self.held.take(),
         };
         match keeper.filter(|(_, planes)| retain && retainable(planes)) {
-            Some((kept_gains, planes)) => {
-                let development = planes.development();
-                if self.retention.as_ref().map(|(id, _)| *id) != Some(development) {
-                    self.retention = planes.retention().map(|retention| (development, retention));
+            Some((kept, planes)) => {
+                let id = planes.development();
+                if self.retention.as_ref().map(|(held, _)| *held) != Some(id) {
+                    self.retention = planes.retention().map(|retention| (id, retention));
                 }
-                self.held = Some((kept_gains, planes));
+                self.held = Some((kept, planes));
             }
             None => self.retention = None,
         }
@@ -989,12 +1068,12 @@ impl SecondDevelopment {
     /// that replaced it.
     pub(crate) fn keep(
         &mut self,
-        gains: [f32; 3],
+        development: &Development,
         previous: Option<LinearImage>,
         current: Option<&LinearImage>,
     ) {
         if let Some(planes) = previous.filter(retainable) {
-            self.held = Some((gains, planes));
+            self.held = Some((development.clone(), planes));
         }
         let kept = |id: u64| {
             current.is_some_and(|planes| planes.development() == id)
@@ -1220,53 +1299,57 @@ mod tests {
             image
         };
         let development = |image: &Option<LinearImage>| image.as_ref().unwrap().development();
-        let (a, b, c) = ([1.5, 1.0, 1.25], [2.0, 1.0, 1.0], [1.0, 1.0, 2.0]);
+        let (a, b, c) = (
+            Development::at([1.5, 1.0, 1.25]),
+            Development::at([2.0, 1.0, 1.0]),
+            Development::at([1.0, 1.0, 2.0]),
+        );
         let mut slot = SecondDevelopment::default();
-        let (mut gains, mut current) = (a, Some(leased(0.1)));
+        let (mut gains, mut current) = (a.clone(), Some(leased(0.1)));
         let first = development(&current);
 
         // A redevelopment at b is admitted: a waits in the slot, and its build does not wait for a.
-        slot.evict(gains, &mut current, true);
-        assert!(current.is_none() && slot.holds(a));
+        slot.evict(&gains, &mut current, true);
+        assert!(current.is_none() && slot.holds(&a));
         assert_eq!(gate.counted(), 0);
         // b is built and becomes current; a stays, and the next build would wait for b.
         let built = leased(0.2);
-        slot.keep(gains, current.take(), Some(&built));
-        (gains, current) = (b, Some(built));
-        assert!(slot.holds(a));
+        slot.keep(&gains, current.take(), Some(&built));
+        (gains, current) = (b.clone(), Some(built));
+        assert!(slot.holds(&a));
         assert_eq!(gate.counted(), 1);
 
         // Reading a again takes it up with no development, and b waits in the slot. Reading what
         // the current development holds, or what neither holds, changes nothing.
-        slot.take_up(&mut gains, &mut current, a);
-        assert_eq!((gains, development(&current)), (a, first));
-        assert!(slot.holds(b));
-        slot.take_up(&mut gains, &mut current, a);
-        slot.take_up(&mut gains, &mut current, c);
-        assert_eq!((gains, development(&current)), (a, first));
-        assert!(slot.holds(b));
+        slot.take_up(&mut gains, &mut current, &a);
+        assert_eq!((&gains, development(&current)), (&a, first));
+        assert!(slot.holds(&b));
+        slot.take_up(&mut gains, &mut current, &a);
+        slot.take_up(&mut gains, &mut current, &c);
+        assert_eq!((&gains, development(&current)), (&a, first));
+        assert!(slot.holds(&b));
 
         // A third white balance: a, the most recently used, is kept; b is dropped, and a preview
         // still rendering it keeps it counted until the preview ends.
         let preview = slot.held.as_ref().unwrap().1.clone();
-        slot.evict(gains, &mut current, true);
-        assert!(slot.holds(a) && !slot.holds(b) && current.is_none());
+        slot.evict(&gains, &mut current, true);
+        assert!(slot.holds(&a) && !slot.holds(&b) && current.is_none());
         assert_eq!(gate.counted(), 1, "the dropped b's preview still holds it");
         drop(preview);
         assert_eq!(gate.counted(), 0);
         // a is read back while c is built: it is current again, and still not a build.
-        slot.take_up(&mut gains, &mut current, a);
+        slot.take_up(&mut gains, &mut current, &a);
         assert_eq!(development(&current), first);
         assert_eq!(gate.counted(), 0);
         let built = leased(0.3);
-        slot.keep(gains, current.take(), Some(&built));
-        (gains, current) = (c, Some(built));
-        assert!(slot.holds(a));
+        slot.keep(&gains, current.take(), Some(&built));
+        (gains, current) = (c.clone(), Some(built));
+        assert!(slot.holds(&a));
         assert_eq!(gate.counted(), 1);
 
         // Work that is not a redevelopment of this mosaic retains nothing.
-        slot.evict(gains, &mut current, false);
-        assert!(current.is_none() && !slot.holds(a) && !slot.holds(c));
+        slot.evict(&gains, &mut current, false);
+        assert!(current.is_none() && !slot.holds(&a) && !slot.holds(&c));
         assert!(slot.retention.is_none());
         assert_eq!(gate.counted(), 0);
     }
@@ -1293,17 +1376,17 @@ mod tests {
             past.plane_bytes() > luxforge_raw::RETAINED_DEVELOPMENT_BYTES as u64
                 && !retainable(&past)
         );
-        let gains = [1.0; 3];
+        let gains = Development::at([1.0; 3]);
         let mut slot = SecondDevelopment::default();
-        slot.evict(gains, &mut Some(past.clone()), true);
+        slot.evict(&gains, &mut Some(past.clone()), true);
         assert!(
-            !slot.holds(gains),
+            !slot.holds(&gains),
             "not kept when a redevelopment is admitted"
         );
-        slot.keep(gains, Some(past), None);
-        assert!(!slot.holds(gains), "nor when one replaces it");
-        slot.evict(gains, &mut Some(x100vi), true);
-        assert!(slot.holds(gains));
+        slot.keep(&gains, Some(past), None);
+        assert!(!slot.holds(&gains), "nor when one replaces it");
+        slot.evict(&gains, &mut Some(x100vi), true);
+        assert!(slot.holds(&gains));
     }
 
     fn scalar_camera_reference(mut planes: Vec<f32>, n: usize, matrix: &[[f32; 4]; 3]) -> Vec<f32> {
@@ -1491,7 +1574,7 @@ mod tests {
             assert_eq!(prepared.capture.field_names()[..2], ["Make", "Model"]);
             let as_shot = prepared.linear.as_ref().unwrap();
             let as_shot_planes = digest(&mut as_shot.planes().iter().map(|v| v.to_bits()));
-            let gains = prepared.gains;
+            let gains = prepared.development.gains;
             let custom = RawPrepared::develop(
                 prepared.sensor.clone(),
                 prepared.capture.clone(),
@@ -1514,17 +1597,18 @@ mod tests {
             // as-shot development retained while the custom one is built and current, then each
             // read back, holds the bits of a fresh one.
             let mut slot = SecondDevelopment::default();
-            let (mut current_gains, mut current) = (prepared.gains, prepared.linear.clone());
-            slot.evict(current_gains, &mut current, true);
-            slot.keep(current_gains, current.take(), custom.linear.as_ref());
-            (current_gains, current) = (custom.gains, custom.linear.clone());
+            let (mut current_gains, mut current) =
+                (prepared.development.clone(), prepared.linear.clone());
+            slot.evict(&current_gains, &mut current, true);
+            slot.keep(&current_gains, current.take(), custom.linear.as_ref());
+            (current_gains, current) = (custom.development.clone(), custom.linear.clone());
             for (wanted, fresh) in [
-                (prepared.gains, &as_shot_planes),
-                (custom.gains, &custom_planes),
-                (prepared.gains, &as_shot_planes),
+                (&prepared.development, &as_shot_planes),
+                (&custom.development, &custom_planes),
+                (&prepared.development, &as_shot_planes),
             ] {
                 slot.take_up(&mut current_gains, &mut current, wanted);
-                assert_eq!(current_gains, wanted);
+                assert_eq!(&current_gains, wanted);
                 let planes = current.as_ref().unwrap().planes();
                 assert_eq!(&digest(&mut planes.iter().map(|v| v.to_bits())), fresh);
             }
@@ -1723,7 +1807,8 @@ mod tests {
         ] {
             let target = gains_from_temperature_tint(kelvin, tint, metadata.cam_xyz).unwrap();
             let balance =
-                WhiteBalanceApproximation::between(camera, as_shot.gains, target).unwrap();
+                WhiteBalanceApproximation::between(camera, as_shot.development.gains, target)
+                    .unwrap();
             let started = std::time::Instant::now();
             let exact = RawPrepared::develop(
                 as_shot.sensor.clone(),
@@ -1801,7 +1886,7 @@ mod tests {
             cases.push(json!({
                 "kelvin": kelvin,
                 "tint": tint,
-                "as_shot_gains": as_shot.gains,
+                "as_shot_gains": as_shot.development.gains,
                 "target_gains": target,
                 "matrix": balance.matrix(),
                 "redevelop_ms": redevelop_ms,
@@ -1862,7 +1947,8 @@ mod tests {
             .rgb_cam
             .map(|row| [row[0], row[1], row[2]].map(f64::from));
         let to_camera = mat3::inverse(&camera);
-        let [_, tint] = temperature_tint_from_gains(as_shot.gains, metadata.cam_xyz).unwrap();
+        let [_, tint] =
+            temperature_tint_from_gains(as_shot.development.gains, metadata.cam_xyz).unwrap();
         let at = |kelvin| gains_from_temperature_tint(kelvin, tint, metadata.cam_xyz).unwrap();
         let (warm, warmer) = (at(3500.0), at(2500.0));
         let develop = |gains| {
@@ -2033,7 +2119,7 @@ mod tests {
         let fit = case(
             as_shot.linear.as_ref().unwrap(),
             &developed_warm,
-            as_shot.gains,
+            as_shot.development.gains,
             warm,
             Some(ProxyBounds {
                 width: 1716,
@@ -2060,7 +2146,7 @@ mod tests {
                 "source": path.file_name().unwrap().to_string_lossy(),
                 "model": metadata.model,
                 "bayer": bayer,
-                "as_shot_gains": as_shot.gains,
+                "as_shot_gains": as_shot.development.gains,
                 "tint": tint,
                 "gains_3500": warm,
                 "gains_2500": warmer,

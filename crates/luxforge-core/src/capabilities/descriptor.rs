@@ -500,6 +500,9 @@ pub enum ReadBoundary {
     /// before Detail, colour and geometry, in upright content coordinates, which an analysis reads.
     /// Its identity is the source and the repair stage's output identity a model selection records.
     RepairOutput,
+    /// The RAW original's sensor data as it was decoded, before any development; refused for a
+    /// photograph that is not a RAW original. No edit changes it, so it has no input identity.
+    Sensor,
 }
 
 impl ReadBoundary {
@@ -507,6 +510,7 @@ impl ReadBoundary {
         match self {
             Self::RepairInput => "repair-input",
             Self::RepairOutput => "repair-output",
+            Self::Sensor => "sensor",
         }
     }
 }

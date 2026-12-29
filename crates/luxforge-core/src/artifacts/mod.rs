@@ -19,7 +19,7 @@ pub use candidates::{
 };
 pub(crate) use store::{
     ArtifactRead, ArtifactWriter, Collected, Collection, MANIFEST, RootState, TEMPORARY,
-    VerifiedArtifact, collect_files, object_path, read_verified, root_state,
+    VerifiedArtifact, collect_files, object_path, read_object, read_verified, root_state,
 };
 #[cfg(test)]
 pub(crate) mod testing;

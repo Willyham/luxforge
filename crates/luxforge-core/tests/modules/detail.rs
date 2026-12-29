@@ -769,7 +769,7 @@ fn detail_raw_white_balance_invalidates_and_sliders_do_not_redevelop() {
         panic!("the white-balance refusal must name its preparation");
     };
     assert_eq!(needs.entry_id, changed.current_entry.id);
-    assert!(needs.gains.is_some());
+    assert!(needs.development.is_some());
     service.prepare(needs).unwrap();
     let prepared = service
         .preview_job(&asset, None, None, None, bounds)

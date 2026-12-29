@@ -119,6 +119,7 @@ pub struct ModuleContext {
     runtimes: BTreeMap<String, RuntimeGrant>,
     /// The stage a task that declares `reads` reads, as the owner planned it.
     read: Option<GrantedRead>,
+    sensor: Option<Arc<luxforge_raw::RawSource>>,
     /// The asset's repair stage as the owner found it, for a task that reads it or a worker query.
     identity: Option<StageIdentity>,
     /// The owner's analysis cache.
@@ -167,6 +168,7 @@ impl ModuleContext {
             candidates: None,
             runtimes: BTreeMap::new(),
             read: None,
+            sensor: None,
             identity: None,
             analysis: None,
             task_artifacts: BTreeMap::new(),
@@ -196,6 +198,22 @@ impl ModuleContext {
     }
 
     /// The stage a task that declares `reads` reads, as the owner planned it.
+    pub(crate) fn with_sensor(mut self, sensor: Arc<luxforge_raw::RawSource>) -> Self {
+        self.sensor = Some(sensor);
+        self
+    }
+
+    /// The mosaic of the RAW original the task runs on, which a task that reads
+    /// [`crate::capabilities::descriptor::ReadBoundary::Sensor`] is given.
+    pub(crate) fn sensor(&self) -> Result<&Arc<luxforge_raw::RawSource>, Error> {
+        self.sensor.as_ref().ok_or_else(|| {
+            Error::validation(format!(
+                "this job of module {} reads no sensor data",
+                self.module_id
+            ))
+        })
+    }
+
     pub(crate) fn with_read(mut self, read: GrantedRead) -> Self {
         self.read = Some(read);
         self
@@ -515,6 +533,27 @@ impl ModuleContext {
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn session(&self, capability_id: &str) -> Result<Arc<dyn Session>, Error> {
         match self.loaded(capability_id)? {
+            Loaded::Session(session) => Ok(session),
+            Loaded::Generator(_) => Err(Error::validation(format!(
+                "capability {capability_id} holds a generator, not a session"
+            ))),
+        }
+    }
+
+    /// [`Self::session`] for a resource that is a package of several models: the one stored as
+    /// `entry`. The slot holds one of them at a time.
+    pub(crate) fn session_of(
+        &self,
+        capability_id: &str,
+        entry: &str,
+    ) -> Result<Arc<dyn Session>, Error> {
+        let grant = self.runtimes.get(capability_id).ok_or_else(|| {
+            Error::validation(format!(
+                "module {} uses no local-runtime capability {capability_id} in this job",
+                self.module_id
+            ))
+        })?;
+        match grant.acquire_entry(entry, self.cancel())? {
             Loaded::Session(session) => Ok(session),
             Loaded::Generator(_) => Err(Error::validation(format!(
                 "capability {capability_id} holds a generator, not a session"

@@ -12,6 +12,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+mod cleaned;
 mod clip;
 mod color;
 #[cfg(test)]
@@ -34,6 +35,7 @@ mod profiles;
 mod rawspeed;
 mod unpacker;
 mod zeroed;
+pub use cleaned::MosaicKind;
 pub use dng::{DngCalibrationMetadata, DngCorrectionMetadata, DngOpcodeProvenance};
 pub use embedded::{
     EmbeddedImage, EmbeddedPreview, EmbeddedPreviews, PreviewFormat, PreviewListing, RandomAccess,

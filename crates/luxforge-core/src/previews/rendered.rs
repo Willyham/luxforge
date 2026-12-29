@@ -377,7 +377,11 @@ pub(crate) fn plan_render(
     // render now, by the source's name.
     let target = match asset.source.derived() {
         Some(_) => RenderTarget::Derived(service.derived_source_read(asset_id)?),
-        None => RenderTarget::File(Box::new(FilePreparation::for_recipe(&asset, recipe)?)),
+        None => RenderTarget::File(Box::new(FilePreparation::for_recipe(
+            &asset,
+            recipe,
+            service.artifact_root(),
+        )?)),
     };
     Ok(RenderRequest {
         asset,
@@ -866,14 +870,14 @@ fn prepare(request: &RenderRequest, cancel: &Cancel) -> Result<PreparedRender, E
         PreparedSource::Raw(RawPrepared {
             sensor,
             linear,
-            gains,
+            development,
             capture,
         }) => {
             // The mosaic and the capture fields go before any frame is rendered.
             drop((sensor, capture));
-            if target.raw.as_ref().map(|raw| raw.gains) != Some(gains) {
+            if target.raw.as_ref().map(|raw| &raw.development) != Some(&development) {
                 return Err(Error::internal(
-                    "the RAW was not developed at its entry's gains",
+                    "the RAW was not developed as its entry asks",
                 ));
             }
             PreviewSource::Raw {

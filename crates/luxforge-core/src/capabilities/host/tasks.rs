@@ -22,6 +22,7 @@ use crate::{
         data::DisclosedData,
         descriptor::{
             AdapterAuth, AdapterDescriptor, CapabilityDescriptor, CapabilityKind, DataClass,
+            ReadBoundary,
         },
         endpoint::Endpoint,
         grants::{GrantScope, RemoteScope},
@@ -468,7 +469,12 @@ impl CapabilityHost {
         // The stage a task reads is the asset's current entry as it is now, bound here in
         // `O(layers)` and read on the lane from the reference renderer; the module admits the
         // request against it before anything is queued.
+        let mut sensor = None;
         let plan = match (task.reads, &asset_id) {
+            (Some(ReadBoundary::Sensor), Some(asset_id)) => {
+                sensor = Some(service.sensor_of(asset_id)?);
+                None
+            }
             (Some(boundary), Some(asset_id)) => Some(service.stage_plan(asset_id, boundary)?),
             _ => None,
         };
@@ -542,6 +548,9 @@ impl CapabilityHost {
         }
         for artifact in artifacts {
             context = context.with_task_artifact(artifact);
+        }
+        if let Some(sensor) = sensor {
+            context = context.with_sensor(sensor);
         }
         if let Some(plan) = plan {
             if let Some(identity) = identity {

@@ -420,7 +420,7 @@ impl EditorService {
                 Preparation::Needs(PreparationNeeds {
                     asset_id: draft.asset_id.clone(),
                     entry_id: entry.id.clone(),
-                    gains: None,
+                    development: None,
                     artifacts,
                 }),
             ),

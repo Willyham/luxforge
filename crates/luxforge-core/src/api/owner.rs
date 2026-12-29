@@ -582,8 +582,18 @@ pub(crate) struct SourceFlightKey {
     path: PathBuf,
     signature: Option<SourceSignature>,
     expected_fingerprint: Option<String>,
-    gains_bits: Option<[u32; 3]>,
+    development: Option<DevelopmentKey>,
     artifacts: Vec<ArtifactId>,
+}
+
+/// A development as a flight key compares it: its gains' bits and its cleaned frame.
+type DevelopmentKey = ([u32; 3], Option<crate::Cleaned>);
+
+fn development_key(development: &crate::Development) -> DevelopmentKey {
+    (
+        development.gains.map(f32::to_bits),
+        development.cleaned.clone(),
+    )
 }
 
 enum SourceTaskKind {
@@ -711,7 +721,10 @@ impl SourceQueue {
                         path: path.clone(),
                         signature: Some(signature.clone()),
                         expected_fingerprint: Some(target.fingerprint.clone()),
-                        gains_bits: target.raw.as_ref().map(|raw| raw.gains.map(f32::to_bits)),
+                        development: target
+                            .raw
+                            .as_ref()
+                            .map(|raw| development_key(&raw.development)),
                         artifacts: flight_artifacts(&artifacts),
                     },
                     sensor,
@@ -724,7 +737,7 @@ impl SourceQueue {
                     path: asset_id.as_str().into(),
                     signature: None,
                     expected_fingerprint: Some(read.id.to_string()),
-                    gains_bits: None,
+                    development: None,
                     artifacts: flight_artifacts(&artifacts),
                 },
                 None,
@@ -734,7 +747,7 @@ impl SourceQueue {
                     path: request.asset_id.as_str().into(),
                     signature: Some(request.signature.clone()),
                     expected_fingerprint: Some(request.fingerprint.clone()),
-                    gains_bits: Some(request.gains.map(f32::to_bits)),
+                    development: Some(development_key(&request.development)),
                     artifacts: flight_artifacts(&artifacts),
                 };
                 if let Some(id) = jobs.join(&JoinKey::Source(key.clone()), client) {
@@ -749,7 +762,7 @@ impl SourceQueue {
                     path: asset_id.as_str().into(),
                     signature: None,
                     expected_fingerprint: None,
-                    gains_bits: None,
+                    development: None,
                     artifacts: flight_artifacts(&artifacts),
                 },
                 None,
@@ -760,7 +773,7 @@ impl SourceQueue {
                     path: asset_id.as_str().into(),
                     signature: None,
                     expected_fingerprint: Some(format!("{}/resident-level", source.id())),
-                    gains_bits: None,
+                    development: None,
                     artifacts: flight_artifacts(&artifacts),
                 },
                 None,
@@ -817,7 +830,7 @@ impl SourceQueue {
             path,
             signature: None,
             expected_fingerprint: None,
-            gains_bits: None,
+            development: None,
             artifacts: Vec::new(),
         };
         self.submit(jobs, client, key, kind, Vec::new(), None, false, id)
@@ -4193,7 +4206,8 @@ mod tests {
                 asset_id: AssetId::new(),
                 signature: EditorService::request_signature(path).unwrap().1,
                 fingerprint: "test".into(),
-                gains: sensor.metadata().as_shot_gains,
+                development: crate::Development::at(sensor.metadata().as_shot_gains),
+                artifact_root: PathBuf::new(),
                 sensor,
                 capture: Arc::default(),
                 file_name: None,
@@ -4269,7 +4283,8 @@ mod tests {
             asset_id: AssetId::new(),
             signature: EditorService::request_signature(&first_path).unwrap().1,
             fingerprint: "test".into(),
-            gains: first_sensor.metadata().as_shot_gains,
+            development: crate::Development::at(first_sensor.metadata().as_shot_gains),
+            artifact_root: PathBuf::new(),
             sensor: first_sensor,
             capture: Arc::default(),
             file_name: None,

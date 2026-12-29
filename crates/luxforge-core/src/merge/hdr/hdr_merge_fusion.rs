@@ -1352,7 +1352,7 @@ fn supplied_raw_saturated_sites_read_as_clipped() {
     let prepared =
         crate::source::RawPrepared::decode(bytes, "hdr".into(), None, &cancel).expect("develop");
     let metadata = prepared.sensor.metadata();
-    let model = SensorClipModel::of_raw(metadata, prepared.gains).unwrap();
+    let model = SensorClipModel::of_raw(metadata, prepared.development.gains).unwrap();
     let linear = prepared.linear.as_ref().unwrap();
     let (planes, (width, height), _, _) = linear.shared_planes();
     let (width, height) = (width as usize, height as usize);
@@ -1377,7 +1377,7 @@ fn supplied_raw_saturated_sites_read_as_clipped() {
         serde_json::json!({
             "file": path,
             "model": metadata.model,
-            "gains": prepared.gains,
+            "gains": prepared.development.gains,
             "ceiling": model.ceiling(),
             "saturated_sites": saturated,
             "flagged_of_saturated": flagged,

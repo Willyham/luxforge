@@ -293,10 +293,10 @@ pub struct PreparationNeeds {
     pub asset_id: crate::AssetId,
     /// The saved entry that was evaluated, or the one a draft or a change was planned over.
     pub entry_id: crate::EntryId,
-    /// The sensor gains a RAW original's development must hold, or `None` for a JPEG: the
-    /// evaluated stack's own white balance, except for a drafted preview, which approximates its
+    /// What a RAW original's development must hold, or `None` for a JPEG: the
+    /// evaluated stack's own white balance and cleaned frame, except for a drafted preview, which approximates its
     /// white balance on the development its entry holds and so names that one.
-    pub gains: Option<[f32; 3]>,
+    pub development: Option<crate::Development>,
     /// The derived artifacts the stack references that are not ready.
     pub artifacts: Vec<crate::ArtifactId>,
 }

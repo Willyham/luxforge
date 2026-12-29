@@ -127,7 +127,11 @@ pub struct ModelFile {
     identity: ModelIdentity,
     path: PathBuf,
     companions: Vec<ModelFile>,
+    entry: Option<String>,
 }
+
+/// The largest model read out of a package: 512 MiB.
+const MAX_PACKAGED_MODEL_BYTES: u64 = 512 * 1024 * 1024;
 
 impl ModelFile {
     pub fn new(identity: ModelIdentity, path: impl Into<PathBuf>) -> Self {
@@ -135,7 +139,55 @@ impl ModelFile {
             identity,
             path: path.into(),
             companions: Vec::new(),
+            entry: None,
         }
+    }
+
+    /// The model stored as `entry` in the installed file, which is a zip package of several.
+    pub fn with_entry(self, entry: &str) -> Self {
+        Self {
+            entry: Some(entry.to_owned()),
+            ..self
+        }
+    }
+
+    /// The package entry the model is, or `None` when it is the installed file itself.
+    pub fn entry(&self) -> Option<&str> {
+        self.entry.as_deref()
+    }
+
+    /// The bytes of the model's package entry, or `None` when the model is the installed file
+    /// itself. The entry's length is bounded and its checksum is checked as it is read.
+    pub fn read_entry(&self) -> Result<Option<Vec<u8>>, Error> {
+        use std::io::Read;
+        let Some(entry) = &self.entry else {
+            return Ok(None);
+        };
+        let refused = |detail: String| {
+            Error::incompatible(format!(
+                "model {} cannot be read from its package: {detail}",
+                self.identity.id
+            ))
+        };
+        let file = std::fs::File::open(&self.path).map_err(|error| refused(error.to_string()))?;
+        let mut package = zip::ZipArchive::new(std::io::BufReader::new(file))
+            .map_err(|error| refused(error.to_string()))?;
+        let mut held = package
+            .by_name(entry)
+            .map_err(|error| refused(format!("{entry}: {error}")))?;
+        let length = held.size();
+        if length > MAX_PACKAGED_MODEL_BYTES {
+            return Err(refused(format!("{entry} is {length} bytes")));
+        }
+        let mut bytes = Vec::with_capacity(length as usize);
+        (&mut held)
+            .take(length + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|error| refused(format!("{entry}: {error}")))?;
+        if bytes.len() as u64 != length {
+            return Err(refused(format!("{entry} is not its declared length")));
+        }
+        Ok(Some(bytes))
     }
 
     /// The same model, opened with `companions`, in the order its capability declares them.

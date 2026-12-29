@@ -100,28 +100,38 @@ fn directml(_builder: SessionBuilder) -> Result<SessionBuilder, ort::Error> {
     Err(ort::Error::new("this build has no DirectML provider"))
 }
 
-/// Commit `builder` over the model file at `path`, cancelled mid-load when `cancel` fires.
+/// Where a model is read from: its own file, or the bytes of its entry in a package.
+#[derive(Clone, Copy)]
+enum Source<'a> {
+    File(&'a Path),
+    Bytes(&'a [u8]),
+}
+
+/// Commit `builder` over the model at `source`, cancelled mid-load when `cancel` fires.
 fn commit(
     builder: SessionBuilder,
-    path: &Path,
+    source: Source<'_>,
     model: &ModelIdentity,
     backend: Backend,
     cancel: &Cancel,
 ) -> Result<OrtSession, Error> {
     let canceler = builder.canceler();
     let mut builder = builder;
-    let session =
-        cancel::watching(cancel, canceler, || builder.commit_from_file(path)).map_err(|error| {
-            runtime_error(
-                &format!(
-                    "model {} could not be opened on {}",
-                    model.id,
-                    backend.name()
-                ),
-                error,
-                Some(cancel),
-            )
-        })?;
+    let session = cancel::watching(cancel, canceler, || match source {
+        Source::File(path) => builder.commit_from_file(path),
+        Source::Bytes(bytes) => builder.commit_from_memory(bytes),
+    })
+    .map_err(|error| {
+        runtime_error(
+            &format!(
+                "model {} could not be opened on {}",
+                model.id,
+                backend.name()
+            ),
+            error,
+            Some(cancel),
+        )
+    })?;
     cancel.check()?;
     Ok(session)
 }
@@ -217,7 +227,7 @@ impl OnnxSession {
             let builder = backend_builder(Backend::Cpu, self.placement.precision, None)?;
             fixed.flexible = Some(commit(
                 builder,
-                &fixed.original,
+                Source::File(&fixed.original),
                 &self.model,
                 Backend::Cpu,
                 cancel,
@@ -355,11 +365,19 @@ pub(crate) fn open(
 ) -> Result<OnnxSession, Error> {
     let identity = model.identity().clone();
     let path = model.path();
+    let entry = model.read_entry()?;
+    if entry.is_some() && backend == Backend::CoreMl {
+        return Err(Error::incompatible(format!(
+            "model {} is part of a package, which Core ML does not open",
+            identity.id
+        )));
+    }
+    let source = entry.as_deref().map_or(Source::File(path), Source::Bytes);
     let (session, specs, fixed) = match backend {
         Backend::Cpu | Backend::DirectMl => {
             let session = commit(
                 backend_builder(backend, precision, None)?,
-                path,
+                source,
                 &identity,
                 backend,
                 cancel,
@@ -378,7 +396,7 @@ pub(crate) fn open(
             let opened = record.opened(path);
             let session = match commit(
                 backend_builder(backend, precision, cache.as_deref())?,
-                &opened,
+                Source::File(&opened),
                 &identity,
                 backend,
                 cancel,
@@ -392,7 +410,7 @@ pub(crate) fn open(
                     let _ = std::fs::remove_dir_all(dir);
                     commit(
                         backend_builder(backend, precision, Some(dir))?,
-                        &opened,
+                        Source::File(&opened),
                         &identity,
                         backend,
                         cancel,

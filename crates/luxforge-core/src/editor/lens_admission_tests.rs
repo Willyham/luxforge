@@ -429,7 +429,7 @@ fn owner_dji_raw_neutral_pick_inverts_recipe_then_queries_corrected_sensor_once(
     let raw = RawPrepared {
         sensor: sensor.clone(),
         linear: None,
-        gains: metadata.as_shot_gains,
+        development: crate::Development::at(metadata.as_shot_gains),
         capture,
     };
     let (canonical, signature) = EditorService::request_signature(&path).unwrap();

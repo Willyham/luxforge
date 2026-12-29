@@ -187,6 +187,62 @@ pub(crate) fn develop_with(
     cancel: &AtomicBool,
     options: DevelopOptions<'_>,
 ) -> Result<PlanarRgb, RawError> {
+    let (worker_limit, executor) = (options.worker_limit, options.executor);
+    if raw.metadata.layout != crate::RawLayout::Mosaic {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(RawError::Cancelled);
+        }
+        check_gains(gains)?;
+        return direct_develop(raw, gains, cancel, worker_limit, executor);
+    }
+    let mut image = demosaic_with(raw, gains, cancel, options)?;
+    highlights::finish_planes(
+        &mut image.data,
+        raw.metadata.sensor_width as usize,
+        normalize::SENSOR_SCALE,
+        &highlights::Rebuild::of(raw, gains),
+        development_lanes(raw.mosaic.len(), worker_limit, executor),
+        cancel,
+    )?;
+    Ok(image)
+}
+
+/// Refuse gains a development cannot apply.
+pub(crate) fn check_gains(gains: [f32; 3]) -> Result<(), RawError> {
+    if gains
+        .iter()
+        .all(|v| v.is_finite() && *v > 0.0 && *v <= MAX_GAIN)
+        && (gains[1] - 1.0).abs() <= 1e-6
+    {
+        return Ok(());
+    }
+    Err(RawError::InvalidInput(
+        "WB gains must be finite, positive, green-normalized, <=32",
+    ))
+}
+
+/// `raw`'s mosaic normalized with `gains` at the sensor scale, with any sensor-stage correction.
+pub(crate) fn float_mosaic(
+    raw: &RawSource,
+    gains: [f32; 3],
+    cancel: &AtomicBool,
+) -> Result<Vec<f32>, RawError> {
+    let lanes = development_lanes(raw.mosaic.len(), 0, true);
+    let mut mosaic = raw.normalization(gains).run(lanes, cancel)?;
+    if let Some(correction) = &raw.dng_correction {
+        correction.apply_sensor(&mut mosaic, raw, gains, cancel, lanes)?;
+    }
+    Ok(mosaic)
+}
+
+/// Normalize `raw`'s retained mosaic with `gains` and demosaic it natively, as `options` say: the
+/// camera planes at the sensor scale, before [`highlights`].
+pub(crate) fn demosaic_with(
+    raw: &RawSource,
+    gains: [f32; 3],
+    cancel: &AtomicBool,
+    options: DevelopOptions<'_>,
+) -> Result<PlanarRgb, RawError> {
     #[cfg(test)]
     let force_float_mosaic = options.float_mosaic;
     #[cfg(not(test))]
@@ -200,18 +256,7 @@ pub(crate) fn develop_with(
     if cancel.load(Ordering::Relaxed) {
         return Err(RawError::Cancelled);
     }
-    if !gains
-        .iter()
-        .all(|v| v.is_finite() && *v > 0.0 && *v <= MAX_GAIN)
-        || (gains[1] - 1.0).abs() > 1e-6
-    {
-        return Err(RawError::InvalidInput(
-            "WB gains must be finite, positive, green-normalized, <=32",
-        ));
-    }
-    if raw.metadata.layout != crate::RawLayout::Mosaic {
-        return direct_develop(raw, gains, cancel, worker_limit, executor);
-    }
+    check_gains(gains)?;
     let n = raw.mosaic.len();
     let rgb_bytes = n
         .checked_mul(3)
@@ -290,14 +335,6 @@ pub(crate) fn develop_with(
         diagnostics.demosaic_ns = clock.elapsed().as_nanos() as u64;
     }
     drop(prepared);
-    highlights::finish_planes(
-        &mut data,
-        raw.metadata.sensor_width as usize,
-        normalize::SENSOR_SCALE,
-        &highlights::Rebuild::of(raw, gains),
-        lanes,
-        cancel,
-    )?;
     Ok(PlanarRgb {
         width: raw.metadata.sensor_width,
         height: raw.metadata.sensor_height,

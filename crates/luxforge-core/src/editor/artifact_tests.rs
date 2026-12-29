@@ -739,7 +739,7 @@ fn jobs_pin_their_artifacts_and_an_unprepared_one_needs_preparation() {
         Some(&crate::PreparationNeeds {
             asset_id: asset.clone(),
             entry_id: current,
-            gains: None,
+            development: None,
             artifacts: vec![artifact.clone()],
         })
     );

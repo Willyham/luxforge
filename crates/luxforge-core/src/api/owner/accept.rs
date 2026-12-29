@@ -194,7 +194,7 @@ pub(super) fn start(
             path: format!("accept:{job_id}:{candidate}").into(),
             signature: None,
             expected_fingerprint: None,
-            gains_bits: None,
+            development: None,
             artifacts: Vec::new(),
         },
         SourceTaskKind::Accept(Box::new(AcceptWork {

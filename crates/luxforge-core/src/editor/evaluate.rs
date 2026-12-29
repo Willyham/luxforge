@@ -853,6 +853,9 @@ impl EditorService {
                     crate::modules::corrections_repair_output_stage(context)
                 })?
             }
+            ReadBoundary::Sensor => {
+                return Err(Error::internal("sensor data is not a rendered stage"));
+            }
         };
         let mode =
             crate::render::MaskInputMode::for_layer(self.registry(), evaluation.recipe(), layer);
@@ -1749,7 +1752,7 @@ mod tests {
         let needs = |entry_id: &EntryId| crate::PreparationNeeds {
             asset_id: asset.clone(),
             entry_id: entry_id.clone(),
-            gains: None,
+            development: None,
             artifacts: Vec::new(),
         };
 

@@ -14,6 +14,7 @@ mod corrections;
 mod creative;
 mod crop;
 mod curve;
+mod denoise;
 mod descriptor;
 mod detail;
 mod field_patch;
@@ -154,6 +155,8 @@ pub use crop::{CROP_EFFECT, CropAspect};
 pub(crate) use crop::{CropModule, crop_payload, transferred};
 pub use curve::CURVE_EFFECT;
 pub(crate) use curve::CurveModule;
+pub use denoise::DENOISE_EFFECT;
+pub(crate) use denoise::{DenoiseModule, cleaned_layer, cleaned_of, decode_cleaned_frame};
 pub use descriptor::{
     ActionControl, ActionDescriptor, ActionStyle, AnalysisAction, Availability, CanvasInteraction,
     ChoiceStyle, ColorStyle, Control, CurveBackground, CurveChannel, CurveControl,

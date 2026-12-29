@@ -85,9 +85,9 @@ impl ModuleRegistry {
     /// `O(layers)` descriptor lookups, no pixel.
     fn validate_repair_run(&self, layers: &[Layer]) -> Result<(), Error> {
         let mut leading = true;
-        for (index, layer) in layers.iter().enumerate() {
+        for layer in layers {
             match self.effect_stage(&layer.effect_id) {
-                Some(EffectStage::Source) if index == 0 => {}
+                Some(EffectStage::Source) if leading => {}
                 Some(EffectStage::Repair) if leading => {}
                 Some(EffectStage::Repair) => {
                     let title = self
@@ -490,9 +490,13 @@ impl ModuleRegistry {
                     .map_or(0, |segment| segment.operations.len()),
             ));
             match self.effect_stage(&layer.effect_id) {
-                Some(EffectStage::Source) if index != 0 => {
+                Some(EffectStage::Source)
+                    if layers[..index].iter().any(|before| {
+                        self.effect_stage(&before.effect_id) != Some(EffectStage::Source)
+                    }) =>
+                {
                     return Err(Error::validation(
-                        "source-stage effect must be at index zero",
+                        "source-stage effects must lead the stack",
                     ));
                 }
                 Some(EffectStage::Finish) => finish_layer = finish_layer.or(Some(layer)),
@@ -848,6 +852,17 @@ impl ModuleRegistry {
         // The recipe carries the verified bytes it was bound with, so resolving them is a lookup;
         // an artifact the recipe was not bound with is refused, never skipped.
         self.check_artifacts(layer)?;
+        if self.effect_stage(&layer.effect_id) == Some(EffectStage::Source) {
+            // The source's development reads a source-stage layer's artifacts itself, before any
+            // layer is evaluated, and the recipe binds none of them.
+            return module.compile_with_strokes(
+                &layer.effect_id,
+                layer.effect_format,
+                &layer.payload,
+                at,
+                strokes,
+            );
+        }
         let bound = layer
             .artifacts
             .iter()

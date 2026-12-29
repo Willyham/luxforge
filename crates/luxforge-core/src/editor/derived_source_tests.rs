@@ -525,8 +525,12 @@ fn a_derived_photograph_reads_its_history_and_has_no_original_file() {
         )
         .unwrap();
     assert_eq!(stored_kind, "derived");
-    let error = FilePreparation::for_recipe(&state.asset, &state.current_entry.snapshot.recipe)
-        .unwrap_err();
+    let error = FilePreparation::for_recipe(
+        &state.asset,
+        &state.current_entry.snapshot.recipe,
+        service.artifact_root(),
+    )
+    .unwrap_err();
     assert_eq!(error.kind, ErrorKind::Internal);
     assert!(error.detail.contains("no original file"), "{error}");
     let error = service

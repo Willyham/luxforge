@@ -17,7 +17,7 @@ use crate::{
     library::availability,
     open_source_bytes, read_bounded_file,
     source::{
-        DerivedPrepared, PagedPrepared, PreparedSource, RawPreparation, RawPrepared,
+        DerivedPrepared, Development, PagedPrepared, PreparedSource, RawPreparation, RawPrepared,
         SecondDevelopment, decode_source,
     },
 };
@@ -87,7 +87,9 @@ impl SourceKind {
     pub fn uses_original_development(&self, recipe: &crate::Recipe) -> Result<bool, Error> {
         match self {
             Self::Jpeg | Self::Derived { .. } => Ok(true),
-            Self::Raw { metadata } => Ok(raw_gains(metadata, recipe)? == metadata.as_shot_gains),
+            Self::Raw { metadata } => Ok(
+                raw_development_of(metadata, recipe)? == Development::at(metadata.as_shot_gains)
+            ),
         }
     }
 
@@ -191,12 +193,17 @@ pub(crate) struct FilePreparation {
 impl FilePreparation {
     /// The preparation of `recipe`, a stack of `asset` its caller already admitted as one
     /// ([`EditorService::saved_entry`]).
-    pub(crate) fn for_recipe(asset: &AssetRecord, recipe: &crate::Recipe) -> Result<Self, Error> {
+    pub(crate) fn for_recipe(
+        asset: &AssetRecord,
+        recipe: &crate::Recipe,
+        artifact_root: &Path,
+    ) -> Result<Self, Error> {
         let raw = match &asset.source {
             SourceKind::Jpeg => None,
             SourceKind::Raw { metadata } => Some(RawPreparation {
                 metadata: metadata.0.as_ref().clone(),
-                gains: raw_gains(metadata, recipe)?,
+                development: raw_development_of(metadata, recipe)?,
+                artifact_root: artifact_root.to_owned(),
             }),
             // A derived source has no original file: its preparation reads its stored source
             // ([`SourceWork::Derived`]).
@@ -505,11 +512,12 @@ impl SourceWork {
                 Ok(Prepared::Artifacts(asset_id, read()?))
             }
             Self::Develop(request) => {
-                let developed = RawPrepared::develop(
+                let developed = RawPrepared::develop_with(
                     request.sensor.clone(),
                     request.capture.clone(),
                     request.fingerprint.clone(),
-                    request.gains,
+                    request.development.clone(),
+                    &request.artifact_root,
                     cancel,
                 )?;
                 Ok(Prepared::Develop(*request, developed, read()?))
@@ -692,7 +700,7 @@ impl EditorService {
         entry_id: Option<&EntryId>,
     ) -> Result<FilePreparation, Error> {
         let (asset, entry) = self.saved_entry(asset_id, entry_id)?;
-        FilePreparation::for_recipe(&asset, &entry.snapshot.recipe)
+        FilePreparation::for_recipe(&asset, &entry.snapshot.recipe, &self.artifact_root)
     }
 
     /// One saved entry of an asset, the current one unless `entry_id` names another, shared from
@@ -719,8 +727,8 @@ impl EditorService {
     ) -> Result<Value, Error> {
         let (asset, entry) = self.saved_entry(asset_id, entry_id)?;
         let cached = self.cached_state(asset_id)?.is_some();
-        let needs_development = match development_gains(&asset, &entry.snapshot.recipe)? {
-            Some(gains) => cached && self.raw_development(asset_id, gains)?.is_some(),
+        let needs_development = match development_of(&asset, &entry.snapshot.recipe)? {
+            Some(wanted) => cached && self.raw_development(asset_id, &wanted)?.is_some(),
             None => false,
         };
         let capture = cached.then(|| {
@@ -755,7 +763,7 @@ impl EditorService {
         Ok(PreparationNeeds {
             asset_id: stack.asset.id.clone(),
             entry_id: stack.entry_id.clone(),
-            gains: development_gains(stack.asset, stack.developed)?,
+            development: development_of(stack.asset, stack.developed)?,
             artifacts: self.unprepared_artifacts(stack.recipe)?,
         })
     }
@@ -801,7 +809,7 @@ impl EditorService {
     pub(crate) fn raw_development(
         &self,
         asset_id: &AssetId,
-        gains: [f32; 3],
+        wanted: &Development,
     ) -> Result<Option<RawDevelopment>, Error> {
         let state = self.state(asset_id)?;
         let cache = self.source_cache.borrow();
@@ -811,7 +819,7 @@ impl EditorService {
         let PreparedSource::Raw(raw) = &cached.source else {
             return Ok(None);
         };
-        if (gains == raw.gains && raw.linear.is_some()) || cached.second.holds(gains) {
+        if (*wanted == raw.development && raw.linear.is_some()) || cached.second.holds(wanted) {
             return Ok(None);
         }
         Ok(Some(RawDevelopment {
@@ -820,7 +828,8 @@ impl EditorService {
             fingerprint: state.asset.fingerprint,
             sensor: raw.sensor.clone(),
             capture: raw.capture.clone(),
-            gains,
+            development: wanted.clone(),
+            artifact_root: self.artifact_root.clone(),
             file_name: state
                 .asset
                 .locator
@@ -841,7 +850,7 @@ impl EditorService {
             .map(|cached| (&mut cached.source, &mut cached.second))
         {
             Some((PreparedSource::Raw(raw), second)) => {
-                second.evict(raw.gains, &mut raw.linear, retain);
+                second.evict(&raw.development, &mut raw.linear, retain);
             }
             // A derived source's planes are the whole source: it goes, and is read again when it
             // is next asked for.
@@ -857,7 +866,7 @@ impl EditorService {
     ) -> Result<EditorState, Error> {
         let state = self.state(&request.asset_id)?;
         if state.asset.fingerprint != request.fingerprint
-            || developed.gains != request.gains
+            || developed.development != request.development
             || developed
                 .linear
                 .as_ref()
@@ -892,7 +901,7 @@ impl EditorService {
         let replaced = previous.linear.take();
         cached
             .second
-            .keep(previous.gains, replaced, developed.linear.as_ref());
+            .keep(&previous.development, replaced, developed.linear.as_ref());
         cached.source = PreparedSource::Raw(developed);
         Ok(state)
     }
@@ -1016,8 +1025,8 @@ impl EditorService {
             };
             return Ok(Preparing::Work(work, reads));
         }
-        let development = match needs.gains {
-            Some(gains) => self.raw_development(asset_id, gains)?,
+        let development = match &needs.development {
+            Some(wanted) => self.raw_development(asset_id, wanted)?,
             None => None,
         };
         Ok(match development {
@@ -1265,8 +1274,21 @@ impl EditorService {
             .map(|read| (read.asset_id.clone(), read.content.clone()))
     }
 
-    /// The RAW sensor the verified cache holds for `asset_id`, for tests.
-    #[cfg(test)]
+    /// The sensor data of the RAW original `asset_id`: what a task that cleans it reads. Refused
+    /// for another kind of photograph; `preparation-required`, naming what its current entry
+    /// needs, while the original is not held.
+    pub(crate) fn sensor_of(&self, asset_id: &AssetId) -> Result<Arc<RawSource>, Error> {
+        if !matches!(self.head(asset_id)?.asset.source, SourceKind::Raw { .. }) {
+            return Err(Error::validation(
+                "this needs a RAW photo: other photos keep no sensor data",
+            ));
+        }
+        self.exact_evaluation(asset_id, super::AnalysisSelection::Current)?;
+        self.cached_sensor(asset_id)
+            .ok_or_else(|| Error::preparation_required("the RAW original is not held"))
+    }
+
+    /// The RAW sensor the verified cache holds for `asset_id`.
     pub(crate) fn cached_sensor(&self, asset_id: &AssetId) -> Option<Arc<RawSource>> {
         match self.source_cache.borrow().as_ref() {
             Some(CachedSource {
@@ -1478,11 +1500,11 @@ impl EditorService {
             // Which development a stack reads is decided where it is evaluated; an unreadable
             // development layer is refused there, so here it only leaves the cache as it is.
             if let PreparedSource::Raw(raw) = &mut cached.source
-                && let Ok(Some(gains)) = development_gains(asset, recipe)
+                && let Ok(Some(wanted)) = development_of(asset, recipe)
             {
                 cached
                     .second
-                    .take_up(&mut raw.gains, &mut raw.linear, gains);
+                    .take_up(&mut raw.development, &mut raw.linear, &wanted);
             }
             return Ok(cached.source.clone());
         }
@@ -1670,13 +1692,16 @@ pub(super) fn raw_settings(
     recipe: &crate::Recipe,
     mode: RawSettingsMode,
 ) -> Result<crate::LinearSettings, Error> {
-    let payload = raw_payload(recipe)?;
     let metadata = raw.sensor.metadata();
+    let payload = raw_payload(recipe)?;
+    let wanted = Development {
+        gains: development_gains_of(&payload, metadata.as_shot_gains),
+        cleaned: crate::modules::cleaned_of(recipe)?,
+    };
     resolve_raw_settings(
-        &payload,
-        metadata.as_shot_gains,
+        &wanted,
         metadata.rgb_cam,
-        raw.gains,
+        &raw.development,
         raw.linear.is_some(),
         mode,
     )
@@ -1693,19 +1718,17 @@ pub(super) fn raw_settings(
 /// `preparation-required` rather than rendering a frame the matrix cannot describe. Missing planes
 /// are `preparation-required` in both modes. `O(1)`: it reads no pixel.
 fn resolve_raw_settings(
-    payload: &crate::RawPayload,
-    as_shot_gains: [f32; 3],
+    wanted: &Development,
     rgb_cam: [[f32; 4]; 3],
-    developed: [f32; 3],
+    developed: &Development,
     developed_present: bool,
     mode: RawSettingsMode,
 ) -> Result<crate::LinearSettings, Error> {
-    let gains = development_gains_of(payload, as_shot_gains);
     let required = |detail: String| Error::preparation_required(detail);
     if !developed_present {
         return Err(required("RAW white balance development required".into()));
     }
-    let white_balance = if gains == developed {
+    let white_balance = if wanted == developed {
         None
     } else {
         match mode {
@@ -1715,14 +1738,17 @@ fn resolve_raw_settings(
             RawSettingsMode::DraftPreview => {
                 let camera_to_srgb =
                     rgb_cam.map(|row| [f64::from(row[0]), f64::from(row[1]), f64::from(row[2])]);
-                let approximation =
-                    crate::WhiteBalanceApproximation::between(camera_to_srgb, developed, gains)
-                        .map_err(|error| {
-                            required(format!(
-                                "RAW white balance development required: {}",
-                                error.detail
-                            ))
-                        })?;
+                let approximation = crate::WhiteBalanceApproximation::between(
+                    camera_to_srgb,
+                    developed.gains,
+                    wanted.gains,
+                )
+                .map_err(|error| {
+                    required(format!(
+                        "RAW white balance development required: {}",
+                        error.detail
+                    ))
+                })?;
                 Some(approximation)
             }
         }
@@ -1769,22 +1795,28 @@ impl<'a> Evaluated<'a> {
     }
 }
 
-/// The sensor gains a RAW asset's stack develops at — the camera's as-shot gains under As shot and
-/// the payload's own otherwise — or `None` for a JPEG, which has no development.
-fn development_gains(
+/// The development a RAW asset's stack asks for, or `None` for a JPEG, which has no development.
+fn development_of(
     asset: &AssetRecord,
     recipe: &crate::Recipe,
-) -> Result<Option<[f32; 3]>, Error> {
+) -> Result<Option<Development>, Error> {
     match &asset.source {
         SourceKind::Jpeg | SourceKind::Derived { .. } => Ok(None),
-        SourceKind::Raw { metadata } => raw_gains(metadata, recipe).map(Some),
+        SourceKind::Raw { metadata } => raw_development_of(metadata, recipe).map(Some),
     }
 }
 
-/// The sensor gains a RAW stack develops at, read from its source layer.
-fn raw_gains(metadata: &RawInterpretation, recipe: &crate::Recipe) -> Result<[f32; 3], Error> {
+/// The development a RAW stack asks for, read from its source-stage layers: the white balance's
+/// gains and the cleaned frame.
+fn raw_development_of(
+    metadata: &RawInterpretation,
+    recipe: &crate::Recipe,
+) -> Result<Development, Error> {
     let payload = raw_payload(recipe)?;
-    Ok(development_gains_of(&payload, metadata.as_shot_gains))
+    Ok(Development {
+        gains: development_gains_of(&payload, metadata.as_shot_gains),
+        cleaned: crate::modules::cleaned_of(recipe)?,
+    })
 }
 
 fn raw_payload(recipe: &crate::Recipe) -> Result<crate::RawPayload, Error> {
@@ -2014,7 +2046,8 @@ mod tests {
         let raw = FilePreparation {
             raw: Some(RawPreparation {
                 metadata: synthetic_raw_metadata(),
-                gains: [2.0, 1.0, 1.5],
+                development: Development::at([2.0, 1.0, 1.5]),
+                artifact_root: PathBuf::new(),
             }),
             ..target
         };
@@ -2270,19 +2303,17 @@ mod tests {
     #[test]
     fn only_a_drafted_preview_approximates_a_white_balance_the_planes_do_not_hold() {
         use RawSettingsMode::{DraftPreview, Strict};
-        let developed = [2.0_f32, 1.0, 1.5];
+        let as_shot = [2.0_f32, 1.0, 1.5];
+        let developed = Development::at(as_shot);
+        // What a stack with this white balance asks for.
+        let wanted =
+            |payload: &crate::RawPayload| Development::at(development_gains_of(payload, as_shot));
         let target = [1.6_f32, 1.0, 2.2];
         let camera = RGB_CAM.map(|row| [row[0], row[1], row[2]].map(f64::from));
         for mode in [Strict, DraftPreview] {
-            let held = resolve_raw_settings(
-                &custom(developed),
-                developed,
-                RGB_CAM,
-                developed,
-                true,
-                mode,
-            )
-            .unwrap();
+            let held =
+                resolve_raw_settings(&wanted(&custom(as_shot)), RGB_CAM, &developed, true, mode)
+                    .unwrap();
             assert_eq!(
                 held,
                 crate::LinearSettings {
@@ -2291,47 +2322,50 @@ mod tests {
                 "{mode:?}: planes that hold the white balance need no approximation"
             );
             // As shot resolves to the camera's gains, which these planes hold.
-            let as_shot = crate::RawPayload {
+            let camera_balance = crate::RawPayload {
                 wb_mode: crate::WhiteBalanceMode::AsShot,
                 ..custom(target)
             };
             assert_eq!(
-                resolve_raw_settings(&as_shot, developed, RGB_CAM, developed, true, mode)
+                resolve_raw_settings(&wanted(&camera_balance), RGB_CAM, &developed, true, mode)
                     .unwrap()
                     .white_balance,
                 None
             );
-            let missing = resolve_raw_settings(
-                &custom(developed),
-                developed,
-                RGB_CAM,
-                developed,
-                false,
-                mode,
-            )
-            .unwrap_err();
+            let missing =
+                resolve_raw_settings(&wanted(&custom(as_shot)), RGB_CAM, &developed, false, mode)
+                    .unwrap_err();
             assert_eq!(missing.kind, ErrorKind::PreparationRequired, "{mode:?}");
         }
 
         let strict =
-            resolve_raw_settings(&custom(target), developed, RGB_CAM, developed, true, Strict)
+            resolve_raw_settings(&wanted(&custom(target)), RGB_CAM, &developed, true, Strict)
                 .unwrap_err();
         assert_eq!(strict.kind, ErrorKind::PreparationRequired);
 
         let drafted = resolve_raw_settings(
-            &custom(target),
-            developed,
+            &wanted(&custom(target)),
             RGB_CAM,
-            developed,
+            &developed,
             true,
             DraftPreview,
         )
         .unwrap();
         assert_eq!(
             drafted.white_balance,
-            Some(crate::WhiteBalanceApproximation::between(camera, developed, target).unwrap()),
+            Some(crate::WhiteBalanceApproximation::between(camera, as_shot, target).unwrap()),
             "the drafted gains over the developed ones, through the camera matrix"
         );
+
+        // A cleaned frame the planes do not hold is developed too; a draft shows the planes it has.
+        let mut cleaned = developed.clone();
+        cleaned.cleaned = Some(crate::Cleaned {
+            frame: crate::ArtifactId::for_hash(&"a".repeat(64)).unwrap(),
+            amount: 80,
+        });
+        let strict = resolve_raw_settings(&cleaned, RGB_CAM, &developed, true, Strict);
+        assert_eq!(strict.unwrap_err().kind, ErrorKind::PreparationRequired);
+        resolve_raw_settings(&cleaned, RGB_CAM, &developed, true, DraftPreview).unwrap();
 
         let mut singular = RGB_CAM;
         singular[2] = [
@@ -2341,10 +2375,9 @@ mod tests {
             0.0,
         ];
         let error = resolve_raw_settings(
-            &custom(target),
-            developed,
+            &wanted(&custom(target)),
             singular,
-            developed,
+            &developed,
             true,
             DraftPreview,
         )
@@ -2577,7 +2610,7 @@ mod tests {
         // The refusal names the development at the committed white balance.
         let needs = refused.needs().expect("a refusal names what it needs");
         assert_eq!(needs.entry_id, state.current_entry.id);
-        assert_eq!(needs.gains, Some(payload.gains));
+        assert_eq!(needs.development, Some(Development::at(payload.gains)));
         service.prepare(needs).unwrap();
         assert!(matches!(
             service
@@ -2678,7 +2711,10 @@ mod tests {
             assert_ne!(gains, as_shot.gains, "a custom white balance");
             // The first session redevelops the cached mosaic at the new gains.
             let refused = service.render_current(&asset).unwrap_err();
-            assert_eq!(refused.needs().unwrap().gains, Some(gains));
+            assert_eq!(
+                refused.needs().unwrap().development,
+                Some(Development::at(gains))
+            );
             service.prepare(refused.needs().unwrap()).unwrap();
             let rendered = service.render_current(&asset).unwrap();
             (asset, gains, rendered)
@@ -2690,24 +2726,33 @@ mod tests {
             "preparation-required"
         );
         let needs = service.entry_needs(&asset, None).unwrap();
-        assert_eq!(needs.gains, Some(gains));
+        assert_eq!(needs.development, Some(Development::at(gains)));
         // One file preparation, targeted at the entry's gains.
         let Preparing::Work(SourceWork::File { target, .. }, _) =
             service.preparation(&needs).unwrap()
         else {
             panic!("a reopened original is prepared from its file");
         };
-        assert_eq!(target.raw.unwrap().gains, gains);
+        assert_eq!(target.raw.unwrap().development, Development::at(gains));
         service.prepare(&needs).unwrap();
         {
             let cache = service.source_cache.borrow();
             let Some(PreparedSource::Raw(raw)) = cache.as_ref().map(|cached| &cached.source) else {
                 panic!("the RAW original is cached");
             };
-            assert_eq!(raw.gains, gains, "developed at the entry's own gains");
+            assert_eq!(
+                raw.development,
+                Development::at(gains),
+                "developed at the entry's own gains"
+            );
             assert!(raw.linear.is_some(), "and developed in the same job");
         }
-        assert!(service.raw_development(&asset, gains).unwrap().is_none());
+        assert!(
+            service
+                .raw_development(&asset, &Development::at(gains))
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             service.inspect_source(&asset, None).unwrap()["readiness"],
             "ready"

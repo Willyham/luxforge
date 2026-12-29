@@ -46,6 +46,8 @@ pub(crate) fn check(path: &Path, format: &str) -> Result<(), String> {
         // An ONNX model is a protobuf `ModelProto` whose first field is `ir_version` (field 1,
         // varint): the tag byte 0x08.
         "onnx" => head.first() == Some(&0x08),
+        // A darktable model package: a zip, whose first entry's header opens it.
+        "dtmodel" => head.starts_with(b"PK\x03\x04"),
         "json" => head
             .iter()
             .find(|byte| !byte.is_ascii_whitespace())
@@ -82,6 +84,7 @@ mod tests {
         condition.extend(1_u32.to_le_bytes());
         let cases = [
             ("onnx", write("a.onnx", &[0x08, 0x08, 0x12, 0x07])),
+            ("dtmodel", write("a.dtmodel", b"PK\x03\x04\x14\0")),
             ("gguf", write("a.gguf", &gguf)),
             ("safetensors", write("a.safetensors", &safetensors)),
             ("lfsdcond-1", write("a.lfsdcond", &condition)),
@@ -104,7 +107,7 @@ mod tests {
         let mut c2 = b"LFSDCOND".to_vec();
         c2.extend(2_u32.to_le_bytes());
         assert!(check(&write("c2", &c2), "lfsdcond-1").is_err());
-        assert!(check(&cases[1].1, "onnx").is_err());
+        assert!(check(&cases[2].1, "onnx").is_err());
         assert!(check(&cases[0].1, "pickle").is_err());
         assert!(check(&root.join("missing"), "gguf").is_err());
         let _ = std::fs::remove_dir_all(&root);

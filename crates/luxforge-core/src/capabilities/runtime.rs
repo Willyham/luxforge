@@ -103,6 +103,8 @@ type Key = (String, String);
 
 struct Resident {
     capability_id: String,
+    /// Which model of its package it is ([`ModelFile::entry`]).
+    entry: Option<String>,
     model: ModelKind,
     loaded: Loaded,
     resident_bytes: u64,
@@ -318,6 +320,13 @@ impl Runtime {
             if state.stopped {
                 return Err(Error::not_ready("the catalog owner is stopping"));
             }
+            // One slot holds one model of a package: another one of it takes its place.
+            let entry = request.file.entry();
+            let held = state.resident.get(&key);
+            let other = held
+                .is_some_and(|resident| resident.entry.as_deref() != entry)
+                .then(|| state.resident.remove(&key))
+                .flatten();
             if let Some(resident) = state.resident.get_mut(&key) {
                 resident.last_used = Instant::now();
                 return Ok(resident.loaded.clone());
@@ -328,7 +337,8 @@ impl Runtime {
                     request.resource_id
                 )));
             }
-            let released = state.make_room(request.resident_bytes, self.shared.budget)?;
+            let mut released = state.make_room(request.resident_bytes, self.shared.budget)?;
+            released.extend(other);
             let ticket = state.next_ticket;
             state.next_ticket += 1;
             state.loading.insert(
@@ -368,6 +378,7 @@ impl Runtime {
                     key,
                     Resident {
                         capability_id: request.capability_id.clone(),
+                        entry: request.file.entry().map(Into::into),
                         model: request.model,
                         loaded: loaded.clone(),
                         resident_bytes: request.resident_bytes,
@@ -555,6 +566,15 @@ impl RuntimeGrant {
 
     pub(crate) fn acquire(&self, cancel: &Cancel) -> Result<Loaded, Error> {
         let loaded = self.runtime.acquire(&self.request, cancel)?;
+        self.used.store(true, std::sync::atomic::Ordering::Release);
+        Ok(loaded)
+    }
+
+    /// [`Self::acquire`] of the model stored as `entry` in the resource's package.
+    pub(crate) fn acquire_entry(&self, entry: &str, cancel: &Cancel) -> Result<Loaded, Error> {
+        let mut request = self.request.clone();
+        request.file = request.file.with_entry(entry);
+        let loaded = self.runtime.acquire(&request, cancel)?;
         self.used.store(true, std::sync::atomic::Ordering::Release);
         Ok(loaded)
     }

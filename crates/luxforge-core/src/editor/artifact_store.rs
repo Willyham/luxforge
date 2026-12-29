@@ -33,6 +33,17 @@ pub(super) fn referenced(recipe: &Recipe) -> Vec<ArtifactId> {
         .collect()
 }
 
+/// The artifacts of [`referenced`] a stack's evaluation reads, which is what binding fills the
+/// recipe's table with. A source-stage layer's are left out: the RAW development reads a cleaned
+/// frame itself, on the source worker, and its size is no part of the prepared artifacts' budget.
+fn evaluated(recipe: &Recipe) -> Vec<ArtifactId> {
+    let mut ids = referenced(recipe);
+    if let Ok(Some(cleaned)) = crate::modules::cleaned_layer(recipe) {
+        ids.retain(|id| !cleaned.artifacts.contains(id));
+    }
+    ids
+}
+
 /// Every mask component that binds an artifact, checked against the artifact's recorded row by
 /// its kind: a model selection references a `mask-alpha` raster of its declared size, refused
 /// naming the artifact and the component. Lookups only; reads no artifact.
@@ -308,7 +319,7 @@ impl EditorService {
         recipe: &mut Recipe,
         held: Option<&Arc<PreparedArtifact>>,
     ) -> Result<(), Error> {
-        let mut ids = referenced(recipe);
+        let mut ids = evaluated(recipe);
         let held = held.filter(|artifact| ids.contains(&artifact.id));
         if let Some(artifact) = held {
             ids.retain(|id| id != &artifact.id);
@@ -347,12 +358,9 @@ impl EditorService {
     /// layer does, and so does one this call has bound — and otherwise a bound copy. Fails exactly
     /// as binding does. `O(references)` lookups before any copy.
     pub(super) fn bound<'r>(&self, recipe: &'r Recipe) -> Result<Cow<'r, Recipe>, Error> {
-        let held = recipe
-            .layers
+        let held = evaluated(recipe)
             .iter()
-            .flat_map(|layer| layer.artifacts.iter().cloned())
-            .chain(crate::mask::mask_artifacts(&recipe.masks))
-            .all(|id| recipe.artifacts.get(&id).is_some());
+            .all(|id| recipe.artifacts.get(id).is_some());
         if held {
             return Ok(Cow::Borrowed(recipe));
         }
@@ -366,7 +374,7 @@ impl EditorService {
     /// table holds and the catalog does not yet, needs nothing ([`Self::bind_artifacts_holding`]).
     /// Fails like [`Self::bind_artifacts`] when one cannot be prepared at all.
     pub(super) fn unprepared_artifacts(&self, recipe: &Recipe) -> Result<Vec<ArtifactId>, Error> {
-        let mut ids = referenced(recipe);
+        let mut ids = evaluated(recipe);
         ids.retain(|id| {
             recipe.artifacts.get(id).is_none()
                 || !matches!(artifact_row(&self.connection, id), Ok(None))
@@ -423,7 +431,7 @@ impl EditorService {
         &self,
         recipe: &Recipe,
     ) -> Result<(Vec<Arc<PreparedArtifact>>, Vec<ArtifactRead>), Error> {
-        let ids = referenced(recipe);
+        let ids = evaluated(recipe);
         let (mut ready, mut reads) = (Vec::new(), Vec::new());
         if ids.is_empty() {
             return Ok((ready, reads));

@@ -714,7 +714,9 @@ pub(crate) struct RawDevelopment {
     pub(crate) sensor: Arc<luxforge_raw::RawSource>,
     /// The original's kept EXIF fields, which the development carries on unchanged.
     pub(crate) capture: Arc<crate::export::CaptureMetadata>,
-    pub(crate) gains: [f32; 3],
+    pub(crate) development: crate::Development,
+    /// Where the catalog keeps the cleaned frame a development names.
+    pub(crate) artifact_root: PathBuf,
     /// The original's file name, which the activity board shows beside the development; the
     /// development itself reads only the retained sensor data.
     pub(crate) file_name: Option<String>,

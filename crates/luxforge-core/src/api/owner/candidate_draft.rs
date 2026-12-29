@@ -256,7 +256,7 @@ fn prepare(
             path: format!("draft-candidate:{job_id}:{candidate}").into(),
             signature: None,
             expected_fingerprint: None,
-            gains_bits: None,
+            development: None,
             artifacts: Vec::new(),
         },
         SourceTaskKind::DraftPatch(Box::new(PrepareWork { asset_id, pin })),

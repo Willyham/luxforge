@@ -362,6 +362,36 @@ pub(crate) struct VerifiedArtifact {
     pub(crate) signature: SourceSignature,
 }
 
+/// Read and verify the object `id` names at `root`, of whatever length it has within the limit:
+/// what a worker that knows only the identity reads.
+pub(crate) fn read_object(
+    root: &Path,
+    id: &ArtifactId,
+    cancel: &AtomicBool,
+) -> Result<Arc<PreparedArtifact>, Error> {
+    let bytes = match object_path(root, id).metadata() {
+        Ok(metadata) => metadata.len(),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(Error::source_unavailable(format!(
+                "artifact {id} is missing"
+            )));
+        }
+        Err(error) => return Err(file_error("cannot read artifact", error.kind())),
+    };
+    let read = ArtifactRead {
+        root: root.to_path_buf(),
+        id: id.clone(),
+        bytes,
+        meta: ArtifactMeta {
+            kind: "object".into(),
+            width: None,
+            height: None,
+            colour: None,
+        },
+    };
+    Ok(read_verified(&read, cancel)?.artifact)
+}
+
 /// Read one artifact through a single bounded handle and check its length and hash: a missing
 /// file is `source-unavailable: artifact <id> is missing`, any other length or hash is
 /// `source-unavailable: artifact <id> is corrupt`, and a file that changes while it is read is a
