@@ -312,6 +312,29 @@ impl ModuleDescriptor {
                 }
                 self.declared_action(action)?;
             }
+            Some(CanvasInteraction::DrawLines {
+                action,
+                lines,
+                title,
+                shortcut,
+                icon,
+            }) => {
+                self.check_canvas_mode(title, shortcut.as_deref(), icon.as_deref())?;
+                let declared = self.declared_action(action)?;
+                // The lines are the whole request, and each has two ends.
+                let whole = declared.parameters.len() == 1;
+                match self.declared_parameter(declared, lines)?.kind {
+                    ParameterKind::Points {
+                        points_min,
+                        points_max,
+                    } if whole && points_min % 2 == 0 && points_max % 2 == 0 => {}
+                    _ => {
+                        return Err(Error::validation(format!(
+                            "canvas action {action} must take only {lines}, a points parameter bounded by whole lines"
+                        )));
+                    }
+                }
+            }
             // The host's pick into a mask: a module's pick is a point pick or a sample-apply.
             Some(CanvasInteraction::AreaPick { .. }) => {
                 return Err(Error::validation(format!(
@@ -630,7 +653,7 @@ impl ModuleDescriptor {
         }
     }
 
-    /// Whether this module declares a pick canvas (`point-pick` or `sample-apply`) that none of its
+    /// Whether this module declares a pick canvas (`point-pick`, `sample-apply` or `draw-lines`) that none of its
     /// own controls reaches. A pick mode is entered from the panel, so such a module is valid only
     /// when another module's picker variant reaches it, which only the complete registry can say
     /// ([`crate::ModuleRegistry::check_complete`]). Without that a pick would be reachable only by
@@ -638,7 +661,11 @@ impl ModuleDescriptor {
     pub(crate) fn needs_foreign_picker(&self) -> bool {
         matches!(
             self.canvas,
-            Some(CanvasInteraction::PointPick { .. } | CanvasInteraction::SampleApply { .. })
+            Some(
+                CanvasInteraction::PointPick { .. }
+                    | CanvasInteraction::SampleApply { .. }
+                    | CanvasInteraction::DrawLines { .. }
+            )
         ) && Self::count(&self.controls, &|control| {
             matches!(control, Control::Picker(_))
         }) == 0
@@ -1068,13 +1095,14 @@ impl ModuleDescriptor {
                 }
                 match &self.canvas {
                     Some(CanvasInteraction::PointPick { .. })
-                    | Some(CanvasInteraction::SampleApply { .. }) => {}
+                    | Some(CanvasInteraction::SampleApply { .. })
+                    | Some(CanvasInteraction::DrawLines { .. }) => {}
                     Some(CanvasInteraction::CropFrame { .. })
                     | Some(CanvasInteraction::BrushMask { .. })
                     | Some(CanvasInteraction::AreaPick { .. })
                     | None => {
                         return Err(Error::validation(format!(
-                            "module {} declares a picker control without a point-pick or sample-apply canvas",
+                            "module {} declares a picker control without a point-pick, sample-apply or draw-lines canvas",
                             self.id
                         )));
                     }

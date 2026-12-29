@@ -263,7 +263,24 @@ pub fn plan(_: &[PathBuf]) -> Plan {
         .payload(DETAIL_EFFECT, global_detail())
         .same_layer(LENS_EFFECT, "selected-fit")
         .same_layer(PERSPECTIVE_EFFECT, "horizontal"),
+        quiet("guided-expanded", script::Step::section(PERSPECTIVE, true)),
+        quiet("guided-mode", WorkspaceStep::default().mode(PERSPECTIVE)).mode(PERSPECTIVE),
+        quiet("guided-first-line", guided_line(GUIDED[0])).mode(PERSPECTIVE),
+        Step::new("guided-upright", guided_line(GUIDED[1]))
+            .commits(1)
+            .no_draft()
+            .label("Guided upright")
+            .same_layer(LENS_EFFECT, "selected-fit")
+            .same_layer(PERSPECTIVE_EFFECT, "horizontal")
+            .mode(PERSPECTIVE),
     ])
+}
+
+/// Two uprights of the fixture's grid as the frame before them shows it, in its pixels.
+const GUIDED: [[[u32; 2]; 2]; 2] = [[[52, 24], [48, 350]], [[498, 24], [476, 350]]];
+
+fn guided_line([from, to]: [[u32; 2]; 2]) -> script::Step {
+    script::Step::pick_drag(from, to, false)
 }
 
 fn global_curve() -> Value {
@@ -614,7 +631,7 @@ fn expected_stroke(fields: &Value, path: &[[f64; 2]]) -> Result<luxforge_core::m
 /// Resolve the catalog's actual content-addressed objects after the editor exits. UI rows expose
 /// their references, but only the stored stroke proves which coordinates were durably retained.
 fn stored_strokes(launch: &Checked, kept_fields: &Value, fresh_fields: &Value) -> Result<Value> {
-    let final_frame = launch.at("combined-restored-current")?;
+    let final_frame = launch.at("guided-upright")?;
     let service = luxforge_core::EditorService::open(&launch.evidence.join("catalog.sqlite"))?;
     // Two identities say whether a second photograph exists.
     let assets = service.asset_ids(2)?;
@@ -877,7 +894,7 @@ mod tests {
         plan.validate().unwrap();
         let script = script::parse(&plan.script().to_string()).unwrap();
         assert_eq!(script.len(), plan.len() - 1);
-        assert_eq!(plan.len(), 48);
+        assert_eq!(plan.len(), 52);
         assert_eq!(script[0], crate::scenario::recipe::moderate_curve());
         assert_eq!(script[1], crate::scenario::recipe::moderate_detail());
         assert!(script.iter().any(|step| matches!(

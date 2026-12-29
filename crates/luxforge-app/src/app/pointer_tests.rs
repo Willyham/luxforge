@@ -626,3 +626,45 @@ fn a_photo_drag_ends_with_its_button_or_its_draft() {
     );
     finish(editor, catalog);
 }
+
+/// Drawn lines ask for nothing until there are enough, then each change sends them all once
+/// nothing else is in flight; a fifth is refused, one can be moved or removed, and they go with
+/// their mode.
+#[test]
+fn drawn_lines_are_sent_together_on_every_change_once_there_are_two() {
+    let (mut editor, catalog) = opened_with_modules(descriptors(), 4);
+    editor.session.workspace.mode = "luxforge.perspective".into();
+    let _ = editor.update(Message::Pointer(PointerMessage::Moved(None)));
+    let line = |x: f64| [[x, 0.1], [x, 0.9]];
+    let draw = |editor: &mut Editor, replaces, ends| {
+        let _ = editor.update(Message::Pointer(PointerMessage::LineDrawn {
+            replaces,
+            ends,
+        }));
+    };
+    draw(&mut editor, None, line(0.2));
+    assert_eq!(editor.status.text, "Draw 1 more line");
+    assert!(!editor.busy);
+    draw(&mut editor, None, line(0.8));
+    assert_eq!(crate::app::sync::last_command(), "edit.guided-upright");
+    assert!(editor.busy);
+    draw(&mut editor, Some(0), line(0.3));
+    assert_eq!(editor.drawn_lines(), [line(0.3), line(0.8)]);
+    editor.busy = false;
+    let _ = editor.update(Message::Pointer(PointerMessage::Moved(None)));
+    assert!(editor.busy, "the change that waited is sent");
+    for x in [0.4, 0.5, 0.6] {
+        editor.busy = false;
+        draw(&mut editor, None, line(x));
+    }
+    assert_eq!(editor.drawn_lines().len(), 4);
+    assert!(!editor.busy, "a fifth line is refused");
+    assert!(editor.status.text.starts_with("4 lines at most"));
+    let _ = editor.update(Message::Pointer(PointerMessage::LineRemoved(0)));
+    assert!(editor.busy);
+    assert_eq!(editor.drawn_lines()[0], line(0.8));
+    editor.session.workspace.mode = luxforge_core::POINTER_MODE.into();
+    let _ = editor.update(Message::Pointer(PointerMessage::Moved(None)));
+    assert!(editor.drawn_lines().is_empty());
+    finish(editor, catalog);
+}

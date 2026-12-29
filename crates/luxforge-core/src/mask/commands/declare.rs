@@ -263,6 +263,7 @@ pub fn canvas_pick(action: &str) -> Option<&'static CanvasInteraction> {
         } => declared == action,
         CanvasInteraction::PointPick { .. }
         | CanvasInteraction::SampleApply { .. }
+        | CanvasInteraction::DrawLines { .. }
         | CanvasInteraction::CropFrame { .. }
         | CanvasInteraction::BrushMask { .. } => false,
     })

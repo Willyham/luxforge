@@ -3074,6 +3074,7 @@ pub(crate) fn point_pick(modules: &[ModuleDescriptor]) -> Option<(&str, &str, &s
         }) if module.is_available() => Some((action.as_str(), x.as_str(), y.as_str())),
         Some(CanvasInteraction::PointPick { .. })
         | Some(CanvasInteraction::SampleApply { .. })
+        | Some(CanvasInteraction::DrawLines { .. })
         | Some(CanvasInteraction::AreaPick { .. })
         | Some(CanvasInteraction::CropFrame { .. })
         | Some(CanvasInteraction::BrushMask { .. })
@@ -3107,6 +3108,14 @@ pub(crate) enum CanvasPick<'a> {
         action: &'a str,
         /// The query names the fields a drag moves, instead of values to submit.
         drag: bool,
+    },
+    /// Submit the lines drawn on the photograph to the module action, all of them on each change,
+    /// once there are `least`.
+    Lines {
+        action: &'a str,
+        lines: &'a str,
+        least: usize,
+        most: usize,
     },
 }
 
@@ -3146,6 +3155,21 @@ pub(crate) fn canvas_pick<'a>(
             action: action.as_str(),
             drag: *drag,
         }),
+        CanvasInteraction::DrawLines { action, lines, .. } => {
+            let ParameterKind::Points {
+                points_min,
+                points_max,
+            } = module.action(action)?.parameter(lines)?.kind
+            else {
+                return None;
+            };
+            Some(CanvasPick::Lines {
+                action: action.as_str(),
+                lines: lines.as_str(),
+                least: points_min / 2,
+                most: points_max / 2,
+            })
+        }
         CanvasInteraction::CropFrame { .. }
         | CanvasInteraction::BrushMask { .. }
         | CanvasInteraction::AreaPick { .. } => None,
@@ -3309,9 +3333,9 @@ pub(crate) fn palette_entries(
         if let Some(canvas) = &module.canvas {
             let reachable = match canvas {
                 CanvasInteraction::CropFrame { .. } => true,
-                CanvasInteraction::PointPick { .. } | CanvasInteraction::SampleApply { .. } => {
-                    picks.contains(&module.id.as_str())
-                }
+                CanvasInteraction::PointPick { .. }
+                | CanvasInteraction::SampleApply { .. }
+                | CanvasInteraction::DrawLines { .. } => picks.contains(&module.id.as_str()),
                 // As the mode strip: a declared brush is offered when it binds an editable list,
                 // which is what the Corrections workspace draws.
                 CanvasInteraction::BrushMask { .. } => {

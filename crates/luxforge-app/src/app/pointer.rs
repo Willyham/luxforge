@@ -91,6 +91,8 @@ impl PickTarget {
                 action: action.to_owned(),
                 drag,
             }),
+            // Its own canvas takes every press ([`crate::app::draw_lines`]).
+            tools::CanvasPick::Lines { .. } => None,
         }
     }
 }
@@ -120,7 +122,7 @@ impl Editor {
                 // A click answers to the canvas mode that is on screen, not to whichever module
                 // declares a pick first, so two modules can each declare one without colliding.
                 let mode = self.session.workspace.mode.clone();
-                if tools::canvas_pick(&self.modules, &mode).is_none() {
+                if PickTarget::of(&self.modules, &mode).is_none() {
                     return Task::none();
                 }
                 if let Some(reason) = self.gesture_refusal(Starting::Pick) {
@@ -151,6 +153,11 @@ impl Editor {
                     (x, y),
                 );
             }
+            PointerMessage::LineDrawn { replaces, ends } => {
+                return self.line_drawn(replaces, ends);
+            }
+            PointerMessage::LineRemoved(index) => return self.line_removed(index),
+            PointerMessage::LinesPlaced(id, result) => self.lines_placed(id, result),
             PointerMessage::Dragged { up } => {
                 if let Some(drag) = &mut self.controls.photo_drag {
                     drag.up = up;

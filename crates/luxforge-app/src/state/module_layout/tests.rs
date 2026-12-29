@@ -49,7 +49,8 @@ fn set_shortcut(module: &mut ModuleDescriptor, letter: &str) {
         CanvasInteraction::CropFrame { shortcut, .. }
         | CanvasInteraction::BrushMask { shortcut, .. }
         | CanvasInteraction::PointPick { shortcut, .. }
-        | CanvasInteraction::SampleApply { shortcut, .. } => *shortcut = Some(letter.into()),
+        | CanvasInteraction::SampleApply { shortcut, .. }
+        | CanvasInteraction::DrawLines { shortcut, .. } => *shortcut = Some(letter.into()),
         CanvasInteraction::AreaPick { .. } => panic!("an area pick declares no letter"),
     }
 }

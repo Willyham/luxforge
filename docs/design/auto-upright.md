@@ -22,4 +22,4 @@ The shared tilt is not corrected: Auto beside Straighten levels it.
 ## Outstanding
 
 - Measuring it on natural photographs
-- Horizontal convergence, and one button that corrects both and the tilt together
+- Horizontal convergence and the tilt found together, which [Guided upright](guided-upright.md) does from drawn lines

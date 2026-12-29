@@ -372,6 +372,9 @@ impl Editor {
             tools::CanvasPick::Sample { drag: true, .. } => {
                 "press on a colour in the photo and drag up or down"
             }
+            tools::CanvasPick::Lines { .. } => {
+                "drag along edges that should be upright or level; right-click a line to remove it"
+            }
             _ => "click the photo to pick from it",
         };
         let title = tools::module_of(&self.modules, mode)?
