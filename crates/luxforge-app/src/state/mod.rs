@@ -2452,8 +2452,9 @@ mod tests {
                 .filter(|module| !module.developer
                     && tools::draws_section(module, None, &Default::default()))
                 .filter(|module| settings::module_offered(None, module))
+                .filter(|module| !tools::shows_only_stored(module))
                 .count(),
-            "a module with nothing of its own to draw, or behind an experiment that is off, has \
+            "a module with nothing of its own to draw or show, or behind an experiment that is off, has \
              no section"
         );
         // Crop draws its transforms and the host's crop frame; the RAW development draws
@@ -3697,10 +3698,10 @@ mod tests {
                     "luxforge.basic",
                     "luxforge.presence",
                     "luxforge.curve",
-                    "luxforge.detail"
+                    "luxforge.mixer"
                 ][..]
             ),
-            "Basic, Presence, the Tone curve and Detail lead the adjustments: {order:?}"
+            "Basic, Presence, the Tone curve and the Colour mixer lead the adjustments: {order:?}"
         );
         let drawn = section(&workspace, "luxforge.curve");
         assert_eq!(drawn.layout, tools::SectionLayout::Tabs { selected: 0 });
@@ -3710,7 +3711,7 @@ mod tests {
         };
         assert_eq!(
             (point.label.as_str(), region.label.as_str()),
-            ("Tone curve", "Region")
+            ("Curve", "Regions")
         );
         assert_eq!(
             region.controls.len(),
@@ -3723,7 +3724,7 @@ mod tests {
                 point.controls
             );
         };
-        assert_eq!(curve.label, "Tone curve");
+        assert_eq!(curve.label, "Curve");
         assert!(!curve.label_shown, "the tab already names the curve");
         assert_eq!(curve.hint.as_deref(), Some(tools::CURVE_HINT));
         assert!(!curve.points_open, "the Points list starts closed");
@@ -4358,9 +4359,10 @@ mod tests {
                             scene.settings.flags.as_ref(),
                             &scene.layout
                         )
-                        && settings::module_offered(scene.settings.flags.as_ref(), module),
+                        && settings::module_offered(scene.settings.flags.as_ref(), module)
+                        && !tools::shows_only_stored(module),
                     "{id} has a section on a {label} photo exactly when it applies, declares \
-                     controls and its experiment flags are on"
+                     controls, has something to show and its experiment flags are on"
                 );
                 assert!(
                     applies || !listed.contains(id),

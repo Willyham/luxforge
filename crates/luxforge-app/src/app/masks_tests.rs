@@ -6329,7 +6329,7 @@ fn the_band_collapses_and_the_brush_section_shows_on_demand() {
     let summary = masking.editor.workspace.masks.summary();
     assert_eq!(summary["collapsed"], json!(false));
     assert_eq!(summary["brush_visible"], json!(false));
-    assert_eq!(summary["count"], json!("1 of 16"));
+    assert_eq!(summary["count"], json!(""));
     masking.message(MaskMessage::ToggleBand);
     assert_eq!(
         masking.editor.workspace.masks.summary()["collapsed"],

@@ -1081,15 +1081,24 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> ToolsModel {
     }
 }
 
+/// The value a module only shows, set elsewhere: Profile's.
+fn stored_control(module: &ModuleDescriptor) -> Option<&luxforge_core::StoredControl> {
+    walk(&module.controls).find_map(|control| match control {
+        Control::Stored(stored) => Some(stored),
+        _ => None,
+    })
+}
+
+#[cfg(test)]
+pub(crate) fn shows_only_stored(module: &ModuleDescriptor) -> bool {
+    stored_control(module).is_some()
+}
+
 /// Whether the module's section only shows something set elsewhere and nothing is set: Profile on a
 /// photo without one. There is nothing to read or change there until a preset or an import puts one
 /// on, so the panel leaves the section out.
 fn holds_nothing_stored(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> bool {
-    let mut stored = walk(&module.controls).filter_map(|control| match control {
-        Control::Stored(stored) => Some(stored),
-        _ => None,
-    });
-    let Some(stored) = stored.next() else {
+    let Some(stored) = stored_control(module) else {
         return false;
     };
     module.is_available()
