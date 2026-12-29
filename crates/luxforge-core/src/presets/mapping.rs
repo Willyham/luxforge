@@ -271,7 +271,8 @@ const NO_AUTO_MIX: &str = "Luxforge has no automatic black-and-white mix";
 const NO_LENS: &str = "Lightroom lens corrections are not mapped to Luxforge Lens";
 const NO_CA: &str = "Luxforge has no chromatic-aberration correction";
 const NO_LENS_VIGNETTE: &str = "Luxforge has no lens vignetting correction";
-const NO_DEFRINGE: &str = "Luxforge has no defringe";
+const NO_DEFRINGE: &str = "Luxforge has no earlier-process defringe";
+const NO_DEFRINGE_HUES: &str = "Luxforge's defringe hues are fixed";
 const NO_TRANSFORM: &str = "different perspective model";
 const NO_CALIBRATION: &str = "Luxforge has no calibration";
 const NO_PROFILES: &str = "Luxforge has no profiles";
@@ -918,45 +919,33 @@ pub(super) const ROWS: &[Row] = &[
         LENS,
     ),
     unsupported_row("Defringe", NO_DEFRINGE, Zero, Unless::Nothing, LENS),
-    unsupported_row(
-        "DefringePurpleAmount",
-        NO_DEFRINGE,
-        Zero,
-        Unless::Nothing,
-        LENS,
-    ),
+    defringe("DefringePurpleAmount", "purple-fringe"),
     unsupported_row(
         "DefringePurpleHueLo",
-        NO_DEFRINGE,
-        Never,
+        NO_DEFRINGE_HUES,
+        Equals(30.0),
         Unless::Zero("DefringePurpleAmount"),
         LENS,
     ),
     unsupported_row(
         "DefringePurpleHueHi",
-        NO_DEFRINGE,
-        Never,
+        NO_DEFRINGE_HUES,
+        Equals(70.0),
         Unless::Zero("DefringePurpleAmount"),
         LENS,
     ),
-    unsupported_row(
-        "DefringeGreenAmount",
-        NO_DEFRINGE,
-        Zero,
-        Unless::Nothing,
-        LENS,
-    ),
+    defringe("DefringeGreenAmount", "green-fringe"),
     unsupported_row(
         "DefringeGreenHueLo",
-        NO_DEFRINGE,
-        Never,
+        NO_DEFRINGE_HUES,
+        Equals(40.0),
         Unless::Zero("DefringeGreenAmount"),
         LENS,
     ),
     unsupported_row(
         "DefringeGreenHueHi",
-        NO_DEFRINGE,
-        Never,
+        NO_DEFRINGE_HUES,
+        Equals(60.0),
         Unless::Zero("DefringeGreenAmount"),
         LENS,
     ),
@@ -1155,6 +1144,20 @@ pub(super) const ROWS: &[Row] = &[
     metadata("RawFileName"),
     metadata("AlreadyApplied"),
 ];
+
+const fn defringe(name: &'static str, field: &'static str) -> Row {
+    row(
+        name,
+        Rule::Transfer {
+            action: SET_DETAIL,
+            field,
+            lightroom: (0.0, 20.0),
+            neutral: Never,
+            unless: Unless::Nothing,
+        },
+        LENS,
+    )
+}
 
 const fn gray_mix(name: &'static str, field: &'static str) -> Row {
     neutral_transfer(
@@ -2039,7 +2042,7 @@ mod tests {
         }
         // Basic 10, Presence 3, mixer HSL 24, grading 14 and black and white 8, vignette 4, grain 3, Detail 8; and the Tone
         // curve's luminance, red, green and blue.
-        assert_eq!(transfers, 74);
+        assert_eq!(transfers, 76);
         assert_eq!(curves, 4);
     }
 

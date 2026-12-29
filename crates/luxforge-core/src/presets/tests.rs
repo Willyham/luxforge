@@ -1077,7 +1077,7 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
             "ParametricShadowSplit = 30, ParametricShadows = 0, ParametricLights = 5, \
              PerspectiveScale = 100, UprightVersion = 151388160, PerspectiveUpright = 0, \
              GrayMixerRed = -10, VignetteMidpoint = 40, CameraProfileDigest = \"ABC\", \
-             CameraProfile = \"Adobe Color\", DefringePurpleHueLo = 30, \
+             CameraProfile = \"Adobe Color\", DefringePurpleHueLo = 31, \
              ToneCurveName2012 = \"Linear\", PostCropVignetteHighlightContrast = 20, \
              PostCropVignetteAmount = 0, MaskGroupBasedCorrections = { { What = \"Mask\" } }, \
              Exposure2012 = 0",
@@ -1102,7 +1102,11 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
     assert_eq!(
         preset.report.unsupported,
         vec![
-            because("DefringePurpleHueLo", "30", "Luxforge has no defringe"),
+            because(
+                "DefringePurpleHueLo",
+                "31",
+                "Luxforge's defringe hues are fixed"
+            ),
             because(
                 "MaskGroupBasedCorrections",
                 "What=Mask",

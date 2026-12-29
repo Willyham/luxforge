@@ -104,13 +104,7 @@ impl SpatialUnit for Defringe {
     fn identity(&self) -> crate::OperationIdentity {
         crate::OperationIdentity::new(
             "detail.defringe",
-            [
-                self.scale.x,
-                self.scale.y,
-                self.amounts[0],
-                self.amounts[1],
-            ]
-            .map(f64::to_bits),
+            [self.scale.x, self.scale.y, self.amounts[0], self.amounts[1]].map(f64::to_bits),
         )
         .with_words(self.words().map(|word| u64::from(word.to_bits())))
         .with_words(self.radius.map(u64::from))
