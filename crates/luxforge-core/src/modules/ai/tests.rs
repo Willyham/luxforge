@@ -497,11 +497,24 @@ fn a_removal_fills_what_the_finder_found_and_retries_a_redrawn_object() {
     );
     assert_eq!(candidate["provenance"]["model"], FAKE_GENERATOR.resource);
     assert_eq!(candidate["provenance"]["finder"], FAKE_FINDER.resource);
+    assert!(
+        candidate["provenance"]["finder_difference"]
+            .as_f64()
+            .unwrap()
+            < 50.0
+    );
 
     // Regenerate on the same region keeps what was found.
     owner.generate(with(selection(&asset), json!({"seed": 9})));
     assert_eq!(controls.generations(), 4);
     assert_eq!(controls.opens(), 2);
+
+    // Another region finds again, the generator released first: one model is held at a time.
+    let mut elsewhere = with(selection(&asset), json!({"seed": 9}));
+    elsewhere["selection-points"] = json!([[0.4, 0.3], [0.6, 0.3]]);
+    owner.generate(elsewhere);
+    assert_eq!(controls.opens(), 4);
+    assert_eq!(controls.live(), 1);
 }
 
 /// Every generation of a fill's job shares the GPU.

@@ -78,9 +78,11 @@ fn found_key(finder: &RegionFinder, wide: &Context) -> [u8; 32] {
 }
 
 /// The finder's answer over `wide`: the last one when it is the same square, or its one step run
-/// now and the model released, so the generator does not share the memory with it.
+/// now, with `generator`'s model released before it loads and its own after, so the two never share
+/// the memory.
 fn find(
     finder: &RegionFinder,
+    generator: &str,
     wide: &Context,
     context: &ModuleContext,
     last: &LastFound,
@@ -92,6 +94,7 @@ fn find(
     }
     context.progress(Some(0.0), "finding the object and its shadow");
     let n = wide.plan.n as u32;
+    context.release(generator);
     let answer = context.generator(finder.runtime)?.generate(
         &GenerateRequest {
             width: n,
@@ -216,7 +219,7 @@ pub(crate) fn run(
             let wide = prepare(coverage.clone(), finder.context_share, &|crop| {
                 finder.side_for(crop)
             })?;
-            let answer = find(&finder, &wide, context, last)?;
+            let answer = find(&finder, model.runtime, &wide, context, last)?;
             Some((wide, answer))
         }
         None => None,
@@ -296,7 +299,7 @@ pub(crate) fn run(
                 break;
             }
         }
-        let (_, seed, generated) =
+        let (off, seed, generated) =
             best.ok_or_else(|| Error::internal("a candidate made no attempt"))?;
         seeds.push(seed);
         // A Replace composites over the region's own edge, without the seam correction.
@@ -311,6 +314,7 @@ pub(crate) fn run(
             json!(if prompt { "none" } else { "seam-and-detail" }),
         );
         if let Some((_, answer)) = &found {
+            provenance.insert("finder_difference".into(), json!(off.round()));
             let finder = &answer.provenance.fields();
             for (field, key) in [("finder", "model"), ("finder_sha256", "model_sha256")] {
                 if let Some(value) = finder.get(key) {
