@@ -16,6 +16,9 @@
 //! their 17 passes from 6 modules: the two Oklab passes (the second runs noise reduction's apply
 //! in its source), the two smoothing passes, the shrinkage and the sharpening.
 //!
+//! Defringe, which runs first when it is on, adds two passes of its own to one of the Oklab pass:
+//! the least and greatest lightness within reach, across and then down.
+//!
 //! **Planes.** Noise reduction holds four half-precision `rgba16float` planes at the boundary's
 //! size: the current and next levels' smoothed Oklab, swapped each level, and two that each level's
 //! horizontal pass and shrinkage share in turn, so that the change accumulated so far is never
@@ -261,6 +264,37 @@ pub(super) fn denoise_held(
     })
 }
 
+/// Defringe: the lightness of the input, its least and greatest within `radius` along each row and
+/// then down each column, and the apply fading the chroma of a fringe. `words` are the unit's.
+pub(super) fn defringe(radius: [u32; 2], words: &[f32]) -> Option<GpuSpatialUnit> {
+    let (lightness, across, range) = (0, 1, 2);
+    let planes = vec![
+        plane(GpuPlaneFormat::HalfScalar, true),
+        plane(GpuPlaneFormat::HalfPair, true),
+        plane(GpuPlaneFormat::HalfScalar, false),
+    ];
+    let apply: Vec<Word> = words.iter().map(|word| Word::F(*word)).collect();
+    let mut words = Words::default();
+    let apply = words.push(&apply);
+    let first = words.push(&[Word::U(radius[0]), Word::U(radius[1])]);
+    Some(GpuSpatialUnit {
+        program: &DETAIL_PROGRAM,
+        words: words.into_inner(),
+        planes,
+        passes: vec![
+            lab(lightness, first),
+            pass("lf_detail_extent_x", &[lightness], across, first),
+            pass("lf_detail_extent_y", &[across], range, first),
+        ],
+        apply: GpuApply {
+            function: "lf_detail_defringe",
+            planes: vec![range],
+            words: apply,
+            identity: false,
+        },
+    })
+}
+
 /// Capture sharpening: the input in Oklab, the blur (`kernels`) and the guide (`guide`) of its
 /// lightness smoothed together, or once where they are one kernel, the change of lightness, and the apply adding it. `gain`,
 /// `theta_squared` and `mask_squared` are the unit's.
@@ -334,6 +368,9 @@ pub(crate) fn functions() -> (Vec<&'static str>, Vec<&'static str>) {
         super::sharpen::Sharpen::new(50.0, 1.0, 25.0, 30.0, scale)
             .gpu()
             .expect("sharpening's description"),
+        super::defringe::Defringe::new(10.0, 10.0, scale)
+            .gpu()
+            .expect("defringe's description"),
     ];
     let mut kernels: Vec<&'static str> = Vec::new();
     let mut applies: Vec<&'static str> = Vec::new();

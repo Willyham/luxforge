@@ -746,6 +746,8 @@ mod tests {
             ("luminance-detail", "50"),
             ("colour", "0"),
             ("colour-detail", "50"),
+            ("purple-fringe", "0"),
+            ("green-fringe", "0"),
         ] {
             assert_eq!(fields.get("set-detail", name), Some(expected), "{name}");
         }
