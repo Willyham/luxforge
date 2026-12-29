@@ -232,7 +232,7 @@ mod tests {
             .map(|i| {
                 let (x, y) = ((i % n) % width as usize, (i % n) / width as usize);
                 let wave = ((x as f32 * 0.21).sin() + (y as f32 * 0.13).cos()) * 0.3;
-                (wave + 0.55) * (1.0 + (i / n) as f32) - 0.005
+                (wave + 0.6) * (1.0 + (i / n) as f32) - 0.005
             })
             .collect();
         PlanarRgb {

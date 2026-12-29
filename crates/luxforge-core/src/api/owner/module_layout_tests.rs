@@ -124,6 +124,7 @@ const ADJUSTMENTS: [&str; 16] = [
     "luxforge.mixer",
     "luxforge.point",
     "luxforge.detail",
+    "luxforge.denoise",
     "luxforge.lens",
     "luxforge.perspective",
     "luxforge.lensblur",

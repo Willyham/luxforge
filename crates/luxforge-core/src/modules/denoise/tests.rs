@@ -86,6 +86,7 @@ fn the_layer_follows_the_raw_development_and_binds_nothing() {
         .layer(LayerId::new());
     let basic = Layer {
         effect_id: crate::BASIC_EFFECT.into(),
+        effect_format: registry.effect(crate::BASIC_EFFECT).unwrap().1.format,
         ..layer(json!({}), vec![])
     };
     let stack = vec![raw.clone(), basic.clone()];

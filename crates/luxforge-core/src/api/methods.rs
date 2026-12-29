@@ -4412,6 +4412,8 @@ mod tests {
         assert_eq!(
             tasks,
             [
+                "task.clean-noise-fast",
+                "task.clean-noise-best",
                 "task.find-depth",
                 "task.fill-generative",
                 "task.analyse",

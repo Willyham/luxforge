@@ -111,7 +111,7 @@ impl Tool {
             "luxforge.corrections" => Self::Corrections,
             "luxforge.crop" => Self::Crop,
             "luxforge.curve" => Self::Curve,
-            "luxforge.detail" | "luxforge.lensblur" => Self::Detail,
+            "luxforge.detail" | "luxforge.denoise" | "luxforge.lensblur" => Self::Detail,
             "luxforge.grain" => Self::Grain,
             "luxforge.lens" => Self::Lens,
             "luxforge.look" | "luxforge.creative" => Self::Look,

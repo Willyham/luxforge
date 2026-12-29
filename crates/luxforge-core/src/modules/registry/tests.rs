@@ -653,12 +653,13 @@ fn registry_resolves_applicability_from_the_declared_sources() {
     let registry = ModuleRegistry::builtin();
     for module in registry.descriptors() {
         for effect in &module.effects {
-            let expected: &[SourceTag] =
-                if [RAW_EFFECT, crate::LOOK_EFFECT].contains(&effect.id.as_str()) {
-                    &[SourceTag::Raw]
-                } else {
-                    &[]
-                };
+            let expected: &[SourceTag] = if [RAW_EFFECT, crate::LOOK_EFFECT, crate::DENOISE_EFFECT]
+                .contains(&effect.id.as_str())
+            {
+                &[SourceTag::Raw]
+            } else {
+                &[]
+            };
             assert_eq!(effect.sources, expected, "{}", effect.id);
         }
     }
@@ -913,6 +914,7 @@ fn the_one_assembly_serves_test_modules_only_in_developer_mode() {
             "luxforge.mixer",
             "luxforge.point",
             "luxforge.detail",
+            "luxforge.denoise",
             "luxforge.lens",
             "luxforge.perspective",
             "luxforge.lensblur",
@@ -1076,8 +1078,8 @@ fn every_payload_check_names_a_foreign_effect_in_its_data() {
         .collect();
     assert_eq!(
         modules.len(),
-        16,
-        "basic, creative profiles, look, curve, detail, lens blur, presence, mixer, point colour, lens, perspective, vignette, grain, crop, \
+        17,
+        "basic, creative profiles, look, curve, detail, AI noise reduction, lens blur, presence, mixer, point colour, lens, perspective, vignette, grain, crop, \
          controls, corrections"
     );
     modules.push(&proof);

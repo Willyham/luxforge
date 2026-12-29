@@ -3906,6 +3906,12 @@ mod tests {
             ("reset-creative-profile", json!({}), "Reset profile"),
             ("set-lens-blur", json!({"focus":30}), "Lens blur focus 30"),
             ("reset-lens-blur", json!({}), "Reset lens blur"),
+            (
+                "set-ai-denoise",
+                json!({"amount":60}),
+                "AI noise reduction 60",
+            ),
+            ("reset-ai-denoise", json!({}), "Reset AI noise reduction"),
         ];
         for (action, parameters, label) in &table {
             let prepared = Prepared::new(&registry, action, parameters.clone())

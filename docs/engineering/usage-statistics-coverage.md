@@ -121,6 +121,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.guided-upright` | `tool.commit` perspective | One commit for each change of the drawn lines that changes Perspective. |
 | `edit.pick-raw-neutral` | `tool.commit` basic | The RAW neutral pick's commit to the RAW development, which Basic presents. |
 | `edit.reorder-correction` | `tool.commit` corrections | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.reset-ai-denoise` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-basic` | `tool.commit` basic | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-corrections` | `tool.commit` corrections | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-creative-profile` | `tool.commit` look | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
@@ -136,6 +137,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.reset-presence` | `tool.commit` presence | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-vignette` | `tool.commit` vignette | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.select-lens-profile` | `tool.commit` lens | One commit when the lens group changed. |
+| `edit.set-ai-denoise` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-basic` | `tool.commit` basic | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-creative-profile` | `tool.commit` look | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-curve` | `tool.commit` curve | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
@@ -323,6 +325,8 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `proof.clear` | Exempt (internal) | As `proof.set`. |
 | `stack.set-expanded` | Exempt (internal) | How a view shows an HDR stack: session view state, as `view.set` and `workspace.set` are; changes no library item. |
 | `task.analyse` | Exempt (internal) | Prepares the analysis `query.pick-object` reads while the `ai.analysis` experiment is on, and edits nothing. |
+| `task.clean-noise-best` | Exempt (internal) | Publishes a RAW photograph's cleaned frame and edits nothing; the `edit.set-ai-denoise` that applies it records the commit. |
+| `task.clean-noise-fast` | Exempt (internal) | Publishes a RAW photograph's cleaned frame and edits nothing; the `edit.set-ai-denoise` that applies it records the commit. |
 | `task.fill-generative` | Exempt (internal) | Generates candidates, and edits nothing; accepting one is `edit.accept-correction-patch`, which records the commit. |
 | `task.find-depth` | Exempt (internal) | Publishes a photograph's depth map and edits nothing; the `edit.set-lens-blur` that applies it records the commit. |
 | `task.select-object` | Exempt (internal) | Publishes a picked object's selection raster and edits nothing; the `mask.create-model` or `mask.add-model` that uses it records the commit. |
