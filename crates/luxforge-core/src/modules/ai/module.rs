@@ -70,7 +70,7 @@ pub(crate) struct FillRequest {
     pub(crate) candidates: u32,
     /// The prompt that makes the fill Replace, trimmed; a blank prompt is none.
     pub(crate) prompt: Option<String>,
-    /// The first candidate's seed; candidate `i` takes `seed + i`. `None` draws one.
+    /// The first candidate's seed, each fill after it taking the next. `None` draws one.
     pub(crate) seed: Option<u64>,
 }
 
@@ -139,6 +139,8 @@ pub(crate) struct AiModule {
     analysis: AnalysisModels,
     /// The objects `task.select-object` published, which a fill removes by artifact.
     picked: PickedObjects,
+    /// What the finder answered last, for Regenerate on the same region.
+    found: generative::LastFound,
     #[cfg(test)]
     pub(crate) gate: Option<std::sync::Arc<luxforge_testbase::Gate>>,
 }
@@ -167,6 +169,12 @@ impl AiModule {
             gate: Some(gate),
             ..Self::developer()
         }
+    }
+
+    /// The developer module whose generator has a finder before it.
+    #[cfg(test)]
+    pub(crate) fn paired() -> Self {
+        Self::with_models(super::models::PAIRED_MODELS, DEVELOPER_ANALYSIS)
     }
 
     fn with_models(models: &'static [GenerativeModel], analysis: AnalysisModels) -> Self {
@@ -204,7 +212,7 @@ impl AiModule {
             id: FILL_GENERATIVE.into(),
             title: "Generative fill".into(),
             notes: format!(
-                "Fills the region a brush selection paints, or the objects task.select-object picked, on this photograph with a generative model and publishes each fill as a candidate patch, from consecutive seeds, one after another in one job: Generate is one request, Regenerate another for the same selection. The region is each stroke's footprint as painted at full coverage, feathered over 15% of its radius past its edge, joined by maximum with each picked object's removal region (its core where the selection's alpha is at least one half, dilated by half an artifact texel plus 4% of the core's shorter side and feathered over one texel); the effect stroke adds what the object casts. Each object artifact must be a selection task.select-object published of this photograph as it is now, refused conflict (data.reason stale-selection, naming the artifact) otherwise, and an unknown artifact is refused validation, before anything is queued. A prompt makes the fill Replace, which needs the model's text encoder installed: without it the request is not-ready naming the resource, and nothing is generated. Refused resource-limit before anything is read when the region's bounds would not fit one candidate ({MAX_CANDIDATE_BYTES} bytes of patch at {PATCH_PIXEL_BYTES} bytes a pixel and its preview), cover more than half the frame, or would not bind with the stack's artifacts within {PREPARED_ARTIFACT_BYTES} bytes. While it runs, the photograph is locked: every edit of it is refused conflict (data.reason locked) until the job ends. Its generations run their GPU work in short slices so the interface keeps drawing. Each candidate is labelled Generative fill or Replace \"…\" and carries the model's provenance and the objects it removed ({{artifact, prompt}} each); accept one with edit.accept-correction-patch. Result: {{tier, model, candidates, seeds, next_seed, rect, prompt}}."
+                "Fills the region a brush selection paints, or the objects task.select-object picked, on this photograph with a generative model and publishes each fill as a candidate patch, one after another in one job: Generate is one request, Regenerate another for the same selection. The region is each stroke's footprint as painted at full coverage, feathered over 15% of its radius past its edge, joined by maximum with each picked object's removal region (its core where the selection's alpha is at least one half, dilated by half an artifact texel plus 4% of the core's shorter side and feathered over one texel); the effect stroke adds what the object casts. Each object artifact must be a selection task.select-object published of this photograph as it is now, refused conflict (data.reason stale-selection, naming the artifact) otherwise, and an unknown artifact is refused validation, before anything is queued. A model with a finder first finds what belongs to the object past the region, such as its shadow and reflection, fills that too starting from the finder's picture of it cleared, and makes a fill that strays from that picture once more from the next seed, publishing the closer. A prompt makes the fill Replace, which fills the region as it is fills the region as it is and needs the model's text encoder installed: without it the request is not-ready naming the resource, and nothing is generated. Refused resource-limit before anything is read when the region's bounds would not fit one candidate ({MAX_CANDIDATE_BYTES} bytes of patch at {PATCH_PIXEL_BYTES} bytes a pixel and its preview), cover more than half the frame, or would not bind with the stack's artifacts within {PREPARED_ARTIFACT_BYTES} bytes. While it runs, the photograph is locked: every edit of it is refused conflict (data.reason locked) until the job ends. Its generations run their GPU work in short slices so the interface keeps drawing. Each candidate is labelled Generative fill or Replace \"…\" and carries the model's provenance and the objects it removed ({{artifact, prompt}} each); accept one with edit.accept-correction-patch. Result: {{tier, model, candidates, seeds, next_seed, rect, prompt}}."
             ),
             asset: true,
             profile: false,
@@ -225,7 +233,7 @@ impl AiModule {
                 ParameterDescriptor::string("prompt", MAX_PROMPT_CHARS)
                     .notes("what to fill the region with instead of removing; makes the fill Replace and needs the model's text encoder; a blank prompt is none"),
                 ParameterDescriptor::integer("seed", 0, MAX_SEED as i64)
-                    .notes("the first candidate's seed, candidate n taking seed + n; default a new one each request"),
+                    .notes("the first candidate's seed, each fill after it taking the next; default a new one each request"),
             ],
             apply: None,
             reads: Some(ReadBoundary::RepairInput),
@@ -265,6 +273,7 @@ impl AiModule {
             models,
             analysis,
             picked: PickedObjects::default(),
+            found: generative::LastFound::default(),
             #[cfg(test)]
             gate: None,
         }
@@ -394,7 +403,7 @@ impl CapabilityModule for AiModule {
         let objects = self
             .picked
             .resolve(request.selection.objects(), context.identity()?)?;
-        generative::run(&request, &objects, context, &|context| {
+        generative::run(&request, &objects, context, &self.found, &|context| {
             #[cfg(test)]
             if let Some(gate) = &self.gate {
                 gate.pass_unless(|| context.is_cancelled());
@@ -551,6 +560,10 @@ impl CapabilityModule for AiModule {
                     "resource": model.generator.resource,
                     "state": view.resource(model.generator.resource).name(),
                     "runtime": model.runtime,
+                    "finder": model.finder.map(|finder| json!({
+                        "resource": finder.file.resource,
+                        "state": view.resource(finder.file.resource).name(),
+                    })),
                     "text_encoder": model.text_encoder.map(|encoder| json!({
                         "resource": encoder.resource,
                         "state": view.resource(encoder.resource).name(),
@@ -558,10 +571,12 @@ impl CapabilityModule for AiModule {
                 })
             })
             .collect();
-        let any_installed = self
-            .models
-            .iter()
-            .any(|model| installed(model.generator.resource));
+        let any_installed = self.models.iter().any(|model| {
+            installed(model.generator.resource)
+                && model
+                    .finder
+                    .is_none_or(|finder| installed(finder.file.resource))
+        });
         let mut missing = Vec::new();
         if !view.runtime() {
             missing.push(json!({"kind": "runtime", "id": "inference", "state": "unavailable"}));

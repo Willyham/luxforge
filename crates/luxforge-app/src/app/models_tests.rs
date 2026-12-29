@@ -273,6 +273,7 @@ fn the_models_tab_is_listed_only_with_a_model_and_shows_it_against_this_machine(
                 Some(&install("replace"))
             ),
             ("FLUX.2 klein 4B with the object removal LoRA", None, None),
+            ("OSOR object and shadow finder (SDXL)", None, None),
             ("Text encoder for Replace (Qwen3-4B)", None, None),
         ]
     );
@@ -301,7 +302,7 @@ fn a_machine_below_the_minimum_sees_the_requirement_and_cannot_install() {
     assert_eq!(
         models.tab().machine.as_deref(),
         Some(
-            "This computer has 1 GB of memory. Generative fill needs 2 GB; FLUX.2 klein 4B with the object removal LoRA needs 16 GB; Text encoder for Replace (Qwen3-4B) needs 24 GB; Proof segmenter needs 2 GB."
+            "This computer has 1 GB of memory. Generative fill needs 2 GB; FLUX.2 klein 4B with the object removal LoRA needs 16 GB; OSOR object and shadow finder (SDXL) needs 16 GB; Text encoder for Replace (Qwen3-4B) needs 24 GB; Proof segmenter needs 2 GB."
         )
     );
     // Its Download asks for consent as on any machine, and the notice says it cannot run here and
@@ -410,10 +411,18 @@ fn a_setup_sheet_states_this_machine_against_the_model_and_a_past_decline() {
     );
     assert_eq!(
         sheet.notes,
-        [(
-            "You can remove it at any time in Settings \u{203a} Models.".to_owned(),
-            false
-        )]
+        [
+            (
+                "Not for the harmful uses its licence lists, such as deceiving, harassing or \
+                 exploiting people."
+                    .to_owned(),
+                true
+            ),
+            (
+                "You can remove it at any time in Settings \u{203a} Models.".to_owned(),
+                false
+            )
+        ]
     );
     assert!(
         sheet
@@ -430,7 +439,7 @@ fn a_setup_sheet_states_this_machine_against_the_model_and_a_past_decline() {
     assert!(models.editor.workspace.setup_sheet.is_none());
     let sheet = ask(&mut models);
     assert_eq!(
-        sheet.notes[0],
+        sheet.notes[1],
         (
             "You chose Not now before. Nothing has been downloaded.".to_owned(),
             false
@@ -446,7 +455,7 @@ fn a_setup_sheet_states_this_machine_against_the_model_and_a_past_decline() {
         (&*format!("This {machine} has 8 GB"), true)
     );
     assert_eq!(
-        sheet.notes,
+        sheet.notes[1..],
         [(format!("It can't run on this {machine}."), true)]
     );
     assert_eq!(

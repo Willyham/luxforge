@@ -32,6 +32,9 @@ pub struct GenerateRequest<'a> {
     pub image: &'a [f32],
     pub mask: &'a [f32],
     pub conditioning: Conditioning<'a>,
+    /// The crop with its hole already cleared, sized as `image`: the generator starts from it and
+    /// only adds detail. `None` fills the hole from nothing.
+    pub cleared: Option<&'a [f32]>,
     pub seed: u64,
     pub steps: u32,
     /// Share the GPU with the rest of the process: run the GPU work in short slices and wait for
@@ -64,7 +67,20 @@ impl GenerateRequest<'_> {
                 self.mask.len()
             )));
         }
-        if !self.image.iter().all(|value| value.is_finite()) {
+        if self
+            .cleared
+            .is_some_and(|cleared| cleared.len() != pixels * 3)
+        {
+            return Err(Error::validation(
+                "a generation's cleared picture is the size of its image",
+            ));
+        }
+        if !self
+            .image
+            .iter()
+            .chain(self.cleared.unwrap_or_default())
+            .all(|value| value.is_finite())
+        {
             return Err(Error::validation("a generation's image values are finite"));
         }
         if !self.mask.iter().all(|value| (0.0..=1.0).contains(value)) {

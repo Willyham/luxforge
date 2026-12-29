@@ -843,10 +843,10 @@ fn a_candidate_keeps_the_input_where_coverage_is_zero_and_is_deterministic() {
     }
 }
 
-/// A model that says it changed more than the region (the object's shadow) gets a patch over both:
-/// its answer where it says so, the input's own bytes everywhere else, from the area read again.
+/// What a finder says it changed past the region (the object's shadow) joins it, with a margin;
+/// what it barely changed does not, and nothing past the region is nothing found.
 #[test]
-fn a_fill_widens_to_what_the_model_changed_past_the_region() {
+fn what_the_finder_changed_past_the_region_joins_it() {
     let s = stage(640, 480);
     let image = linear_image(s, 21);
     let region = rect(250, 180, 100, 90);
@@ -865,75 +865,110 @@ fn a_fill_widens_to_what_the_model_changed_past_the_region() {
     let crop = context.plan.crop;
     // The shadow: a rectangle of the stage right of the region, in the model's pixels.
     let shadow = rect(360, 230, 60, 30);
-    let mut changed = vec![0.0_f32; n * n];
+    let mut changed = vec![0.1_f32; n * n];
     for (i, value) in changed.iter_mut().enumerate() {
         let at = |i: usize, origin: i64| origin as f64 + (i as f64 + 0.5) * context.plan.scale;
         let (x, y) = (at(i % n, crop.origin.0), at(i / n, crop.origin.1));
-        if (360.0..420.0).contains(&x) && (230.0..260.0).contains(&y) {
-            *value = 1.0;
-        } else {
-            // Under the ramp: the model's noise, which is nothing changed.
-            *value = 0.05;
+        // With a speck inside it the finder passed over.
+        let speck = (386.0..394.0).contains(&x) && (241.0..249.0).contains(&y);
+        if (360.0..420.0).contains(&x) && (230.0..260.0).contains(&y) && !speck {
+            *value = 0.2;
         }
     }
-    let widen = |changed: &[f32], reads: &mut Vec<Region>| {
-        context
-            .widened(changed, 20_000, &mut reader(&image, s, reads), &ok)
-            .unwrap()
-    };
-    assert!(widen(&vec![0.09; n * n], &mut Vec::new()).is_none());
-    let mut reads = Vec::new();
-    let wide = widen(&changed, &mut reads).expect("the shadow is past the region");
-    assert!(reads.len() > 1 && reads.iter().all(|r| r.pixels() <= 20_000));
-    let bounds = wide.coverage.bounds();
-    assert!(bounds.x0 <= region.x0 && bounds.x1() >= shadow.x1());
-    assert_eq!(wide.plan.crop, crop, "the model's square stays");
-    assert_eq!(wide.coverage.at(390, 245), 1.0);
-    assert_eq!(wide.coverage.at(300, 225), coverage.at(300, 225));
-    // Clear of both, inside their joint bounds.
-    assert_eq!(wide.coverage.at(400, 190), 0.0);
-
-    let finished = wide.finish(&flat_answer(n, [0.2, 0.6, 0.4]), 3).unwrap();
-    assert_eq!(
-        finished.rect,
-        [bounds.x0, bounds.y0, bounds.width, bounds.height]
-    );
-    let value = |x: u32, y: u32| {
-        let i = ((y - bounds.y0) * bounds.width + (x - bounds.x0)) as usize * 3;
-        &finished.linear[i..i + 3]
-    };
-    let input = |x: u32, y: u32| &image[(y * s.width + x) as usize][..];
-    assert_eq!(value(400, 190), input(400, 190));
-    assert_ne!(value(390, 245), input(390, 245));
+    assert!(context.found(&vec![0.1; n * n]).unwrap().is_none());
+    assert!(context.found(&changed[1..]).is_err());
+    let whole = context.found(&changed).unwrap().expect("the shadow");
+    assert!(whole.bounds().x0 <= region.x0 && whole.bounds().x1() > shadow.x1());
+    assert_eq!(whole.at(390, 245), 1.0, "the speck closed");
+    assert_eq!(whole.at(420, 245), 1.0, "the margin past its edge");
+    assert_eq!(whole.at(300, 225), coverage.at(300, 225));
+    assert_eq!(whole.at(400, 190), 0.0, "clear of both");
 }
 
-/// The second pass sees the same region in the square every model gets; one that would see it no
-/// closer is not made.
+/// The hole starts as the finder's picture of the same place, whatever square that was made in,
+/// and everything outside it stays the photo's.
 #[test]
-fn a_close_up_is_made_only_where_the_first_pass_reduced_the_photo() {
+fn the_hole_starts_as_the_finders_picture_of_the_same_place() {
     let s = stage(640, 480);
-    let image = linear_image(s, 5);
-    let coverage = soft_rect(s, rect(250, 180, 100, 90), 6);
-    let first = |share: f64, n: usize| {
+    // Within white, so both squares encode it alike.
+    let image: Vec<[f32; 3]> = linear_image(s, 9)
+        .into_iter()
+        .map(|pixel| pixel.map(|value| value.clamp(0.0, 0.9)))
+        .collect();
+    let coverage = soft_rect(s, rect(250, 180, 100, 90), 0);
+    let prepare = |image: &[[f32; 3]], share: f64, n: usize| {
         let mut reads = Vec::new();
-        let read = &mut reader(&image, s, &mut reads);
+        let read = &mut reader(image, s, &mut reads);
         Context::prepare(coverage.clone(), s, share, n, 50_000, read, &ok).unwrap()
     };
-    let close_up = |context: &Context| {
-        let mut reads = Vec::new();
-        let read = &mut reader(&image, s, &mut reads);
-        context.close_up(s, &|_| 128, 50_000, read, &ok).unwrap()
+    let wide = prepare(&image, 1.75, 256);
+    let close = prepare(&image, crop::CONTEXT_SHARE, 512);
+    // The finder's picture: a ramp across the stage, as each square holds it.
+    let ramp = |context: &Context, n: usize| -> Vec<f32> {
+        (0..n * n)
+            .flat_map(|i| {
+                let x =
+                    context.plan.crop.origin.0 as f64 + ((i % n) as f64 + 0.5) * context.plan.scale;
+                [(x / 640.0) as f32; 3]
+            })
+            .collect()
     };
-    let wide = first(1.75, 128);
-    let close = close_up(&wide).expect("the first pass saw more, reduced");
-    assert_eq!(close.coverage, wide.coverage);
-    assert_eq!(close.plan, first(crop::CONTEXT_SHARE, 128).plan);
-    assert!(close.plan.scale < wide.plan.scale);
-    assert!(close_up(&close).is_none(), "it is as close already");
-    assert!(
-        close_up(&first(1.75, 512)).is_none(),
-        "the photo was not reduced"
-    );
+    let cleared = close.cleared(&wide, &ramp(&wide, 256));
+    let expected = ramp(&close, 512);
+    let mut inside = 0;
+    for (i, &hole) in close.model_mask.iter().enumerate() {
+        let at = i * 3;
+        if hole > 0.0 {
+            inside += 1;
+            assert!(
+                (cleared[at] - expected[at]).abs() < 0.002,
+                "{i}: {} for {}",
+                cleared[at],
+                expected[at]
+            );
+        } else {
+            assert_eq!(cleared[at..at + 3], close.model_image[at..at + 3]);
+        }
+    }
+    assert!(inside > 10_000, "{inside}");
+}
+
+/// A fill that keeps to the picture it started from is close whatever its texture; one that draws
+/// something else there is far, and what lies outside the region does not count.
+#[test]
+fn a_fill_is_compared_with_the_picture_it_started_from() {
+    let s = stage(640, 480);
+    let image = vec![[0.2_f32; 3]; (s.width * s.height) as usize];
+    let coverage = soft_rect(s, rect(250, 180, 100, 90), 0);
+    let mut reads = Vec::new();
+    let read = &mut reader(&image, s, &mut reads);
+    let share = crop::CONTEXT_SHARE;
+    let fill = Context::prepare(coverage.clone(), s, share, 512, 50_000, read, &ok).unwrap();
+    let cleared = flat_answer(512, [0.5; 3]);
+    let off = |answer: &[f32]| fill.disagreement(answer, &cleared, &coverage);
+    let texture: Vec<f32> = (0..512 * 512 * 3)
+        .map(|i| {
+            if (i / 3 + i / 1536) % 2 == 0 {
+                0.6
+            } else {
+                0.4
+            }
+        })
+        .collect();
+    assert!(off(&texture) < 1.0, "{}", off(&texture));
+    // A dark patch 60 stage pixels wide from stage column `from`.
+    let patch = |from: f64| {
+        let mut answer = cleared.clone();
+        for (i, pixel) in answer.chunks_exact_mut(3).enumerate() {
+            let x = fill.plan.crop.origin.0 as f64 + ((i % 512) as f64 + 0.5) * fill.plan.scale;
+            if (from..from + 60.0).contains(&x) {
+                pixel.fill(0.0);
+            }
+        }
+        answer
+    };
+    assert!(off(&patch(270.0)) > 90.0, "{}", off(&patch(270.0)));
+    assert!(off(&patch(170.0)) < 5.0, "{}", off(&patch(170.0)));
 }
 
 #[test]

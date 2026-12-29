@@ -25,6 +25,7 @@ use std::{fs, path::PathBuf};
 const AI: &str = "luxforge.ai";
 const GENERATOR: &str = "generative-klein-4b";
 const ENCODER: &str = "generative-klein-text-encoder";
+const REMOVER: &str = "generative-osor-sdxl";
 
 /// The editor build cannot retain inspection copies of prompts and conditioning tensors. The
 /// qualification probe builds its own shim with inspection enabled and keeps its save API.
@@ -109,6 +110,7 @@ fn the_layout_is_the_registered_descriptors() {
     };
     assert_eq!(names(GENERATOR), [VAE, REMOVAL_LORA, REMOVAL_CONDITIONING]);
     assert_eq!(names(ENCODER), [TOKENIZER]);
+    assert_eq!(names(REMOVER), [VAE, SINGLE_STEP_CONDITIONING]);
     let runtimes: Vec<_> = descriptor
         .capabilities
         .iter()
@@ -219,6 +221,7 @@ fn request<'a>(
         seed: 1,
         steps: 4,
         share_gpu: false,
+        cleared: None,
     }
 }
 
@@ -354,6 +357,17 @@ fn the_inputs_grey_the_hole_and_outline_the_object() {
     assert_eq!(at(&built.reference, 27, 27), [0, 255, 0], "inside it");
     assert_eq!(at(&built.reference, 30, 30), [255, 0, 0]);
     assert_eq!(at(&built.reference, 17, 25), [64, 64, 64]);
+    // From a cleared picture, it starts from that and is shown the photo all the same.
+    let shown = built.reference;
+    let cleared = vec![0.25f32; n * n * 3];
+    let refining = GenerateRequest {
+        cleared: Some(&cleared),
+        ..request(side, &image, &mask, Conditioning::None)
+    };
+    let built = inputs(&refining);
+    assert!(built.init.iter().all(|&code| code == 64));
+    assert_eq!(built.reference, shown);
+    assert_eq!(built.mask[25 * n + 25], 255);
     // No hole, no outline.
     let rgb = vec![7u8; n * n * 3];
     assert_eq!(outlined(&rgb, &vec![false; n * n], n, n), rgb);
@@ -547,6 +561,7 @@ mod native {
                     seed,
                     steps: 4,
                     share_gpu: false,
+                    cleared: None,
                 },
                 &mut |progress: StepProgress| steps.push((progress.step, progress.steps)),
                 &Cancel::new(),
@@ -639,6 +654,7 @@ mod native {
                         seed: 11,
                         steps: 4,
                         share_gpu,
+                        cleared: None,
                     },
                     &mut |_: StepProgress| {},
                     &Cancel::new(),
@@ -689,6 +705,7 @@ mod native {
                 seed: 3,
                 steps: 4,
                 share_gpu: false,
+                cleared: None,
             },
             &mut |_: StepProgress| {
                 seen.lock().unwrap().get_or_insert_with(Instant::now);

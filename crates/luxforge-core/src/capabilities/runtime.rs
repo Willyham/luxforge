@@ -558,6 +558,11 @@ impl RuntimeGrant {
         self.used.store(true, std::sync::atomic::Ordering::Release);
         Ok(loaded)
     }
+
+    pub(crate) fn release(&self) {
+        self.runtime
+            .unload(&self.request.module_id, Some(&self.request.resource_id));
+    }
 }
 
 impl Drop for RuntimeGrant {
