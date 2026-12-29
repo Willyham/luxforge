@@ -104,6 +104,7 @@ pub fn counterpart(name: &str) -> Option<(&'static str, &'static str, How)> {
         "PostCropVignetteMidpoint" => transfer(VIGNETTE, "midpoint"),
         "PostCropVignetteRoundness" => transfer(VIGNETTE, "roundness"),
         "PostCropVignetteFeather" => transfer(VIGNETTE, "feather"),
+        "PostCropVignetteHighlightContrast" => transfer(VIGNETTE, "highlights"),
         "GrainAmount" => transfer(GRAIN, "amount"),
         "GrainSize" => transfer(GRAIN, "size"),
         "GrainFrequency" => transfer(GRAIN, "roughness"),

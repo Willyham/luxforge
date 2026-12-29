@@ -911,6 +911,13 @@ fn route(event: &Event, status: Status, context: &KeyContext) -> Option<Message>
     }
     // O is the mask overlay in Mask mode and the thirds guide elsewhere; modified, it is neither.
     if character(key, "o") {
+        // While a crop is open they are its frame's guides, as in Lightroom.
+        if context.crop && (modifiers.is_empty() || *modifiers == iced::keyboard::Modifiers::SHIFT)
+        {
+            return Some(Message::View(ViewMessage::CropGuides {
+                turn: modifiers.shift(),
+            }));
+        }
         if modifiers.alt() || modifiers.control() || modifiers.shift() || modifiers.logo() {
             return None;
         }
@@ -1120,6 +1127,12 @@ fn select_keys(keyboard: &Keys, status: Status, context: &KeyContext) -> Option<
     // `P` picks or clears the selection over the grid; the loupe's `P` is the loupe's own.
     if !context.loupe_open && character(key, "p") {
         return Some(Message::Select(SelectMessage::Pick));
+    }
+    // `C` compares the selected frames, or the moment, in the loupe; over it `C` is its own.
+    if !context.loupe_open && character(key, "c") {
+        return Some(Message::Select(SelectMessage::Loupe(
+            LoupeMessage::ToggleCompare,
+        )));
     }
     // `Delete` asks to remove the selection from the catalog; over files it does nothing.
     if !context.loupe_open && matches!(key, Key::Named(Named::Backspace | Named::Delete)) {

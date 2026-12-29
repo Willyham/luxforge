@@ -446,7 +446,9 @@ pub(crate) fn info<'a>(
         ]
         .spacing(theme::SPACING * 2.0)
         .align_y(Alignment::Center);
-        content = content.push(title);
+        content = content
+            .push(title)
+            .push(crate::view::select::compare_button());
     }
     content = content.push(organize(model));
     if !model.metadata.is_empty() {

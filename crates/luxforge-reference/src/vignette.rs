@@ -203,6 +203,23 @@ pub fn apply(rgb_linear: [f64; 3], mask: f64, amount: f64) -> [f64; 3] {
     }
 }
 
+/// `apply` with the highlights slider, `0..100`: while darkening, a pixel whose brightest channel
+/// encodes to `E` keeps `highlights/100 * smoothstep(2E - 1)` of what the vignette would take, so
+/// nothing at or below mid scale changes and white is spared whole at 100. The gain is still one
+/// number a pixel, so hue and saturation stay.
+pub fn apply_sparing(rgb_linear: [f64; 3], mask: f64, amount: f64, highlights: f64) -> [f64; 3] {
+    if amount >= 0.0 {
+        return apply(rgb_linear, mask, amount);
+    }
+    let brightest = rgb_linear.into_iter().fold(f64::NEG_INFINITY, f64::max);
+    let highlight = smoothstep((2.0 * encode_srgb_extended(brightest) - 1.0).clamp(0.0, 1.0));
+    apply(
+        rgb_linear,
+        mask * (1.0 - highlights / 100.0 * highlight),
+        amount,
+    )
+}
+
 /// Convenience combining `mask` and `apply` for one output pixel: the shape
 /// the host's `PointwiseColor` row evaluation actually calls per pixel.
 pub fn vignette_pixel(

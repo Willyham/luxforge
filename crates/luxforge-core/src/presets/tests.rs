@@ -259,6 +259,13 @@ fn develop_report(format: &str) -> ImportReport {
                 json!(60),
             ),
             mapped(
+                "PostCropVignetteHighlightContrast",
+                "0",
+                "set-vignette",
+                "highlights",
+                json!(0),
+            ),
+            mapped(
                 "PostCropVignetteMidpoint",
                 "40",
                 "set-vignette",
@@ -361,7 +368,6 @@ fn develop_report(format: &str) -> ImportReport {
                  SupportsAmount=false, SupportsMonochrome=false, SupportsOutputReferred=false, \
                  Stubbed=true, Group=Profiles",
             ),
-            neutral("PostCropVignetteHighlightContrast", "0"),
             neutral("PostCropVignetteStyle", "1"),
             neutral("ToneCurveName2012", "Custom"),
             neutral("WhiteBalance", "Custom"),
@@ -391,7 +397,7 @@ fn develop_settings() -> Map<String, Value> {
             "grade-shadows-hue": 220, "grade-shadows-saturation": 0
         },
         "set-presence": {"clarity": 10, "dehaze": 5, "texture": 15},
-        "set-vignette": {"amount": -18, "feather": 60, "midpoint": 40, "roundness": 0}
+        "set-vignette": {"amount": -18, "feather": 60, "highlights": 0, "midpoint": 40, "roundness": 0}
     }))
 }
 
@@ -415,8 +421,8 @@ fn an_xmp_develop_preset_maps_its_values_and_reports_every_other_setting() {
     assert_eq!(
         preset.report.counts(),
         ReportCounts {
-            mapped: 34,
-            neutral: 11,
+            mapped: 35,
+            neutral: 10,
             unsupported: 1,
             refused: 0
         }
@@ -1092,7 +1098,6 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
             neutral("CameraProfileDigest", "ABC"),
             neutral("PerspectiveScale", "100"),
             neutral("PerspectiveUpright", "0"),
-            neutral("PostCropVignetteHighlightContrast", "20"),
             neutral("ToneCurveName2012", "Linear"),
             neutral("UprightVersion", "151388160"),
         ]
@@ -1144,6 +1149,13 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
                 "set-vignette",
                 "amount",
                 json!(0)
+            ),
+            mapped(
+                "PostCropVignetteHighlightContrast",
+                "20",
+                "set-vignette",
+                "highlights",
+                json!(20)
             ),
             mapped(
                 "VignetteMidpoint",

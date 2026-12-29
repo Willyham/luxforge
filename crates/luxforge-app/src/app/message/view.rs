@@ -68,6 +68,10 @@ pub(crate) enum ViewMessage {
     Reference(Option<AssetId>),
     /// Keep the open photograph as the reference, or put the reference away.
     ToggleReference,
+    /// Draw the next guides inside the crop frame, or the same ones another way round.
+    CropGuides {
+        turn: bool,
+    },
     /// Enter the pointer mode or a module's canvas mode.
     SetMode(String),
     /// A workspace change returned the owner's session.

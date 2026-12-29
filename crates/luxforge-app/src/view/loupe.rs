@@ -22,7 +22,7 @@ use crate::{
 };
 use iced::{
     Border, ContentFit, Length, Padding, Size,
-    widget::{Row, Space, column, container, image, mouse_area, stack, text},
+    widget::{Column, Row, Space, column, container, image, mouse_area, stack, text},
 };
 use luxforge_ui::{Element, Theme, Token};
 use luxforge_ui::{
@@ -43,7 +43,7 @@ pub(crate) fn loupe<'a>(model: &'a LoupeModel, images: LoupeImages<'a>) -> Eleme
         source: model.info.source.clone(),
     });
     let photograph: Element<'a, Message> = if !model.compare.is_empty() {
-        compare(&model.compare, images)
+        compare(model, images)
     } else if let Some(frame) = &model.frame {
         single(frame, model.focus.as_ref(), images)
     } else {
@@ -54,6 +54,17 @@ pub(crate) fn loupe<'a>(model: &'a LoupeModel, images: LoupeImages<'a>) -> Eleme
     let strip: Element<'a, Message> = match &model.strip {
         Some(strip) => strip_view(strip, images),
         None => Space::new().into(),
+    };
+    // The selected frames compare shows take the strip's place too.
+    let strip = if model.strip.is_none() && !model.compare.is_empty() {
+        column![]
+    } else {
+        column![
+            Space::new().height(Length::Fixed(STRIP_GAP)),
+            container(strip)
+                .center_x(Length::Fill)
+                .height(Length::Fixed(STRIP_HEIGHT)),
+        ]
     };
     let hints: Vec<KeyHint> = model
         .hints
@@ -70,10 +81,7 @@ pub(crate) fn loupe<'a>(model: &'a LoupeModel, images: LoupeImages<'a>) -> Eleme
             .padding(Padding::from([0.0, SIDE_INSET]))
             .width(Length::Fill)
             .height(Length::Fill),
-        Space::new().height(Length::Fixed(STRIP_GAP)),
-        container(strip)
-            .center_x(Length::Fill)
-            .height(Length::Fixed(STRIP_HEIGHT)),
+        strip,
         Space::new().height(Length::Fixed(HINTS_GAP)),
         container(key_hints(&hints))
             .center_x(Length::Fill)
@@ -162,10 +170,12 @@ fn single<'a>(
     container(area).center(Length::Fill).into()
 }
 
-/// Compare: the moment's frames side by side at one zoom, each its own frame's picture, the active
-/// one outlined in the accent, each numbered.
-fn compare<'a>(cells: &'a [FrameModel], images: LoupeImages<'a>) -> Element<'a, Message> {
-    Row::with_children(cells.iter().map(|cell| {
+/// Compare: the selected or the moment's frames side by side at one zoom, `columns` to a row, each its own frame's picture, the active
+/// one outlined in the accent, each numbered, a picked one marked. A press makes a frame active.
+fn compare<'a>(model: &'a LoupeModel, images: LoupeImages<'a>) -> Element<'a, Message> {
+    let columns = model.compare_columns.max(1) as usize;
+    let (width, height) = model.compare_cell;
+    let cell = move |cell: &'a FrameModel| -> Element<'a, Message> {
         let active = cell.active;
         // The active frame's accent outline, drawn over the picture's edge so the picture keeps
         // its fitted size.
@@ -184,14 +194,18 @@ fn compare<'a>(cells: &'a [FrameModel], images: LoupeImages<'a>) -> Element<'a, 
                 })
             });
         let number = container(
-            text(cell.number.to_string())
-                .size(theme::SIZE_CAPTION)
-                .font(theme::FONT_SEMIBOLD)
-                .style(theme::ink(Token::Text)),
+            text(if cell.picked {
+                format!("{} \u{b7} Picked", cell.number)
+            } else {
+                cell.number.to_string()
+            })
+            .size(theme::SIZE_CAPTION)
+            .font(theme::FONT_SEMIBOLD)
+            .style(theme::ink(Token::Text)),
         )
         .padding([2.0, 6.0])
         .style(theme::tag_surface(4.0));
-        container(stack![
+        let frame = mouse_area(stack![
             picture(cell, images),
             outline,
             container(number).padding(Padding {
@@ -200,12 +214,23 @@ fn compare<'a>(cells: &'a [FrameModel], images: LoupeImages<'a>) -> Element<'a, 
                 ..Padding::ZERO
             })
         ])
-        .center(Length::Fill)
-        .into()
-    }))
-    .spacing(COMPARE_GAP)
-    .width(Length::Fill)
-    .height(Length::Fill)
+        .on_press(loupe_message(LoupeMessage::Show(cell.position)));
+        container(frame)
+            .center_x(Length::Fixed(width))
+            .center_y(Length::Fixed(height))
+            .into()
+    };
+    let rows = model.compare.chunks(columns).map(|row| {
+        Row::with_children(row.iter().map(cell))
+            .spacing(COMPARE_GAP)
+            .into()
+    });
+    container(
+        Column::with_children(rows)
+            .spacing(COMPARE_GAP)
+            .align_x(iced::Alignment::Center),
+    )
+    .center(Length::Fill)
     .into()
 }
 

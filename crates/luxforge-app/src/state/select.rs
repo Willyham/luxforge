@@ -514,6 +514,8 @@ pub(crate) enum SelectGesture {
         anchor: (u32, u32),
         target: (u32, u32),
     },
+    /// Compare over the selected frames: this one of them is active, the selection as it was.
+    Activate { item: u32 },
     /// Cmd+A: every item in the view.
     All,
     /// Cmd+D: nothing.
@@ -539,6 +541,9 @@ pub(crate) fn select_params(gesture: SelectGesture, revision: Option<u64>) -> Va
             let start = anchor.0.min(target.0);
             let end = (anchor.0 + anchor.1.max(1)).max(target.0 + target.1.max(1));
             json!({"mode": "replace", "range": range(start, end - start), "active": target.0})
+        }
+        SelectGesture::Activate { item } => {
+            json!({"mode": "add", "range": range(item, 1), "active": item})
         }
         SelectGesture::All => json!({"mode": "replace", "all": true}),
         SelectGesture::Nothing => json!({"mode": "remove", "all": true}),

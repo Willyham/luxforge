@@ -975,6 +975,7 @@ mod tests {
                 "set-raw.tint",
                 "set-vignette.amount",
                 "set-vignette.feather",
+                "set-vignette.highlights",
                 "set-vignette.midpoint",
                 "set-vignette.roundness"
             ],

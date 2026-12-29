@@ -400,7 +400,7 @@ fn top_chrome<'a>(model: &'a CanvasModel) -> Option<Element<'a, Message>> {
 
 fn draft_bar_view(model: &DraftBar) -> Element<'_, Message> {
     // The bar belongs to whichever gesture is open; only one ever is, and all share one lifecycle.
-    let controls = model
+    let mut controls: Vec<_> = model
         .crop_ratios
         .iter()
         .map(|preset| {
@@ -429,6 +429,18 @@ fn draft_bar_view(model: &DraftBar) -> Element<'_, Message> {
             })
         })
         .collect();
+    if let Some(guides) = model.guides {
+        controls.push(chip(
+            &ChipModel {
+                label: format!("Guides \u{b7} {guides}"),
+                trailing: Some("O".into()),
+                selected: false,
+                enabled: true,
+            },
+            Some(Message::View(ViewMessage::CropGuides { turn: false })),
+            Some(Message::View(ViewMessage::CropGuides { turn: true })),
+        ));
+    }
     draft_bar_with_controls(
         &DraftBarModel {
             title: model.title.clone(),
@@ -1514,7 +1526,7 @@ fn crop_surface<'a>(
         SurfaceMode::Guide => Mode::Guide,
         SurfaceMode::Frame => Mode::Frame,
     };
-    let option = model.option;
+    let (option, guides) = (model.option, model.crop_guides);
     let parts = move |view: CanvasView, width: Length, height: Length| {
         stack([
             luxforge_ui::stage_surface(
@@ -1528,7 +1540,7 @@ fn crop_surface<'a>(
             .gpu_rest(rest)
             .gpu_overview(overview)
             .into(),
-            canvas(CropCanvas::new(draft, view, mode, option))
+            canvas(CropCanvas::new(draft, view, mode, option, guides))
                 .width(width)
                 .height(height)
                 .into(),

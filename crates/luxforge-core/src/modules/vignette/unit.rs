@@ -26,13 +26,13 @@ use crate::{
 use std::{f64::consts::FRAC_1_SQRT_2, sync::OnceLock};
 
 /// The vignette unit's GPU program (`unit.wgsl`): the shape, the stage's half sides, the falloff
-/// and the amount, eleven words. A finish-stage unit, so the plan places it in output space after
+/// the amount and the highlights, twelve words. A finish-stage unit, so the plan places it in output space after
 /// the geometry tail, or in the content pass at the CPU's coordinates when the tail is exact.
 pub(crate) static PROGRAM: GpuProgram = GpuProgram {
     entry: "lf_vignette_vignette",
     source: include_str!("unit.wgsl"),
     kind: GpuProgramKind::Colour,
-    words: 11,
+    words: 12,
     enabled: true,
 };
 
@@ -88,6 +88,8 @@ pub(super) struct Vignette {
     /// branch's `a·mask` are written exactly as the reference writes them.
     a: f64,
     a_abs: f64,
+    /// `highlights / 100`: how much of the darkening the brightest pixels are spared.
+    highlights: f64,
 }
 
 impl Vignette {
@@ -135,7 +137,14 @@ impl Vignette {
             hard_step: r1 == r0,
             a,
             a_abs: a.abs(),
+            highlights: 0.0,
         }
+    }
+
+    /// The same vignette sparing highlights from the darkening by `highlights`, 0 to 100.
+    pub(super) fn with_highlights(mut self, highlights: f64) -> Self {
+        self.highlights = highlights / 100.0;
+        self
     }
 
     /// `a·u²` (or `|u|^p`) for every column of the stage this unit was compiled against, built
@@ -209,7 +218,12 @@ impl Vignette {
     /// above encoded white passes through untouched rather than being pulled back to white.
     fn apply_pixel(&self, mask: f64, pixel: &mut [f32; 3]) {
         if self.a < 0.0 {
-            let gain = (1.0 - self.a_abs * mask) as f32;
+            let mut darkening = self.a_abs * mask;
+            if self.highlights > 0.0 {
+                let brightest = pixel[0].max(pixel[1]).max(pixel[2]);
+                darkening *= 1.0 - self.highlights * highlight(f64::from(encode_f32(brightest)));
+            }
+            let gain = (1.0 - darkening) as f32;
             pixel[0] *= gain;
             pixel[1] *= gain;
             pixel[2] *= gain;
@@ -223,6 +237,13 @@ impl Vignette {
             }
         }
     }
+}
+
+/// How much of a highlight an encoded level is: 0 up to the middle of the scale, 1 from white, the
+/// standard smoothstep between them.
+fn highlight(encoded: f64) -> f64 {
+    let t = (2.0 * encoded - 1.0).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
 }
 
 impl PointwiseColor for Vignette {
@@ -240,6 +261,7 @@ impl PointwiseColor for Vignette {
                     self.span,
                     self.a,
                     self.a_abs,
+                    self.highlights,
                 ]
                 .map(f64::to_bits),
             )
@@ -297,14 +319,20 @@ impl PointwiseColor for Vignette {
             && self.span.is_finite()
             && self.a.is_finite()
             && self.a_abs.is_finite()
+            && self.highlights.is_finite()
     }
 
-    /// The four stored values, exactly, and the stage they were compiled against. The host compares
+    /// The five stored values, exactly, and the stage they were compiled against. The host compares
     /// compiled operations by this string, and every table entry above is a pure function of
-    /// exactly these six numbers.
+    /// exactly these numbers.
     fn describe(&self) -> String {
+        let highlights = if self.highlights == 0.0 {
+            String::new()
+        } else {
+            format!(", highlights={}", self.highlights)
+        };
         format!(
-            "vignette(amount={:+}, midpoint={}, roundness={:+}, feather={}, stage={}x{})",
+            "vignette(amount={:+}, midpoint={}, roundness={:+}, feather={}{highlights}, stage={}x{})",
             self.amount, self.midpoint, self.roundness, self.feather, self.width, self.height
         )
     }
@@ -336,6 +364,7 @@ impl PointwiseColor for Vignette {
                 u32::from(self.a >= 0.0),
                 narrow(self.a),
                 narrow(self.a_abs),
+                narrow(self.highlights),
             ],
         ))
     }
@@ -503,6 +532,41 @@ mod tests {
             unit.apply_row(8, 12, &mut row);
             assert_eq!(row[0], [0.5f32, 0.3, 0.1], "amount {amount}");
         }
+    }
+
+    /// Highlights spares bright pixels from the darkening as the reference says, keeps a brighter
+    /// pixel the brighter one, and does nothing to a lightening vignette.
+    #[test]
+    fn highlights_are_spared_as_the_reference_spares_them() {
+        use luxforge_reference::vignette::apply_sparing;
+        let stage = Stage {
+            width: 24,
+            height: 16,
+        };
+        for amount in [-100.0, -40.0, 50.0] {
+            for highlights in [0.0, 35.0, 100.0] {
+                let unit =
+                    Vignette::new(amount, 0.0, 0.0, 100.0, stage).with_highlights(highlights);
+                let mask = unit.mask(1, 2);
+                let mut before = -1.0;
+                for level in 0..=60 {
+                    let level = f64::from(level) / 50.0;
+                    let mut pixel = [[level as f32, (level * 0.6) as f32, 0.02]];
+                    let wide = pixel[0].map(f64::from);
+                    unit.apply_row(2, 1, &mut pixel);
+                    let expected = apply_sparing(wide, mask, amount, highlights);
+                    for channel in 0..3 {
+                        assert!(
+                            (f64::from(pixel[0][channel]) - expected[channel]).abs() < 2e-6,
+                            "{amount} {highlights} {level}: {pixel:?} against {expected:?}"
+                        );
+                    }
+                    assert!(expected[0] >= before, "{amount} {highlights} {level}");
+                    before = expected[0];
+                }
+            }
+        }
+        assert_eq!(apply_sparing([1.0; 3], 1.0, -100.0, 100.0), [1.0; 3]);
     }
 
     /// `describe` separates two units that process differently: different parameters, and equal

@@ -214,6 +214,10 @@ random below-white samples including negative, below-black channels) and
 `a_channel_already_at_or_above_encoded_white_is_passed_through_unchanged` (the honest complement,
 on several above-white samples, including linear `1.5868993113623606`).
 
+### Highlights
+
+While darkening, the pixel's brightest channel, encoded to `E`, decides how much of the darkening it is spared: `gain = 1 - |a|*mask*(1 - h*S(2E - 1))`, `h = highlights/100`, `S` the smoothstep clamped to `[0, 1]`. Nothing at or below `E = 0.5` changes, white is kept whole at `h = 1`, and one gain serves the three channels, so hue and saturation stay. `gain` never falls as `E` rises, so a brighter pixel stays the brighter one. The slider follows Lightroom's Highlights in purpose; its strength is not fitted.
+
 ## Symmetry and monotonicity
 
 **Mirror/flip symmetry.** `pixel_uv(width - 1 - x, y, ...)` negates `u` (substitute and simplify:

@@ -280,6 +280,59 @@ impl MaskOverlayColour {
     }
 }
 
+/// The composition guides drawn inside the crop frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum CropGuides {
+    #[default]
+    Thirds,
+    GoldenRatio,
+    Diagonals,
+    Triangles,
+    GoldenSpiral,
+    Grid,
+    None,
+}
+
+impl CropGuides {
+    pub const ALL: [Self; 7] = [
+        Self::Thirds,
+        Self::GoldenRatio,
+        Self::Diagonals,
+        Self::Triangles,
+        Self::GoldenSpiral,
+        Self::Grid,
+        Self::None,
+    ];
+
+    /// How many ways round [`WorkspaceState::crop_guides_turn`] draws the triangles and the spiral.
+    pub const TURNS: u8 = 4;
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Thirds => "thirds",
+            Self::GoldenRatio => "golden-ratio",
+            Self::Diagonals => "diagonals",
+            Self::Triangles => "triangles",
+            Self::GoldenSpiral => "golden-spiral",
+            Self::Grid => "grid",
+            Self::None => "none",
+        }
+    }
+
+    pub(crate) fn parse(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|guides| guides.as_str() == value)
+    }
+
+    /// The one after it, round again after the last.
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|guides| *guides == self);
+        Self::ALL[at.map_or(0, |at| (at + 1) % Self::ALL.len())]
+    }
+}
+
 /// Per-client workspace state: which panels are open, which canvas mode is active, whether the
 /// thirds and information overlays are on, which clipping overlays are shown and what the canvas
 /// draws of the selected mask. It is a client preference the owner holds, never authoritative edit
@@ -318,6 +371,12 @@ pub struct WorkspaceState {
     /// The photograph shown beside the one being edited. Presentation state only, as `views` is.
     #[serde(default)]
     pub reference: Option<Box<ReferencePhoto>>,
+    /// The guides drawn inside the crop frame.
+    #[serde(default)]
+    pub crop_guides: CropGuides,
+    /// Which way round the triangles and the spiral are drawn, below [`CropGuides::TURNS`].
+    #[serde(default)]
+    pub crop_guides_turn: u8,
 }
 
 /// A catalog photograph a client shows for reference, and its original's file name.
@@ -381,6 +440,8 @@ impl Default for WorkspaceState {
             mask_overlay_colour: MaskOverlayColour::Green,
             views: Vec::new(),
             reference: None,
+            crop_guides: CropGuides::Thirds,
+            crop_guides_turn: 0,
         }
     }
 }

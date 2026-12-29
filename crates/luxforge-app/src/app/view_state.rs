@@ -132,6 +132,16 @@ impl Editor {
                     json!({"information": !self.session.workspace.information}),
                 );
             }
+            ViewMessage::CropGuides { turn } => {
+                let workspace = &self.session.workspace;
+                let params = if turn {
+                    json!({"crop_guides_turn":
+                        (workspace.crop_guides_turn + 1) % luxforge_core::CropGuides::TURNS})
+                } else {
+                    json!({ "crop_guides": workspace.crop_guides.next() })
+                };
+                return workspace_task(self.owner.clone(), self.client, params);
+            }
             ViewMessage::Reference(photo) => return self.set_reference(photo),
             ViewMessage::ToggleReference => {
                 let photo = match &self.session.workspace.reference {

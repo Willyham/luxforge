@@ -1,16 +1,16 @@
 //! The Vignette module: one finish-stage layer holding every Vignette parameter, edited by one
 //! field-patch action.
 //!
-//! A payload is a JSON object whose keys are the four implemented parameter names (`amount`,
-//! `midpoint`, `roundness`, `feather`); a **missing key means that parameter's own default**
-//! (amount 0, midpoint 50, roundness 0, feather 50) rather than 0, unlike the Basic module, where a
+//! A payload is a JSON object whose keys are the five implemented parameter names (`amount`,
+//! `midpoint`, `roundness`, `feather`, `highlights`); a **missing key means that parameter's own default**
+//! (amount 0, midpoint 50, roundness 0, feather 50, highlights 0) rather than 0, unlike the Basic module, where a
 //! missing key means neutral 0 for every field because every Basic field's neutral value happens to
 //! be 0. The canonical all-default payload is `{}`, and `{"midpoint": 50}` is the same state written
 //! differently. The field-patch behaviour lives in [`super::field_patch`]; this file is the field
 //! table, the neutrality rule and the compilation.
 //!
 //! The layer as a whole is neutral — compiles to no processing at all — exactly when `amount` is
-//! `0`, whatever `midpoint`, `roundness` and `feather` hold: the frozen mask geometry
+//! `0`, whatever the other fields hold: the frozen mask geometry
 //! (`docs/design/vignette-study.md`) never matters when the amount equation is the identity, so the
 //! module never builds a mask table for a layer that changes nothing.
 //!
@@ -46,10 +46,11 @@ const AMOUNT: &str = "amount";
 const MIDPOINT: &str = "midpoint";
 const ROUNDNESS: &str = "roundness";
 const FEATHER: &str = "feather";
+const HIGHLIGHTS: &str = "highlights";
 
 /// Every implemented Vignette field, in the payload's declared order, which is also the order the
-/// group's four sliders render in.
-const FIELDS: [&str; 4] = [AMOUNT, MIDPOINT, ROUNDNESS, FEATHER];
+/// group's five sliders render in.
+const FIELDS: [&str; 5] = [AMOUNT, MIDPOINT, ROUNDNESS, FEATHER, HIGHLIGHTS];
 
 /// The label the one group and the module section share (`"Vignette"` in both places, since there
 /// is only one group).
@@ -96,7 +97,7 @@ impl FieldPatch for Vignette {
         .format(VIGNETTE_EFFECT_FORMAT)
         .set_notes(
             "merges the named Vignette fields into the stack's one Vignette layer. A missing key \
-             means that field's own default (amount 0, midpoint 50, roundness 0, feather 50), not \
+             means that field's own default (amount 0, midpoint 50, roundness 0, feather 50, highlights 0), not \
              neutral 0 for every field: unlike Basic, midpoint and feather default away from 0. \
              The host places the layer at the end of the stack, after the geometry tail, on the \
              first commit whose merged amount is non-zero, and updates it there in place \
@@ -142,12 +143,22 @@ impl FieldPatch for Vignette {
                     "the width of the falloff transition, as a fraction of the shape radius; a missing key \
                      defaults to 50.",
                 ),
+                vignette_field(
+                    HIGHLIGHTS,
+                    "Highlights",
+                    (0.0, 0.0),
+                    None,
+                    "how much of the darkening bright pixels are spared, so a lamp or a window in a \
+                     corner keeps shining: 100 leaves white as it was, and nothing below the middle \
+                     of the tone scale changes; no effect while amount is 0 or more; a missing key \
+                     defaults to 0.",
+                ),
         ])
         .group(Group::new(GROUP_LABEL, FIELDS))
         .collapsed()
     }
 
-    /// The layer as a whole is neutral exactly when `amount` is 0, whatever the other three
+    /// The layer as a whole is neutral exactly when `amount` is 0, whatever the other
     /// fields hold: the frozen mask geometry never runs when the amount equation is itself the
     /// identity, so the shared field patch compiles such a layer to no units and never asks
     /// [`FieldPatch::compile`] to build a mask for it.
@@ -159,13 +170,16 @@ impl FieldPatch for Vignette {
         let stage = at.stage;
         // Each field's strength, the slider's value through its response.
         let strength = |name: &str| RESPONSES.strength(name, values.number(name));
-        let unit: Arc<dyn PointwiseColor> = Arc::new(unit::Vignette::new(
-            strength(AMOUNT),
-            strength(MIDPOINT),
-            strength(ROUNDNESS),
-            strength(FEATHER),
-            stage,
-        ));
+        let unit: Arc<dyn PointwiseColor> = Arc::new(
+            unit::Vignette::new(
+                strength(AMOUNT),
+                strength(MIDPOINT),
+                strength(ROUNDNESS),
+                strength(FEATHER),
+                stage,
+            )
+            .with_highlights(strength(HIGHLIGHTS)),
+        );
         Ok(Processing::Color(ColorOperation::new(vec![unit])))
     }
 }
@@ -243,6 +257,7 @@ mod tests {
             (json!({"midpoint": 60.0}), "Vignette midpoint 60"),
             (json!({"roundness": 20.0}), "Vignette roundness +20"),
             (json!({"feather": 40.0}), "Vignette feather 40"),
+            (json!({"highlights": 30.0}), "Vignette highlights 30"),
         ] {
             let label = module.label(
                 module.descriptor().action(SET_VIGNETTE).unwrap(),

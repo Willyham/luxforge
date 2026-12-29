@@ -7268,10 +7268,11 @@
     "edit.set-vignette": {
       "mutates": true,
       "mutation": "revision",
-      "notes": "merges the named Vignette fields into the stack's one Vignette layer. A missing key means that field's own default (amount 0, midpoint 50, roundness 0, feather 50), not neutral 0 for every field: unlike Basic, midpoint and feather default away from 0. The host places the layer at the end of the stack, after the geometry tail, on the first commit whose merged amount is non-zero, and updates it there in place afterwards; a patch that changes nothing is a reported no-op, and a first set whose merged amount is still 0 commits no layer at all.",
+      "notes": "merges the named Vignette fields into the stack's one Vignette layer. A missing key means that field's own default (amount 0, midpoint 50, roundness 0, feather 50, highlights 0), not neutral 0 for every field: unlike Basic, midpoint and feather default away from 0. The host places the layer at the end of the stack, after the geometry tail, on the first commit whose merged amount is non-zero, and updates it there in place afterwards; a patch that changes nothing is a reported no-op, and a first set whose merged amount is still 0 commits no layer at all.",
       "optional": {
         "amount": "post-crop vignette strength: negative darkens toward black in linear light with gain 1 - |amount|*mask, positive lightens toward encoded white through a compressive mapping that never pushes a below-white channel past it. 0 is the exact identity whatever midpoint, roundness and feather hold, and a missing key defaults to 0.",
         "feather": "the width of the falloff transition, as a fraction of the shape radius; a missing key defaults to 50.",
+        "highlights": "how much of the darkening bright pixels are spared, so a lamp or a window in a corner keeps shining: 100 leaves white as it was, and nothing below the middle of the tone scale changes; no effect while amount is 0 or more; a missing key defaults to 0.",
         "midpoint": "where the falloff begins, as a fraction of the shape radius from the centre; a missing key defaults to 50.",
         "roundness": "morphs the mask shape from a rounded rectangle (-100) through an ellipse (0) to a circle (100); a missing key defaults to 0."
       },
@@ -7321,6 +7322,18 @@
           "min": 0.0,
           "name": "feather",
           "notes": "the width of the falloff transition, as a fraction of the shape radius; a missing key defaults to 50.",
+          "precision": 0,
+          "required": false,
+          "step": 1.0,
+          "unit": null
+        },
+        {
+          "default": 0.0,
+          "kind": "number",
+          "max": 100.0,
+          "min": 0.0,
+          "name": "highlights",
+          "notes": "how much of the darkening bright pixels are spared, so a lamp or a window in a corner keeps shining: 100 leaves white as it was, and nothing below the middle of the tone scale changes; no effect while amount is 0 or more; a missing key defaults to 0.",
           "precision": 0,
           "required": false,
           "step": 1.0,
@@ -16059,10 +16072,12 @@
     },
     "workspace.set": {
       "mutates": false,
-      "notes": "per-client screen preference: panels, canvas mode, the thirds guide, overlays, the photograph shown for reference and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session",
+      "notes": "per-client screen preference: panels, canvas mode, the thirds guide, the crop frame's guides, overlays, the photograph shown for reference and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session",
       "optional": {
         "clip_highlights": "show the highlight clipping overlay",
         "clip_shadows": "show the shadow clipping overlay",
+        "crop_guides": "the composition guides drawn inside the crop frame",
+        "crop_guides_turn": "which way round the triangles and golden-spiral guides are drawn",
         "information": "show the image-information overlay; off by default; changes no history or frame",
         "mask_handles": "show mask gradient handles independently of coverage; on by default",
         "mask_overlay": "what the canvas draws of the selected mask",
@@ -16202,6 +16217,37 @@
           "name": "reference",
           "notes": "the photograph to show beside the one being edited, for comparison; null shows none; the session answers {asset_id, name}; a client that draws it reads its large preview with preview.read",
           "of": "asset",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "enum",
+          "name": "crop_guides",
+          "notes": "the composition guides drawn inside the crop frame",
+          "options": [
+            "thirds",
+            "golden-ratio",
+            "diagonals",
+            "triangles",
+            "golden-spiral",
+            "grid",
+            "none"
+          ],
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "integer",
+          "max": 3,
+          "min": 0,
+          "name": "crop_guides_turn",
+          "notes": "which way round the triangles and golden-spiral guides are drawn",
           "precision": null,
           "required": false,
           "step": null,
@@ -22593,7 +22639,7 @@
       "actions": [
         {
           "id": "set-vignette",
-          "notes": "merges the named Vignette fields into the stack's one Vignette layer. A missing key means that field's own default (amount 0, midpoint 50, roundness 0, feather 50), not neutral 0 for every field: unlike Basic, midpoint and feather default away from 0. The host places the layer at the end of the stack, after the geometry tail, on the first commit whose merged amount is non-zero, and updates it there in place afterwards; a patch that changes nothing is a reported no-op, and a first set whose merged amount is still 0 commits no layer at all.",
+          "notes": "merges the named Vignette fields into the stack's one Vignette layer. A missing key means that field's own default (amount 0, midpoint 50, roundness 0, feather 50, highlights 0), not neutral 0 for every field: unlike Basic, midpoint and feather default away from 0. The host places the layer at the end of the stack, after the geometry tail, on the first commit whose merged amount is non-zero, and updates it there in place afterwards; a patch that changes nothing is a reported no-op, and a first set whose merged amount is still 0 commits no layer at all.",
           "parameters": [
             {
               "default": 0.0,
@@ -22644,6 +22690,18 @@
               "required": false,
               "step": 1.0,
               "unit": null
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "highlights",
+              "notes": "how much of the darkening bright pixels are spared, so a lamp or a window in a corner keeps shining: 100 leaves white as it was, and nothing below the middle of the tone scale changes; no effect while amount is 0 or more; a missing key defaults to 0.",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
             }
           ],
           "patch": true,
@@ -22688,6 +22746,12 @@
               "kind": "number",
               "label": "Feather",
               "parameter": "feather"
+            },
+            {
+              "action": "set-vignette",
+              "kind": "number",
+              "label": "Highlights",
+              "parameter": "highlights"
             }
           ],
           "kind": "group",
@@ -22697,6 +22761,7 @@
             "preset": {
               "amount": 0.0,
               "feather": 50.0,
+              "highlights": 0.0,
               "midpoint": 50.0,
               "roundness": 0.0
             }
