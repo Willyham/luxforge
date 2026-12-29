@@ -357,7 +357,8 @@ fn the_inputs_grey_the_hole_and_outline_the_object() {
     assert_eq!(at(&built.reference, 27, 27), [0, 255, 0], "inside it");
     assert_eq!(at(&built.reference, 30, 30), [255, 0, 0]);
     assert_eq!(at(&built.reference, 17, 25), [64, 64, 64]);
-    // From a cleared picture, the object is in nothing klein sees.
+    // From a cleared picture, it starts from that and is shown the photo all the same.
+    let shown = built.reference;
     let cleared = vec![0.25f32; n * n * 3];
     let refining = GenerateRequest {
         cleared: Some(&cleared),
@@ -365,7 +366,7 @@ fn the_inputs_grey_the_hole_and_outline_the_object() {
     };
     let built = inputs(&refining);
     assert!(built.init.iter().all(|&code| code == 64));
-    assert_eq!(built.reference, built.init);
+    assert_eq!(built.reference, shown);
     assert_eq!(built.mask[25 * n + 25], 255);
     // No hole, no outline.
     let rgb = vec![7u8; n * n * 3];

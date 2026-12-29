@@ -240,8 +240,8 @@ pub(crate) fn admit(
 
 /// The request's inputs as the harness built them: the crop's 8-bit codes with the hole mid-grey
 /// (upstream's masked-image convention), the mask at 255 in the hole, and the crop with the object
-/// outlined in red. A request with a cleared picture starts from that and is shown it as it is: the
-/// object is nowhere in what the model sees, so it cannot copy it back.
+/// outlined in red. A request with a cleared picture starts from that instead, and is still shown the
+/// photo: shown the cleared picture, it keeps that one's smeared texture.
 pub(crate) struct Inputs {
     pub(crate) init: Vec<u8>,
     pub(crate) mask: Vec<u8>,
@@ -262,20 +262,17 @@ pub(crate) fn inputs(request: &GenerateRequest<'_>) -> Inputs {
         .map(|coverage| *coverage > 0.0)
         .collect();
     let mask = hole.iter().map(|h| if *h { 255 } else { 0 }).collect();
-    if let Some(cleared) = request.cleared {
-        let init = codes(cleared);
-        return Inputs {
-            reference: init.clone(),
-            init,
-            mask,
-        };
-    }
     let rgb = codes(request.image);
     let reference = outlined(&rgb, &hole, width, height);
-    let mut init = rgb;
-    for (i, _) in hole.iter().enumerate().filter(|(_, h)| **h) {
-        init[i * 3..i * 3 + 3].copy_from_slice(&[128, 128, 128]);
-    }
+    let init = if let Some(cleared) = request.cleared {
+        codes(cleared)
+    } else {
+        let mut init = rgb;
+        for (i, _) in hole.iter().enumerate().filter(|(_, h)| **h) {
+            init[i * 3..i * 3 + 3].copy_from_slice(&[128, 128, 128]);
+        }
+        init
+    };
     Inputs {
         init,
         mask,

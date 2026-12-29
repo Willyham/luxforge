@@ -33,7 +33,7 @@ pub struct GenerateRequest<'a> {
     pub mask: &'a [f32],
     pub conditioning: Conditioning<'a>,
     /// The crop with its hole already cleared, sized as `image`: the generator starts from it and
-    /// only adds detail, and is never shown `image`'s hole. `None` fills the hole from nothing.
+    /// only adds detail. `None` fills the hole from nothing.
     pub cleared: Option<&'a [f32]>,
     pub seed: u64,
     pub steps: u32,
