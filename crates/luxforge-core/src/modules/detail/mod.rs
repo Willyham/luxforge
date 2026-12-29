@@ -1,10 +1,12 @@
-//! Defringe, manual noise reduction and capture sharpening, before the pointwise colour run.
+//! Lateral fringe removal, defringe, manual noise reduction and capture sharpening, before the pointwise colour run.
 //! The independent reference and measured limits are frozen in `docs/design/detail-study.md`.
 
 mod defringe;
 mod denoise;
 mod filters;
+mod fringes;
 mod gpu;
+mod lateral;
 #[cfg(feature = "qualification")]
 pub mod qualification;
 mod sharpen;
@@ -17,10 +19,12 @@ pub(crate) use gpu::functions as gpu_functions;
 mod oracle;
 
 use super::{
-    CompileStage, EffectStage, Processing, SpatialOperation, SpatialUnit,
+    ActionInput, ActionPlan, CompileStage, Control, EffectStage, Processing, SpatialOperation,
+    SpatialUnit, StageContext,
     field_patch::{Field, FieldPatch, FieldPatchModule, Group, Spec, Values},
 };
 use crate::Error;
+use serde_json::{Map, Value};
 use std::sync::Arc;
 
 pub const DETAIL_EFFECT: &str = "luxforge.detail.adjust";
@@ -34,6 +38,10 @@ const LUMINANCE: &str = "luminance";
 const LUMINANCE_DETAIL: &str = "luminance-detail";
 const COLOUR: &str = "colour";
 const COLOUR_DETAIL: &str = "colour-detail";
+const RED_SHIFT: &str = "red-shift";
+const RED_SHIFT_CURVE: &str = "red-shift-curve";
+const BLUE_SHIFT: &str = "blue-shift";
+const BLUE_SHIFT_CURVE: &str = "blue-shift-curve";
 const PURPLE_FRINGE: &str = "purple-fringe";
 const GREEN_FRINGE: &str = "green-fringe";
 
@@ -56,11 +64,22 @@ fn field(
         .history(history)
 }
 
+/// One of the lateral shift's fields: ten-thousandths of the half-diagonal, either way.
+fn shift(name: &'static str, label: &str, notes: &str) -> Field {
+    Field::slider(name, label, notes)
+        .range(-lateral::SHIFT_MAX, lateral::SHIFT_MAX)
+        .default(0.0)
+        .step(0.1)
+        .precision(1)
+        .zero(0.0)
+        .history(label)
+}
+
 impl FieldPatch for Detail {
     fn spec() -> Spec {
         Spec::new("luxforge.detail", "Detail", "Judge fine detail at 100%", DETAIL_EFFECT, EffectStage::Restoration)
             .maskable()
-            .set_notes("merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; defringe precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op")
+            .set_notes("merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op")
             .fields([
                 field(SHARPENING,"Amount","Sharpening",0.0,150.0,"capture-sharpening gain; zero is off"),
                 Field::slider(RADIUS,"Radius","Takes effect when Amount is above 0")
@@ -71,13 +90,38 @@ impl FieldPatch for Detail {
                 field(LUMINANCE_DETAIL,"Luminance detail","Luminance noise detail",50.0,100.0,"Takes effect when Luminance is above 0"),
                 field(COLOUR,"Colour","Colour noise",0.0,100.0,"chroma-noise suppression; zero is off"),
                 field(COLOUR_DETAIL,"Colour detail","Colour noise detail",50.0,100.0,"Takes effect when Colour is above 0"),
+                shift(RED_SHIFT,"Red\u{2013}cyan","How far red lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off"),
+                shift(RED_SHIFT_CURVE,"Red\u{2013}cyan curve","How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance"),
+                shift(BLUE_SHIFT,"Blue\u{2013}yellow","How far blue lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off"),
+                shift(BLUE_SHIFT_CURVE,"Blue\u{2013}yellow curve","How far blue's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance"),
                 field(PURPLE_FRINGE,"Purple","Purple fringe",0.0,defringe::AMOUNT_MAX,"Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off"),
                 field(GREEN_FRINGE,"Green","Green fringe",0.0,defringe::AMOUNT_MAX,"Fades green fringes within 3 pixels of a strong edge; zero is off"),
             ])
             .group(Group::new("Sharpening",[SHARPENING,RADIUS,SHARPEN_DETAIL,SHARPEN_MASKING]))
             .group(Group::new("Noise reduction",[LUMINANCE,LUMINANCE_DETAIL,COLOUR,COLOUR_DETAIL]))
+            .group(Group::new("Colour fringes",[RED_SHIFT,RED_SHIFT_CURVE,BLUE_SHIFT,BLUE_SHIFT_CURVE]).per_photo()
+                .extra(Control::action(fringes::ID,"Auto").action_style(crate::ActionStyle::GroupHeader)))
             .group(Group::new("Defringe",[PURPLE_FRINGE,GREEN_FRINGE]))
+            .action(fringes::descriptor())
+            .query(fringes::query_descriptor())
             .collapsed()
+    }
+
+    fn plan_extra(
+        &self,
+        input: &ActionInput,
+        context: &StageContext<'_>,
+    ) -> Result<ActionPlan, Error> {
+        fringes::plan(input, context)
+    }
+
+    fn query(
+        &self,
+        _: &str,
+        _: &Map<String, Value>,
+        context: &StageContext<'_>,
+    ) -> Result<Value, Error> {
+        fringes::query(context)
     }
 
     fn compile(&self, values: &Values<'_>, at: CompileStage) -> Result<Processing, Error> {
@@ -93,9 +137,20 @@ impl FieldPatch for Detail {
         // The GPU shape holds both units and every level, a zero one changing nothing, so a drag
         // across zero keeps one program sequence (`CompileStage::gpu_shape`).
         let every = at.gpu_shape;
-        let mut units: Vec<Arc<dyn SpatialUnit>> = Vec::with_capacity(3);
-        // Defringe is a correction few photographs take, so it is no part of the shape a drag holds
-        // ready: leaving zero plans it once.
+        let mut units: Vec<Arc<dyn SpatialUnit>> = Vec::with_capacity(4);
+        // The corrections few photographs take are no part of the shape a drag holds ready: leaving
+        // zero plans each once.
+        let shift = |shift, curve| lateral::Shift {
+            shift: values.number(shift),
+            curve: values.number(curve),
+        };
+        let (red, blue) = (
+            shift(RED_SHIFT, RED_SHIFT_CURVE),
+            shift(BLUE_SHIFT, BLUE_SHIFT_CURVE),
+        );
+        if let Some(unit) = lateral::unit(red, blue, at.stage) {
+            units.push(Arc::new(unit));
+        }
         let (purple, green) = (values.number(PURPLE_FRINGE), values.number(GREEN_FRINGE));
         if purple != 0.0 || green != 0.0 {
             units.push(Arc::new(defringe::Defringe::new(purple, green, at.scale)));

@@ -458,6 +458,7 @@ pub(crate) fn input_read(
                 rect,
                 reduction: area_reduction(rect, stage),
                 mode: Some(site.mode),
+                measure: None,
             })?;
             encode(&AreaInput {
                 stage: AreaStage {

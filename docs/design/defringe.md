@@ -6,7 +6,7 @@ Two sliders in [Detail](detail.md)'s **Defringe** group, **Purple** and **Green*
 
 ## Processing
 
-Defringe is Detail's first unit, before noise reduction and sharpening, so neither spreads nor sharpens a fringe. For a pixel's Oklab `(L, a, b)` with hue `h`:
+Defringe follows [lateral fringe removal](lateral-fringes.md) in Detail, before noise reduction and sharpening, so neither spreads nor sharpens a fringe. For a pixel's Oklab `(L, a, b)` with hue `h`:
 
 ```text
 range  = max L - min L over the 7 x 7 window       edge-clamped; 3 pixels each way at full resolution
@@ -24,6 +24,5 @@ The unit is compiled only while a slider is above zero, on the GPU as well, so t
 
 ## Outstanding
 
-- Lateral chromatic aberration (Lightroom's Remove Chromatic Aberration): a rescale of the red and blue planes about the optical centre, from the lens profile or measured from the picture
 - Hue range sliders and the fringe picker; importing a preset's hue ranges
 - Fitting to Lightroom from the owner's exports, M4 qualification and the corpus gate

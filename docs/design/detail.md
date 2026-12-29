@@ -16,7 +16,7 @@ Detail's host work is larger than the module. Placing a spatial operation before
 
 | Choice | Selected default and reason |
 | --- | --- |
-| Processing order | [Defringe](defringe.md), noise reduction, then capture sharpening, before Basic and Presence. Noise is not amplified before it is reduced, and the denoiser's input does not change with later exposure or tone settings. Basic stays one composite |
+| Processing order | [Lateral fringe removal](lateral-fringes.md), [defringe](defringe.md), noise reduction, then capture sharpening, before Basic and Presence. Noise is not amplified before it is reduced, and the denoiser's input does not change with later exposure or tone settings. Basic stays one composite |
 | Host stage | A `restoration` placement stage using the shared `Spatial` primitive: pre-tone work without moving Presence, overloading panel order or building a processing graph |
 | RAW/JPEG defaults | All three strengths start at zero on both kinds and no layer is added at import: Original is preserved and a camera JPEG that may already be sharpened is not sharpened again. Ancillary defaults make the first deliberate adjustment useful |
 | Algorithms | Bounded multiscale wavelet shrinkage plus thresholded, edge-gated unsharp masking: deterministic CPU kernels with fixed support, easier to bound and verify than patch search or iterative deconvolution |

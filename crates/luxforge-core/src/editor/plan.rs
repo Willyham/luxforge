@@ -3592,6 +3592,7 @@ mod tests {
             ("reset-basic", json!({}), "Reset Basic"),
             ("auto-tone", json!({}), "Auto tone"),
             ("auto-upright", json!({}), "Auto upright"),
+            ("auto-colour-fringes", json!({}), "Auto colour fringes"),
             ("set-detail", json!({"sharpening":150.0}), "Sharpening 150"),
             ("set-detail", json!({"sharpening":0.0}), "Sharpening 0"),
             ("set-detail", json!({"radius":1.7}), "Sharpen radius 1.7 px"),

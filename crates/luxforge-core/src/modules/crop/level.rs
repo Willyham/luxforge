@@ -61,6 +61,7 @@ pub(super) fn query(context: &StageContext<'_>) -> Result<Value, Error> {
             .div_ceil(SIDE)
             .next_power_of_two(),
         mode: None,
+        measure: None,
     })?;
     Ok(match angle(&read) {
         Some(angle) => json!({"outcome": "found", "angle": angle}),
@@ -259,6 +260,7 @@ mod tests {
             reduction: 1,
             size: [width, height],
             linear,
+            measures: Vec::new(),
             answered: Answered::reference(None),
         }
     }

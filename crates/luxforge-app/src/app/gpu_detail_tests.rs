@@ -74,6 +74,11 @@ fn defringe_with_the_rest() -> Value {
     json!({"purple-fringe": 8, "green-fringe": 4, "luminance": 40, "colour": 40, "sharpening": 50})
 }
 
+/// The red and blue planes moved almost as far as the sliders go, ahead of defringe.
+fn lateral() -> Value {
+    json!({"red-shift": 30, "red-shift-curve": -20, "blue-shift": -25, "purple-fringe": 8})
+}
+
 /// A radial component: an ellipse a little off centre, tilted, with a broad feather.
 fn radial() -> luxforge_core::Component {
     luxforge_core::Component::new(
@@ -119,6 +124,7 @@ fn gpu_detail_the_program_passes_the_surfaces_own_convention() {
         json!({"colour": 30}),
         defringe(),
         defringe_with_the_rest(),
+        lateral(),
     ] {
         for stack in [
             recipe(payload.clone()),
@@ -1129,6 +1135,7 @@ fn gpu_detail_units_meet_the_spatial_limits() {
         json!({"sharpening": 80, "radius": 0.5, "sharpen-masking": 60}),
         defringe(),
         defringe_with_the_rest(),
+        lateral(),
     ];
     let (mut programs, mut drawn, mut missed) = (Vec::new(), Vec::new(), Vec::new());
     let mut linear = 0.0_f64;
@@ -1220,6 +1227,7 @@ fn gpu_detail_on_the_byte_path_meets_the_spatial_limits() {
         noise_stress(),
         sharpen_stress(),
         defringe_with_the_rest(),
+        lateral(),
     ] {
         let stack = recipe(payload.clone());
         let cpu = render(

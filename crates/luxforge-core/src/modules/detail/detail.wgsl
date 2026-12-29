@@ -16,6 +16,8 @@
 //   (`lf_detail_sharpen_l`);
 // - defringe's range of lightness within reach, across then down (`lf_detail_extent_x`,
 //   `lf_detail_extent_y`), and the fringe hues' fade it gates (`lf_detail_defringe`);
+// - the red and blue planes read where the lens put them (`lf_detail_lateral_shift`,
+//   `lf_detail_lateral`);
 // - the reconstruction from Oklab, the change added and a near-neutral chroma snapped to grey
 //   (`lf_detail_denoise`, `lf_detail_sharpen`).
 //
@@ -436,6 +438,57 @@ fn lf_detail_fringe_smooth(x: f32) -> f32 {
     return t * t * (3.0 - 2.0 * t);
 }
 
+// ---- Lateral fringes ---------------------------------------------------------------------------
+
+// The Catmull-Rom weights of the four samples around a point `t` past the second.
+fn lf_detail_cubic(t: f32) -> vec4<f32> {
+    return vec4<f32>(
+        t * (t * (1.0 - 0.5 * t) - 0.5),
+        1.0 + t * t * (1.5 * t - 2.5),
+        t * (0.5 + t * (2.0 - 1.5 * t)),
+        t * t * (0.5 * t - 0.5),
+    );
+}
+
+// The unit's input `offset` pixels from `at`, by a cubic over sixteen pixels held inside the
+// boundary.
+fn lf_detail_shifted(at: vec2<i32>, offset: vec2<f32>) -> vec3<f32> {
+    let whole = floor(offset);
+    let wx = lf_detail_cubic(offset.x - whole.x);
+    let wy = lf_detail_cubic(offset.y - whole.y);
+    let first = at + vec2<i32>(whole) - vec2<i32>(1);
+    let last = lf_size() - vec2<i32>(1);
+    var sum = vec3<f32>(0.0);
+    for (var j = 0; j < 4; j++) {
+        var row = vec3<f32>(0.0);
+        for (var i = 0; i < 4; i++) {
+            row += wx[i] * lf_source(clamp(first + vec2<i32>(i, j), vec2<i32>(0), last));
+        }
+        sum += wy[j] * row;
+    }
+    return sum;
+}
+
+// How much red and blue change when they are read where the lens put them. Words: 0 and 1 the
+// optical centre in stage pixels, 2 one over the squared half-diagonal, then red's and blue's
+// displacement over the radius, each a constant and a term in the squared radius.
+fn lf_detail_lateral_shift(at: vec2<i32>, words: u32, block: u32) {
+    let centre = vec2<f32>(lf_f32(words), lf_f32(words + 1u));
+    let outward = vec2<f32>(at + lf_origin()) + vec2<f32>(0.5) - centre;
+    let squared = (outward.x * outward.x + outward.y * outward.y) * lf_f32(words + 2u);
+    let red = lf_f32(words + 3u) + lf_f32(words + 4u) * squared;
+    let blue = lf_f32(words + 5u) + lf_f32(words + 6u) * squared;
+    let here = lf_source(at);
+    var change = vec2<f32>(0.0);
+    if red != 0.0 {
+        change.x = lf_detail_shifted(at, outward * red).x - here.x;
+    }
+    if blue != 0.0 {
+        change.y = lf_detail_shifted(at, outward * blue).z - here.z;
+    }
+    lf_store(at, vec4<f32>(change, 0.0, 0.0));
+}
+
 // ---- The applies -------------------------------------------------------------------------------
 
 // Noise reduction: the change every level accumulated, in plane `planes`, added to the input's
@@ -486,4 +539,10 @@ fn lf_detail_defringe(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, pla
     let range = lf_plane(planes, at).x;
     let share = hues * lf_detail_fringe_smooth((range - lf_f32(words + 8u)) * lf_f32(words + 9u));
     return lf_detail_reconstruct(rgb, lab, vec3<f32>(0.0, -share * lab.y, -share * lab.z));
+}
+
+// Lateral fringe removal: the change of red and blue in plane `planes`.
+fn lf_detail_lateral(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
+    let change = lf_plane(planes, at).xy;
+    return vec3<f32>(rgb.x + change.x, rgb.y, rgb.z + change.y);
 }

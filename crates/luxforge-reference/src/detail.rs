@@ -384,6 +384,44 @@ pub fn apply(image: &Image, params: Params, scale: [f64; 2]) -> Image {
     sharpen(&denoise(image, params, scale, 4), params, scale)
 }
 
+/// Lateral fringe removal (`docs/design/lateral-fringes.md`) of a row-major `pixels` frame `width`
+/// wide: the red and blue planes read, by a Catmull-Rom cubic, where each `[shift, curve]` puts
+/// them along the radius, in ten-thousandths of the half-diagonal.
+pub fn lateral(pixels: &[[f64; 3]], width: usize, red: [f64; 2], blue: [f64; 2]) -> Vec<[f64; 3]> {
+    let height = pixels.len() / width;
+    let centre = [width as f64 / 2.0, height as f64 / 2.0];
+    let half = centre[0].hypot(centre[1]);
+    let cubic = |d: f64| match d.abs() {
+        d if d < 1.0 => 1.0 - 2.5 * d * d + 1.5 * d * d * d,
+        d if d < 2.0 => 2.0 - 4.0 * d + 2.5 * d * d - 0.5 * d * d * d,
+        _ => 0.0,
+    };
+    (0..pixels.len())
+        .map(|at| {
+            let (x, y) = ((at % width) as f64, (at / width) as f64);
+            let (across, down) = (x + 0.5 - centre[0], y + 0.5 - centre[1]);
+            let rho = across.hypot(down) / half;
+            let plane = |channel: usize, [shift, curve]: [f64; 2]| {
+                let stretch = 1.0 + 1e-4 * (shift - curve + curve * rho * rho);
+                let sx = centre[0] + across * stretch - 0.5;
+                let sy = centre[1] + down * stretch - 0.5;
+                let mut sum = 0.0;
+                for row in sy.floor() as i64 - 1..=sy.floor() as i64 + 2 {
+                    for column in sx.floor() as i64 - 1..=sx.floor() as i64 + 2 {
+                        let held = row.clamp(0, height as i64 - 1) as usize * width
+                            + column.clamp(0, width as i64 - 1) as usize;
+                        sum += cubic(sx - column as f64)
+                            * cubic(sy - row as f64)
+                            * pixels[held][channel];
+                    }
+                }
+                sum
+            };
+            [plane(0, red), pixels[at][1], plane(2, blue)]
+        })
+        .collect()
+}
+
 /// Defringe (`docs/design/defringe.md`) of a row-major `pixels` frame `width` wide at full
 /// resolution: purple and green chroma faded beside strong edges, by a brute-force window.
 pub fn defringe(pixels: &[[f64; 3]], width: usize, purple: f64, green: f64) -> Vec<[f64; 3]> {

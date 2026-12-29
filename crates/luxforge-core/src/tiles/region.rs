@@ -16,6 +16,7 @@ use super::{
     Answered, InputSite, MaskInputMode, ReadPixels, ReadValues, ReferenceReads, TileReads,
 };
 use crate::{Cancel, Error, Evaluation, Region, Stage};
+use rayon::prelude::*;
 use serde_json::Value;
 
 /// The most reduced pixels one region read answers: a 1024-square grid's worth, the bound a
@@ -41,6 +42,40 @@ pub enum RegionStage {
     OutputWith { layer: usize, payload: Value },
 }
 
+/// What a [`BlockMeasure`] answers for one block; what each value means is the measure's own.
+pub type BlockValues = [f64; 8];
+
+/// One whole block of a region at full resolution, as a [`BlockMeasure`] reads it.
+#[derive(Clone, Copy, Debug)]
+pub struct Block<'a> {
+    pub stage: Stage,
+    /// Where the block lies in the stage. One at the far edges may be smaller than the reduction.
+    pub rect: Region,
+    /// Linear values, row by row, `stride` to a row; the block's own are the first `rect.width`.
+    pub linear: &'a [[f32; 3]],
+    pub stride: usize,
+}
+
+/// A statistic of each block a reduced mean cannot give, computed while the band that holds the
+/// block is held, so a query can measure a whole photograph's finest detail and keep none of it.
+#[derive(Clone, Copy)]
+pub struct BlockMeasure {
+    /// What tells one measure from another when a held read is matched to its request.
+    pub name: &'static str,
+    /// Computes a block's values from the block alone. Blocks run on the shared pool.
+    pub measure: fn(&Block<'_>) -> BlockValues,
+}
+impl PartialEq for BlockMeasure {
+    fn eq(&self, other: &Self) -> bool {
+        self.name == other.name
+    }
+}
+impl std::fmt::Debug for BlockMeasure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("BlockMeasure").field(&self.name).finish()
+    }
+}
+
 /// One bounded region read ([`read`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionRequest {
@@ -54,6 +89,8 @@ pub struct RegionRequest {
     /// unbound mask's ([`crate::mask::commands::input_site`]). `None` reads it as the layer at that
     /// position receives it.
     pub mode: Option<MaskInputMode>,
+    /// A statistic to answer beside each block's mean.
+    pub measure: Option<BlockMeasure>,
 }
 
 impl RegionRequest {
@@ -95,6 +132,8 @@ pub struct RegionRead {
     /// One linear RGB mean per reduced pixel, row by row from the top left: the mean of the stage
     /// pixels of its block that exist, summed row by row, left to right, in `f64`.
     pub linear: Vec<[f64; 3]>,
+    /// One [`BlockMeasure`] answer per reduced pixel in the same order; empty when none was asked.
+    pub measures: Vec<BlockValues>,
     /// The renderer that drew every pixel of it.
     pub answered: Answered,
 }
@@ -190,6 +229,7 @@ pub fn read(
         reduction,
         size,
         linear: Vec::new(),
+        measures: Vec::new(),
         answered,
     };
     if rect.width == 0 || rect.height == 0 {
@@ -205,6 +245,7 @@ pub fn read(
     let read_with = |reads: &dyn TileReads| -> Result<Option<RegionRead>, Error> {
         let mut session = reads.session(evaluation, cancel);
         let mut sums = vec![[0.0_f64; 3]; points];
+        let mut measures = Vec::new();
         let mut answered: Option<Answered> = None;
         let mut y = rect.y0;
         while y < rect.y0 + rect.height {
@@ -240,6 +281,26 @@ pub fn read(
                     }
                 }
             }
+            if let Some(BlockMeasure { measure, .. }) = request.measure {
+                let stride = rect.width as usize;
+                measures.par_extend((0..rows.div_ceil(reduction) * size[0]).into_par_iter().map(
+                    |block| {
+                        let x = block % size[0] * reduction;
+                        let down = block / size[0] * reduction;
+                        measure(&Block {
+                            stage,
+                            rect: Region {
+                                x0: rect.x0 + x,
+                                y0: y + down,
+                                width: reduction.min(rect.width - x),
+                                height: reduction.min(rows - down),
+                            },
+                            linear: &values[down as usize * stride + x as usize..],
+                            stride,
+                        })
+                    },
+                ));
+            }
             y += rows;
         }
         let linear = sums
@@ -255,6 +316,7 @@ pub fn read(
             .collect();
         Ok(Some(RegionRead {
             linear,
+            measures,
             answered: answered.unwrap_or_else(|| Answered::reference(None)),
             ..empty(Answered::reference(None))
         }))

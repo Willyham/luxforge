@@ -24,8 +24,8 @@ fn ids(groups: &SettingsGroups) -> Vec<&str> {
 }
 
 /// Every presettable field-patch group of the built-in modules, in registry order, under an
-/// identity made of its module's and its own label, with the white-balance group the one per-photo
-/// group and Auto tone the one analysis step, overwriting Tone and Colour.
+/// identity made of its module's and its own label, white balance and the colour fringes per-photo
+/// groups, and Auto tone and the fringes' measurement the analysis steps, each overwriting its own.
 #[test]
 fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per_photo() {
     let groups = builtin();
@@ -40,6 +40,7 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             "luxforge.curve/region",
             "luxforge.detail/sharpening",
             "luxforge.detail/noise-reduction",
+            "luxforge.detail/colour-fringes",
             "luxforge.detail/defringe",
             "luxforge.mixer/hsl",
             "luxforge.mixer/grading",
@@ -58,7 +59,13 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
         .filter(|group| !group.default_checked)
         .map(|group| group.id.as_str())
         .collect();
-    assert_eq!(unchecked, ["luxforge.basic/white-balance"]);
+    assert_eq!(
+        unchecked,
+        [
+            "luxforge.basic/white-balance",
+            "luxforge.detail/colour-fringes"
+        ]
+    );
     assert!(groups.groups[0].per_photo);
     let tone = groups.group("luxforge.basic/tone").expect("Tone");
     assert_eq!(
@@ -71,9 +78,11 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             .iter()
             .all(|group| group.unavailable.is_none())
     );
-    let [auto] = groups.analysis.as_slice() else {
-        panic!("one analysis step: {:?}", groups.analysis);
+    let [auto, fringes] = groups.analysis.as_slice() else {
+        panic!("two analysis steps: {:?}", groups.analysis);
     };
+    assert_eq!(fringes.id, "auto-colour-fringes");
+    assert_eq!(fringes.overwrites, ["luxforge.detail/colour-fringes"]);
     assert_eq!(auto.id, "auto-tone");
     assert_eq!(auto.title, "Basic \u{00b7} Auto tone");
     assert_eq!(

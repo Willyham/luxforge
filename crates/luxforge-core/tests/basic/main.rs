@@ -14,6 +14,7 @@
 //! layer at a corpus's parameter value is held to the reference at that value's strength; the
 //! module's unit tests hold each unit to the corpora themselves.
 
+mod auto_colour_fringes;
 mod auto_tone;
 mod auto_upright;
 mod colour;

@@ -4087,6 +4087,34 @@
       "reversible": true,
       "revision_of": "asset"
     },
+    "edit.auto-colour-fringes": {
+      "mutates": true,
+      "mutation": "revision",
+      "notes": "Sets Red-cyan, Blue-yellow and their curves absolutely on the global Detail layer to the lens's lateral colour fringing as measured from the photograph, in one undoable entry, and leaves the other Detail fields unchanged. A photograph without fringes gives 0. Analysis runs off the catalog owner. Refuses mask targets, drafts, historical selection and a photograph with too little fine detail to measure. Returns the mutation result with analysis.auto-colour-fringes: the report query.auto-colour-fringes answers for the stack this call analysed, the one its values came from, also on a no-op; a deduplicated retry analyses nothing and carries none.",
+      "optional": {
+        "mask": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target"
+      },
+      "parameters": [],
+      "patch": false,
+      "read_only": false,
+      "required": [
+        "asset_id",
+        "mutation"
+      ],
+      "reversible": true,
+      "revision_of": "asset",
+      "target": {
+        "default": null,
+        "kind": "identity",
+        "name": "mask",
+        "notes": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+        "of": "mask",
+        "precision": null,
+        "required": false,
+        "step": null,
+        "unit": null
+      }
+    },
     "edit.auto-tone": {
       "mutates": true,
       "mutation": "revision",
@@ -5122,8 +5150,10 @@
     "edit.set-detail": {
       "mutates": true,
       "mutation": "revision",
-      "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; defringe precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
+      "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
       "optional": {
+        "blue-shift": "How far blue lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
+        "blue-shift-curve": "How far blue's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
         "colour": "chroma-noise suppression; zero is off",
         "colour-detail": "Takes effect when Colour is above 0",
         "green-fringe": "Fades green fringes within 3 pixels of a strong edge; zero is off",
@@ -5132,6 +5162,8 @@
         "mask": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
         "purple-fringe": "Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off",
         "radius": "Takes effect when Amount is above 0",
+        "red-shift": "How far red lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
+        "red-shift-curve": "How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
         "sharpen-detail": "Takes effect when Amount is above 0",
         "sharpen-masking": "Takes effect when Amount is above 0",
         "sharpening": "capture-sharpening gain; zero is off"
@@ -5237,6 +5269,58 @@
           "precision": 0,
           "required": false,
           "step": 1.0,
+          "unit": null,
+          "zero": 0.0
+        },
+        {
+          "default": 0.0,
+          "kind": "number",
+          "max": 30.0,
+          "min": -30.0,
+          "name": "red-shift",
+          "notes": "How far red lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
+          "precision": 1,
+          "required": false,
+          "step": 0.1,
+          "unit": null,
+          "zero": 0.0
+        },
+        {
+          "default": 0.0,
+          "kind": "number",
+          "max": 30.0,
+          "min": -30.0,
+          "name": "red-shift-curve",
+          "notes": "How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
+          "precision": 1,
+          "required": false,
+          "step": 0.1,
+          "unit": null,
+          "zero": 0.0
+        },
+        {
+          "default": 0.0,
+          "kind": "number",
+          "max": 30.0,
+          "min": -30.0,
+          "name": "blue-shift",
+          "notes": "How far blue lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
+          "precision": 1,
+          "required": false,
+          "step": 0.1,
+          "unit": null,
+          "zero": 0.0
+        },
+        {
+          "default": 0.0,
+          "kind": "number",
+          "max": 30.0,
+          "min": -30.0,
+          "name": "blue-shift-curve",
+          "notes": "How far blue's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
+          "precision": 1,
+          "required": false,
+          "step": 0.1,
           "unit": null,
           "zero": 0.0
         },
@@ -13006,6 +13090,30 @@
       "reversible": true,
       "session_scoped": true
     },
+    "query.auto-colour-fringes": {
+      "mutates": false,
+      "notes": "Measures the lens's lateral colour fringing from the photograph, without committing: returns red-shift, red-shift-curve, blue-shift and blue-shift-curve. It reads the stage the Detail layer receives, so the answer does not depend on the values already set. Refuses a photograph with too little fine detail to measure.",
+      "optional": {
+        "entry_id": "entry to ask about; default the session's selection",
+        "mask": "the mask whose stack to ask about, as this module's actions take it; omit it to ask about the layer that applies everywhere"
+      },
+      "parameters": [],
+      "read_only": true,
+      "required": [
+        "asset_id"
+      ],
+      "target": {
+        "default": null,
+        "kind": "identity",
+        "name": "mask",
+        "notes": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+        "of": "mask",
+        "precision": null,
+        "required": false,
+        "step": null,
+        "unit": null
+      }
+    },
     "query.auto-tone": {
       "mutates": false,
       "notes": "Predicts Auto tone's eight global Basic fields from a bounded linear input sample through Basic and the Look. Returns values, statistics, exclusions, omitted layers and the renderer that drew the sample, as renderer {record, reason}, without committing. Refuses fewer than 1,024 finite samples, a near-black median or less than half a stop of input range.",
@@ -17038,7 +17146,7 @@
       "actions": [
         {
           "id": "set-detail",
-          "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; defringe precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
+          "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
           "parameters": [
             {
               "default": 0.0,
@@ -17146,6 +17254,58 @@
             {
               "default": 0.0,
               "kind": "number",
+              "max": 30.0,
+              "min": -30.0,
+              "name": "red-shift",
+              "notes": "How far red lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
+              "precision": 1,
+              "required": false,
+              "step": 0.1,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 30.0,
+              "min": -30.0,
+              "name": "red-shift-curve",
+              "notes": "How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
+              "precision": 1,
+              "required": false,
+              "step": 0.1,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 30.0,
+              "min": -30.0,
+              "name": "blue-shift",
+              "notes": "How far blue lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
+              "precision": 1,
+              "required": false,
+              "step": 0.1,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 30.0,
+              "min": -30.0,
+              "name": "blue-shift-curve",
+              "notes": "How far blue's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
+              "precision": 1,
+              "required": false,
+              "step": 0.1,
+              "unit": null,
+              "zero": 0.0
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
               "max": 20.0,
               "min": 0.0,
               "name": "purple-fringe",
@@ -17179,6 +17339,24 @@
           "parameters": [],
           "patch": false,
           "title": "Reset Detail"
+        },
+        {
+          "analysis": {
+            "query": "auto-colour-fringes",
+            "writes": {
+              "set-detail": [
+                "red-shift",
+                "red-shift-curve",
+                "blue-shift",
+                "blue-shift-curve"
+              ]
+            }
+          },
+          "id": "auto-colour-fringes",
+          "notes": "Sets Red-cyan, Blue-yellow and their curves absolutely on the global Detail layer to the lens's lateral colour fringing as measured from the photograph, in one undoable entry, and leaves the other Detail fields unchanged. A photograph without fringes gives 0. Analysis runs off the catalog owner. Refuses mask targets, drafts, historical selection and a photograph with too little fine detail to measure.",
+          "parameters": [],
+          "patch": false,
+          "title": "Auto colour fringes"
         }
       ],
       "availability": {
@@ -17270,6 +17448,53 @@
             {
               "action": "set-detail",
               "kind": "number",
+              "label": "Red–cyan",
+              "parameter": "red-shift"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Red–cyan curve",
+              "parameter": "red-shift-curve"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Blue–yellow",
+              "parameter": "blue-shift"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Blue–yellow curve",
+              "parameter": "blue-shift-curve"
+            },
+            {
+              "action": "auto-colour-fringes",
+              "kind": "action",
+              "label": "Auto",
+              "preset": {},
+              "style": "group-header"
+            }
+          ],
+          "kind": "group",
+          "label": "Colour fringes",
+          "per_photo": true,
+          "reset": {
+            "action": "set-detail",
+            "preset": {
+              "blue-shift": 0.0,
+              "blue-shift-curve": 0.0,
+              "red-shift": 0.0,
+              "red-shift-curve": 0.0
+            }
+          }
+        },
+        {
+          "controls": [
+            {
+              "action": "set-detail",
+              "kind": "number",
               "label": "Purple",
               "parameter": "purple-fringe"
             },
@@ -17305,7 +17530,15 @@
       "hint": "Judge fine detail at 100%",
       "id": "luxforge.detail",
       "layout": "stacked",
-      "queries": [],
+      "queries": [
+        {
+          "id": "auto-colour-fringes",
+          "notes": "Measures the lens's lateral colour fringing from the photograph, without committing: returns red-shift, red-shift-curve, blue-shift and blue-shift-curve. It reads the stage the Detail layer receives, so the answer does not depend on the values already set. Refuses a photograph with too little fine detail to measure.",
+          "parameters": [],
+          "patch": false,
+          "title": "Auto colour fringes"
+        }
+      ],
       "reset": {
         "action": "reset-detail",
         "preset": {}

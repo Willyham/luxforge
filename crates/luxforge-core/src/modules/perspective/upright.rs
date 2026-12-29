@@ -96,6 +96,7 @@ pub(super) fn query(context: &StageContext<'_>) -> Result<Value, Error> {
             .div_ceil(SIDE)
             .next_power_of_two(),
         mode: None,
+        measure: None,
     })?;
     match vertical(&read) {
         Some(value) => Ok(json!({"vertical": value})),
@@ -282,6 +283,7 @@ mod tests {
             reduction: 1,
             size: [WIDTH, HEIGHT],
             linear,
+            measures: Vec::new(),
             answered: Answered::reference(None),
         }
     }

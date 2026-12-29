@@ -146,6 +146,8 @@ pub(super) enum Rule {
     /// values it names are mapped and refused otherwise; `Auto` and named modes are refused.
     WhiteBalance,
     AutoTone,
+    /// A switch that runs an analysis action on each photo: neutral while off.
+    Analysis(&'static str),
     /// `CameraProfile` or a nested `Look`: neutral for Lightroom's default profile, and for its
     /// default monochrome one in a black-and-white preset.
     Profile,
@@ -268,7 +270,7 @@ const NO_CURVE_SATURATION: &str = "Luxforge's tone curve changes no saturation";
 const CURVE_NAME: &str = "names a curve whose points are not in the preset";
 const NO_AUTO_MIX: &str = "Luxforge has no automatic black-and-white mix";
 const NO_LENS: &str = "Lightroom lens corrections are not mapped to Luxforge Lens";
-const NO_CA: &str = "Luxforge has no chromatic-aberration correction";
+const NO_CA: &str = "Luxforge has no earlier-process chromatic-aberration correction";
 const NO_LENS_VIGNETTE: &str = "Luxforge has no lens vignetting correction";
 const NO_DEFRINGE: &str = "Luxforge has no earlier-process defringe";
 const NO_DEFRINGE_HUES: &str = "Luxforge's defringe hues are fixed";
@@ -900,7 +902,7 @@ pub(super) const ROWS: &[Row] = &[
         Unless::Nothing,
         LENS,
     ),
-    unsupported_row("AutoLateralCA", NO_CA, Off, Unless::Nothing, LENS),
+    row("AutoLateralCA", Rule::Analysis("auto-colour-fringes"), LENS),
     unsupported_row("ChromaticAberrationR", NO_CA, Zero, Unless::Nothing, LENS),
     unsupported_row("ChromaticAberrationB", NO_CA, Zero, Unless::Nothing, LENS),
     unsupported_row(
@@ -1718,24 +1720,33 @@ pub(super) fn map(
         }
         match row.rule {
             Rule::Metadata => {}
-            Rule::AutoTone => match boolean(value) {
-                Some(false) => neutral.push(reported(setting, None)),
-                Some(true) => match registry.analysis_action("auto-tone") {
-                    Ok(_) => {
-                        out.insert("auto-tone".into(), Value::Object(Map::new()));
-                        mapped.push(MappedSetting {
-                            setting: setting.name.clone(),
-                            value: report_text(value),
-                            action: "auto-tone".into(),
-                            field: None,
-                            applied: Value::Object(Map::new()),
-                            rule: None,
-                        });
+            Rule::AutoTone | Rule::Analysis(_) => {
+                let id = match row.rule {
+                    Rule::Analysis(id) => id,
+                    _ => "auto-tone",
+                };
+                match boolean(value) {
+                    Some(false) => neutral.push(reported(setting, None)),
+                    Some(true) => match registry.analysis_action(id) {
+                        Ok(_) => {
+                            out.insert(id.into(), Value::Object(Map::new()));
+                            mapped.push(MappedSetting {
+                                setting: setting.name.clone(),
+                                value: report_text(value),
+                                action: id.into(),
+                                field: None,
+                                applied: Value::Object(Map::new()),
+                                rule: None,
+                            });
+                        }
+                        Err(error) => refused.push(reported(setting, Some(&error.detail))),
+                    },
+                    None => {
+                        let reason = format!("{} is not a boolean", setting.name);
+                        refused.push(reported(setting, Some(&reason)));
                     }
-                    Err(error) => refused.push(reported(setting, Some(&error.detail))),
-                },
-                None => refused.push(reported(setting, Some("AutoTone is not a boolean"))),
-            },
+                }
+            }
             Rule::Transfer { action, field, .. }
             | Rule::SwitchTransfer { action, field }
             | Rule::CurveTransfer { action, field } => {

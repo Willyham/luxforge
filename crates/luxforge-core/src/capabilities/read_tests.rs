@@ -432,6 +432,7 @@ fn a_read_is_the_reference_renderers_own_and_reports_the_identity_accept_checks(
             },
             reduction: 1,
             mode: None,
+            measure: None,
         },
         &ReferenceReads,
         &Cancel::never(),

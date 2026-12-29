@@ -2957,6 +2957,25 @@ fn auto_tone_import_maps_analysis_and_reports_the_overridden_eight_fields() {
     );
 }
 
+#[test]
+fn removing_chromatic_aberration_imports_as_the_per_photo_measurement() {
+    let read = |on: &str| {
+        let content = xmp(&format!(
+            "crs:ProcessVersion=\"15.4\" crs:AutoLateralCA=\"{on}\" crs:Contrast2012=\"5\""
+        ));
+        parse_preset(&content, None, &registry()).unwrap()
+    };
+    let on = read("1");
+    assert_eq!(
+        on.settings,
+        object(json!({"auto-colour-fringes":{},"set-basic":{"contrast":5}}))
+    );
+    assert!(on.report.refused.is_empty());
+    let off = read("0");
+    assert_eq!(off.settings, object(json!({"set-basic":{"contrast":5}})));
+    assert_eq!(off.report.neutral[0].setting, "AutoLateralCA");
+}
+
 /// A black-and-white preset carries its conversion, its mix and its toning; Lightroom's default
 /// monochrome profile is neutral beside them, and the automatic mix is reported.
 #[test]

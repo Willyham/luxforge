@@ -16,7 +16,10 @@
 //! their 17 passes from 6 modules: the two Oklab passes (the second runs noise reduction's apply
 //! in its source), the two smoothing passes, the shrinkage and the sharpening.
 //!
-//! Defringe, which runs first when it is on, adds two passes of its own to one of the Oklab pass:
+//! Lateral fringe removal, which runs first when it is on, is one pass that reads its input at the
+//! sixteen pixels around where red and around where blue lies.
+//!
+//! Defringe, which runs next when it is on, adds two passes of its own to one of the Oklab pass:
 //! the least and greatest lightness within reach, across and then down.
 //!
 //! **Planes.** Noise reduction holds four half-precision `rgba16float` planes at the boundary's
@@ -295,6 +298,28 @@ pub(super) fn defringe(radius: [u32; 2], words: &[f32]) -> Option<GpuSpatialUnit
     })
 }
 
+/// Lateral fringe removal: one pass resamples the unit's input along the radius and holds how much
+/// red and blue change, which the apply adds. `words` are the unit's.
+pub(super) fn lateral(words: &[f32]) -> Option<GpuSpatialUnit> {
+    let mut all = Words::default();
+    let first = all.push(&words.iter().map(|word| Word::F(*word)).collect::<Vec<_>>());
+    Some(GpuSpatialUnit {
+        program: &DETAIL_PROGRAM,
+        words: all.into_inner(),
+        planes: vec![plane(GpuPlaneFormat::HalfPair, false)],
+        passes: vec![GpuPass {
+            reads_source: true,
+            ..pass("lf_detail_lateral_shift", &[], 0, first)
+        }],
+        apply: GpuApply {
+            function: "lf_detail_lateral",
+            planes: vec![0],
+            words: first,
+            identity: false,
+        },
+    })
+}
+
 /// Capture sharpening: the input in Oklab, the blur (`kernels`) and the guide (`guide`) of its
 /// lightness smoothed together, or once where they are one kernel, the change of lightness, and the apply adding it. `gain`,
 /// `theta_squared` and `mask_squared` are the unit's.
@@ -371,6 +396,7 @@ pub(crate) fn functions() -> (Vec<&'static str>, Vec<&'static str>) {
         super::defringe::Defringe::new(10.0, 10.0, scale)
             .gpu()
             .expect("defringe's description"),
+        lateral(&[0.0; 7]).expect("lateral fringe removal's description"),
     ];
     let mut kernels: Vec<&'static str> = Vec::new();
     let mut applies: Vec<&'static str> = Vec::new();

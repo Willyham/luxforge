@@ -1821,24 +1821,22 @@ fn detail_controls_generate_three_groups_with_editable_zero_strength_fields() {
         .find(|section| section.module_id == "luxforge.detail")
         .unwrap();
     assert!(section.expanded);
-    assert_eq!(section.controls.len(), 3);
-    for (control, (label, sliders)) in
-        section
-            .controls
-            .iter()
-            .zip([("Sharpening", 4), ("Noise reduction", 4), ("Defringe", 2)])
-    {
+    assert_eq!(section.controls.len(), 4);
+    for (control, (label, sliders)) in section.controls.iter().zip([
+        ("Sharpening", 4),
+        ("Noise reduction", 4),
+        ("Colour fringes", 4),
+        ("Defringe", 2),
+    ]) {
         let tools::ControlModel::Group(group) = control else {
             panic!("expected generated group");
         };
         assert_eq!(group.label, label);
-        assert_eq!(group.controls.len(), sliders);
-        assert!(
-            group
-                .controls
-                .iter()
-                .all(|control| matches!(control, tools::ControlModel::Slider(_)))
-        );
+        let drawn = group
+            .controls
+            .iter()
+            .filter(|control| matches!(control, tools::ControlModel::Slider(_)));
+        assert_eq!(drawn.count(), sliders);
     }
     for name in ["sharpening", "luminance", "colour"] {
         assert_eq!(editor.controls.fields.get("set-detail", name), Some("0"));

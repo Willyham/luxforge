@@ -197,6 +197,7 @@ pub(super) fn sources(
             rect: planned.region,
             reduction: planned.r,
             mode: None,
+            measure: None,
         })?;
         search::rank(&planned, &read)?
     };
