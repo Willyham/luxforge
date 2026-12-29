@@ -2,8 +2,9 @@
 //! parallel views of the same controls (the colour mixer's Hue, Saturation and Luminance).
 //!
 //! One equal-width tab per group on a [`theme::TAB_ROW_HEIGHT`] track (a row of more than
-//! [`EQUAL_TABS`] tabs, such as the mixer's five grading views, sizes each tab to its label and sets
-//! the labels a step smaller, so every label fits a panel's width), the selected tab raised on
+//! [`EQUAL_TABS`] tabs, such as the mixer's five grading views, or of longer labels than
+//! [`EQUAL_LABELS`], such as the mixer's own tabs, sizes each tab to its label and sets the labels
+//! a step smaller, so every label fits a panel's width), the selected tab raised on
 //! an inset pill, an accent dot on every tab whose group is Custom so a hidden group's edits stay
 //! visible, and the visible group's reset at the row's right. Which tab is selected is the
 //! caller's view state; the widget only draws it.
@@ -37,6 +38,18 @@ pub struct TabRowModel {
 
 /// The most tabs a row draws at equal widths and the control text size.
 pub const EQUAL_TABS: usize = 4;
+/// The most characters the labels of such a row hold together.
+pub const EQUAL_LABELS: usize = 30;
+
+/// Whether the row sizes its tabs to their labels.
+fn crowded(tabs: &[Tab]) -> bool {
+    tabs.len() > EQUAL_TABS
+        || tabs
+            .iter()
+            .map(|tab| tab.label.chars().count())
+            .sum::<usize>()
+            > EQUAL_LABELS
+}
 
 /// A tab's share of a crowded row's width: its label's length, plus the room its padding and an
 /// accent dot take.
@@ -58,7 +71,7 @@ pub fn tab_row<'a, M: Clone + 'a>(
     on_reset: M,
 ) -> Element<'a, M> {
     let mut tabs = Row::new().spacing(0.0).height(Length::Fill);
-    let crowded = model.tabs.len() > EQUAL_TABS;
+    let crowded = crowded(&model.tabs);
     for (index, tab) in model.tabs.iter().enumerate() {
         let selected = index == model.selected;
         let mut label = row![
@@ -165,6 +178,25 @@ fn tab_selected(theme: &Theme, _status: button::Status) -> button::Style {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_labels_crowd_a_row_that_short_ones_share_equally() {
+        let row = |labels: &[&str]| {
+            crowded(
+                &labels
+                    .iter()
+                    .map(|label| Tab {
+                        label: (*label).into(),
+                        custom: false,
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert!(!row(&["Luminance", "Red", "Green", "Blue"]));
+        assert!(!row(&["Hue", "Saturation", "Luminance"]));
+        assert!(row(&["HSL", "Grading", "Black & white", "Calibration"]));
+        assert!(row(&["A", "B", "C", "D", "E"]));
+    }
 
     #[test]
     fn a_tab_row_is_its_track_and_margins() {

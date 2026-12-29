@@ -156,7 +156,7 @@ The tail is not a second Basic layer: one panel's values would then live in two 
 
 ### Cost and the performance rules
 
-Both parts are pointwise. They join the stack's colour run (the Look and the Tone curve are pointwise too), so the GPU draws them in one fused pass with no new program boundary. Both parts are the one tone program, `lf_basic_tone`, whose uniform is 13 words, four of them the domain's white, its inverse, and the carry into and out of Shadows' domain, skipped where the two domains are equal. A drafted Basic layer, whose units are all present so a drag keeps one program sequence, holds four units: the scene unit, the scene part, the rendered tail and colour.
+Both parts are pointwise. They join the stack's colour run (the Look and the Tone curve are pointwise too), so the GPU draws them in one fused pass with no new program boundary. Both parts are the one tone program, `lf_basic_tone`, whose uniform is 16 words, six of them the domain's white, its inverse, and the carry into and out of Shadows' domain, skipped where the two domains are equal. The carry is a scale about the encoding's offset where both ends are in its power segment and a plain product where both are in its linear one, so it takes a power only for a value that crosses between them. A drafted Basic layer, whose units are all present so a drag keeps one program sequence, holds four units: the scene unit, the scene part, the rendered tail and colour.
 
 - **Halo, scratch, GPU window and staged sweeps:** none. The scene white is a compile-time constant like any slider value, so the unit has no global estimate, no light link and no plane.
 - **Point queries** stay `O(layers)` ([rule 4](../engineering/performance-rules.md#rules)).
@@ -238,7 +238,7 @@ Each recommendation is decided:
 | The scene white's reduction and quantile | Block means to at most 0.25 MP, then the exact order statistic at `⌊0.999 (n − 1)⌋` of their linear luminance, each block summed in `f64` in row order: deterministic, and equal to the reference bit for bit. A fixed-bin histogram was not needed, since the selection over at most 2¹⁸ means is cheap |
 | White balance and `W_e` | Exposure scales `W` exactly; Basic's white balance on RAW scales it by its gain on a neutral grey |
 | Derived sources (HDR merges) | Take the rendered path: they have no source-stage layer, so they are not scene-referred, as for the scene shift ([Basic on the scene scale](basic-scene.md#limitations)) |
-| The GPU programs | One tone program for both parts, the domain in four uniform words; the fused colour run's program count is unchanged |
+| The GPU programs | One tone program for both parts, the domain in six uniform words; the fused colour run's program count is unchanged |
 | Tail placement | After the first Look past the layer with only colour and spatial layers between; a geometry or source layer between, or no Look, keeps the tail with its layer |
 
 ## Not in scope

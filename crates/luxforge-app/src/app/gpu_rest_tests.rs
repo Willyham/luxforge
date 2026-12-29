@@ -1110,7 +1110,28 @@ fn assert_staged(what: &str, plan: &luxforge_core::GpuPlan, output: Stage, sweep
             );
         }
         let area: u64 = sweep.tiles.iter().map(|tile| tile.rect.pixels()).sum();
-        assert_eq!(area, sweep.covers.pixels(), "{what}: every pixel once");
+        match sweep.carries {
+            None => assert_eq!(area, sweep.covers.pixels(), "{what}: every pixel once"),
+            Some(carried) => {
+                assert!(
+                    !sweep.first && !sweep.last,
+                    "{what}: carries a stage's part"
+                );
+                assert_eq!(
+                    carried, sweep.covers,
+                    "{what}: carries what it does not draw"
+                );
+                assert!(area < sweep.covers.pixels(), "{what}: draws only a part");
+                let before = sweeps.sweeps[index - 1].covers;
+                assert!(
+                    carried.x0 >= before.x0
+                        && carried.y0 >= before.y0
+                        && carried.x1() <= before.x1()
+                        && carried.y1() <= before.y1(),
+                    "{what}: {carried:?} written by the sweep before, {before:?}"
+                );
+            }
+        }
         for tile in &sweep.tiles {
             let (rect, window) = (tile.rect, tile.window);
             assert!(
@@ -1390,6 +1411,32 @@ pub(super) fn staged_families() -> Vec<(&'static str, Recipe)> {
             }
         }),
         (
+            // Two masked sweeps in a row, the second clamping what the first's Basic took past
+            // white.
+            "Presence, two masked layers with Basic between, then Detail",
+            {
+                let masks = [radial_mask(0), radial_mask(2)];
+                let masked = |mask: &Mask, layer| Layer {
+                    mask: Some(mask.id.clone()),
+                    ..layer
+                };
+                let local =
+                    || Layer::new(PRESENCE_EFFECT, json!({"clarity": 50.0, "texture": 40.0}));
+                let bright = Layer::new(BASIC_EFFECT, json!({"exposure": 1.5}));
+                Recipe {
+                    layers: vec![
+                        presence(),
+                        masked(&masks[0], local()),
+                        masked(&masks[0], bright),
+                        masked(&masks[1], local()),
+                        detail(),
+                    ],
+                    masks: masks.into(),
+                    ..Recipe::default()
+                }
+            },
+        ),
+        (
             "Presence, Detail and a lens",
             Recipe {
                 layers: vec![
@@ -1430,6 +1477,11 @@ fn gpu_rest_staged_sweeps_draw_the_chained_tiles_codes() {
         let photograph = source(format);
         let gpu = super::gpu_tiles_tests::gpu_source(index as u64 + 1, &photograph);
         for (family, recipe) in staged_families() {
+            let masked = match family {
+                "Presence, a masked Presence, then Detail" => 1,
+                "Presence, two masked layers with Basic between, then Detail" => 2,
+                _ => 0,
+            };
             let evaluation = committed(photograph.clone(), recipe);
             for side in [48, 96] {
                 let what = format!("{format:?} {family} at {side} px");
@@ -1438,6 +1490,15 @@ fn gpu_rest_staged_sweeps_draw_the_chained_tiles_codes() {
                 let GpuStaging::Staged(planned) = &tiles.staging else {
                     panic!("{what}: {:?}", tiles.staging);
                 };
+                assert_eq!(
+                    planned
+                        .sweeps
+                        .iter()
+                        .filter(|sweep| sweep.carries.is_some())
+                        .count(),
+                    masked,
+                    "{what}: a masked sweep draws only its mask's part"
+                );
                 version += 1;
                 let staged = super::gpu_preview::rest_now(&gpu, &tiles, version).unwrap();
                 assert!(staged.stages.is_some(), "{what}");

@@ -88,6 +88,33 @@ fn mask_bounds(old: &GpuMask, new: &GpuMask) -> Option<Option<Span>> {
     Some(spans.map(|span| back(new.position, span)))
 }
 
+/// Where `mask` covers anything, in the pixels of the pass its operation runs in and within `within`:
+/// outside it the operation gives its input, bit for bit. Possibly empty.
+pub(super) fn covered(mask: &GpuMask, within: Region) -> Region {
+    let Some(Some([x0, y0, x1, y1])) = mask_bounds(mask, mask) else {
+        return Region::EMPTY;
+    };
+    let held =
+        |value: i64, low: u32, high: u32| value.clamp(i64::from(low), i64::from(high)) as u32;
+    let (x0, x1) = (
+        held(x0, within.x0, within.x1()),
+        held(x1, within.x0, within.x1()),
+    );
+    let (y0, y1) = (
+        held(y0, within.y0, within.y1()),
+        held(y1, within.y0, within.y1()),
+    );
+    if x0 >= x1 || y0 >= y1 {
+        return Region::EMPTY;
+    }
+    Region {
+        x0,
+        y0,
+        width: x1 - x0,
+        height: y1 - y0,
+    }
+}
+
 /// Where an operation may draw other values behind `new` than behind `old`, `same` when it does
 /// the same behind both: where the coverage changed, or anywhere either mask covers when the
 /// operation itself changed, which without a mask is anywhere.

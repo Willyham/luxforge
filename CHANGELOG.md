@@ -13,12 +13,14 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 - **PNG and TIFF files open** beside JPEG and RAW, 16-bit ones included. They are edited at 8 bits, and your original is not changed.
 - **Region sliders** in the Tone curve lighten or darken Highlights, Lights, Darks and Shadows, with movable splits, and import from Lightroom presets.
 - **Auto** beside Straighten levels a photograph by its horizon or longest straight line.
+- **Auto** in Perspective stands up buildings that lean together when the camera was tilted.
 - **Defringe** in Detail fades purple and green edges, such as branches against a bright sky.
 
 ## 0.3.1
 
 - Switching to Fit and quickly back to 100% keeps the photograph on the GPU, where it could hand that picture to the processor and take several seconds to turn sharp.
 - **Auto** no longer pulls every photograph to the same brightness, so a bright beach stays bright and a night scene dark. Photographs you already ran Auto on keep their values.
+- Photographs with several edits or masks reach full quality sooner and export faster, most of all with small masks.
 - **Heal and Clone** line their automatic source up with an edge that runs through the brush, such as a shoreline or a roof. Repairs you already made are unchanged.
 - **Remove** is up to four times faster on small areas: about half a minute rather than 2 minutes on an M4 Pro for one up to 170 pixels across.
 - **Crop** offers 5:4. Trying one ratio after another, or pressing Swap repeatedly, no longer shrinks the frame, and a new 1:1 crop is exactly square, where it could be a pixel off.

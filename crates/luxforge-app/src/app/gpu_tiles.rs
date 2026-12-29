@@ -1039,6 +1039,13 @@ impl Drawing {
     }
 }
 
+/// What `sweep`'s tile `at` copies before its own rectangle from the stage texture the sweep reads
+/// into the one it writes: a masked sweep's first tile's ([`GpuSweep::carries`]).
+fn carried(sweep: &GpuSweep, at: usize) -> Option<(u32, [u32; 4])> {
+    let held = sweep.carries.filter(|_| at == 0)?;
+    Some((sweep.reads?, [held.x0, held.y0, held.x1(), held.y1()]))
+}
+
 /// The most a window of the source a stream's tiles share takes across: two of the device's
 /// 8,192-texel textures, as the runner holds a source. A band wider than that, of a paged derived
 /// source's level 0, is read and uploaded in windows of its tiles side by side.
@@ -1535,11 +1542,12 @@ impl Worker {
                     .writes
                     .ok_or_else(|| unplannable("a sweep writes nothing"))?;
                 let mut pending = VecDeque::new();
-                for tile in &sweep.tiles {
+                for (at, tile) in sweep.tiles.iter().enumerate() {
                     let input = sweep.reads.map_or(TileInput::Source, TileInput::Stage);
                     let output = TileOutput::Stage {
                         writes,
                         rect: [tile.rect.x0, tile.rect.y0, tile.rect.x1(), tile.rect.y1()],
+                        carries: carried(sweep, at),
                     };
                     let converted = self.convert_sweep(&whole.plan, sweep, source, None, *tile)?;
                     let ticket = self.submit(&converted, source, tile.window, (input, output))?;
@@ -1766,6 +1774,7 @@ impl Worker {
             let output = TileOutput::Stage {
                 writes,
                 rect: [rect.x0, rect.y0, rect.x1(), rect.y1()],
+                carries: carried(sweep, staged.next),
             };
             let plan =
                 self.convert_sweep(&drawing.plan.plan, sweep, &drawing.source, None, tile)?;
