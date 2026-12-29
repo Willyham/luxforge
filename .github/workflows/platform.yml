@@ -273,8 +273,11 @@ jobs:
           # hours: the repository's caches share 10 GB, and each save pushes the oldest out.
           echo "key=warm-release-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
           echo "span=$(date -u +%d)-$(( 10#$(date -u +%H) / 4 ))" >> "$GITHUB_OUTPUT"
+      # Linux builds its release cold, about five minutes more: the caches of both platforms'
+      # tests and macOS's release already fill the 10 GB, and macOS's cost the most to lose.
       - name: Restore main's last build
         id: warm
+        if: runner.os != 'Linux'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -305,12 +308,12 @@ jobs:
       - name: Optimized native build, local development artifact and notices
         run: cargo run --release --locked --package xtask -- package --output artifacts/package
       - name: Record what this build was made from
-        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
+        if: runner.os != 'Linux' && github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         run: |
           python3 tools/warm_target.py record
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
+        if: runner.os != 'Linux' && github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
