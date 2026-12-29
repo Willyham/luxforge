@@ -32,10 +32,13 @@ const DASH: [f32; 2] = [4.0, 3.0];
 /// A pin's radius, and how far from its centre a press still catches it, in points.
 const PIN_RADIUS: f32 = 13.0;
 const PIN_CATCH: f32 = 16.0;
-/// A selected object's numbered tag, just inside the top right of its bounds, dark like a pin so
-/// it reads over the object's own colour and its tint.
+/// A selected object's numbered tag, just inside the top right of its bounds, or just outside
+/// them when the object is drawn too small to show beside it, dark like a pin so it reads over the
+/// object's own colour and its tint.
 const TAG_RADIUS: f32 = 11.0;
 const TAG_INSET: f32 = 4.0;
+/// The least an object's shorter side is drawn, in points, for its tag to sit inside it.
+const TAG_INSIDE: f32 = 64.0;
 /// A numeral's size, in points: large and semibold, in the interface's own bundled face, so it
 /// reads on any photograph and on a host with no system fonts.
 const NUMERAL: f32 = 15.0;
@@ -264,10 +267,13 @@ impl<'a> ObjectPickCanvas<'a> {
                 let Some(kept) = &object.held else {
                     continue;
                 };
-                let [_, y0, x1, _] = kept.bounds;
-                if let Some(corner) = self.placement.canvas_point_unbounded(x1, y0) {
-                    let inset = TAG_RADIUS + TAG_INSET;
-                    let at = Point::new(corner.x - inset, corner.y + inset);
+                let [x0, y0, x1, y1] = kept.bounds;
+                let corners = (
+                    self.placement.canvas_point_unbounded(x0, y1),
+                    self.placement.canvas_point_unbounded(x1, y0),
+                );
+                if let (Some(foot), Some(corner)) = corners {
+                    let at = tag_centre(foot, corner);
                     numbered(frame, at, (TAG_RADIUS, TAG_NUMERAL), index + 1, false);
                 }
             }
@@ -286,6 +292,18 @@ impl<'a> ObjectPickCanvas<'a> {
             corrections_canvas::progress_ring(frame, &self.placement, at, fraction);
         }
     }
+}
+
+/// Where a selected object's tag is centred, from the bottom left (`foot`) and top right (`corner`)
+/// of its bounds as drawn.
+fn tag_centre(foot: Point, corner: Point) -> Point {
+    let short = (corner.x - foot.x).abs().min((foot.y - corner.y).abs());
+    let inset = if short >= TAG_INSIDE {
+        TAG_RADIUS + TAG_INSET
+    } else {
+        -(TAG_RADIUS + TAG_INSET)
+    };
+    Point::new(corner.x - inset, corner.y + inset)
 }
 
 /// A numbered disc of `(radius, numeral size)` at `centre`: white semibold numerals on near-opaque
@@ -481,6 +499,14 @@ mod tests {
 
     /// The canvas publishes a hover with no button down, the press, its moves and its release in
     /// its own points and in normalized content coordinates, and a press on a pin as that pin.
+    #[test]
+    fn a_small_objects_tag_sits_beside_it_and_a_large_ones_inside() {
+        let small = tag_centre(Point::new(100.0, 120.0), Point::new(140.0, 100.0));
+        assert!(small.x - TAG_RADIUS >= 140.0 && small.y + TAG_RADIUS <= 100.0);
+        let large = tag_centre(Point::new(100.0, 300.0), Point::new(300.0, 100.0));
+        assert!(large.x + TAG_RADIUS <= 300.0 && large.y - TAG_RADIUS >= 100.0);
+    }
+
     #[test]
     fn object_pick_canvas_publishes_hover_press_and_pins_in_content_coordinates() {
         use canvas::Program;

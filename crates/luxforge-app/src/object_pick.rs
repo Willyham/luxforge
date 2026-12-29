@@ -141,6 +141,8 @@ pub(crate) fn setup_line(
 pub(crate) struct HoverOverlay {
     pub(crate) asset: AssetId,
     pub(crate) revision: u64,
+    /// Where the pointer was when it was asked.
+    pub(crate) point: [f64; 2],
     /// `[x0, y0, x1, y1]`.
     pub(crate) bounds: [f64; 4],
     pub(crate) handle: Handle,
@@ -230,6 +232,17 @@ pub(crate) fn picked(answer: &Value, held: bool) -> Result<Picked, String> {
         tinted,
     })
 }
+
+/// The outline `task.select-object` answered when it looked at a small object closer: its bounds
+/// with its selected tint and coverage, which replace the ones the hover held; `None` when it
+/// selected what the query answered. `O(preview pixels)`.
+pub(crate) fn closer(selection: &Value) -> Result<Option<Closer>, String> {
+    let (bounds, _, tinted) = candidate_image(&selection["candidate"], true)?;
+    Ok(bounds.zip(tinted))
+}
+
+/// A closer look's bounds with its selected tint and coverage.
+pub(crate) type Closer = ([f64; 4], Tinted);
 
 /// A candidate's bounds, the highlight drawn from its preview and, when asked, its selected tint.
 type CandidateImage = (Option<[f64; 4]>, Option<Highlight>, Option<Tinted>);

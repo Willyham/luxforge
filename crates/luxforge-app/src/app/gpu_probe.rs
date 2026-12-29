@@ -179,12 +179,13 @@ pub(crate) fn programs(cache: Option<PathBuf>) -> Arc<Programs> {
 }
 
 /// `adapter` as a probe's result is kept under: its name, backend and driver, so a driver update
-/// probes again.
+/// probes again. Metal names no driver, so nothing stands for it there.
 pub(crate) fn adapter_key(adapter: &Adapter) -> String {
-    format!(
-        "{} ({}, {} {})",
-        adapter.name, adapter.backend, adapter.driver, adapter.driver_info
-    )
+    let driver = format!("{} {}", adapter.driver, adapter.driver_info);
+    match driver.trim() {
+        "" => format!("{} ({})", adapter.name, adapter.backend),
+        driver => format!("{} ({}, {driver})", adapter.name, adapter.backend),
+    }
 }
 
 /// The external program `fallback` falls back on, when it is one of `programs` still waiting for

@@ -163,6 +163,7 @@ pub(crate) fn modules_tab(model: Option<&ModulesModel>) -> Element<'_, Message> 
     content = content.push(
         row![
             scrollable(list)
+                .direction(theme::panel_scrollbar())
                 .id(list_id())
                 .width(Length::Fill)
                 .height(Length::Fill),
@@ -171,6 +172,7 @@ pub(crate) fn modules_tab(model: Option<&ModulesModel>) -> Element<'_, Message> 
                 .height(Length::Fill)
                 .style(theme::divider_surface),
             scrollable(container(detail).padding([0.0, theme::SPACING]))
+                .direction(theme::panel_scrollbar())
                 .width(Length::Fixed(DETAIL_WIDTH))
                 .height(Length::Fill),
         ]

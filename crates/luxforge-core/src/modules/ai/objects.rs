@@ -13,13 +13,15 @@
 //! and the smallest box that surrounds an object under the point names it
 //! ([`super::pick::pick_probe`]). Identical model outputs and prompts give identical answers, so
 //! the selection task, which decodes the same prompt on the module lane, selects exactly what the
-//! query answered.
+//! query answered, but for a point's small object on a large photograph: that one it looks at again
+//! closer ([`super::closer`]) before it publishes it.
 use super::{
     analysis::{
         Guide, cached_guide, key,
         models::{AnalysisModels, SEGMENTER, SessionModel},
         models_value, prepared,
     },
+    closer::{self, Closer},
     object_region::ObjectRaster,
     pick::{self, Decision, Params, Stroke},
     picked::{PickedObject, PickedObjects},
@@ -282,13 +284,13 @@ impl Picked {
 }
 
 /// Four decimals of a score.
-fn rounded(value: f32) -> f64 {
+pub(super) fn rounded(value: f32) -> f64 {
     (f64::from(value) * 10_000.0).round() / 10_000.0
 }
 
 /// The share of the analysis input a candidate covers: its logit cells above 0 among those inside
 /// the input.
-fn area_share(logits: &super::segment::Logits) -> f64 {
+pub(super) fn area_share(logits: &super::segment::Logits) -> f64 {
     let (vw, vh) = pick::valid_cells(logits);
     if vw == 0 || vh == 0 {
         return 0.0;
@@ -476,26 +478,45 @@ pub(crate) fn select_object(
         },
     };
     let logits = &picked.candidates[position].candidate.logits;
-    let prior_size = pick::prior_size(logits);
-    let prior = pick::prior(logits, prior_size);
-    let guide_values = guide.values();
+    // A point's own small object is looked at again closer; a candidate the request names is the
+    // one it saw, and a stroke chose among several.
+    let closer = match &request {
+        Request::Prompt(prompt) if chosen == [position] => {
+            closer::look(context, encoder, &*session, prompt, logits)?
+        }
+        _ => None,
+    };
     context.progress(Some(0.8), "refining the edge");
-    let upsampled = guided::upsample(
-        guided::Plane {
-            width: prior_size.0,
-            height: prior_size.1,
-            values: &prior,
-        },
-        guided::Plane {
-            width: guide.width,
-            height: guide.height,
-            values: &guide_values,
-        },
-        guided::Params::for_sizes(prior_size, (guide.width, guide.height)),
-        context.cancel(),
-    )?
-    .ok_or_else(|| Error::validation("the chosen candidate covers no pixel of the photo"))?;
-    let raster = upsampled.into_raster(guide.width, guide.height);
+    let refined = match &closer {
+        Some(closer) => closer.refine(&guide, context.cancel())?,
+        None => None,
+    };
+    let (raster, closer) = match refined {
+        Some(raster) => (raster, closer),
+        None => {
+            let prior_size = pick::prior_size(logits);
+            let prior = pick::prior(logits, prior_size);
+            let guide_values = guide.values();
+            let upsampled = guided::upsample(
+                guided::Plane {
+                    width: prior_size.0,
+                    height: prior_size.1,
+                    values: &prior,
+                },
+                guided::Plane {
+                    width: guide.width,
+                    height: guide.height,
+                    values: &guide_values,
+                },
+                guided::Params::for_sizes(prior_size, (guide.width, guide.height)),
+                context.cancel(),
+            )?
+            .ok_or_else(|| {
+                Error::validation("the chosen candidate covers no pixel of the photo")
+            })?;
+            (upsampled.into_raster(guide.width, guide.height), None)
+        }
+    };
     let artifact = context.publish_artifact(
         &raster,
         ArtifactMeta {
@@ -516,7 +537,13 @@ pub(crate) fn select_object(
     });
     context.progress(Some(1.0), "published");
     let mut answer = picked.value("none");
-    let candidate = answer["candidates"][position].clone();
+    let mut candidate = answer["candidates"][position].clone();
+    // The outline the closer look found replaces the one the query answered.
+    if let Some(found) = closer.as_ref().and_then(Closer::outline) {
+        for (field, value) in found {
+            candidate[field] = value;
+        }
+    }
     answer = json!({
         "artifact": artifact,
         "width": guide.width,
@@ -529,6 +556,7 @@ pub(crate) fn select_object(
         "prompt": prompt,
         "decision": picked.decision.name(),
         "candidate": candidate,
+        "closer": closer.is_some(),
         "models": models_value(&[encoder, decoder]),
     });
     Ok(answer)

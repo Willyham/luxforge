@@ -289,6 +289,9 @@ impl Removing {
         self.object(ObjectPickMessage::Selected {
             purpose,
             result: Ok(selection.clone()),
+            closer: crate::object_pick::closer(&selection)
+                .unwrap()
+                .map(Box::new),
         });
         selection
     }
@@ -366,7 +369,9 @@ fn point(at: [f64; 2]) -> Value {
 #[test]
 #[slow]
 fn object_is_offered_with_the_experiment_and_finds_objects_once_set_up() {
-    let filling = Filling::opened();
+    let mut filling = Filling::opened();
+    filling.api("flags.set", json!({"flag": "ai.analysis", "value": false}));
+    testing::read_flags(&mut filling.editor);
     assert!(!filling.model().object_offered, "the experiment is off");
     drop(filling);
 

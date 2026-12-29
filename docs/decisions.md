@@ -407,7 +407,7 @@ For [the AI tools in the Develop workspace](design/ai-tools-workspace.md), taken
 
 - **Object detection is a separate tool, for removal and for masks.** Corrections › Object removes objects the person points at; Masks › New mask › Object makes a stored selection; one picker and one download serve both. Remove paints exactly what to fill, with no hover.
 - **Object removal ships on the Generative tier.** The Fast tier joins the Fill control Remove and Object share when its quality study passes.
-- **Object removal stays behind a flag.** `ai.analysis` (AI object picking) keeps gating object picking: Corrections › Object and Masks › Object are listed only while it is on. Remove is listed by default. Downloads stay opt-in.
+- **Object picking is on by default.** `ai.analysis` (AI object picking) gates Corrections › Object and Masks › Object, and a person can turn it off. The owner first kept it off, then asked on 2026-12-28 for flagged features to be finished and on by default. Remove is listed by default. Downloads stay opt-in.
 - **Each tool sets up what it is missing**, the first time it is chosen, through one sheet and one consent with the combined size. Replace stays an add-on.
 
 The recorded defaults are in the [design](design/ai-tools-workspace.md#decisions).

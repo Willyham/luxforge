@@ -375,6 +375,9 @@ impl Picking {
         self.object(ObjectPickMessage::Selected {
             purpose,
             result: Ok(selection.clone()),
+            closer: crate::object_pick::closer(&selection)
+                .unwrap()
+                .map(Box::new),
         });
         selection
     }
