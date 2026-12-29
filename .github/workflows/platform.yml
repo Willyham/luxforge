@@ -53,8 +53,8 @@ jobs:
               git hash-object "$sdk_path/SDKSettings.json"
             fi
           } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
-          # The week bounds what a restored build can accumulate.
-          echo "key=warm-lint-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%G%V)" >> "$GITHUB_OUTPUT"
+          # The month bounds what a restored build can accumulate.
+          echo "key=warm-lint-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
       - name: Restore main's last build
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -63,6 +63,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
           key: ${{ steps.native.outputs.key }}-${{ github.sha }}
           restore-keys: ${{ steps.native.outputs.key }}-
@@ -86,6 +87,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
           key: ${{ steps.native.outputs.key }}-${{ github.sha }}
 
@@ -119,8 +121,8 @@ jobs:
               git hash-object "$sdk_path/SDKSettings.json"
             fi
           } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
-          # The week bounds what a restored build can accumulate.
-          echo "key=warm-test-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%G%V)" >> "$GITHUB_OUTPUT"
+          # The month bounds what a restored build can accumulate.
+          echo "key=warm-test-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
       - name: Restore main's last build
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -129,6 +131,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
           key: ${{ steps.native.outputs.key }}-${{ github.sha }}
           restore-keys: ${{ steps.native.outputs.key }}-
@@ -159,6 +162,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
           key: ${{ steps.native.outputs.key }}-${{ github.sha }}
       - name: Native watcher delivery and recovery gate
@@ -233,8 +237,8 @@ jobs:
               git hash-object "$sdk_path/SDKSettings.json"
             fi
           } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
-          # The week bounds what a restored build can accumulate.
-          echo "key=warm-release-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%G%V)" >> "$GITHUB_OUTPUT"
+          # The month bounds what a restored build can accumulate.
+          echo "key=warm-release-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
       - name: Restore main's last build
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -243,6 +247,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
           key: ${{ steps.native.outputs.key }}-${{ github.sha }}
           restore-keys: ${{ steps.native.outputs.key }}-
@@ -278,6 +283,7 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
           key: ${{ steps.native.outputs.key }}-${{ github.sha }}
       - name: Linux runtime imports
