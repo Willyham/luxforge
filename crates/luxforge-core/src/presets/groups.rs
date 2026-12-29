@@ -444,6 +444,10 @@ fn control_fields(control: &Control) -> Vec<(&str, &str)> {
             .parameters()
             .map(|parameter| (wheel.action.as_str(), parameter))
             .collect(),
+        Control::Stored(stored) => std::iter::once(&stored.parameter)
+            .chain(&stored.carries)
+            .map(|parameter| (stored.action.as_str(), parameter.as_str()))
+            .collect(),
         // A band's fields are presettable through the number controls that declare them, and no
         // other kind carries a field.
         Control::Group(_)

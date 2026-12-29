@@ -28,5 +28,5 @@ A CMYK, palette, floating-point, separate-plane or JPEG-compressed TIFF is refus
 ## Outstanding
 
 - A 16-bit linear path, so a TIFF keeps the precision it was saved with
-- CMYK and JPEG-compressed TIFF, and HEIC, which needs a decoder with its own licence decision
+- CMYK and JPEG-compressed TIFF
 - Thumbnail cost measured on photo-sized files

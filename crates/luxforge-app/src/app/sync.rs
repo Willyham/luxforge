@@ -82,8 +82,9 @@ impl Editor {
                             .add_filter(
                                 "Photos",
                                 &[
-                                    "jpg", "jpeg", "png", "tif", "tiff", "nef", "raf", "dng",
-                                    "arw", "cr2", "cr3", "nrw", "rw2", "orf", "pef",
+                                    "jpg", "jpeg", "png", "tif", "tiff", "heic", "heif", "hif",
+                                    "nef", "raf", "dng", "arw", "cr2", "cr3", "nrw", "rw2", "orf",
+                                    "pef",
                                 ],
                             )
                             .pick_file()

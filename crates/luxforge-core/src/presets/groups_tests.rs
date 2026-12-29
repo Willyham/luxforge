@@ -32,6 +32,7 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
     assert_eq!(
         ids(&groups),
         [
+            "luxforge.creative",
             "luxforge.basic/white-balance",
             "luxforge.basic/tone",
             "luxforge.basic/colour",
@@ -53,8 +54,8 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
         ]
     );
     let titles: Vec<&str> = groups.groups.iter().map(|g| g.title.as_str()).collect();
-    assert_eq!(titles[0], "Basic \u{00b7} White balance");
-    assert_eq!(titles[1], "Basic \u{00b7} Tone");
+    assert_eq!(titles[1], "Basic \u{00b7} White balance");
+    assert_eq!(titles[2], "Basic \u{00b7} Tone");
     let unchecked: Vec<&str> = groups
         .groups
         .iter()
@@ -69,7 +70,7 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             "luxforge.detail/lens-vignetting"
         ]
     );
-    assert!(groups.groups[0].per_photo);
+    assert!(groups.groups[1].per_photo);
     let tone = groups.group("luxforge.basic/tone").expect("Tone");
     assert_eq!(
         serde_json::to_value(&tone.fields).unwrap(),
@@ -112,7 +113,9 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
 #[test]
 fn per_kind_captures_and_skips_predict_the_white_balance_notice() {
     let groups = builtin();
-    let white = &groups.groups[0];
+    let white = groups
+        .group("luxforge.basic/white-balance")
+        .expect("white balance");
     let jpeg = white.on(SourceTag::Jpeg).expect("JPEG");
     let raw = white.on(SourceTag::Raw).expect("RAW");
     assert_eq!(
@@ -145,7 +148,7 @@ fn per_kind_captures_and_skips_predict_the_white_balance_notice() {
             ["RAW does not apply to a JPEG photo".to_owned()].as_slice()
         )
     );
-    for group in &groups.groups[1..] {
+    for group in groups.groups.iter().filter(|group| group.id != white.id) {
         for on in &group.kinds {
             assert!(on.skipped.is_empty() && on.refused.is_none(), "{group:?}");
             assert_eq!(

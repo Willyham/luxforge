@@ -8,6 +8,7 @@
 mod authoring;
 mod conformance;
 mod controls;
+mod creative;
 mod curve;
 mod descriptors;
 mod detail;

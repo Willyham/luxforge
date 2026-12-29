@@ -943,6 +943,9 @@ impl Editor {
         );
         let previews = gesture.kind.previews();
         let candidate = matches!(gesture.kind, Kind::Candidate(_));
+        // A profile's table is read by the first set that applies it.
+        let profile = matches!(&gesture.kind, Kind::Slider(slider)
+            if ["apply-settings", "set-creative-profile"].contains(&slider.action.as_str()));
         self.event(
             format_args!("{prefix}_set"),
             || json!({"draft_id":draft_id.as_str(),"fields":fields}),
@@ -960,11 +963,14 @@ impl Editor {
         // bounds at Fit and below 100%, the visible region at 100% or more.
         // A drag that has fallen behind has its frame planned coarser than the job's bounds.
         let gpu = self.gpu_tick_ask();
-        // Only fields that ask for a colour limit can read a pixel, so only they are kept to send
-        // again: an ordinary tick's path is not copied. A candidate's fields name a patch the
-        // owner reads off its thread before it answers, and are two numbers.
-        let again = (candidate || luxforge_core::mask::commands::asks_colour_limit_value(&fields))
-            .then(|| fields.clone());
+        // Only fields that ask for a colour limit can read a pixel and only a preset or a profile
+        // reads a table, so only they are kept to send again: an ordinary tick's path is not
+        // copied. A candidate's fields name a patch the owner reads off its thread before it
+        // answers, and are two numbers.
+        let again = (candidate
+            || profile
+            || luxforge_core::mask::commands::asks_colour_limit_value(&fields))
+        .then(|| fields.clone());
         let set = tasks::draft_set_now(
             &self.owner,
             self.client,

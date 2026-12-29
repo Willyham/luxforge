@@ -210,7 +210,7 @@ struct Thumbnails {
 pub(super) struct Found {
     pub(super) make: Option<String>,
     model: Option<String>,
-    orientation: Option<u8>,
+    pub(super) orientation: Option<u8>,
     /// By [`TimeSource`]: the time, its subsecond and its offset.
     times: [Option<DateTime>; 3],
     /// By [`TimeSource`]: the subsecond in nanoseconds and how many digits were written.

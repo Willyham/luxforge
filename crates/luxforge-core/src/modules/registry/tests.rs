@@ -905,6 +905,7 @@ fn the_one_assembly_serves_test_modules_only_in_developer_mode() {
             "luxforge.presets",
             "luxforge.corrections",
             "luxforge.raw",
+            "luxforge.creative",
             "luxforge.look",
             "luxforge.basic",
             "luxforge.presence",
@@ -1074,8 +1075,8 @@ fn every_payload_check_names_a_foreign_effect_in_its_data() {
         .collect();
     assert_eq!(
         modules.len(),
-        14,
-        "basic, look, curve, detail, presence, mixer, point colour, lens, perspective, vignette, grain, crop, \
+        15,
+        "basic, creative profiles, look, curve, detail, presence, mixer, point colour, lens, perspective, vignette, grain, crop, \
          controls, corrections"
     );
     modules.push(&proof);

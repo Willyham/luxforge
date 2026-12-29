@@ -59,6 +59,7 @@ pub(crate) fn host_feature(method: &str, params: &Value) -> Option<(Feature, Emi
         "preset.create" => (F::PresetCreate, OnChange),
         "preset.delete" => (F::PresetDelete, OnChange),
         "preset.import" => (F::PresetImport, OnChange),
+        "preset.import-lut" => (F::PresetImport, OnChange),
         "preset.update" => (F::PresetUpdate, OnChange),
         "source.locate" => (F::LocateOriginal, OnChange),
         "source.relink" => (F::OriginalsRelink, OnChange),

@@ -3890,6 +3890,12 @@ mod tests {
             ("set-look", json!({"amount":80}), "Look amount 80"),
             ("set-look", json!({}), "Set look"),
             ("reset-look", json!({}), "Reset Look"),
+            (
+                "set-creative-profile",
+                json!({"amount":80}),
+                "Profile amount 80",
+            ),
+            ("reset-creative-profile", json!({}), "Reset profile"),
         ];
         for (action, parameters, label) in &table {
             let prepared = Prepared::new(&registry, action, parameters.clone())

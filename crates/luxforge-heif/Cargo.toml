@@ -1,0 +1,28 @@
+[package]
+name = "luxforge-heif"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The one crate that decodes HEIC, with a decoder the system already has: Luxforge ships and links
+# no HEVC decoder. It depends on no workspace crate and `luxforge-core` alone depends on it, which
+# `cargo xtask check-repository` enforces.
+
+# The installed libheif, loaded when the first HEIC is decoded. Already in the lockfile, and pinned
+# to the version it resolves to.
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "=0.8.9"
+
+# ImageIO, whose three functions this crate declares itself, and the CoreFoundation and CoreGraphics
+# types they take, already in the lockfile.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { workspace = true, features = ["CFCGTypes", "CFData", "CFDictionary"] }
+objc2-core-graphics = { version = "=0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
+
+# `unsafe` is allowed by name only on the functions that call a system decoder, each block beside
+# its `SAFETY:` comment. The rest of the workspace keeps its forbid(unsafe_code) policy.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"

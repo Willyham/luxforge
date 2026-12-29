@@ -30,7 +30,7 @@ The promise to a person is: **your library and your edits come across as a faith
 
 **In scope.** Lightroom Classic catalogs (`.lrcat`) at the catalog versions verified on the owner's installation, with Process Version 2012 or later; and, for people without a catalog (Lightroom cloud exports, Bridge and Camera Raw users), a folder of originals with XMP sidecars, read through the same mapping.
 
-**Out of scope**, with no placeholders: writing to a Lightroom catalog or sidecar, two-way sync, the Lightroom cloud service, Lightroom mobile, publish services, maps, books, slideshows and print, face regions and people, edit history step by step, earlier process versions (refused, as preset import refuses them), and any file kind Luxforge does not open (HEIC, PSD, PNG, TIFF and video are reported, not imported).
+**Out of scope**, with no placeholders: writing to a Lightroom catalog or sidecar, two-way sync, the Lightroom cloud service, Lightroom mobile, publish services, maps, books, slideshows and print, face regions and people, edit history step by step, earlier process versions (refused, as preset import refuses them), and any file kind Luxforge does not open (PSD and video are reported, not imported).
 
 ## The Lightroom catalog
 

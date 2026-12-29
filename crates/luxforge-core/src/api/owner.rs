@@ -78,6 +78,7 @@ mod first_open_tests;
 #[cfg(test)]
 mod grain_flag_tests;
 pub(super) mod library;
+pub(super) mod luts;
 pub(super) mod merge;
 #[cfg(any(test, feature = "test-holds"))]
 pub use merge::SyntheticFrame;
@@ -2656,7 +2657,22 @@ impl Owner {
         if self.service.pixel_reads.borrow().deferred.is_some() {
             return result;
         }
-        let result = result.map_err(|error| self.prepare(client, error));
+        let result = match result {
+            // A call that wants only a creative profile's table waits for it to be read, whoever
+            // asked, as it waits for a pixel.
+            Err(refused) => match self.missing_tables(&refused) {
+                Some((asset_id, reads)) if self.call_parks => {
+                    self.deferred = Some(files::Deferred::Tables(asset_id, reads));
+                    Ok(Planned::Value(Value::Null))
+                }
+                Some(_) => Err(Error::not_ready(
+                    "the call reads a profile off the catalog owner; send it where it may wait",
+                )
+                .with_data(json!({ "reason": PIXEL_READ_REQUIRED }))),
+                None => Err(self.prepare(client, refused)),
+            },
+            result => result,
+        };
         // A call that waits for the index lane is answered, and recorded, when it is answered.
         if let Some(generation) = usage
             && result.is_ok()
@@ -3036,6 +3052,16 @@ impl Owner {
         // A stack whose source is not prepared queues that preparation and answers with the job to
         // wait for, exactly as a JSON request does.
         job.map_err(|error| self.prepare(request.client, error))
+    }
+
+    /// How to read the artifacts a refusal wants, when every one is a creative profile's table: at
+    /// most 3.3 MB each, applied to a photo that has never used it, so no preparation of the photo
+    /// reads it first.
+    fn missing_tables(&self, refused: &Error) -> Option<(AssetId, Vec<ArtifactRead>)> {
+        let needs = refused.needs()?;
+        let reads = self.service.artifact_reads(&needs.artifacts).ok()?;
+        let tables = |read: &ArtifactRead| read.meta.kind == crate::modules::PROFILE_KIND;
+        (!reads.is_empty() && reads.iter().all(tables)).then(|| (needs.asset_id.clone(), reads))
     }
 
     /// The one answer to a refusal that names what it needs prepared: queue exactly that as one

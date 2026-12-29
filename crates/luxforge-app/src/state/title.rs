@@ -250,6 +250,7 @@ fn picture_format(path: &std::path::Path) -> &'static str {
     match extension.as_str() {
         "png" => " \u{b7} PNG",
         "tif" | "tiff" => " \u{b7} TIFF",
+        "heic" | "heif" | "hif" => " \u{b7} HEIC",
         _ => " \u{b7} JPEG",
     }
 }

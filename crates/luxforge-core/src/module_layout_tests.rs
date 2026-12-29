@@ -59,6 +59,7 @@ fn module_layout_built_ins_declare_their_home_and_derive_their_placements() {
             ("luxforge.presets", A, false, vec![A]),
             ("luxforge.corrections", T, false, vec![T]),
             ("luxforge.raw", P, true, vec![]),
+            ("luxforge.creative", A, false, vec![A]),
             ("luxforge.look", A, false, vec![A]),
             ("luxforge.basic", A, true, vec![A]),
             ("luxforge.presence", A, false, vec![A]),

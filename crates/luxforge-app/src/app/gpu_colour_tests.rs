@@ -18,9 +18,10 @@
 use super::gpu_plan::{program, surface_plan};
 use super::gpu_qualification::{Stream, codes, figures, grid, worst};
 use luxforge_core::{
-    BASIC_EFFECT, CURVE_EFFECT, CompileStage, GPU_PROGRAMS, GpuAnswer, GpuPlanRequest,
-    GpuProgramKind, LOOK_EFFECT, Layer, MIXER_EFFECT, ModuleRegistry, POINT_COLOUR_EFFECT,
-    PointwiseColor, Processing, Recipe, Stage, VIGNETTE_EFFECT, gpu_plan,
+    BASIC_EFFECT, CREATIVE_EFFECT, CURVE_EFFECT, CompileStage, GPU_PROGRAMS, GpuAnswer,
+    GpuPlanRequest, GpuProgramKind, LOOK_EFFECT, Layer, MIXER_EFFECT, ModuleRegistry,
+    POINT_COLOUR_EFFECT, PointwiseColor, PreparedArtifact, Processing, Recipe, Stage,
+    VIGNETTE_EFFECT, gpu_plan,
 };
 use luxforge_gpu::{
     GpuBoundary, GpuPlan, GpuProgram, GpuStep, PositionMap, TexelMap, qualification::Qualifier,
@@ -375,20 +376,30 @@ fn gpu_colour_a_perspective_tail_needs_no_grid() {
 fn cpu_units(
     registry: &ModuleRegistry,
     layer: &Layer,
+    artifacts: &[Arc<PreparedArtifact>],
     stage: Stage,
 ) -> Vec<Arc<dyn PointwiseColor>> {
     let (module, _) = registry
         .effect(&layer.effect_id)
         .expect("a built-in effect");
-    match module
-        .compile(
-            &layer.effect_id,
-            layer.effect_format,
-            &layer.payload,
-            CompileStage::exact(stage),
-        )
-        .expect("the layer compiles")
-    {
+    let (effect, format) = (&layer.effect_id, layer.effect_format);
+    let at = CompileStage::exact(stage);
+    let compiled = if artifacts.is_empty() {
+        module.compile(effect, format, &layer.payload, at)
+    } else {
+        module
+            .capabilities()
+            .expect("a module that binds artifacts")
+            .compile_bound(
+                effect,
+                format,
+                &layer.payload,
+                at,
+                artifacts,
+                &luxforge_core::path::StrokeTable::default(),
+            )
+    };
+    match compiled.expect("the layer compiles") {
         Processing::Color(operation) => operation.units().to_vec(),
         other => panic!("expected a colour operation, got {other:?}"),
     }
@@ -421,13 +432,14 @@ fn measure(
     qualifier: &Qualifier,
     registry: &ModuleRegistry,
     layer: &Layer,
+    artifacts: &[Arc<PreparedArtifact>],
     (width, height): (u32, u32),
     seed: u64,
 ) -> Measured {
     let stage = stage(width, height);
     let inputs = grid(width, height, seed);
     // The CPU: every unit over each row in order, nothing clamped between them.
-    let units = cpu_units(registry, layer, stage);
+    let units = cpu_units(registry, layer, artifacts, stage);
     let mut cpu = inputs.clone();
     for (y, row) in cpu.chunks_mut(width as usize).enumerate() {
         for unit in &units {
@@ -435,9 +447,11 @@ fn measure(
         }
     }
     // The GPU: the same layer planned from its input, converted and evaluated.
+    let mut recipe = recipe(vec![layer.clone()]);
+    recipe.artifacts = artifacts.iter().cloned().collect();
     let plan = planned(
         registry,
-        &recipe(vec![layer.clone()]),
+        &recipe,
         GpuPlanRequest::exact(0, stage).qualifying(),
     );
     let held_boundary = boundary(width, height, seed, &inputs).expect("a boundary");
@@ -490,6 +504,17 @@ fn measure(
 /// Every case of one unit, measured and reported; each enabled program must meet the pointwise
 /// limits and the finiteness rule on every case. A disabled program is reported with its misses.
 fn qualify(test: &str, entry: &str, cases: Vec<(String, Layer)>, size: (u32, u32)) {
+    qualify_bound(test, entry, cases, &[], size);
+}
+
+/// [`qualify`] of layers that bind `artifacts`.
+fn qualify_bound(
+    test: &str,
+    entry: &str,
+    cases: Vec<(String, Layer)>,
+    artifacts: &[Arc<PreparedArtifact>],
+    size: (u32, u32),
+) {
     let Some(qualifier) = super::gpu_qualification::headless(test) else {
         return;
     };
@@ -506,6 +531,7 @@ fn qualify(test: &str, entry: &str, cases: Vec<(String, Layer)>, size: (u32, u32
             &qualifier,
             &registry,
             layer,
+            artifacts,
             size,
             0x6c66_0000 + index as u64,
         );
@@ -983,6 +1009,47 @@ fn gpu_colour_point_colour_meets_the_pointwise_limits() {
         cases,
         GRID,
     );
+}
+
+/// The creative profile: a table with a turn in every cell and one of 65 points a side, over their
+/// own domains, at a part amount, the whole and past it.
+#[test]
+#[slow]
+fn gpu_colour_creative_profile_meets_the_pointwise_limits() {
+    for (size, low, high) in [(5_usize, 0.0_f32, 1.0_f32), (65, -0.1, 0.9)] {
+        let last = (size - 1) as f32;
+        let mut words = vec![size as u32];
+        words.extend([low, low, low, high, high, high].map(f32::to_bits));
+        for index in 0..size.pow(3) {
+            let [r, g, b] = [index % size, index / size % size, index / size / size]
+                .map(|value| value as f32 / last);
+            let wave = 0.05 * (17.0 * r + 11.0 * g).sin();
+            words.extend([0.05 + 0.9 * r * r, 0.8 * g + 0.2 * b * r, b + wave].map(f32::to_bits));
+        }
+        let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
+        let artifact = Arc::new(PreparedArtifact::of_bytes(
+            "creative-lut",
+            None,
+            None,
+            bytes.into(),
+        ));
+        let cases = [30.0, 100.0, 200.0]
+            .map(|amount| {
+                let payload =
+                    json!({"profile": artifact.id.as_str(), "name": "Test", "amount": amount});
+                let mut layer = Layer::new(CREATIVE_EFFECT, payload);
+                layer.artifacts = vec![artifact.id.clone()];
+                (format!("{size} points at {amount}"), layer)
+            })
+            .to_vec();
+        qualify_bound(
+            "gpu_colour_creative_profile_meets_the_pointwise_limits",
+            "lf_creative_profile",
+            cases,
+            &[artifact],
+            GRID,
+        );
+    }
 }
 
 /// The mixer program's grading stage over every range alone at full strength and both luminance

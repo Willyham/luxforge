@@ -2513,12 +2513,24 @@ pub(crate) fn read_preset_file(path: &Path) -> Result<String, String> {
 }
 
 /// Import one preset file: read it here, send its text and name to `preset.import`, and list the
-/// library. The owner thread never touches the file.
+/// library. A `.cube` file goes by its path to `preset.import-lut`, which keeps its table. The
+/// owner thread never touches the file.
 pub(crate) fn preset_import_now(
     owner: &OwnerHandle,
     client: ClientId,
     path: &Path,
 ) -> Result<PresetChange, String> {
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("cube"))
+    {
+        return preset_change(
+            owner,
+            client,
+            "preset.import-lut",
+            json!({"path": path, "mutation": request()}),
+        );
+    }
     let content = read_preset_file(path)?;
     let file_name = path
         .file_name()

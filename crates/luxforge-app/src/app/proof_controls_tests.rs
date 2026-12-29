@@ -342,6 +342,7 @@ fn registered_proof_descriptor_generates_the_whole_vocabulary() {
             ControlModel::Unsupported(kind) => panic!("unsupported proof control {kind}"),
             ControlModel::CropFrame(_) => panic!("proof module declares no crop frame"),
             ControlModel::Presets(_) => panic!("proof module declares no preset library"),
+            ControlModel::Stored { .. } => panic!("proof module declares no stored row"),
         })
         .collect();
     let expected = BTreeSet::from([

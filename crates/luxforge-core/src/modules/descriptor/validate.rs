@@ -8,7 +8,7 @@ use super::types::{
     MAX_ARTIFACTS_PARAMETER, MAX_OPERATIONS, MAX_SECRET_LENGTH, ModuleDescriptor, ModuleLayout,
     NumberControl, PRESET_SETTINGS, ParameterDescriptor, ParameterKind, PickerControl,
     PresetsControl, QueryChoiceControl, RailDecoration, RangeControl, ResetAction, SETTINGS_ORIGIN,
-    TaskControl, ToggleControl, ViewControl, WheelControl,
+    StoredControl, TaskControl, ToggleControl, ViewControl, WheelControl,
 };
 use super::values::check_value;
 use crate::Error;
@@ -872,18 +872,19 @@ impl ModuleDescriptor {
                 self.check_reset(reset.as_ref())?;
                 let declared_action = self.declared_action(action)?;
                 let declared = self.declared_parameter(declared_action, parameter)?;
-                // A condition names another enum parameter of the same action and only its options.
+                // A condition names another parameter of the same action: an enum and only its
+                // options, or a string and no values, which holds while it is not empty.
                 if let Some(condition) = enabled_when {
-                    let options = (condition.parameter != *parameter)
+                    let other = (condition.parameter != *parameter)
                         .then(|| declared_action.parameter(&condition.parameter))
-                        .flatten()
-                        .and_then(|other| match &other.kind {
-                            ParameterKind::Enum { options } => Some(options),
-                            _ => None,
-                        });
-                    if !options.is_some_and(|options| {
-                        !condition.values.is_empty()
-                            && condition.values.iter().all(|value| options.contains(value))
+                        .flatten();
+                    let values = &condition.values;
+                    if !other.is_some_and(|other| match &other.kind {
+                        ParameterKind::Enum { options } => {
+                            !values.is_empty() && values.iter().all(|value| options.contains(value))
+                        }
+                        ParameterKind::String { .. } => values.is_empty(),
+                        _ => false,
                     }) {
                         return Err(Error::validation(format!(
                             "number control for {parameter} of action {action} is enabled by {} \
@@ -1118,6 +1119,29 @@ impl ModuleDescriptor {
                 if self.task(task).is_none() {
                     return Err(Error::validation(format!(
                         "task control of module {} names undeclared task {task}",
+                        self.id
+                    )));
+                }
+            }
+            Control::Stored(StoredControl {
+                action,
+                parameter,
+                label,
+                carries,
+                ..
+            }) => {
+                let action = self.declared_action(action)?;
+                let shown = self.declared_parameter(action, parameter)?;
+                for name in carries {
+                    self.declared_parameter(action, name)?;
+                }
+                if label.trim().is_empty()
+                    || !action.patch
+                    || !matches!(shown.kind, ParameterKind::String { .. })
+                {
+                    return Err(Error::validation(format!(
+                        "module {} stored control for {parameter} needs a label and a string \
+                         parameter of a field-patch action",
                         self.id
                     )));
                 }

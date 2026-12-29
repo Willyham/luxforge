@@ -30,7 +30,8 @@ pub use types::{
     ChoiceStyle, ColorStyle, Control, CurveBackground, CurveChannel, CurveControl,
     EffectDescriptor, EffectStage, GroupControl, ModuleDescriptor, ModuleLayout, NumberControl,
     NumberStyle, ParameterDescriptor, ParameterKind, PickerControl, PresetsControl,
-    QueryChoiceControl, RailDecoration, ResetAction, resolve_control, resolve_group_reset,
+    QueryChoiceControl, RailDecoration, ResetAction, StoredControl, resolve_control,
+    resolve_group_reset,
 };
 pub use types::{
     BrushEdit, BrushSource, ChoiceControl, ColorControl, ControlCondition, ControlVariant,

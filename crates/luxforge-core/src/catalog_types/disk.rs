@@ -267,7 +267,7 @@ pub struct IndexReport {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub missing: Vec<PathBuf>,
     /// A connected device's listing: the items on it that are not of a kind the index lists
-    /// (HEIC, video and the like), which no row names. Omitted for a listing of a disk.
+    /// (video and the like), which no row names. Omitted for a listing of a disk.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hidden: Option<u32>,
     /// A connected device's listing that left its headers pending, and why: the device answers no

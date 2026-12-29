@@ -320,6 +320,7 @@ const SHIPPED_SOURCES: &[&str] = &[
     "crates/luxforge-evidence/src",
     "crates/luxforge-jpeg/src",
     "crates/luxforge-webp/src",
+    "crates/luxforge-heif/src",
     "crates/luxforge-install/src",
     "crates/luxforge-sparkle/src",
     "crates/luxforge-wasm/src",
@@ -344,6 +345,7 @@ const SHIPPED_CRATES: &[&str] = &[
     "crates/luxforge-evidence",
     "crates/luxforge-jpeg",
     "crates/luxforge-webp",
+    "crates/luxforge-heif",
     "crates/luxforge-install",
     "crates/luxforge-sparkle",
     "crates/luxforge-wasm",
@@ -705,7 +707,8 @@ const SOURCE_RULES: &[SourceRule] = &[
     // the RAW module's `set-raw` keeps its own white-balance merge, and the RAW look's `set-look`
     // resolves a look into stored knots, chroma and knee no action sets, which a field patch's
     // payload cannot hold; Corrections' `update-correction` patches one operation of its ordered
-    // list, addressed by its correction identity, which a layer's field patch cannot address. A
+    // list, addressed by its correction identity, which a layer's field patch cannot address; and
+    // `set-creative-profile` names the artifact its layer binds, which a field patch cannot. A
     // module that wants a patch declares a `field_patch::Spec` instead of
     // hand-writing merge and canonical form. The tokens are a patch action's declaration in Rust
     // and in a JSON descriptor.
@@ -719,12 +722,13 @@ const SOURCE_RULES: &[SourceRule] = &[
             "crates/luxforge-core/src/modules/raw.rs",
             "crates/luxforge-core/src/modules/look/mod.rs",
             "crates/luxforge-core/src/modules/corrections/module.rs",
+            "crates/luxforge-core/src/modules/creative/mod.rs",
         ],
         mode: Match::Whole,
         tests: false,
         once: false,
-        reason: "only the field-patch module, the RAW module, the RAW look and Corrections' \
-                 operation update declare a patch action; declare a field-patch Spec instead of a \
+        reason: "only the field-patch module, the RAW module, the RAW look, creative profiles and \
+                 Corrections' operation update declare a patch action; declare a field-patch Spec instead of a \
                  second patch implementation",
     },
     // One job table: every job kind (source, analysis, capability and export) is one record in
@@ -1625,6 +1629,23 @@ const DEPENDENCY_RULES: &[DependencyRule] = &[
         tables: &[Table::Normal, Table::Build],
         allowed: &[],
         reason: "luxforge-webp may depend on no workspace crate and no path but in its tests",
+    },
+    // The HEIC decoder's crate is a leaf behind the core too.
+    DependencyRule {
+        name: "heif-codec-users",
+        refuses: Depends::On("luxforge-heif"),
+        manifests: &["crates/*", "xtask"],
+        tables: EVERY_TABLE,
+        allowed: &["crates/luxforge-core"],
+        reason: "only luxforge-core may depend on luxforge-heif",
+    },
+    DependencyRule {
+        name: "heif-codec-leaf",
+        refuses: Depends::WorkspaceCrate,
+        manifests: &["crates/luxforge-heif"],
+        tables: EVERY_TABLE,
+        allowed: &[],
+        reason: "luxforge-heif may depend on no workspace crate and no path",
     },
     // The watcher's platform code is a leaf the core's index uses: it builds against no workspace
     // crate. Its tests may use the test base, which reaches no workspace crate either.

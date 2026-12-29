@@ -160,14 +160,15 @@ pub(super) fn link_artifacts(
     Ok(())
 }
 
-/// Rows no entry references and that are not live: what a collection removes.
+/// Rows no entry references, no preset names (a creative profile's table) and that are not live: what a collection removes.
 fn collection_candidates(
     connection: &Connection,
     live: &LiveArtifacts,
 ) -> Result<Vec<ArtifactId>, Error> {
     let mut statement = connection.prepare(
         "SELECT id FROM artifacts a WHERE NOT EXISTS
-             (SELECT 1 FROM artifact_refs r WHERE r.artifact_id=a.id) ORDER BY id",
+             (SELECT 1 FROM artifact_refs r WHERE r.artifact_id=a.id) AND NOT EXISTS
+             (SELECT 1 FROM presets p WHERE instr(p.record_json,a.id)>0) ORDER BY id",
     )?;
     let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
     let mut candidates = Vec::new();
@@ -438,7 +439,7 @@ impl EditorService {
 
     /// Keep bytes a worker verified ready under the signature they were read with, and return what
     /// was kept.
-    pub(super) fn adopt_artifacts(
+    pub(crate) fn adopt_artifacts(
         &self,
         verified: Vec<VerifiedArtifact>,
     ) -> Vec<Arc<PreparedArtifact>> {

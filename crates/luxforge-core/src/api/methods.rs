@@ -1201,6 +1201,14 @@ pub(super) const METHODS: &[MethodSpec] = &[
         retries: Durable,
     )
     .reversible(),
+    owner!(
+        "preset.import-lut",
+        owner::luts::ImportLut,
+        owner::luts::import,
+        "{preset, deduplicated}: reads a .cube file holding a 3D LUT of 2 to 65 points a side, keeps its table in the catalog as a derived artifact and stores a preset whose set-creative-profile names it, in group Profiles unless group says otherwise; apply it as any preset, with amount for its strength. The table is applied to sRGB-encoded colours; a one-dimensional table, a file that is not a .cube and one past 32 MiB are refused and store nothing; the library's name, uniqueness and size rules apply as for preset.create. The original file is not needed afterwards; reads the file off the catalog owner",
+        retries: Durable,
+    )
+    .reversible(),
     service!(
         "preview.select",
         PreviewSelect,
@@ -3617,6 +3625,7 @@ fn set_draft(
                     false => Ok(()),
                 },
             )
+            .and_then(|()| service.draft_profile_ready(&next))
     } else {
         Ok(())
     };

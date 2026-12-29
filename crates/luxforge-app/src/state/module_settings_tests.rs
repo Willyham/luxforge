@@ -109,6 +109,7 @@ fn settings_modules_groups_every_module_at_home_in_the_persons_order() {
         [
             "luxforge.crop",
             "luxforge.presets",
+            "luxforge.creative",
             "luxforge.look",
             "luxforge.basic",
             "luxforge.presence",
@@ -124,14 +125,14 @@ fn settings_modules_groups_every_module_at_home_in_the_persons_order() {
     );
     assert!(panel.reorderable && !panel.can_reset);
     assert!(panel.rows.iter().all(|row| row.grip));
-    let look = &panel.rows[2];
+    let look = &panel.rows[3];
     assert_eq!(look.qualifier.as_deref(), Some("RAW photos only"));
     assert_eq!(look.control, RowControl::Switch(true));
     assert!(
         matches!(&panel.rows[0].control, RowControl::Lock(reason) if reason == "Every photo's geometry")
     );
     assert!(
-        matches!(&panel.rows[3].control, RowControl::Lock(_)),
+        matches!(&panel.rows[4].control, RowControl::Lock(_)),
         "Basic is locked"
     );
 
@@ -190,7 +191,7 @@ fn settings_modules_draws_an_off_module_dimmed_in_place_and_a_changed_order_with
     order.insert(curve, presence);
     let model = derive(&tab);
     let panel = group(&model, Toolset::Adjustments);
-    assert_eq!(ids(panel)[4..6], ["luxforge.curve", "luxforge.presence"]);
+    assert_eq!(ids(panel)[5..7], ["luxforge.curve", "luxforge.presence"]);
     assert!(panel.can_reset && model.can_reset_all);
     let vignette = panel
         .rows
@@ -247,7 +248,7 @@ fn settings_modules_moves_and_drops_write_the_whole_order() {
     };
     assert_eq!(*toolset, Toolset::Adjustments);
     let mut expected = adjustments(&tab);
-    expected.swap(4, 5);
+    expected.swap(5, 6);
     assert_eq!(order, &expected);
     assert_eq!(toast.text, "Moved Tone curve above Presence");
     assert_eq!(
@@ -377,7 +378,7 @@ fn settings_modules_detail_says_where_it_lives_renders_and_its_api() {
         ("Vignette", "Built in")
     );
     assert!(detail.hint.is_some() && detail.shown.is_none());
-    assert_eq!(detail.lives, ["Adjustments \u{b7} tools panel, 12th"]);
+    assert_eq!(detail.lives, ["Adjustments \u{b7} tools panel, 13th"]);
     assert_eq!(
         detail
             .stages

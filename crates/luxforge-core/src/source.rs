@@ -264,7 +264,7 @@ fn decode_upright_with<T>(
     ))
 }
 
-/// [`decode_upright_with`] of a PNG or TIFF, which is decoded whole as stored and then turned.
+/// [`decode_upright_with`] of a PNG, TIFF or HEIC, which is decoded whole as stored and then turned.
 fn picture_upright_with<T>(
     bytes: &[u8],
     format: picture::Format,
@@ -305,12 +305,12 @@ fn picture_upright_with<T>(
     ))
 }
 
-/// The capture metadata of a JPEG, PNG or TIFF.
+/// The capture metadata of a JPEG, PNG, TIFF or HEIC.
 fn picture_capture(bytes: &[u8]) -> CaptureMetadata {
     match picture::format(bytes) {
         None => CaptureMetadata::from_jpeg(bytes),
         Some(picture::Format::Tiff) => CaptureMetadata::from_raw(bytes),
-        Some(picture::Format::Png) => picture::header(bytes, picture::Format::Png)
+        Some(format) => picture::header(bytes, format)
             .ok()
             .and_then(|header| header.exif)
             .map(|exif| CaptureMetadata::from_raw(&exif))
@@ -318,7 +318,7 @@ fn picture_capture(bytes: &[u8]) -> CaptureMetadata {
     }
 }
 
-/// A JPEG's, PNG's or TIFF's stored size and EXIF orientation, from its header alone, with its
+/// A JPEG's, PNG's, TIFF's or HEIC's stored size and EXIF orientation, from its header alone, with its
 /// colour checked as a decode checks it.
 pub(crate) fn picture_header(bytes: &[u8]) -> Result<((u32, u32), u8), Error> {
     if let Some(format) = picture::format(bytes) {

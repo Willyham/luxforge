@@ -733,7 +733,7 @@ fn upright_region(
     })
 }
 
-/// The region of a PNG or TIFF, which has no decoder of a rectangle: decoded whole and cut.
+/// The region of a PNG, TIFF or HEIC, which has no decoder of a rectangle: decoded whole and cut.
 fn picture_region(
     bytes: &[u8],
     format: crate::picture::Format,

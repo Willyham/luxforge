@@ -961,6 +961,10 @@ pub(crate) fn control_view<'a>(
         ControlModel::Action(action) => action_view(action, ButtonSize::Regular, menu),
         ControlModel::Picker(picker) => picker_view(picker, ButtonSize::Compact, menu),
         ControlModel::Task(task) => super::capabilities::task_view(task, enabled, menu),
+        ControlModel::Stored { label, value } => match value {
+            Ok(value) => caption(format!("{label}: {value}")),
+            Err(empty) => caption(empty.clone()),
+        },
         ControlModel::Unsupported(message) => error_caption(message.clone()),
         ControlModel::CropFrame(frame) => crop_section_view(frame, menu),
         ControlModel::Presets(presets) => presets_view(presets, menu),

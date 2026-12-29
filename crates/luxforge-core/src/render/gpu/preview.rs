@@ -2086,6 +2086,8 @@ pub(crate) fn plan_warm_list(evaluation: &Evaluation, view: GpuView) -> Result<G
                 || !descriptor.applies_to(kind)
                 || !stage_is(&effect.id, stages)
                 || !descriptor.actions.iter().any(|action| action.patch)
+                // A layer that reads a stored table draws nothing until one is chosen.
+                || effect.artifacts
                 || recipe
                     .layers
                     .iter()

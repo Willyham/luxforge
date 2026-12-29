@@ -5668,7 +5668,7 @@ mod tests {
             steps.push(script::Step::tools_scroll(0.0));
             steps
         };
-        // The Crop, Presets, Basic and Presence sections sit above the Tone curve, and on a RAW
+        // The Crop, Presets, Profile, Basic and Presence sections sit above the Tone curve, and on a RAW
         // photo the Look's too, directly above Basic's. The RAW module, between them in the registry,
         // declares no controls and so draws no section for either kind of photo; the Look applies
         // to RAW photos only.
@@ -5677,6 +5677,7 @@ mod tests {
             collapsed(&[
                 "luxforge.crop",
                 "luxforge.presets",
+                "luxforge.creative",
                 "luxforge.basic",
                 "luxforge.presence"
             ])
@@ -5686,6 +5687,7 @@ mod tests {
             collapsed(&[
                 "luxforge.crop",
                 "luxforge.presets",
+                "luxforge.creative",
                 "luxforge.look",
                 "luxforge.basic",
                 "luxforge.presence"

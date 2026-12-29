@@ -154,6 +154,7 @@ fn seed_controls(owner: ControlOwner<'_>, controls: &[Control], fields: &mut Fie
                     seed(&wheel.action, parameter);
                 }
             }
+            Control::Stored(stored) => seed(&stored.action, &stored.parameter),
             // None carries a field of its own: a group's fields are its children's, an action
             // button submits the fields already seeded, a picker only enters its module's canvas
             // mode, a preset row submits a library preset's own settings, name and identity, and a
@@ -816,6 +817,8 @@ mod tests {
                 "set-controls.wheel-hue",
                 "set-controls.wheel-luminance",
                 "set-controls.wheel-saturation",
+                "set-creative-profile.amount",
+                "set-creative-profile.name",
                 "set-curve.blue",
                 "set-curve.green",
                 "set-curve.luminance",
@@ -1222,7 +1225,13 @@ mod tests {
             // A section's slider: Corrections' operation edit is a patch with no control.
             .filter(|module| !module.controls.is_empty())
             .flat_map(|module| module.actions.iter())
-            .find(|action| action.patch)
+            .find(|action| {
+                action.patch
+                    && matches!(
+                        action.parameters.first().map(|field| &field.kind),
+                        Some(luxforge_core::ParameterKind::Number { .. })
+                    )
+            })
             .expect("a built-in declares a field patch");
         let parameter = patch.parameters.first().expect("a declared field");
         fields.set(&patch.id, &parameter.name, "1.25".into());
@@ -1290,7 +1299,13 @@ mod tests {
             // A section's slider: Corrections' operation edit is a patch with no control.
             .filter(|module| !module.controls.is_empty())
             .flat_map(|module| module.actions.iter())
-            .find(|action| action.patch)
+            .find(|action| {
+                action.patch
+                    && matches!(
+                        action.parameters.first().map(|field| &field.kind),
+                        Some(luxforge_core::ParameterKind::Number { .. })
+                    )
+            })
             .expect("a built-in declares a field patch");
         let parameter = patch.parameters.first().expect("a declared field");
         let (action, preset) = field_reset(&modules, &patch.id, &parameter.name)
