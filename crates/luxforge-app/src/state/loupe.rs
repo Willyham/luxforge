@@ -123,38 +123,56 @@ pub(crate) fn fitted(area: Area, width: u32, height: u32) -> Area {
 /// The columns `count` cells take in `area`: those that draw a 3:2 frame largest.
 pub(crate) fn compare_columns(area: Area, count: u32) -> u32 {
     let count = count.max(1);
-    let width = |columns: u32| {
-        let cell = compare_cell(area, columns, count.div_ceil(columns));
-        cell.0.min(cell.1 * 1.5)
-    };
+    let width = |columns: u32| compare_cell(area, columns, count.div_ceil(columns)).0;
     (1..=count)
         .max_by(|a, b| width(*a).total_cmp(&width(*b)))
         .unwrap_or(1)
 }
 
-/// The size of one of `columns` by `rows` cells of `area`, [`COMPARE_GAP`] apart.
+/// The size of one of `columns` by `rows` cells of `area`, [`COMPARE_GAP`] apart: no wider than a
+/// 3:2 frame of its height and no taller than one of its width stood on end, so frames sit
+/// together rather than spread over a wide window.
 fn compare_cell(area: Area, columns: u32, rows: u32) -> (f32, f32) {
-    let one = |size: f32, count: u32| {
-        ((size - COMPARE_GAP * (count - 1) as f32) / count as f32)
-            .floor()
-            .max(1.0)
-    };
-    (one(area.width, columns), one(area.height, rows))
+    let one = |size: f32, count: u32| (size - COMPARE_GAP * (count - 1) as f32) / count as f32;
+    let height = one(area.height, rows).floor().max(1.0);
+    let width = one(area.width, columns).min(height * 1.5).floor().max(1.0);
+    (width, height.min((width * 1.5).floor()))
 }
 
-/// `count` equal cells over `area`, [`COMPARE_GAP`] apart, in rows of [`compare_columns`].
+/// `count` equal cells in the middle of `area`, [`COMPARE_GAP`] apart, in rows of
+/// [`compare_columns`], the last row centred too.
 pub(crate) fn compare_cells(area: Area, count: u32) -> Vec<Area> {
     let count = count.max(1);
     let columns = compare_columns(area, count);
-    let (width, height) = compare_cell(area, columns, count.div_ceil(columns));
+    let rows = count.div_ceil(columns);
+    let (width, height) = compare_cell(area, columns, rows);
+    let tall = rows as f32 * (height + COMPARE_GAP) - COMPARE_GAP;
     (0..count)
-        .map(|at| Area {
-            x: area.x + (at % columns) as f32 * (width + COMPARE_GAP),
-            y: area.y + (at / columns) as f32 * (height + COMPARE_GAP),
-            width,
-            height,
+        .map(|at| {
+            let row = at / columns;
+            let across = (count - row * columns).min(columns);
+            let wide = across as f32 * (width + COMPARE_GAP) - COMPARE_GAP;
+            Area {
+                x: area.x
+                    + ((area.width - wide) / 2.0).floor()
+                    + (at % columns) as f32 * (width + COMPARE_GAP),
+                y: area.y
+                    + ((area.height - tall) / 2.0).floor()
+                    + row as f32 * (height + COMPARE_GAP),
+                width,
+                height,
+            }
         })
         .collect()
+}
+
+/// Where the selected frames compare shows go: the photograph's place and the strip's under it,
+/// which they do without.
+pub(crate) fn survey_area(area: Area) -> Area {
+    Area {
+        height: area.height + STRIP_GAP + STRIP_HEIGHT,
+        ..area
+    }
 }
 
 /// How many strip frames fit across Select's centre between its chevrons.
@@ -616,8 +634,9 @@ pub(crate) struct LoupeModel {
     pub(crate) frame: Option<FrameModel>,
     pub(crate) info: InfoText,
     pub(crate) strip: Option<StripModel>,
-    /// Compare's cells, while it is on, and how many there are to a row.
+    /// Compare's cells, while it is on, how many there are to a row, and each one's size.
     pub(crate) compare_columns: u32,
+    pub(crate) compare_cell: (f32, f32),
     pub(crate) compare: Vec<FrameModel>,
     pub(crate) focus: Option<FocusModel>,
     pub(crate) hints: Vec<(String, String)>,
@@ -1050,10 +1069,17 @@ pub(crate) fn derive(state: &SelectState, browse: &BrowseSession) -> LoupeModel 
         && let Some(compared) = compared
     {
         let count = compared.positions.len() as u32;
+        let area = if survey.is_some() {
+            survey_area(area)
+        } else {
+            area
+        };
+        let cells = compare_cells(area, count);
         model.compare_columns = compare_columns(area, count);
+        model.compare_cell = (cells[0].width, cells[0].height);
         model.compare = (compared.first + 1..)
             .zip(compared.positions)
-            .zip(compare_cells(area, count))
+            .zip(cells)
             .filter_map(|((number, position), cell)| {
                 let row = row_at(state, subject.revision, position)?;
                 Some(frame_model(
@@ -1160,6 +1186,7 @@ pub(crate) fn wanted(state: &SelectState, browse: &BrowseSession) -> Vec<WantedF
         .is_some_and(|compared| compared.selected.is_some());
     match compare {
         Some(compared) => {
+            let area = if survey { survey_area(area) } else { area };
             let cell = compare_cells(area, compared.positions.len() as u32)[0];
             let pixels = display_pixels(cell, loupe.scale);
             push(subject.position, pixels, true);
@@ -1207,8 +1234,8 @@ mod tests {
     use super::*;
     use crate::state::select::RowCache;
     use luxforge_core::catalog_types::{
-        Exposure, FileAvailability, FileId, GroupLayout, Moment, MomentRef, PreviewState, RowItem,
-        ViewQuery, ViewRange, ViewSelection, ViewSource,
+        Exposure, FileAvailability, FileId, GroupLayout, Moment, MomentRef, PositionRange,
+        PreviewState, RowItem, ViewQuery, ViewSelection, ViewSource,
     };
     use luxforge_core::{SourceTag, catalog_types::LibraryChangeSeq};
 
@@ -1543,7 +1570,7 @@ mod tests {
     fn loupe_compare_shows_the_selected_frames_and_moves_among_them() {
         let mut browse = browse(1, Some(9));
         browse.selection.ranges = [(2, 2), (9, 1), (14, 3)]
-            .map(|(start, len)| ViewRange { start, len })
+            .map(|(start, len)| PositionRange { start, len })
             .to_vec();
         browse.selection.count = 6;
         let mut state = state(bursts(1, 20, &[(6, 10)]));
@@ -1582,13 +1609,13 @@ mod tests {
         assert_eq!(to(Goto::Frame0(6)), None);
 
         // More than fit: a window of nine that keeps the active frame in view.
-        browse.selection.ranges = vec![ViewRange { start: 0, len: 20 }];
+        browse.selection.ranges = vec![PositionRange { start: 0, len: 20 }];
         browse.selection.count = 20;
         let shown = compared(summary, &browse, 9).unwrap();
         assert_eq!(shown.positions, (5..14).collect::<Vec<_>>());
         assert_eq!(shown.selected, Some((9, 20)));
         // The whole of one moment is that moment.
-        browse.selection.ranges = vec![ViewRange { start: 6, len: 10 }];
+        browse.selection.ranges = vec![PositionRange { start: 6, len: 10 }];
         browse.selection.count = 10;
         let shown = compared(summary, &browse, 9).unwrap();
         assert_eq!((shown.positions.len(), shown.selected), (4, None));

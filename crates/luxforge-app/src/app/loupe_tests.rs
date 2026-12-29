@@ -6,6 +6,7 @@
 //! reads and draws each photograph's grid tier, while a file's strip frame is the grid's preview.
 use super::*;
 use crate::app::select_owner_tests::{evaluate, finish, read_rows, selecting};
+use crate::state::loupe::unit_of;
 use crate::state::select::{Shown, SourcePress};
 use iced::{Size, event::Status, keyboard::Event as KeyEvent, keyboard::key::Physical};
 use luxforge_core::catalog_types::{MomentKind, ViewSource};

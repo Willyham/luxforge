@@ -503,7 +503,11 @@ impl Editor {
         };
         let to = if self.loupe_surveys() {
             let state = &self.select.state;
-            let area = model::frame_area(state.loupe.window, state.sources_panel, state.info_panel);
+            let area = model::survey_area(model::frame_area(
+                state.loupe.window,
+                state.sources_panel,
+                state.info_panel,
+            ));
             let shown = self
                 .compared()
                 .map_or(1, |compared| compared.positions.len() as u32);

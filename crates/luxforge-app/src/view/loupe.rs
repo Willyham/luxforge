@@ -43,7 +43,7 @@ pub(crate) fn loupe<'a>(model: &'a LoupeModel, images: LoupeImages<'a>) -> Eleme
         source: model.info.source.clone(),
     });
     let photograph: Element<'a, Message> = if !model.compare.is_empty() {
-        compare(&model.compare, model.compare_columns, images)
+        compare(model, images)
     } else if let Some(frame) = &model.frame {
         single(frame, model.focus.as_ref(), images)
     } else {
@@ -54,6 +54,17 @@ pub(crate) fn loupe<'a>(model: &'a LoupeModel, images: LoupeImages<'a>) -> Eleme
     let strip: Element<'a, Message> = match &model.strip {
         Some(strip) => strip_view(strip, images),
         None => Space::new().into(),
+    };
+    // The selected frames compare shows take the strip's place too.
+    let strip = if model.strip.is_none() && !model.compare.is_empty() {
+        column![]
+    } else {
+        column![
+            Space::new().height(Length::Fixed(STRIP_GAP)),
+            container(strip)
+                .center_x(Length::Fill)
+                .height(Length::Fixed(STRIP_HEIGHT)),
+        ]
     };
     let hints: Vec<KeyHint> = model
         .hints
@@ -70,10 +81,7 @@ pub(crate) fn loupe<'a>(model: &'a LoupeModel, images: LoupeImages<'a>) -> Eleme
             .padding(Padding::from([0.0, SIDE_INSET]))
             .width(Length::Fill)
             .height(Length::Fill),
-        Space::new().height(Length::Fixed(STRIP_GAP)),
-        container(strip)
-            .center_x(Length::Fill)
-            .height(Length::Fixed(STRIP_HEIGHT)),
+        strip,
         Space::new().height(Length::Fixed(HINTS_GAP)),
         container(key_hints(&hints))
             .center_x(Length::Fill)
@@ -164,12 +172,9 @@ fn single<'a>(
 
 /// Compare: the selected or the moment's frames side by side at one zoom, `columns` to a row, each its own frame's picture, the active
 /// one outlined in the accent, each numbered, a picked one marked. A press makes a frame active.
-fn compare<'a>(
-    cells: &'a [FrameModel],
-    columns: u32,
-    images: LoupeImages<'a>,
-) -> Element<'a, Message> {
-    let columns = columns.max(1) as usize;
+fn compare<'a>(model: &'a LoupeModel, images: LoupeImages<'a>) -> Element<'a, Message> {
+    let columns = model.compare_columns.max(1) as usize;
+    let (width, height) = model.compare_cell;
     let cell = move |cell: &'a FrameModel| -> Element<'a, Message> {
         let active = cell.active;
         // The active frame's accent outline, drawn over the picture's edge so the picture keeps
@@ -210,21 +215,22 @@ fn compare<'a>(
             })
         ])
         .on_press(loupe_message(LoupeMessage::Show(cell.position)));
-        container(frame).center(Length::Fill).into()
-    };
-    // The last row is filled out, so every cell keeps one size.
-    Column::with_children(cells.chunks(columns).map(|row| {
-        let spare = columns - row.len();
-        Row::with_children(row.iter().map(cell))
-            .extend((0..spare).map(|_| Space::new().width(Length::Fill).into()))
-            .spacing(COMPARE_GAP)
-            .width(Length::Fill)
-            .height(Length::Fill)
+        container(frame)
+            .center_x(Length::Fixed(width))
+            .center_y(Length::Fixed(height))
             .into()
-    }))
-    .spacing(COMPARE_GAP)
-    .width(Length::Fill)
-    .height(Length::Fill)
+    };
+    let rows = model.compare.chunks(columns).map(|row| {
+        Row::with_children(row.iter().map(cell))
+            .spacing(COMPARE_GAP)
+            .into()
+    });
+    container(
+        Column::with_children(rows)
+            .spacing(COMPARE_GAP)
+            .align_x(iced::Alignment::Center),
+    )
+    .center(Length::Fill)
     .into()
 }
 
