@@ -478,14 +478,8 @@ mod tests {
             let root = ratio.powf(1.0 / 2.4) as f32;
             for step in -2_000..=20_000 {
                 let x = step as f32 * 1e-4;
-                let linear = match f64::from(x) {
-                    x if x <= 0.04045 => x / 12.92,
-                    x => ((x + 0.055) / 1.055).powf(2.4),
-                } * ratio;
-                let exact = match linear {
-                    l if l <= 0.003_130_8 => l * 12.92,
-                    l => 1.055 * l.powf(1.0 / 2.4) - 0.055,
-                };
+                let linear = luxforge_reference::srgb::decode(f64::from(x)) * ratio;
+                let exact = luxforge_reference::srgb::encode(linear);
                 let carried = f64::from(carry(x, ratio as f32, root));
                 assert!(
                     (carried - exact).abs() < 5e-7,
