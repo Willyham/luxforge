@@ -522,6 +522,7 @@ pub(crate) fn light_sweep_as_sweep(
         reads: None,
         input: None,
         writes: None,
+        carries: None,
         covers: Region {
             x0: 0,
             y0: 0,

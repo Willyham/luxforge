@@ -7200,6 +7200,22 @@
             "parameters": [],
             "patch": false,
             "title": "Reset Perspective"
+          },
+          {
+            "analysis": {
+              "query": "auto-upright",
+              "writes": {
+                "set-perspective": [
+                  "vertical"
+                ]
+              }
+            },
+            "id": "auto-upright",
+            "notes": "Sets Vertical absolutely to the keystone that makes the photograph's upright lines parallel, in one undoable entry, and leaves Horizontal unchanged. Uprights that are already parallel give 0. Analysis runs off the catalog owner. Refuses drafts, historical selection and a photograph without long enough upright lines.",
+            "parameters": [],
+            "patch": false,
+            "preset": false,
+            "title": "Auto upright"
           }
         ],
         "availability": {
@@ -7221,6 +7237,13 @@
                 "kind": "number",
                 "label": "Vertical",
                 "parameter": "vertical"
+              },
+              {
+                "action": "auto-upright",
+                "kind": "action",
+                "label": "Auto",
+                "preset": {},
+                "style": "group-header"
               }
             ],
             "kind": "group",
@@ -7254,7 +7277,15 @@
             "toolset": "adjustments"
           }
         ],
-        "queries": [],
+        "queries": [
+          {
+            "id": "auto-upright",
+            "notes": "Finds the Vertical value that makes the photograph's upright lines parallel, without committing: returns vertical. It reads the stage the Perspective layer receives, so the answer does not depend on the values already set. Refuses a photograph without long enough upright lines.",
+            "parameters": [],
+            "patch": false,
+            "title": "Auto upright"
+          }
+        ],
         "reset": {
           "action": "reset-perspective",
           "preset": {}
@@ -8121,7 +8152,7 @@
               "ai.analysis"
             ],
             "id": "select-object",
-            "notes": "Decodes one prompt as query.pick-object does, analysing the photograph first when it is not, chooses its candidate and publishes it as a mask-alpha artifact at the guide's resolution, refined against the guide's edges. Refused validation when the prompt picks nothing or several objects and names no candidate. A request names exactly one prompt, in the content stage's normalized coordinates: point (hover or a click), positive and negative points with an optional box, or a brush stroke with its radius. A stroke is split into prompts along its length and its candidates scored by how much of the stroke and of themselves they share, then the decision is one object, several (each well covered and none nested in another) or nothing; any other prompt is decoded once and its candidate chosen for stability then predicted IoU, biased to the whole object. Ties break in a fixed order, so the same analysis and prompt always choose the same candidates. A stroke holds at most 1024 positions. Result: {artifact, width, height, class, model, model_version, input_fingerprint, prefix_hash, prompt, decision, candidate, models}, the artifact and provenance mask.add-model takes; prompt is {point, candidate?} or {stroke, radius, candidate?} as this request named it (null for labelled points or a box), which a model component stores and Recompute sends back. The artifact can be removed with task.fill-generative's object-artifacts while the photograph is as it is now. Reads the repair stage's output through the host-planned reference read, reduced to the analysis input (at most 1024 px on its long side) and the guide (the stage's luminance, at most 4096 px); everything it computes is kept in the analysis cache under the photograph's source, its repair prefix and the models' versions, and a request over what the cache already holds answers from it. Runs on the module lane; the photograph is not locked. Offered only while the ai.analysis flag is on.",
+            "notes": "Decodes one prompt as query.pick-object does, analysing the photograph first when it is not, chooses its candidate and publishes it as a mask-alpha artifact at the guide's resolution, refined against the guide's edges. A single point's small object on a large photograph is segmented again from its own surroundings at full resolution first: closer is then true and the candidate carries the outline that found, with its preview. Refused validation when the prompt picks nothing or several objects and names no candidate. A request names exactly one prompt, in the content stage's normalized coordinates: point (hover or a click), positive and negative points with an optional box, or a brush stroke with its radius. A stroke is split into prompts along its length and its candidates scored by how much of the stroke and of themselves they share, then the decision is one object, several (each well covered and none nested in another) or nothing; any other prompt is decoded once and its candidate chosen for stability then predicted IoU, biased to the whole object. Ties break in a fixed order, so the same analysis and prompt always choose the same candidates. A stroke holds at most 1024 positions. Result: {artifact, width, height, class, model, model_version, input_fingerprint, prefix_hash, prompt, decision, candidate, closer, models}, the artifact and provenance mask.add-model takes; prompt is {point, candidate?} or {stroke, radius, candidate?} as this request named it (null for labelled points or a box), which a model component stores and Recompute sends back. The artifact can be removed with task.fill-generative's object-artifacts while the photograph is as it is now. Reads the repair stage's output through the host-planned reference read, reduced to the analysis input (at most 1024 px on its long side) and the guide (the stage's luminance, at most 4096 px); everything it computes is kept in the analysis cache under the photograph's source, its repair prefix and the models' versions, and a request over what the cache already holds answers from it. Runs on the module lane; the photograph is not locked. Offered only while the ai.analysis flag is on.",
             "parameters": [
               {
                 "default": null,
@@ -8468,6 +8499,21 @@
           "step": null,
           "unit": null
         }
+      },
+      "edit.auto-upright": {
+        "mutates": true,
+        "mutation": "revision",
+        "notes": "Sets Vertical absolutely to the keystone that makes the photograph's upright lines parallel, in one undoable entry, and leaves Horizontal unchanged. Uprights that are already parallel give 0. Analysis runs off the catalog owner. Refuses drafts, historical selection and a photograph without long enough upright lines. Returns the mutation result with analysis.auto-upright: the report query.auto-upright answers for the stack this call analysed, the one its values came from, also on a no-op; a deduplicated retry analyses nothing and carries none.",
+        "optional": {},
+        "parameters": [],
+        "patch": false,
+        "read_only": false,
+        "required": [
+          "asset_id",
+          "mutation"
+        ],
+        "reversible": true,
+        "revision_of": "asset"
       },
       "edit.crop": {
         "mutates": true,
@@ -13735,6 +13781,18 @@
           "unit": null
         }
       },
+      "query.auto-upright": {
+        "mutates": false,
+        "notes": "Finds the Vertical value that makes the photograph's upright lines parallel, without committing: returns vertical. It reads the stage the Perspective layer receives, so the answer does not depend on the values already set. Refuses a photograph without long enough upright lines.",
+        "optional": {
+          "entry_id": "entry to ask about; default the session's selection"
+        },
+        "parameters": [],
+        "read_only": true,
+        "required": [
+          "asset_id"
+        ]
+      },
       "query.correction-sources": {
         "mutates": false,
         "notes": "Ranks automatic sources without writing anything, exactly as add-correction ranks them (rank 1 is what an add stores): {outcome: found | no-source, candidates: [{rank, source-x, source-y, score}]}. Send operation, or points with radius. Read off the catalog owner.",
@@ -14287,7 +14345,7 @@
       "task.select-object": {
         "mutates": true,
         "mutation": "request",
-        "notes": "Decodes one prompt as query.pick-object does, analysing the photograph first when it is not, chooses its candidate and publishes it as a mask-alpha artifact at the guide's resolution, refined against the guide's edges. Refused validation when the prompt picks nothing or several objects and names no candidate. A request names exactly one prompt, in the content stage's normalized coordinates: point (hover or a click), positive and negative points with an optional box, or a brush stroke with its radius. A stroke is split into prompts along its length and its candidates scored by how much of the stroke and of themselves they share, then the decision is one object, several (each well covered and none nested in another) or nothing; any other prompt is decoded once and its candidate chosen for stability then predicted IoU, biased to the whole object. Ties break in a fixed order, so the same analysis and prompt always choose the same candidates. A stroke holds at most 1024 positions. Result: {artifact, width, height, class, model, model_version, input_fingerprint, prefix_hash, prompt, decision, candidate, models}, the artifact and provenance mask.add-model takes; prompt is {point, candidate?} or {stroke, radius, candidate?} as this request named it (null for labelled points or a box), which a model component stores and Recompute sends back. The artifact can be removed with task.fill-generative's object-artifacts while the photograph is as it is now. Reads the repair stage's output through the host-planned reference read, reduced to the analysis input (at most 1024 px on its long side) and the guide (the stage's luminance, at most 4096 px); everything it computes is kept in the analysis cache under the photograph's source, its repair prefix and the models' versions, and a request over what the cache already holds answers from it. Runs on the module lane; the photograph is not locked. Offered only while the ai.analysis flag is on. Checks the task's requirements (not-ready with data.requirements) and a live grant for each capability it uses (consent-required naming the first missing one) before anything is queued, then queues a task job on the module lane; returns {job_id, status, deduplicated}, and a retry with the same request_id returns the first job and starts none; the job's result, read with job.read, is {result, artifacts} when it succeeds",
+        "notes": "Decodes one prompt as query.pick-object does, analysing the photograph first when it is not, chooses its candidate and publishes it as a mask-alpha artifact at the guide's resolution, refined against the guide's edges. A single point's small object on a large photograph is segmented again from its own surroundings at full resolution first: closer is then true and the candidate carries the outline that found, with its preview. Refused validation when the prompt picks nothing or several objects and names no candidate. A request names exactly one prompt, in the content stage's normalized coordinates: point (hover or a click), positive and negative points with an optional box, or a brush stroke with its radius. A stroke is split into prompts along its length and its candidates scored by how much of the stroke and of themselves they share, then the decision is one object, several (each well covered and none nested in another) or nothing; any other prompt is decoded once and its candidate chosen for stability then predicted IoU, biased to the whole object. Ties break in a fixed order, so the same analysis and prompt always choose the same candidates. A stroke holds at most 1024 positions. Result: {artifact, width, height, class, model, model_version, input_fingerprint, prefix_hash, prompt, decision, candidate, closer, models}, the artifact and provenance mask.add-model takes; prompt is {point, candidate?} or {stroke, radius, candidate?} as this request named it (null for labelled points or a box), which a model component stores and Recompute sends back. The artifact can be removed with task.fill-generative's object-artifacts while the photograph is as it is now. Reads the repair stage's output through the host-planned reference read, reduced to the analysis input (at most 1024 px on its long side) and the guide (the stage's luminance, at most 4096 px); everything it computes is kept in the analysis cache under the photograph's source, its repair prefix and the models' versions, and a request over what the cache already holds answers from it. Runs on the module lane; the photograph is not locked. Offered only while the ai.analysis flag is on. Checks the task's requirements (not-ready with data.requirements) and a live grant for each capability it uses (consent-required naming the first missing one) before anything is queued, then queues a task job on the module lane; returns {job_id, status, deduplicated}, and a retry with the same request_id returns the first job and starts none; the job's result, read with job.read, is {result, artifacts} when it succeeds",
         "optional": {
           "box": "a box around the object: its top-left and bottom-right corners",
           "candidate": "the candidate position query.pick-object answered for the same prompt; default the decision's one object",

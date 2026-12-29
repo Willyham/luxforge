@@ -214,7 +214,7 @@ impl Editor {
 
     /// The selected object under a content position, the last picked first: a hit test of each
     /// object's held preview over its bounds.
-    fn object_hit(&self, at: [f64; 2]) -> Option<usize> {
+    pub(crate) fn object_hit(&self, at: [f64; 2]) -> Option<usize> {
         self.selected_objects().iter().rposition(|object| {
             object
                 .held
@@ -355,6 +355,19 @@ impl Editor {
                 .iter()
                 .any(|object| object.ticket == ticket)
         })
+    }
+
+    /// An object's `task.select-object` looked at it closer: its tint is the outline that found.
+    pub(crate) fn object_tool_closer(&mut self, ticket: u64, (bounds, tinted): pick::Closer) {
+        let held = super::object_pick::held(Some(bounds), Some(tinted));
+        if let Some(object) = self.remove.selection.as_mut().and_then(|selection| {
+            selection
+                .objects
+                .iter_mut()
+                .find(|object| object.ticket == ticket)
+        }) {
+            object.held = held;
+        }
     }
 
     /// An object's `task.select-object` answered: its artifact is what Generate names. The same

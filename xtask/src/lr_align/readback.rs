@@ -82,6 +82,23 @@ pub fn counterpart(name: &str) -> Option<(&'static str, &'static str, How)> {
         "Clarity2012" => transfer(PRESENCE, "clarity"),
         "Dehaze" => transfer(PRESENCE, "dehaze"),
         "ToneCurvePV2012" => transfer("set-curve", "luminance"),
+        "ToneCurvePV2012Red" => transfer("set-curve", "red"),
+        "ToneCurvePV2012Green" => transfer("set-curve", "green"),
+        "ToneCurvePV2012Blue" => transfer("set-curve", "blue"),
+        "ParametricHighlights" => transfer("set-curve", "region-highlights"),
+        "ParametricLights" => transfer("set-curve", "region-lights"),
+        "ParametricDarks" => transfer("set-curve", "region-darks"),
+        "ParametricShadows" => transfer("set-curve", "region-shadows"),
+        "ConvertToGrayscale" => Some((MIXER, "black-and-white", Converted)),
+        "ShadowTint" => transfer(MIXER, "calibration-shadow-tint"),
+        "RedHue" => transfer(MIXER, "calibration-red-hue"),
+        "RedSaturation" => transfer(MIXER, "calibration-red-saturation"),
+        "GreenHue" => transfer(MIXER, "calibration-green-hue"),
+        "GreenSaturation" => transfer(MIXER, "calibration-green-saturation"),
+        "BlueHue" => transfer(MIXER, "calibration-blue-hue"),
+        "BlueSaturation" => transfer(MIXER, "calibration-blue-saturation"),
+        "DefringePurpleAmount" => transfer(DETAIL, "purple-fringe"),
+        "DefringeGreenAmount" => transfer(DETAIL, "green-fringe"),
         "PostCropVignetteAmount" => transfer(VIGNETTE, "amount"),
         "PostCropVignetteMidpoint" => transfer(VIGNETTE, "midpoint"),
         "PostCropVignetteRoundness" => transfer(VIGNETTE, "roundness"),
@@ -353,13 +370,15 @@ pub fn read_back(
             Some((_, _, How::Converted)) => {
                 // White balance lands where the importer's conversion puts it: As Shot on the RAW
                 // development's as-shot white with Basic's relative pair at 0, a custom pair on
-                // the development's temperature and tint.
+                // the development's temperature and tint. The black and white switch is written as
+                // text.
                 for mapped in report.mapped.iter().filter(|m| m.setting == *name) {
                     let field = mapped.field.clone().unwrap_or_default();
                     let allowed = matches!(
                         (mapped.action.as_str(), field.as_str()),
                         ("set-raw", "white-balance" | "temperature" | "tint")
                             | (BASIC, "temperature" | "tint")
+                            | (MIXER, "black-and-white")
                     );
                     if !allowed {
                         return Err(format!("{name} converts onto {}.{field}", mapped.action));

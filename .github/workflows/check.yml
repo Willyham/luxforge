@@ -4,186 +4,62 @@ on:
     # A release tag names a commit main has already checked, and its own workflow needs the runners.
     branches: ['**']
   pull_request:
-  # Runs every platform on a branch, macOS included.
+  schedule:
+    # Every platform's every job once a night, arm64 Linux included.
+    - cron: '30 3 * * *'
+  # Runs every platform on a branch, macOS and arm64 Linux included.
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: check-${{ github.workflow }}-${{ github.ref }}
-  # A run on main finishes even when a later push queues behind it, so main's build has a result.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # A branch's newer push cancels its older run. On main each platform queues for itself (below),
+  # so Linux's answer never waits for a macOS runner.
+  group: check-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
-  # What each lane proves, and what it never proves, is the development guide's CI section
-  # (docs/engineering/development.md#ci). No lane here is native GPU evidence.
-  native-build:
-    # Each platform runs two lanes side by side. `check` is the test build and the tests, the
-    # longer one; `release` is Clippy, release acceptance, the optimized build and the package,
-    # with Linux's journeys on the packaged editor. Neither needs the other's outputs, so a
-    # platform's result waits on the longer lane rather than on both in turn.
-    timeout-minutes: 120
-    strategy:
-      fail-fast: false
-      matrix:
-        # Windows CI is disabled for now; Windows support will come later.
-        # Few macOS jobs run at once for the whole account, and pushes to several branches kept
-        # main's waiting for hours. A branch push runs Linux alone; main, pull requests and a run
-        # started by hand (workflow_dispatch) add macOS.
-        os: ${{ fromJSON((github.event_name != 'push' || github.ref == 'refs/heads/main') && '["macos-15", "ubuntu-24.04", "ubuntu-24.04-arm"]' || '["ubuntu-24.04", "ubuntu-24.04-arm"]') }}
-        lane: [check, release]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - name: Pinned toolchain
-        run: rustup toolchain install 1.96.0 --profile minimal --target wasm32-unknown-unknown --component rustfmt --component clippy
-      # Fail cheap checks before dependency installation, cache transfer or compilation.
-      - name: Formatting gate
-        if: matrix.lane == 'check'
-        run: cargo fmt --all -- --check
-      - name: Offline sample corpus tooling
-        if: matrix.lane == 'check'
-        run: python3 -m unittest discover -s tools -p 'test_sample_corpus.py' -v
-      - name: Build volume and build slot wrapper
-        if: matrix.lane == 'check'
-        run: python3 -m unittest discover -s tools -p 'test_build_slots.py' -v
-      - name: Linux build prerequisites
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libssl-dev libx11-dev libxkbcommon-dev libwayland-dev libvulkan-dev
-      - name: Native compiler cache identity
-        id: native-compiler
-        shell: bash
-        run: |
-          {
-            cc --version
-            c++ --version
-            if [[ "$RUNNER_OS" == "macOS" ]]; then
-              sdk_path="$(xcrun --show-sdk-path)"
-              printf '%s\n' "$sdk_path"
-              git hash-object "$sdk_path/SDKSettings.json"
-            fi
-          } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
-          echo "key=$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt")" >> "$GITHUB_OUTPUT"
-      - name: Cargo dependency cache
-        uses: Swatinem/rust-cache@401aff9a7a08acb9d27b64936a90db81024cff97 # v2.8.2
-        with:
-          # Keep branches' dependencies reusable; workspace outputs are rebuilt and checked.
-          # The action keys by the compiler, manifests, lockfile and build environment and
-          # removes incremental artifacts before saving. Each lane caches its own profile:
-          # debug for `check`, release (and Clippy's) for `release`.
-          key: native-${{ matrix.os }}-${{ matrix.lane }}-${{ steps.native-compiler.outputs.key }}
-      # The full check runs repository checks beside the tests. Gate them first so an
-      # invalid link or task plan doesn't wait for the entire workspace to finish.
-      - name: Repository gate
-        if: matrix.lane == 'check'
-        run: cargo xtask check-repository
-      - name: Headless checks, slow tests and doctests included, Clippy in the release lane (macOS, on the hosted VM's own adapter)
-        if: matrix.lane == 'check' && runner.os != 'Linux'
-        run: cargo xtask check --no-lint
-      # The no-adapter lane: every Vulkan and EGL driver is hidden from the loaders, so the
-      # reference renderer's tests and the owner journeys run with no graphics adapter at all and
-      # the GPU tests skip, saying so. The lane's own record of having no adapter is below.
-      - name: Headless checks with no graphics adapter (Linux, every driver hidden), slow tests and doctests included, Clippy in the release lane
-        if: matrix.lane == 'check' && runner.os == 'Linux'
-        run: cargo xtask check --no-lint
-        env:
-          VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
-          VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
-          __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
-      - name: Native watcher delivery and recovery gate
-        if: matrix.lane == 'check'
-        run: cargo xtask test --native-watchers
-      # Clippy runs here rather than before the check lane's test build, which it would delay
-      # and which bounds the platform's result.
-      - name: Clippy
-        if: matrix.lane == 'release'
-        run: cargo xtask lint
-      # The release lane runs every photo tool through the one release `xtask` build that
-      # editor acceptance needs, rather than building a debug one beside it.
-      - name: Editor acceptance in release (macOS)
-        if: matrix.lane == 'release' && runner.os != 'Linux'
-        run: cargo run --release --locked --package xtask -- editor-acceptance --output artifacts/editor-acceptance
-      - name: Editor acceptance in release with no graphics adapter (Linux, every driver hidden)
-        if: matrix.lane == 'release' && runner.os == 'Linux'
-        run: cargo run --release --locked --package xtask -- editor-acceptance --output artifacts/editor-acceptance
-        env:
-          VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
-          VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
-          __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
-      # Packaging is the optimized native build: it builds the editor and CLI in release with the
-      # commit's source revision embedded, which a separate build without it would only repeat.
-      - name: Optimized native build, local development artifact and notices
-        if: matrix.lane == 'release'
-        run: cargo run --release --locked --package xtask -- package --output artifacts/package
-      - name: Linux runtime imports
-        if: matrix.lane == 'release' && runner.os == 'Linux'
-        run: ldd artifacts/package/Luxforge/luxforge | tee artifacts/package/runtime-imports.txt
-      - name: Graphics adapters the hosted VM exposes (macOS, recorded; not native GPU evidence)
-        if: matrix.lane == 'release' && runner.os != 'Linux'
-        run: |
-          target/release/luxforge --gpu-adapters > artifacts/gpu-adapters.jsonl
-          cat artifacts/gpu-adapters.jsonl
-      # The no-adapter lane's record: the editor's own enumeration, with the same drivers hidden,
-      # finds no adapter. A runner that offers one fails here rather than passing as no-adapter.
-      - name: No graphics adapter with every driver hidden (Linux)
-        if: matrix.lane == 'release' && runner.os == 'Linux'
-        run: |
-          artifacts/package/Luxforge/luxforge --gpu-adapters > artifacts/gpu-adapters-none.jsonl
-          cat artifacts/gpu-adapters-none.jsonl
-          test ! -s artifacts/gpu-adapters-none.jsonl
-        env:
-          VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
-          VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
-          __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
-      # The software-adapter lane: rendered journeys under Xvfb through Mesa's lavapipe, a Vulkan
-      # rasterizer on the CPU. Functional evidence only, never native GPU evidence.
-      - name: Linux rendered journeys through the software Vulkan adapter (lavapipe), each run's adapter recorded and checked
-        if: matrix.lane == 'release' && runner.os == 'Linux'
-        run: |
-          sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0
-          # The adapters the editor's renderer chooses among on this lane: lavapipe alone, a CPU one.
-          artifacts/package/Luxforge/luxforge --gpu-adapters > artifacts/gpu-adapters-lavapipe.jsonl
-          cat artifacts/gpu-adapters-lavapipe.jsonl
-          jq -e -s 'length > 0 and all(.[]; .device_type == "Cpu")' artifacts/gpu-adapters-lavapipe.jsonl
-          cargo run --release --locked --package xtask -- generate-fixtures
-          # Kept explicit: `smoke --list` marks what needs a supplied RAW ("not in rendered") but not
-          # what runs on software Vulkan, and only these are run here: the original renderer smoke,
-          # the histogram, the GPU stage's identity frame, gestures drawn on the GPU stage, and a
-          # launch with the GPU stage refused. A name `smoke --list` does not have fails the step.
-          # Lavapipe is not adopted as the fallback for a host without a hardware adapter
-          # (docs/specs/performance.md, "Software adapters"), so the editor refuses the GPU stage
-          # on this lane unless asked: every launch passes --software-adapter to draw on it.
-          # GPU-stage journeys use small fixtures; the no-gpu-render journey retains its 24 MP
-          # reference-renderer fixture. large24/large60 remain in native rendered verification.
-          # Run every retained scenario even after a failure, then fail the lane in aggregate.
-          status=0
-          for scenario in empty load replacement invalid repeated alternating histogram gpu-identity gpu-preview no-gpu-render; do
-            if xvfb-run -a cargo run --release --locked --package xtask -- smoke --binary artifacts/package/Luxforge/luxforge --scenario "$scenario" --output "artifacts/headless-$scenario" --editor-software-adapter; then
-              # Every successful launch must record the software adapter that drew it.
-              if ! jq -e '(.launches | length) > 0 and all(.launches[]; .adapter.device_type == "Cpu")' "artifacts/headless-$scenario/result.json"; then
-                echo "::error::Scenario $scenario did not record only CPU adapters"
-                status=1
-              fi
-            else
-              echo "::error::Scenario $scenario failed"
-              status=1
-            fi
-          done
-          exit "$status"
-        env:
-          WGPU_BACKEND: vulkan
-          WINIT_UNIX_BACKEND: x11
-          # This lane proves rendering behavior, not speed. Avoid spending its bounded
-          # script deadlines in LLVM optimization of lavapipe's cold shaders.
-          GALLIVM_PERF: nopt
-      - name: Retain development artifact
-        if: always() && matrix.lane == 'release'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: luxforge-${{ matrix.os }}-development
-          path: artifacts/
-          if-no-files-found: warn
-          retention-days: 7
+  # A branch push lints, builds and tests on x64 Linux alone: hosted runners are shared by the
+  # whole account, macOS ones above all, and several branches' runs kept main's waiting. main and
+  # pull requests add the release job and macOS; the nightly run and one started by hand add arm64
+  # Linux.
+  linux:
+    # A run on main finishes even when a later push queues behind it, so main's build has a result.
+    concurrency:
+      group: check-linux-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/platform.yml
+    with:
+      os: ubuntu-24.04
+      shards: '["1/4", "2/4", "3/4", "4/4"]'
+      lint: true
+      release: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}
+      nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  macos:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    # A run on main finishes even when a later push queues behind it, so main's build has a result.
+    concurrency:
+      group: check-macos-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/platform.yml
+    with:
+      os: macos-15
+      shards: '["1/2", "2/2"]'
+      release: true
+      nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  linux-arm:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # A run on main finishes even when a later push queues behind it, so main's build has a result.
+    concurrency:
+      group: check-linux-arm-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/platform.yml
+    with:
+      os: ubuntu-24.04-arm
+      shards: '["1/4", "2/4", "3/4", "4/4"]'
+      release: true
+      nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
   dependencies:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

@@ -140,7 +140,7 @@ const FLAGS: &[FlagSpec] = &[
         id: AI_ANALYSIS,
         title: "AI object picking",
         description: "Click an object to remove it or to mask it. Needs a model, which Luxforge offers to download.",
-        kind: FlagKind::Toggle { default: false },
+        kind: FlagKind::Toggle { default: true },
         applies: Applies::Live,
     },
     FlagSpec {
@@ -154,7 +154,7 @@ const FLAGS: &[FlagSpec] = &[
         id: MODULES_MANAGER,
         title: "Module manager",
         description: "Adds a Modules tab to Settings, where you can hide, reorder and install tools.",
-        kind: FlagKind::Toggle { default: false },
+        kind: FlagKind::Toggle { default: true },
         applies: Applies::Live,
     },
     FlagSpec {

@@ -55,7 +55,7 @@ The unit tests need no model. Three ignored tests need the pinned klein files fr
 | The quick tier with its summary, with no release build | `cargo xtask verify --tier quick --output NEW_DIR` |
 | A whole verification tier with one summary | `cargo run --release --locked --package xtask -- verify --tier quick\|rendered\|timing\|full --output NEW_DIR [--jobs N] [--binary PATH] [--manifest FILE]` |
 | Required native watcher delivery and recovery gate; run for watcher changes and each release platform | `cargo xtask test --native-watchers` |
-| Individual steps | `cargo xtask check-repository`, `fmt`, `lint`, `test [--quick\|--native-watchers]`, `build [--release]` (the editor, the headless `luxforge-json`, the live-session client `luxforge-ctl` and the MCP server `luxforge-mcp`) |
+| Individual steps | `cargo xtask check-repository`, `fmt`, `lint`, `test [--quick\|--native-watchers\|--build-only\|--doc\|--shard I/N [--nightly]]`, `build [--release]` (the editor, the headless `luxforge-json`, the live-session client `luxforge-ctl` and the MCP server `luxforge-mcp`) |
 | Run the editor, release build | `cargo xtask develop [--catalog FILE] [--open PATH] [--data-root DIR]` |
 | Run a lightly optimized debug build, debugging only | `cargo xtask develop --debug ...` |
 | Run an agent's editor check without taking focus (macOS) | `cargo xtask develop --background --catalog FILE [--open PATH] [--binary PATH]` |
@@ -434,6 +434,13 @@ literal path data; Rust leaf hits and invalidation of source and `env!` values; 
 and a re-exported procedural macro reading a changed, untracked file. Run them when changing the
 cache wrapper or policy, followed by the finished-work quick tier. Linux uses the same wrapper
 with its own native compilers; Windows uses ordinary Cargo pending a native wrapper check.
+
+The two large vendored native builds, the RAW decoders and the diffusion runtime, are also kept as
+finished static libraries under `$HOME/.cache/luxforge/native` (`tools/native_cache.rs`, a module of
+their build scripts), so a new worktree, profile or feature set links them instead of compiling them
+again. An entry is named by the content of every source and patch, the compilers, their flags, the
+target, the optimization level and the macOS SDK, never by the checkout's path. Entries unused for 30
+days are removed. `LUXFORGE_NATIVE_CACHE` names another directory; empty turns it off.
 
 Parallel native compilation and the compiler cache stay because they cut the RAW crate's build
 time. Judge a change to either by building `cargo build --locked -p luxforge-raw --timings` in
@@ -1933,33 +1940,50 @@ Initial public [v0.1 preparation](../design/release-v0.1.md) is planned, with a 
 
 ## CI
 
-The main workflow's check lanes gate formatting and offline corpus tooling before native setup
-and compilation, then gate repository links and task plans before the tests. The check lanes run
-the full check without Clippy, slow tests and doctests included; the release lanes run Clippy, so
-it does not delay the test build, the longest step of a platform's result.
+`.github/workflows/check.yml` calls `platform.yml` once per platform, beside a dependency-policy job
+(`cargo xtask audit`). A platform has up to four kinds of job:
 
-The main and extended-corpus workflows use pinned `Swatinem/rust-cache` 2.8.2 for dependency artifacts
-(debug in the native check lanes, release and Clippy's in the native release lanes)
-and downloaded Cargo sources. Its keys include the compiler, manifests, lockfile and build
-environment, with native lanes separated by runner image and native compiler/SDK identity; it excludes workspace and incremental
-artifacts, so checks still build the current source. The dependency-policy lane separately caches
-the exact cargo-deny 0.20.2 installation by OS, architecture and toolchain; it still runs the audit
-and fetches current advisories. Superseded runs on the same ref are cancelled, except on `main`,
-where a running check finishes and only the newest queued push runs after it; different refs and
-the extended corpus keep their own runs. A push to any other branch runs the Linux lanes alone, so
-branches do not hold the few macOS runners main's result waits on; `main`, pull requests and a run
-started by hand on a branch (**Actions → Build and verify → Run workflow**) include macOS. A tag
-push runs only the release workflow. Each native lane saves on success, so an early test failure does not
-freeze an incomplete dependency set under the action's immutable exact key. Hosted warm-cache hit
-rates and wall-time savings remain unmeasured.
+- **lint** (x64 Linux): formatting, the offline tooling tests, `check-repository` and Clippy.
+- **build**: `cargo xtask test --build-only` builds every test binary once and lists what another
+  machine needs to run them; the job hands those files to the test jobs, then runs the native watcher
+  gate and the doctests (`cargo xtask test --doc`), which need the build itself.
+- **tests**: `cargo xtask test --shard I/N`, one job per shard. Each shard runs every Nth test of each
+  binary, slow tests included; the shards together are the whole ordinary run. Two photo-sized
+  tests that hold every core for minutes (`NIGHTLY` in `xtask/src/check.rs`) run in the nightly and
+  hand-started runs only (`--nightly`); each shard says what it left out and names its tests of 5 s
+  or more.
+- **release**: `editor-acceptance` in release, `package`, whose release build is the optimized
+  build, and the platform's packaged-editor checks, with seven-day retention of its artifacts.
 
-`.github/workflows/check.yml` runs two jobs per hosted platform, macOS arm64 (on `main`, pull requests and manual runs), Ubuntu x64 and Ubuntu arm64, side by side: a check lane (`cargo xtask check --no-lint` and the native watcher gate) and a release lane (Clippy through `cargo xtask lint`, `editor-acceptance` in release, then `package`, whose release build is the optimized build, then the platform's packaged-editor checks), with seven-day retention of the release lane's artifacts, plus a separate dependency-policy job (`cargo xtask audit`). Windows CI is disabled; Windows support will come later. A hosted lane is compilation and functional evidence of what it ran and what it ran on, never native desktop or GPU acceptance, which only a native machine gives ([pillar 5](../../AGENTS.md#pillars), [GPU-first](../design/gpu-first.md#the-contract)). The release gate, `cargo xtask gpu-qualification`, needs a native GPU and runs on the owner's machines, never on a hosted lane. Each lane records the graphics adapters it had with the packaged editor's `--gpu-adapters` (`artifacts/gpu-adapters*.jsonl`), and every rendered run records the adapter that drew each launch in `result.json` (`launches[].adapter`, with its `device_type`).
+| Event | What runs |
+| --- | --- |
+| Push to a branch | x64 Linux: lint, build, tests |
+| Push to `main`, pull request | x64 Linux and macOS arm64, release included, and the dependency policy |
+| Nightly, or started by hand (**Actions → Build and verify → Run workflow**) | The same, arm64 Linux and the nightly tests |
+| Tag push | The release workflow alone |
+
+Hosted runners are shared by the whole account, macOS ones above all, so a branch holds only the
+machines that answer it soonest. Superseded runs on the same ref are cancelled, except on `main`,
+where each platform finishes its running check and then takes only the newest queued push, so Linux
+never waits for a macOS runner.
+
+**Warm builds.** Each job of `main` saves its whole `target/`, workspace outputs and incremental state
+included, and later runs of any branch start from it. Cargo judges a workspace file by its
+modification time, and a checkout dates every file now, so `tools/warm_target.py` records each tracked
+file's hash beside the build and, after a restore, gives unchanged files an old time and changed files,
+and directories whose listing changed, the current one. Cargo then rebuilds what changed and what
+depends on it. The key holds the runner image, the compilers, the SDK and the month, so every month
+starts from nothing and stale outputs do not pile up. Panics name their line without debug
+information, so CI builds none (`CARGO_PROFILE_DEV_DEBUG=0`). The extended-corpus and dependency-policy
+workflows still cache dependencies alone, with the pinned `Swatinem/rust-cache`.
+
+Windows CI is disabled; Windows support will come later. A hosted job is compilation and functional evidence of what it ran and what it ran on, never native desktop or GPU acceptance, which only a native machine gives ([pillar 5](../../AGENTS.md#pillars), [GPU-first](../design/gpu-first.md#the-contract)). The release gate, `cargo xtask gpu-qualification`, needs a native GPU and runs on the owner's machines, never on a hosted runner. Each release job records the graphics adapters it had with the packaged editor's `--gpu-adapters` (`artifacts/gpu-adapters*.jsonl`), and every rendered run records the adapter that drew each launch in `result.json` (`launches[].adapter`, with its `device_type`).
 
 | Lane or machine | What runs | What it proves | What it never proves |
 | --- | --- | --- | --- |
-| Linux CI, no adapter (`ubuntu-24.04` and `ubuntu-24.04-arm`) | In the check lane, `cargo xtask check --no-lint` plus `cargo xtask test --native-watchers` (slow tests, doctests and the golden-fixture test included, `luxforge-cli`'s `json_cli` owner journeys among them); in the release lane, Clippy and `editor-acceptance` in release; each with every Vulkan and EGL driver hidden from the loaders (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `__EGL_VENDOR_LIBRARY_FILENAMES`); then, with the same drivers hidden, `--gpu-adapters` must find no adapter, or the lane fails | The reference renderer's own tests, the catalog owner, the headless `luxforge-json` and the owner journeys, with no graphics adapter at all | Anything of the GPU: its tests skip, saying so, and a skip is not a pass |
-| Linux CI, software adapter (the release lane, after packaging) | Mesa's lavapipe installed; with `WGPU_BACKEND=vulkan`, `--gpu-adapters` must find only `Cpu` adapters; then ten smoke scenarios against the packaged binary under Xvfb, the small renderer smoke (`empty`, `load`, `replacement`, `invalid`, `repeated`, `alternating`), `histogram`, `gpu-identity`, `gpu-preview` and `no-gpu-render`, each with `smoke --editor-software-adapter`, so every launch passes `--software-adapter` and draws through the GPU stage on lavapipe, which the editor otherwise refuses until the software adapter is adopted; every launch's recorded adapter must be `Cpu`; the runtime imports are recorded | The rendered journeys, the GPU stage's programs and the GPU-preview path, and the reference renderer as the no-GPU fallback, functionally, on a software Vulkan rasterizer | Native GPU behaviour, performance or tolerance: lavapipe runs on the CPU, so no figure or GPU-against-reference comparison from it is GPU evidence; nor what a software-only host draws by default, which the unit tests and the container run below prove |
-| macOS CI (`macos-15`, a hosted VM) | `cargo xtask check --no-lint` and `cargo xtask test --native-watchers` in the check lane; Clippy, `editor-acceptance` in release and packaging, with its optimized build, in the release lane; `--gpu-adapters` records whatever adapter the VM exposes | The reference renderer's tests, the owner thread and the build on macOS arm64 | Any GPU result: macOS has no software Metal, a VM's paravirtual Metal device is not native, and no rendered scenario runs |
+| Linux CI, no adapter (`ubuntu-24.04` and `ubuntu-24.04-arm`) | The build and test jobs (slow tests, doctests, native watchers and the golden-fixture test included, `luxforge-cli`'s `json_cli` owner journeys among them); in the release job, `editor-acceptance` in release; each with every Vulkan and EGL driver hidden from the loaders (`VK_DRIVER_FILES`, `VK_ICD_FILENAMES`, `__EGL_VENDOR_LIBRARY_FILENAMES`); then, with the same drivers hidden, `--gpu-adapters` must find no adapter, or the lane fails | The reference renderer's own tests, the catalog owner, the headless `luxforge-json` and the owner journeys, with no graphics adapter at all | Anything of the GPU: its tests skip, saying so, and a skip is not a pass |
+| Linux CI, software adapter (the release job, after packaging) | Mesa's lavapipe installed; with `WGPU_BACKEND=vulkan`, `--gpu-adapters` must find only `Cpu` adapters; then ten smoke scenarios against the packaged binary under Xvfb, the small renderer smoke (`empty`, `load`, `replacement`, `invalid`, `repeated`, `alternating`), `histogram`, `gpu-identity`, `gpu-preview` and `no-gpu-render`, each with `smoke --editor-software-adapter`, so every launch passes `--software-adapter` and draws through the GPU stage on lavapipe, which the editor otherwise refuses until the software adapter is adopted; every launch's recorded adapter must be `Cpu`; the runtime imports are recorded | The rendered journeys, the GPU stage's programs and the GPU-preview path, and the reference renderer as the no-GPU fallback, functionally, on a software Vulkan rasterizer | Native GPU behaviour, performance or tolerance: lavapipe runs on the CPU, so no figure or GPU-against-reference comparison from it is GPU evidence; nor what a software-only host draws by default, which the unit tests and the container run below prove |
+| macOS CI (`macos-15`, a hosted VM) | The build and test jobs, native watchers included; `editor-acceptance` in release and packaging, with its optimized build, in the release job; `--gpu-adapters` records whatever adapter the VM exposes | The reference renderer's tests, the owner thread and the build on macOS arm64 | Any GPU result: macOS has no software Metal, a VM's paravirtual Metal device is not native, and no rendered scenario runs |
 | Windows CI | Disabled | Nothing | Anything on Windows |
 | The owner's M4 Pro, native | Every tier on Metal, the rendered scenarios and the GPU tests on its own adapter, and timing on a quiet host | Native GPU evidence on Apple silicon with its driver, which each run's recorded adapter names | Windows or Linux GPU behaviour |
 | An arm64 Linux container on the M4 (Docker Desktop, Mesa lavapipe, no GPU passed through) | The drag-tick benchmark on lavapipe, its own release build in the container ([software adapters](../specs/performance.md#software-adapters)); and, under Xvfb, the `load` scenario as a launch starts by default and `gpu-preview`, `gpu-identity`, `histogram` and `no-gpu-render` with `--editor-software-adapter`, as the CI lane runs them, which pass there | What the GPU path costs on a software rasterizer running on the M4's cores, against the reference renderer's frame on the same cores: the measurement the software adapter's adoption is decided on. That a software-only host draws the reference by default (`launch_renderer` `software-adapter-not-adopted`, the status bar's "Reference renderer") and the GPU stage on lavapipe when asked (the session's GPU record with `software: true`, "Software GPU preview"), functionally | A typical PC's figures (the M4's cores are faster than most), Windows' WARP, or any GPU evidence |

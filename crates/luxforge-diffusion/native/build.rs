@@ -14,6 +14,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+// The compiled library, kept once for every worktree.
+#[path = "../../../tools/native_cache.rs"]
+mod native_cache;
+
+/// The one static library this script compiles.
+const LIBRARY: &[&str] = &["luxforge_sdcpp"];
+
 const SD: &str = "vendor/stable-diffusion.cpp-1b0ba108";
 const GGML: &str = "vendor/ggml-d25b121c";
 /// The pinned upstream commits, compiled into the library's version strings.
@@ -238,7 +245,6 @@ pub fn build_probe(root: &Path) {
 fn build_with_capture(root: &Path, capture_conditioning: bool) {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
-    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
     println!("cargo:rustc-check-cfg=cfg(luxforge_sdcpp)");
     for watched in ["native", "vendor"] {
         println!("cargo:rerun-if-changed={}", root.join(watched).display());
@@ -296,6 +302,47 @@ fn build_with_capture(root: &Path, capture_conditioning: bool) {
     );
     fs::write(&staged_context, text).unwrap();
 
+    let cached = native_cache::Entry::of(
+        if capture_conditioning {
+            "sdcpp-probe"
+        } else {
+            "sdcpp"
+        },
+        root,
+        &["native", "vendor"],
+    );
+    println!(
+        "cargo:rerun-if-changed={}",
+        root.join("../../tools/native_cache.rs").display()
+    );
+    if !cached.link(LIBRARY) {
+        compile_runtime(root, &generated, capture_conditioning);
+        cached.store(LIBRARY);
+    }
+
+    if metal {
+        for framework in ["Foundation", "Metal", "MetalKit", "Accelerate"] {
+            println!("cargo:rustc-link-lib=framework={framework}");
+        }
+    }
+    // The C++ runtime the archive needs.
+    if target_os == "linux" {
+        println!("cargo:rustc-link-lib=dylib=stdc++");
+    } else {
+        println!("cargo:rustc-link-lib=dylib=c++");
+    }
+}
+
+/// Compile the vendored sources, with the staged files in `generated`, into the static library.
+fn compile_runtime(root: &Path, generated: &Path, capture_conditioning: bool) {
+    let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap();
+    let metal = target_os == "macos";
+    let sd = root.join(SD);
+    let ggml = root.join(GGML);
+    let engine = sd.join("src/pipeline/diffusion_engine.cpp");
+    let staged = generated.join("diffusion_engine.cpp");
+    let staged_context = generated.join("ggml-metal-context.m");
     let common_defines: &[(&str, Option<&str>)] = &[
         ("NDEBUG", None),
         ("GGML_MAX_NAME", Some("160")),
@@ -325,7 +372,7 @@ fn build_with_capture(root: &Path, capture_conditioning: bool) {
         ggml.join("include"),
         ggml.join("src"),
         ggml.join("src/ggml-cpu"),
-        generated.clone(),
+        generated.to_path_buf(),
     ];
 
     let configure = |build: &mut cc::Build, cpp: bool| {
@@ -431,7 +478,7 @@ fn build_with_capture(root: &Path, capture_conditioning: bool) {
         let mut asm = cc::Build::new();
         asm.flag("-Wno-unused-command-line-argument");
         for kind in METAL_KERNELS {
-            asm.file(embed_metal_kernel(&ggml, &generated, kind));
+            asm.file(embed_metal_kernel(&ggml, generated, kind));
         }
         objects.extend(asm.compile_intermediates());
     }
@@ -499,7 +546,7 @@ fn build_with_capture(root: &Path, capture_conditioning: bool) {
     configure(&mut sdb, true);
     sdb.define("ONIG_STATIC", None)
         .define("UTF8PROC_STATIC", None)
-        .include(&generated)
+        .include(generated)
         .include(&sd)
         .include(&src)
         .include(sd.join("include"))
@@ -528,18 +575,6 @@ fn build_with_capture(root: &Path, capture_conditioning: bool) {
     // whatever their order, but not one archive against an earlier one, and stable-diffusion.cpp,
     // its third-party code and ggml's C, C++ and Metal parts call each other in both directions.
     cc::Build::new().objects(&objects).compile("luxforge_sdcpp");
-
-    if metal {
-        for framework in ["Foundation", "Metal", "MetalKit", "Accelerate"] {
-            println!("cargo:rustc-link-lib=framework={framework}");
-        }
-    }
-    // The C++ runtime the archive needs.
-    if target_os == "linux" {
-        println!("cargo:rustc-link-lib=dylib=stdc++");
-    } else {
-        println!("cargo:rustc-link-lib=dylib=c++");
-    }
 }
 
 fn replace_once(text: &str, anchor: &str, replacement: &str) -> String {

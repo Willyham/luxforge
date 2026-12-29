@@ -15,7 +15,7 @@ mod session;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use frame::{Frame, long_side_size};
+pub(crate) use frame::{ENCODER_SIDE, Frame, long_side_size};
 pub(crate) use resample::resample;
 pub(crate) use session::{Embedding, Segmenter};
 

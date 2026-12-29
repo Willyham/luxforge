@@ -430,6 +430,9 @@ fn rest_over(
                         hasher.finish()
                     }),
                     writes: sweep.writes,
+                    carries: sweep
+                        .carries
+                        .map(|held| [held.x0, held.y0, held.x1(), held.y1()]),
                 });
             }
             Some(luxforge_gpu::RestStages {

@@ -600,6 +600,9 @@ fn test_cameras_requested(value: Option<&std::ffi::OsStr>) -> bool {
 }
 
 fn main() {
+    luxforge_core::usage::eligibility::embed_source_revision(option_env!(
+        "LUXFORGE_SOURCE_REVISION"
+    ));
     if luxforge_cli::version_requested(std::env::args_os().skip(1)) {
         println!("luxforge {}", luxforge_cli::VERSION);
         return;

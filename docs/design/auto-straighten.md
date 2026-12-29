@@ -20,4 +20,3 @@ The query reads the stage the crop layer receives, so lens, perspective and quar
 ## Outstanding
 
 - Measuring it on natural photographs, tilted by known angles
-- Correcting converging verticals (Lightroom's Upright), which needs the perspective layer as well as the crop

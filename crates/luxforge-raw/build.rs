@@ -20,6 +20,16 @@ mod profiles;
 // native adapter's header.
 #[path = "src/unpacker.rs"]
 mod unpacker;
+// The compiled native libraries, kept once for every worktree and feature set.
+#[path = "../../tools/native_cache.rs"]
+mod native_cache;
+
+/// The static libraries this script compiles, in link order.
+const LIBRARIES: &[&str] = &[
+    "luxforge_raw_native",
+    "luxforge_rawspeed_adapter",
+    "luxforge_rawspeed",
+];
 
 use std::{
     fs,
@@ -470,32 +480,30 @@ fn main() {
             "src/include/librtprocess.h",
         ],
     );
-    let mut build = cc::Build::new();
-    build
-        .cpp(true)
-        .std("c++17")
-        .warnings(false)
-        .include(&libraw)
-        .include(&out)
-        .include(rt.join("src/include"))
-        .define("LIBRTPROCESS_STATIC", None)
-        // libraw is compiled directly into this static library, never as a
-        // DLL and never consumed as one. On MSVC, libraw.h auto-enables
-        // LIBRAW_WIN32_DLLDEFS, which makes exported symbols dllimport
-        // unless told otherwise, and MSVC rejects defining a dllimport
-        // function. LIBRAW_NODLL disables that path on all platforms.
-        .define("LIBRAW_NODLL", None)
-        .file(manifest.join("native/adapter.cpp"))
-        // Embedded previews: LibRaw's identify through a Rust reader, never an unpack.
-        .file(manifest.join("native/embedded.cpp"));
-    // No USE_ZLIB/JPEG/RAWSPEED/DNGSDK/LCMS or OpenMP features.
-    // The qualified NEF/RAF/DNG decoding paths do not require them.
-    add_cpp_tree(&mut build, &libraw.join("src"), "cpp", &[]);
-    for source in ["rcd.cc", "markesteijn.cc", "border.cc"] {
-        build.file(rt.join("src/demosaic").join(source));
+    // Everything the libraries are compiled from; the files staged above are made of these.
+    let cached = native_cache::Entry::of(
+        "raw",
+        &manifest,
+        &[
+            "vendor",
+            "native",
+            "patches",
+            "data/cameras.json",
+            "data/test-cameras.json",
+            "src/limits.rs",
+            "src/mat3.rs",
+            "src/native_status.rs",
+            "src/opcodes.rs",
+            "src/profiles.rs",
+            "src/unpacker.rs",
+        ],
+    );
+    if !cached.link(LIBRARIES) {
+        libraw_library(&manifest, &out, &libraw, &rt);
+        rawspeed(&manifest, &out);
+        cached.store(LIBRARIES);
     }
-    build.compile("luxforge_raw_native");
-    rawspeed(&manifest, &out);
+    println!("cargo:rerun-if-changed=../../tools/native_cache.rs");
     println!("cargo:rerun-if-changed=data/cameras.json");
     println!("cargo:rerun-if-changed=data/test-cameras.json");
     println!("cargo:rerun-if-changed=src/profiles.rs");
@@ -520,6 +528,36 @@ fn main() {
     println!("cargo:rerun-if-changed={PUGIXML}");
 }
 
+/// Build the patched LibRaw, the demosaic methods and the crate's LibRaw adapter as one library.
+fn libraw_library(manifest: &Path, out: &Path, libraw: &Path, rt: &Path) {
+    let mut build = cc::Build::new();
+    build
+        .cpp(true)
+        .std("c++17")
+        .debug(false)
+        .warnings(false)
+        .include(libraw)
+        .include(out)
+        .include(rt.join("src/include"))
+        .define("LIBRTPROCESS_STATIC", None)
+        // libraw is compiled directly into this static library, never as a
+        // DLL and never consumed as one. On MSVC, libraw.h auto-enables
+        // LIBRAW_WIN32_DLLDEFS, which makes exported symbols dllimport
+        // unless told otherwise, and MSVC rejects defining a dllimport
+        // function. LIBRAW_NODLL disables that path on all platforms.
+        .define("LIBRAW_NODLL", None)
+        .file(manifest.join("native/adapter.cpp"))
+        // Embedded previews: LibRaw's identify through a Rust reader, never an unpack.
+        .file(manifest.join("native/embedded.cpp"));
+    // No USE_ZLIB/JPEG/RAWSPEED/DNGSDK/LCMS or OpenMP features.
+    // The qualified NEF/RAF/DNG decoding paths do not require them.
+    add_cpp_tree(&mut build, &libraw.join("src"), "cpp", &[]);
+    for source in ["rcd.cc", "markesteijn.cc", "border.cc"] {
+        build.file(rt.join("src/demosaic").join(source));
+    }
+    build.compile("luxforge_raw_native");
+}
+
 /// The pinned RawSpeed and pugixml trees, as `vendor/` directory names.
 const RAWSPEED: &str = "vendor/rawspeed-c835b05a";
 const PUGIXML: &str = "vendor/pugixml-1.16";
@@ -542,6 +580,7 @@ fn rawspeed_settings(
     build
         .cpp(true)
         .std("c++20")
+        .debug(false)
         // Upstream's Release build type: no assertions.
         .define("NDEBUG", None)
         // RawSpeed reads cameras.xml with pugixml's DOM only.

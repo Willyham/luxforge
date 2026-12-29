@@ -1,0 +1,357 @@
+name: Platform
+# One platform of the Build and verify workflow. What each job proves, and what it never proves, is
+# the development guide's CI section (docs/engineering/development.md#ci). Nothing here is native
+# GPU evidence.
+on:
+  workflow_call:
+    inputs:
+      os: { type: string, required: true }
+      # The machines that share the tests, as a JSON list of I/N.
+      shards: { type: string, required: true }
+      lint: { type: boolean, default: false }
+      # Release acceptance, the package and Linux's rendered journeys.
+      release: { type: boolean, default: false }
+      # The tests that take minutes each.
+      nightly: { type: boolean, default: false }
+permissions:
+  contents: read
+env:
+  # Panics name their line without debug information, which costs a third of the build.
+  CARGO_PROFILE_DEV_DEBUG: 0
+jobs:
+  lint:
+    if: inputs.lint
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Pinned toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal --target wasm32-unknown-unknown --component rustfmt --component clippy
+      - name: Formatting gate
+        run: cargo fmt --all -- --check
+      - name: Tooling tests
+        run: |
+          python3 -m unittest discover -s tools -p 'test_sample_corpus.py' -v
+          python3 -m unittest discover -s tools -p 'test_build_slots.py' -v
+          python3 -m unittest discover -s tools -p 'test_warm_target.py' -v
+      - name: Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libssl-dev libx11-dev libxkbcommon-dev libwayland-dev libvulkan-dev
+      # The last build of main, dependencies and workspace alike. Files unchanged since then are
+      # dated before it, so Cargo rebuilds what changed and what depends on it, and nothing else.
+      - name: Native compiler identity
+        id: native
+        shell: bash
+        run: |
+          {
+            rustc --version
+            cc --version
+            c++ --version
+            if [[ "$RUNNER_OS" == "macOS" ]]; then
+              sdk_path="$(xcrun --show-sdk-path)"
+              printf '%s\n' "$sdk_path"
+              git hash-object "$sdk_path/SDKSettings.json"
+            fi
+          } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
+          # The month bounds what a restored build can accumulate.
+          echo "key=warm-lint-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore main's last build
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            target
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
+            ~/Library/Caches/ort.pyke.io
+          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+          restore-keys: ${{ steps.native.outputs.key }}-
+      - name: Date the checkout against it
+        run: python3 tools/warm_target.py apply
+      - name: Repository gate
+        run: cargo xtask check-repository
+      - name: Clippy
+        run: cargo xtask lint
+      - name: Record what this build was made from
+        if: github.ref == 'refs/heads/main'
+        run: |
+          python3 tools/warm_target.py record
+          du -sh target
+      - name: Save main's build
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            target
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
+            ~/Library/Caches/ort.pyke.io
+          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+
+  # Builds every test once; the shards run them. The doctests and the native watcher gate need the
+  # build itself, so they run here, once the shards have what they wait for.
+  build:
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: 1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Pinned toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal --target wasm32-unknown-unknown --component rustfmt --component clippy
+      - name: Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libssl-dev libx11-dev libxkbcommon-dev libwayland-dev libvulkan-dev
+      # The last build of main, dependencies and workspace alike. Files unchanged since then are
+      # dated before it, so Cargo rebuilds what changed and what depends on it, and nothing else.
+      - name: Native compiler identity
+        id: native
+        shell: bash
+        run: |
+          {
+            rustc --version
+            cc --version
+            c++ --version
+            if [[ "$RUNNER_OS" == "macOS" ]]; then
+              sdk_path="$(xcrun --show-sdk-path)"
+              printf '%s\n' "$sdk_path"
+              git hash-object "$sdk_path/SDKSettings.json"
+            fi
+          } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
+          # The month bounds what a restored build can accumulate.
+          echo "key=warm-test-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore main's last build
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            target
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
+            ~/Library/Caches/ort.pyke.io
+          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+          restore-keys: ${{ steps.native.outputs.key }}-
+      - name: Date the checkout against it
+        run: python3 tools/warm_target.py apply
+      - name: Build the tests
+        run: cargo xtask test --build-only
+      - name: Pack the tests
+        run: tar -cf - -T target/test-files.txt | zstd -T0 -3 -o "$RUNNER_TEMP/tests.tar.zst" && ls -lh "$RUNNER_TEMP/tests.tar.zst"
+      - name: Hand the tests to the shards
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tests-${{ inputs.os }}
+          path: ${{ runner.temp }}/tests.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - name: Record what this build was made from
+        if: github.ref == 'refs/heads/main'
+        run: |
+          python3 tools/warm_target.py record
+          du -sh target
+      - name: Save main's build
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            target
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
+            ~/Library/Caches/ort.pyke.io
+          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+      - name: Native watcher delivery and recovery gate
+        run: cargo xtask test --native-watchers
+      - name: Doctests
+        run: cargo xtask test --doc
+        env:
+          # Linux has no graphics adapter here: every Vulkan and EGL driver is hidden from the
+          # loaders, so the reference renderer's tests run without one and the GPU tests skip,
+          # saying so. The variables mean nothing on macOS, which uses the hosted VM's own adapter.
+          VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
+          VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
+          __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
+
+  tests:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Pinned toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal --target wasm32-unknown-unknown --component rustfmt --component clippy
+      - name: Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libx11-6 libxkbcommon0 libwayland-client0 libvulkan1
+      - name: Take the tests
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: tests-${{ inputs.os }}
+          path: ${{ runner.temp }}
+      - name: Unpack the tests
+        run: zstd -dc "$RUNNER_TEMP/tests.tar.zst" | tar -xf -
+      # Slow tests included; every shard's tests together are the whole ordinary run.
+      - name: Tests
+        run: target/debug/xtask-cli test --shard ${{ matrix.shard }} ${{ inputs.nightly && '--nightly' || '' }}
+        env:
+          # Linux has no graphics adapter here: every Vulkan and EGL driver is hidden from the
+          # loaders, so the reference renderer's tests run without one and the GPU tests skip,
+          # saying so. The variables mean nothing on macOS, which uses the hosted VM's own adapter.
+          VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
+          VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
+          __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
+
+  release:
+    if: inputs.release
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Pinned toolchain
+        run: rustup toolchain install 1.96.0 --profile minimal --target wasm32-unknown-unknown --component rustfmt --component clippy
+      - name: Linux build prerequisites
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libssl-dev libx11-dev libxkbcommon-dev libwayland-dev libvulkan-dev
+      # The last build of main, dependencies and workspace alike. Files unchanged since then are
+      # dated before it, so Cargo rebuilds what changed and what depends on it, and nothing else.
+      - name: Native compiler identity
+        id: native
+        shell: bash
+        run: |
+          {
+            rustc --version
+            cc --version
+            c++ --version
+            if [[ "$RUNNER_OS" == "macOS" ]]; then
+              sdk_path="$(xcrun --show-sdk-path)"
+              printf '%s\n' "$sdk_path"
+              git hash-object "$sdk_path/SDKSettings.json"
+            fi
+          } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
+          # The month bounds what a restored build can accumulate.
+          echo "key=warm-release-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
+      - name: Restore main's last build
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            target
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
+            ~/Library/Caches/ort.pyke.io
+          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+          restore-keys: ${{ steps.native.outputs.key }}-
+      - name: Date the checkout against it
+        run: python3 tools/warm_target.py apply
+      # The release lane runs every photo tool through the one release `xtask` build that
+      # editor acceptance needs, rather than building a debug one beside it.
+      - name: Editor acceptance in release (macOS)
+        if: runner.os != 'Linux'
+        run: cargo run --release --locked --package xtask -- editor-acceptance --output artifacts/editor-acceptance
+      - name: Editor acceptance in release with no graphics adapter (Linux, every driver hidden)
+        if: runner.os == 'Linux'
+        run: cargo run --release --locked --package xtask -- editor-acceptance --output artifacts/editor-acceptance
+        env:
+          VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
+          VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
+          __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
+      # Packaging is the optimized native build: it builds the editor and CLI in release with the
+      # commit's source revision embedded, which a separate build without it would only repeat.
+      - name: Optimized native build, local development artifact and notices
+        run: cargo run --release --locked --package xtask -- package --output artifacts/package
+      - name: Record what this build was made from
+        if: github.ref == 'refs/heads/main'
+        run: |
+          python3 tools/warm_target.py record
+          du -sh target
+      - name: Save main's build
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            target
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cache/ort.pyke.io
+            ~/.cache/luxforge/native
+            ~/Library/Caches/ort.pyke.io
+          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+      - name: Linux runtime imports
+        if: runner.os == 'Linux'
+        run: ldd artifacts/package/Luxforge/luxforge | tee artifacts/package/runtime-imports.txt
+      - name: Graphics adapters the hosted VM exposes (macOS, recorded; not native GPU evidence)
+        if: runner.os != 'Linux'
+        run: |
+          target/release/luxforge --gpu-adapters > artifacts/gpu-adapters.jsonl
+          cat artifacts/gpu-adapters.jsonl
+      # The no-adapter lane's record: the editor's own enumeration, with the same drivers hidden,
+      # finds no adapter. A runner that offers one fails here rather than passing as no-adapter.
+      - name: No graphics adapter with every driver hidden (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          artifacts/package/Luxforge/luxforge --gpu-adapters > artifacts/gpu-adapters-none.jsonl
+          cat artifacts/gpu-adapters-none.jsonl
+          test ! -s artifacts/gpu-adapters-none.jsonl
+        env:
+          VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
+          VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
+          __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
+      # The software-adapter lane: rendered journeys under Xvfb through Mesa's lavapipe, a Vulkan
+      # rasterizer on the CPU. Functional evidence only, never native GPU evidence.
+      - name: Linux rendered journeys through the software Vulkan adapter (lavapipe), each run's adapter recorded and checked
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y xvfb mesa-vulkan-drivers libxkbcommon-x11-0
+          # The adapters the editor's renderer chooses among on this lane: lavapipe alone, a CPU one.
+          artifacts/package/Luxforge/luxforge --gpu-adapters > artifacts/gpu-adapters-lavapipe.jsonl
+          cat artifacts/gpu-adapters-lavapipe.jsonl
+          jq -e -s 'length > 0 and all(.[]; .device_type == "Cpu")' artifacts/gpu-adapters-lavapipe.jsonl
+          cargo run --release --locked --package xtask -- generate-fixtures
+          # Kept explicit: `smoke --list` marks what needs a supplied RAW ("not in rendered") but not
+          # what runs on software Vulkan, and only these are run here: the original renderer smoke,
+          # the histogram, the GPU stage's identity frame, gestures drawn on the GPU stage, and a
+          # launch with the GPU stage refused. A name `smoke --list` does not have fails the step.
+          # Lavapipe is not adopted as the fallback for a host without a hardware adapter
+          # (docs/specs/performance.md, "Software adapters"), so the editor refuses the GPU stage
+          # on this lane unless asked: every launch passes --software-adapter to draw on it.
+          # GPU-stage journeys use small fixtures; the no-gpu-render journey retains its 24 MP
+          # reference-renderer fixture. large24/large60 remain in native rendered verification.
+          # Run every retained scenario even after a failure, then fail the lane in aggregate.
+          status=0
+          for scenario in empty load replacement invalid repeated alternating histogram gpu-identity gpu-preview no-gpu-render; do
+            if xvfb-run -a cargo run --release --locked --package xtask -- smoke --binary artifacts/package/Luxforge/luxforge --scenario "$scenario" --output "artifacts/headless-$scenario" --editor-software-adapter; then
+              # Every successful launch must record the software adapter that drew it.
+              if ! jq -e '(.launches | length) > 0 and all(.launches[]; .adapter.device_type == "Cpu")' "artifacts/headless-$scenario/result.json"; then
+                echo "::error::Scenario $scenario did not record only CPU adapters"
+                status=1
+              fi
+            else
+              echo "::error::Scenario $scenario failed"
+              status=1
+            fi
+          done
+          exit "$status"
+        env:
+          WGPU_BACKEND: vulkan
+          WINIT_UNIX_BACKEND: x11
+          # This lane proves rendering behavior, not speed. Avoid spending its bounded
+          # script deadlines in LLVM optimization of lavapipe's cold shaders.
+          GALLIVM_PERF: nopt
+      - name: Retain development artifact
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: luxforge-${{ inputs.os }}-development
+          path: artifacts/
+          if-no-files-found: warn
+          retention-days: 7
