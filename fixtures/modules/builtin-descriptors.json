@@ -4182,7 +4182,7 @@
         "actions": [
           {
             "id": "set-curve",
-            "notes": "A monotone point curve over encoded luminance, then one over each encoded red, green and blue channel, placed after Basic and before the colour mixer by declared order",
+            "notes": "Region sliders and then a monotone point curve over encoded luminance, then one over each encoded red, green and blue channel, placed after Basic and before the colour mixer by declared order",
             "parameters": [
               {
                 "default": [
@@ -4271,6 +4271,94 @@
                 "required": false,
                 "step": 0.01,
                 "unit": null
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "region-highlights",
+                "notes": "lightens the brightest tones when positive and darkens them when negative, before the point curves; black and white stay where they are",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "region-lights",
+                "notes": "lightens the tones above the middle when positive and darkens them when negative, before the point curves; black and white stay where they are",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "region-darks",
+                "notes": "lightens the tones below the middle when positive and darkens them when negative, before the point curves; black and white stay where they are",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "region-shadows",
+                "notes": "lightens the darkest tones when positive and darkens them when negative, before the point curves; black and white stay where they are",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 25.0,
+                "kind": "number",
+                "max": 70.0,
+                "min": 10.0,
+                "name": "region-shadow-split",
+                "notes": "where Shadows and Darks meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
+              },
+              {
+                "default": 50.0,
+                "kind": "number",
+                "max": 80.0,
+                "min": 20.0,
+                "name": "region-midtone-split",
+                "notes": "where Darks and Lights meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
+              },
+              {
+                "default": 75.0,
+                "kind": "number",
+                "max": 90.0,
+                "min": 30.0,
+                "name": "region-highlight-split",
+                "notes": "where Lights and Highlights meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
               }
             ],
             "patch": true,
@@ -4318,6 +4406,7 @@
                 "sample_query": "sample-curve"
               }
             ],
+            "id": "tone-curve",
             "kind": "group",
             "label": "Tone curve",
             "reset": {
@@ -4365,6 +4454,67 @@
                 ]
               }
             }
+          },
+          {
+            "controls": [
+              {
+                "action": "set-curve",
+                "kind": "number",
+                "label": "Highlights",
+                "parameter": "region-highlights"
+              },
+              {
+                "action": "set-curve",
+                "kind": "number",
+                "label": "Lights",
+                "parameter": "region-lights"
+              },
+              {
+                "action": "set-curve",
+                "kind": "number",
+                "label": "Darks",
+                "parameter": "region-darks"
+              },
+              {
+                "action": "set-curve",
+                "kind": "number",
+                "label": "Shadows",
+                "parameter": "region-shadows"
+              },
+              {
+                "action": "set-curve",
+                "kind": "number",
+                "label": "Shadow split",
+                "parameter": "region-shadow-split"
+              },
+              {
+                "action": "set-curve",
+                "kind": "number",
+                "label": "Midtone split",
+                "parameter": "region-midtone-split"
+              },
+              {
+                "action": "set-curve",
+                "kind": "number",
+                "label": "Highlight split",
+                "parameter": "region-highlight-split"
+              }
+            ],
+            "id": "region",
+            "kind": "group",
+            "label": "Region",
+            "reset": {
+              "action": "set-curve",
+              "preset": {
+                "region-darks": 0.0,
+                "region-highlight-split": 75.0,
+                "region-highlights": 0.0,
+                "region-lights": 0.0,
+                "region-midtone-split": 50.0,
+                "region-shadow-split": 25.0,
+                "region-shadows": 0.0
+              }
+            }
           }
         ],
         "developer": false,
@@ -4379,9 +4529,9 @@
           }
         ],
         "enabled": true,
-        "hint": "Point curves over the photo's tones and its red, green and blue",
+        "hint": "Region sliders and point curves over the photo's tones, and curves for its red, green and blue",
         "id": "luxforge.curve",
-        "layout": "stacked",
+        "layout": "tabs",
         "origin": "built-in",
         "placements": [
           {
@@ -4461,7 +4611,7 @@
         "actions": [
           {
             "id": "set-detail",
-            "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; noise reduction precedes capture sharpening; a patch that changes nothing is a reported no-op",
+            "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; defringe precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
             "parameters": [
               {
                 "default": 0.0,
@@ -4565,6 +4715,32 @@
                 "step": 1.0,
                 "unit": null,
                 "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 20.0,
+                "min": 0.0,
+                "name": "purple-fringe",
+                "notes": "Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 20.0,
+                "min": 0.0,
+                "name": "green-fringe",
+                "notes": "Fades green fringes within 3 pixels of a strong edge; zero is off",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
               }
             ],
             "patch": true,
@@ -4659,6 +4835,31 @@
                 "colour-detail": 50.0,
                 "luminance": 0.0,
                 "luminance-detail": 50.0
+              }
+            }
+          },
+          {
+            "controls": [
+              {
+                "action": "set-detail",
+                "kind": "number",
+                "label": "Purple",
+                "parameter": "purple-fringe"
+              },
+              {
+                "action": "set-detail",
+                "kind": "number",
+                "label": "Green",
+                "parameter": "green-fringe"
+              }
+            ],
+            "kind": "group",
+            "label": "Defringe",
+            "reset": {
+              "action": "set-detail",
+              "preset": {
+                "green-fringe": 0.0,
+                "purple-fringe": 0.0
               }
             }
           }
@@ -5296,6 +5497,97 @@
                 "step": 1.0,
                 "unit": null,
                 "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "calibration-shadow-tint",
+                "notes": "tints the shadows and leaves the lights: negative toward green, positive toward magenta",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "calibration-red-hue",
+                "notes": "turns the red primary, and every colour made of it, toward green when positive and blue when negative; greys do not move",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "calibration-red-saturation",
+                "notes": "moves the red primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "calibration-green-hue",
+                "notes": "turns the green primary, and every colour made of it, toward blue when positive and red when negative; greys do not move",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "calibration-green-saturation",
+                "notes": "moves the green primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "calibration-blue-hue",
+                "notes": "turns the blue primary, and every colour made of it, toward red when positive and green when negative; greys do not move",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "calibration-blue-saturation",
+                "notes": "moves the blue primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
               }
             ],
             "patch": true,
@@ -5303,7 +5595,7 @@
           },
           {
             "id": "reset-mixer",
-            "notes": "returns the stack's one Colour mixer layer to its all-default payload, HSL, black and white and grading together (Blending 50), keeping its identity and position; a no-op without one and when it is already all default",
+            "notes": "returns the stack's one Colour mixer layer to its all-default payload, HSL, black and white, grading and calibration together (Blending 50), keeping its identity and position; a no-op without one and when it is already all default",
             "parameters": [],
             "patch": false,
             "title": "Reset Colour mixer"
@@ -6488,6 +6780,199 @@
                 "yellow-grey": 0.0
               }
             }
+          },
+          {
+            "controls": [
+              {
+                "action": "set-mixer",
+                "kind": "number",
+                "label": "Shadow tint",
+                "parameter": "calibration-shadow-tint",
+                "rail": {
+                  "gradient": {
+                    "stops": [
+                      [
+                        70,
+                        150,
+                        70
+                      ],
+                      [
+                        128,
+                        128,
+                        128
+                      ],
+                      [
+                        170,
+                        80,
+                        170
+                      ]
+                    ]
+                  }
+                }
+              },
+              {
+                "action": "set-mixer",
+                "kind": "number",
+                "label": "Red hue",
+                "parameter": "calibration-red-hue",
+                "rail": {
+                  "gradient": {
+                    "stops": [
+                      [
+                        235,
+                        45,
+                        117
+                      ],
+                      [
+                        235,
+                        40,
+                        40
+                      ],
+                      [
+                        235,
+                        95,
+                        40
+                      ]
+                    ]
+                  }
+                }
+              },
+              {
+                "action": "set-mixer",
+                "kind": "number",
+                "label": "Red saturation",
+                "parameter": "calibration-red-saturation",
+                "rail": {
+                  "gradient": {
+                    "stops": [
+                      [
+                        128,
+                        128,
+                        128
+                      ],
+                      [
+                        235,
+                        40,
+                        40
+                      ]
+                    ]
+                  }
+                }
+              },
+              {
+                "action": "set-mixer",
+                "kind": "number",
+                "label": "Green hue",
+                "parameter": "calibration-green-hue",
+                "rail": {
+                  "gradient": {
+                    "stops": [
+                      [
+                        117,
+                        190,
+                        60
+                      ],
+                      [
+                        50,
+                        190,
+                        60
+                      ],
+                      [
+                        50,
+                        190,
+                        117
+                      ]
+                    ]
+                  }
+                }
+              },
+              {
+                "action": "set-mixer",
+                "kind": "number",
+                "label": "Green saturation",
+                "parameter": "calibration-green-saturation",
+                "rail": {
+                  "gradient": {
+                    "stops": [
+                      [
+                        128,
+                        128,
+                        128
+                      ],
+                      [
+                        50,
+                        190,
+                        60
+                      ]
+                    ]
+                  }
+                }
+              },
+              {
+                "action": "set-mixer",
+                "kind": "number",
+                "label": "Blue hue",
+                "parameter": "calibration-blue-hue",
+                "rail": {
+                  "gradient": {
+                    "stops": [
+                      [
+                        50,
+                        95,
+                        235
+                      ],
+                      [
+                        50,
+                        90,
+                        235
+                      ],
+                      [
+                        117,
+                        90,
+                        235
+                      ]
+                    ]
+                  }
+                }
+              },
+              {
+                "action": "set-mixer",
+                "kind": "number",
+                "label": "Blue saturation",
+                "parameter": "calibration-blue-saturation",
+                "rail": {
+                  "gradient": {
+                    "stops": [
+                      [
+                        128,
+                        128,
+                        128
+                      ],
+                      [
+                        50,
+                        90,
+                        235
+                      ]
+                    ]
+                  }
+                }
+              }
+            ],
+            "id": "calibration",
+            "kind": "group",
+            "label": "Calibration",
+            "reset": {
+              "action": "set-mixer",
+              "preset": {
+                "calibration-blue-hue": 0.0,
+                "calibration-blue-saturation": 0.0,
+                "calibration-green-hue": 0.0,
+                "calibration-green-saturation": 0.0,
+                "calibration-red-hue": 0.0,
+                "calibration-red-saturation": 0.0,
+                "calibration-shadow-tint": 0.0
+              }
+            }
           }
         ],
         "developer": false,
@@ -6502,7 +6987,7 @@
           }
         ],
         "enabled": true,
-        "hint": "Hue, saturation and luminance by range, black and white, and colour grading",
+        "hint": "Hue, saturation and luminance by range, black and white, colour grading and calibration",
         "id": "luxforge.mixer",
         "layout": "tabs",
         "origin": "built-in",
@@ -8450,7 +8935,7 @@
       "edit.reset-mixer": {
         "mutates": true,
         "mutation": "revision",
-        "notes": "returns the stack's one Colour mixer layer to its all-default payload, HSL, black and white and grading together (Blending 50), keeping its identity and position; a no-op without one and when it is already all default",
+        "notes": "returns the stack's one Colour mixer layer to its all-default payload, HSL, black and white, grading and calibration together (Blending 50), keeping its identity and position; a no-op without one and when it is already all default",
         "optional": {
           "mask": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target"
         },
@@ -8760,13 +9245,20 @@
       "edit.set-curve": {
         "mutates": true,
         "mutation": "revision",
-        "notes": "A monotone point curve over encoded luminance, then one over each encoded red, green and blue channel, placed after Basic and before the colour mixer by declared order",
+        "notes": "Region sliders and then a monotone point curve over encoded luminance, then one over each encoded red, green and blue channel, placed after Basic and before the colour mixer by declared order",
         "optional": {
           "blue": "",
           "green": "",
           "luminance": "",
           "mask": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
-          "red": ""
+          "red": "",
+          "region-darks": "lightens the tones below the middle when positive and darkens them when negative, before the point curves; black and white stay where they are",
+          "region-highlight-split": "where Lights and Highlights meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0",
+          "region-highlights": "lightens the brightest tones when positive and darkens them when negative, before the point curves; black and white stay where they are",
+          "region-lights": "lightens the tones above the middle when positive and darkens them when negative, before the point curves; black and white stay where they are",
+          "region-midtone-split": "where Darks and Lights meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0",
+          "region-shadow-split": "where Shadows and Darks meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0",
+          "region-shadows": "lightens the darkest tones when positive and darkens them when negative, before the point curves; black and white stay where they are"
         },
         "parameters": [
           {
@@ -8856,6 +9348,94 @@
             "required": false,
             "step": 0.01,
             "unit": null
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "region-highlights",
+            "notes": "lightens the brightest tones when positive and darkens them when negative, before the point curves; black and white stay where they are",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "region-lights",
+            "notes": "lightens the tones above the middle when positive and darkens them when negative, before the point curves; black and white stay where they are",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "region-darks",
+            "notes": "lightens the tones below the middle when positive and darkens them when negative, before the point curves; black and white stay where they are",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "region-shadows",
+            "notes": "lightens the darkest tones when positive and darkens them when negative, before the point curves; black and white stay where they are",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 25.0,
+            "kind": "number",
+            "max": 70.0,
+            "min": 10.0,
+            "name": "region-shadow-split",
+            "notes": "where Shadows and Darks meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default": 50.0,
+            "kind": "number",
+            "max": 80.0,
+            "min": 20.0,
+            "name": "region-midtone-split",
+            "notes": "where Darks and Lights meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default": 75.0,
+            "kind": "number",
+            "max": 90.0,
+            "min": 30.0,
+            "name": "region-highlight-split",
+            "notes": "where Lights and Highlights meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
           }
         ],
         "patch": true,
@@ -8881,13 +9461,15 @@
       "edit.set-detail": {
         "mutates": true,
         "mutation": "revision",
-        "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; noise reduction precedes capture sharpening; a patch that changes nothing is a reported no-op",
+        "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; defringe precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
         "optional": {
           "colour": "chroma-noise suppression; zero is off",
           "colour-detail": "Takes effect when Colour is above 0",
+          "green-fringe": "Fades green fringes within 3 pixels of a strong edge; zero is off",
           "luminance": "lightness-noise suppression; zero is off",
           "luminance-detail": "Takes effect when Luminance is above 0",
           "mask": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+          "purple-fringe": "Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off",
           "radius": "Takes effect when Amount is above 0",
           "sharpen-detail": "Takes effect when Amount is above 0",
           "sharpen-masking": "Takes effect when Amount is above 0",
@@ -8991,6 +9573,32 @@
             "min": 0.0,
             "name": "colour-detail",
             "notes": "Takes effect when Colour is above 0",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 20.0,
+            "min": 0.0,
+            "name": "purple-fringe",
+            "notes": "Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 20.0,
+            "min": 0.0,
+            "name": "green-fringe",
+            "notes": "Fades green fringes within 3 pixels of a strong edge; zero is off",
             "precision": 0,
             "required": false,
             "step": 1.0,
@@ -9140,6 +9748,13 @@
           "blue-hue": "moves the Blue range's hues toward a neighbouring range: +100 carries its centre colour 85% of the way to the next range's centre and -100 85% of the way to the previous one; two neighbours driven at each other share one slider's travel",
           "blue-luminance": "scales Oklab L within the Blue range through a compressive response with the near-black rule",
           "blue-saturation": "scales chroma within the Blue range; -100 is exactly neutral grey for that range's own colour and +100 doubles chroma; every saturation slider at -100 makes the whole photo exactly grey",
+          "calibration-blue-hue": "turns the blue primary, and every colour made of it, toward red when positive and green when negative; greys do not move",
+          "calibration-blue-saturation": "moves the blue primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
+          "calibration-green-hue": "turns the green primary, and every colour made of it, toward blue when positive and red when negative; greys do not move",
+          "calibration-green-saturation": "moves the green primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
+          "calibration-red-hue": "turns the red primary, and every colour made of it, toward green when positive and blue when negative; greys do not move",
+          "calibration-red-saturation": "moves the red primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
+          "calibration-shadow-tint": "tints the shadows and leaves the lights: negative toward green, positive toward magenta",
           "grade-balance": "moves the split between the tonal ranges: negative extends Shadows, positive extends Highlights; does not affect Global",
           "grade-blending": "how much the Shadows, Midtones and Highlights ranges overlap: 0 is the narrowest smooth transition, 100 the widest; does not affect Global",
           "grade-global-hue": "the direction of the Global tint on the RGB colour wheel (red 0, green 120, blue 240), in degrees; 0 and 360 are the same direction. Kept as a setting at zero saturation, where it changes no pixel",
@@ -9774,6 +10389,97 @@
             "min": -100.0,
             "name": "magenta-grey",
             "notes": "how light the Magenta range is in black and white: negative darkens its greys and positive lightens them, by more the more colourful a pixel is. Greys do not move, and nothing changes while black-and-white is off",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "calibration-shadow-tint",
+            "notes": "tints the shadows and leaves the lights: negative toward green, positive toward magenta",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "calibration-red-hue",
+            "notes": "turns the red primary, and every colour made of it, toward green when positive and blue when negative; greys do not move",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "calibration-red-saturation",
+            "notes": "moves the red primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "calibration-green-hue",
+            "notes": "turns the green primary, and every colour made of it, toward blue when positive and red when negative; greys do not move",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "calibration-green-saturation",
+            "notes": "moves the green primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "calibration-blue-hue",
+            "notes": "turns the blue primary, and every colour made of it, toward red when positive and green when negative; greys do not move",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "calibration-blue-saturation",
+            "notes": "moves the blue primary, and every colour made of it, away from grey when positive and toward it when negative; greys do not move",
             "precision": 0,
             "required": false,
             "step": 1.0,

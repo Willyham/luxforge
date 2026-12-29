@@ -1061,6 +1061,8 @@ fn a_preset_carrying_set_curve_captures_applies_and_round_trips() {
     let straight = json!([[0.0, 0.0], [1.0, 1.0]]);
     let whole = json!({"set-curve": {
         "luminance": points, "red": straight, "green": straight, "blue": straight,
+        "region-highlights": 0.0, "region-lights": 0.0, "region-darks": 0.0, "region-shadows": 0.0,
+        "region-shadow-split": 25.0, "region-midtone-split": 50.0, "region-highlight-split": 75.0,
     }});
     for (fields, settings) in [
         (json!({"set-curve": true}), &whole),
