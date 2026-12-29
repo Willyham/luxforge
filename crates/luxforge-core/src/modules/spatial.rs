@@ -17,7 +17,7 @@ pub(crate) const MAX_SPATIAL_HALO: u32 = 512;
 
 /// The largest number of units one compiled spatial operation may hold. A module compiles its whole
 /// payload into one operation, so this bounds the chain one layer can ask the host to run.
-pub(super) const MAX_SPATIAL_UNITS: usize = 4;
+pub(super) const MAX_SPATIAL_UNITS: usize = 5;
 
 /// The largest number of **masked** spatial layers one recipe may hold, masked Presence and Detail
 /// layers counted together (`docs/design/masking.md`, "Limits"): 16, the figure for masks and for

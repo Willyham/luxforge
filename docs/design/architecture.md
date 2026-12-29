@@ -296,7 +296,7 @@ RAW has its own approved admission contract, the RAW rows of the first table; JP
 | The per-channel decode tables a byte pass folds its first colour unit into, held for the pass | 768 KiB, or 3 KiB for a pass from bytes to bytes | Fixed sizes: `Decode`, `crates/luxforge-core/src/render/byte.rs` |
 | Pointwise units per colour operation | 8 | `MAX_COLOR_UNITS`, `crates/luxforge-core/src/modules/processing.rs` |
 | Spatial tile working sets, aggregate (*target*) | 256 MiB | `SPATIAL_BUDGET_BYTES`, `crates/luxforge-core/src/modules/spatial.rs` |
-| Spatial units per spatial operation | 4 | `MAX_SPATIAL_UNITS`, `crates/luxforge-core/src/modules/spatial.rs` |
+| Spatial units per spatial operation | 5 | `MAX_SPATIAL_UNITS`, `crates/luxforge-core/src/modules/spatial.rs` |
 | Summed halo per spatial operation | 512 px | `MAX_SPATIAL_HALO`, `crates/luxforge-core/src/modules/spatial.rs` |
 | Spatial tile side | 512 px up to a 128 px summed halo, 1024 px past it | `SPATIAL_TILE`, `SPATIAL_WIDE_TILE` and `SPATIAL_WIDE_HALO`, read through `spatial_tile`, `crates/luxforge-core/src/render/limits.rs` |
 | Global estimate | 4 KiB each | `MAX_GLOBAL_BYTES`, `crates/luxforge-core/src/modules/spatial.rs` |

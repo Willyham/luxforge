@@ -3311,9 +3311,9 @@ mod tests {
         let halo = refuse(vec![spatial_layer(&["blur:300", "blur:300"])]);
         assert_eq!(halo.detail, "spatial halo 600 px exceeds the 512 px bound");
         let units = refuse(vec![spatial_layer(&[
-            "blur:1", "blur:1", "blur:1", "blur:1", "blur:1",
+            "blur:1", "blur:1", "blur:1", "blur:1", "blur:1", "blur:1",
         ])]);
-        assert!(units.detail.contains("5 units"), "{units}");
+        assert!(units.detail.contains("6 units"), "{units}");
         let finite = refuse(vec![spatial_layer(&["infinite"])]);
         assert!(finite.detail.contains("not finite"), "{finite}");
         assert_eq!(budget.in_use(), 0, "no reservation was taken");
