@@ -3,6 +3,9 @@
 use luxforge_cli::{Paths, live::command};
 
 fn main() {
+    luxforge_core::usage::eligibility::embed_source_revision(option_env!(
+        "LUXFORGE_SOURCE_REVISION"
+    ));
     let status = command::run(
         std::env::args_os().skip(1),
         &mut std::io::stdin().lock(),

@@ -170,8 +170,15 @@ unsafe_code = "forbid"
 # Debug assertions and overflow checks stay on. Dependencies build without debug info, which keeps a
 # new worktree's first test build near 100 s; the workspace crates keep theirs. See
 # docs/engineering/development.md#test-and-debug-builds.
+# Line tables name every frame of a backtrace; full debug information more than doubled the size of
+# the core's test binary and lengthened its build. To inspect variables in a debugger, build with
+# `CARGO_PROFILE_DEV_DEBUG=full`.
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
+# Without this, every rebuild of an optimized crate ends in a ThinLTO pass over all its codegen
+# units: 143 s of the 197 s a one-line edit to the core took on four cores.
+lto = "off"
 
 [profile.dev.package."*"]
 debug = false

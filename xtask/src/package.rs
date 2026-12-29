@@ -512,7 +512,7 @@ pub(crate) fn embedded_revision(revision: &str, dirty: bool) -> Option<&str> {
     (!dirty).then_some(revision)
 }
 
-/// Set the core's compile-time source revision for `revision`, or remove any inherited value so a
+/// Set the executables' compile-time source revision for `revision`, or remove any inherited value so a
 /// dirty tree's build embeds none.
 pub(crate) fn embed_revision(command: &mut std::process::Command, revision: Option<&str>) {
     let variable = luxforge_core::usage::eligibility::SOURCE_REVISION_ENV;
