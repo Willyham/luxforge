@@ -3111,6 +3111,17 @@ pub(crate) fn tabs_holding(
     fn holds(control: &Control, action: &str, field: &str) -> bool {
         match control {
             Control::Number(number) => number.action == action && number.parameter == field,
+            // A swatch shows the fields it names on its group's own tab.
+            Control::Group(luxforge_core::GroupControl {
+                swatch: Some(swatch),
+                ..
+            }) if swatch.action == action
+                && [&swatch.hue, &swatch.chroma, &swatch.lightness]
+                    .iter()
+                    .any(|name| *name == field) =>
+            {
+                true
+            }
             _ => control
                 .children()
                 .iter()
@@ -3140,6 +3151,10 @@ pub(crate) fn tabs_holding(
             };
             (row, layout) = (group.id.clone(), group.layout);
             controls = control.children();
+        }
+        // A swatch's own group is where the way ends.
+        if !tabs.is_empty() {
+            return tabs;
         }
     }
     Vec::new()
