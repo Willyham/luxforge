@@ -148,7 +148,12 @@ struct Context {
     sd_ctx_t* sd             = nullptr;
     bool text_encoder_absent = false;
     std::map<std::string, SDCondition> supplied;
+    // The pictures encoded last and what the autoencoder made of each, newest first: another
+    // candidate of the same fill encodes the same held-out picture and reference.
+    std::vector<std::pair<sd::Tensor<float>, sd::Tensor<float>>> encoded;
 };
+// A fill's held-out picture and its reference.
+constexpr size_t kEncodedKept = 2;
 
 std::mutex g_mutex;
 std::string g_last_error;
@@ -496,6 +501,31 @@ bool luxforge_condition_supplied(const std::string& text, SDCondition& out) {
     }
     out = found->second;
     return true;
+}
+
+bool luxforge_encoded_supplied(const sd::Tensor<float>& picture, sd::Tensor<float>& out) {
+    if (t_current == nullptr) {
+        return false;
+    }
+    for (const auto& [known, encoded] : t_current->encoded) {
+        if (known.shape() == picture.shape() &&
+            std::memcmp(known.data(), picture.data(), size_t(picture.numel()) * sizeof(float)) == 0) {
+            out = encoded;
+            return true;
+        }
+    }
+    return false;
+}
+
+void luxforge_encoded_observed(const sd::Tensor<float>& picture, const sd::Tensor<float>& encoded) {
+    if (t_current == nullptr) {
+        return;
+    }
+    auto& kept = t_current->encoded;
+    kept.emplace(kept.begin(), picture, encoded);
+    if (kept.size() > kEncodedKept) {
+        kept.resize(kEncodedKept);
+    }
 }
 
 bool luxforge_text_encoder_absent() {
