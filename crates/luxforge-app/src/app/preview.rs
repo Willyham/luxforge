@@ -668,6 +668,7 @@ impl Presentation {
             mask_map: None,
             mask_handles: true,
             range_pick: None,
+            lines: None,
             object_pick: None,
             corrections: None,
             draft: None,

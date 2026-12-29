@@ -806,9 +806,12 @@ fn a_check_finds_a_same_volume_move_by_identity_and_nothing_else() {
         .open(&rewritten)
         .and_then(|mut file| std::io::Write::write_all(&mut file, &bytes))
         .unwrap();
+    // The replacement is written while both originals are there: Linux filesystems hand a freed
+    // inode to the next file, and one of the same length would read as the original itself.
+    let replacement = card.join("replacement.jpg");
+    fs::copy(fixture("s0/orientation-6.jpg"), &replacement).unwrap();
     fs::remove_file(&paths[2]).unwrap();
-    fs::remove_file(&paths[3]).unwrap();
-    fs::copy(fixture("s0/orientation-6.jpg"), &paths[3]).unwrap();
+    fs::rename(&replacement, &paths[3]).unwrap();
     let volume = crate::index::volume_of(&archive, 1).unwrap().id;
     let listed = |path: &Path| {
         let path = path.canonicalize().unwrap();

@@ -50,6 +50,7 @@ mod develop_last;
 #[cfg(test)]
 mod develop_last_tests;
 pub(crate) mod draft;
+pub(crate) mod draw_lines;
 mod drawn_frames;
 pub(crate) mod evidence;
 #[cfg(test)]
@@ -1456,6 +1457,7 @@ impl Editor {
             mask_map: self.drawn_mask().and_then(|mask| mask.map.as_ref()),
             mask_handles: self.session.workspace.mask_handles,
             range_pick: self.range_pick_canvas(),
+            lines: self.lines_canvas(),
             object_pick: self.object_pick_canvas(),
             corrections: self.correction_canvas(),
             draft: self.crop(),

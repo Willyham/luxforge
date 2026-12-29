@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 pub const MAX_WARP_STEPS: usize = 3;
+/// The furthest a perspective turns the photograph after its keystone, in degrees.
+pub const MAX_PERSPECTIVE_TURN: f64 = 10.0;
 pub const MAX_COVER_SCALE: f64 = 4.0;
 pub const MAX_LOCAL_MINIFICATION: f64 = 1.8;
 const COVER_SAFETY: f64 = 1e-12;
@@ -134,10 +136,23 @@ pub enum RadialModel {
 pub struct Projective {
     h: f64,
     v: f64,
+    /// The turn after the keystone, in degrees, clockwise when positive, and its sine and cosine.
+    turn: f64,
+    sin: f64,
+    cos: f64,
     centre: (f64, f64),
     unit: f64,
     cover: f64,
     local_scale_max: f64,
+}
+impl Projective {
+    /// A place of the output about its centre, in units of the keystone, with the turn undone.
+    #[inline]
+    fn unturned(self, x: f64, y: f64) -> (f64, f64) {
+        let u = (x - self.centre.0) / (self.unit * self.cover);
+        let v = (y - self.centre.1) / (self.unit * self.cover);
+        (self.cos * u + self.sin * v, self.cos * v - self.sin * u)
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -458,28 +473,58 @@ impl WarpStep {
         WarpChain::new(step).validate_limits()?;
         Ok(step)
     }
+    #[cfg(test)]
     pub fn projective(horizontal: i64, vertical: i64, stage: Stage) -> Result<Self, Error> {
+        Self::perspective(horizontal, vertical, 0.0, stage)
+    }
+    /// A keystone, then a turn of `rotate` degrees about the centre, clockwise when positive,
+    /// zoomed just far enough that the photograph still covers the canvas.
+    pub fn perspective(
+        horizontal: i64,
+        vertical: i64,
+        rotate: f64,
+        stage: Stage,
+    ) -> Result<Self, Error> {
         if !(-100..=100).contains(&horizontal)
             || !(-100..=100).contains(&vertical)
+            || !(-MAX_PERSPECTIVE_TURN..=MAX_PERSPECTIVE_TURN).contains(&rotate)
             || stage.width == 0
             || stage.height == 0
         {
             return Err(Error::validation(
-                "perspective needs values from -100 to 100 and a non-empty stage",
+                "perspective needs values from -100 to 100, a turn within 10 degrees and a non-empty stage",
             ));
         }
         let (w, h) = (f64::from(stage.width), f64::from(stage.height));
         let unit = w.max(h) / 2.0;
         let (nh, nv) = (horizontal as f64 / 400.0, vertical as f64 / 400.0);
-        let cover =
-            (1.0 + nh.abs() * w / w.max(h) + nv.abs() * h / w.max(h)) * (1.0 + COVER_SAFETY);
-        let wx = w / (2.0 * unit * cover);
-        let wy = h / (2.0 * unit * cover);
-        let d = 1.0 - nh.abs() * wx - nv.abs() * wy;
-        let local = (d + wx.hypot(wy) * nh.hypot(nv)) / (d * d * cover);
+        let (sin, cos) = rotate.to_radians().sin_cos();
+        // The canvas's corners seen from the photograph, before the zoom: each lies inside it when
+        // the zoom is at least `|k| / side + n · k` for both sides, and a convex image of the
+        // canvas is inside when its corners are.
+        let (side_x, side_y) = (w / (2.0 * unit), h / (2.0 * unit));
+        let mut need = 1.0_f64;
+        let mut lean = 0.0_f64;
+        for (x, y) in [
+            (side_x, side_y),
+            (-side_x, side_y),
+            (side_x, -side_y),
+            (-side_x, -side_y),
+        ] {
+            let (kx, ky) = (cos * x + sin * y, cos * y - sin * x);
+            let pull = nh * kx + nv * ky;
+            need = need.max((kx.abs() / side_x).max(ky.abs() / side_y) + pull);
+            lean = lean.max(pull);
+        }
+        let cover = need * (1.0 + COVER_SAFETY);
+        let d = 1.0 - lean / cover;
+        let local = (d + side_x.hypot(side_y) / cover * nh.hypot(nv)) / (d * d * cover);
         let step = Self::Projective(Projective {
             h: nh,
             v: nv,
+            turn: rotate,
+            sin,
+            cos,
             centre: (w / 2.0, h / 2.0),
             unit,
             cover,
@@ -524,6 +569,7 @@ impl WarpStep {
             Self::Projective(p) => {
                 if !p.h.is_finite()
                     || !p.v.is_finite()
+                    || !p.turn.is_finite()
                     || !p.unit.is_finite()
                     || p.unit <= 0.0
                     || !p.cover.is_finite()
@@ -534,11 +580,14 @@ impl WarpStep {
                     return Err(invalid());
                 }
                 let (h, v) = ((p.h * 400.0).round() as i64, (p.v * 400.0).round() as i64);
-                let Self::Projective(expected) = Self::projective(h, v, stage(p.centre)?)? else {
+                let Self::Projective(expected) = Self::perspective(h, v, p.turn, stage(p.centre)?)?
+                else {
                     unreachable!()
                 };
                 if !same(p.h, expected.h)
                     || !same(p.v, expected.v)
+                    || !same(p.sin, expected.sin)
+                    || !same(p.cos, expected.cos)
                     || !same(p.unit, expected.unit)
                     || !same(p.cover, expected.cover)
                     || !same(p.local_scale_max, expected.local_scale_max)
@@ -595,15 +644,20 @@ impl WarpStep {
         match self {
             Self::Affine(m) => [m[0], m[1], m[3], m[4]],
             Self::Projective(p) => {
-                let u = (x - p.centre.0) / (p.unit * p.cover);
-                let v = (y - p.centre.1) / (p.unit * p.cover);
+                let (u, v) = p.unturned(x, y);
                 let d = 1.0 - p.h * u - p.v * v;
                 let k = 1.0 / (p.cover * d * d);
-                [
+                let [xu, xv, yu, yv] = [
                     (d + u * p.h) * k,
                     u * p.v * k,
                     v * p.h * k,
                     (d + v * p.v) * k,
+                ];
+                [
+                    xu * p.cos - xv * p.sin,
+                    xu * p.sin + xv * p.cos,
+                    yu * p.cos - yv * p.sin,
+                    yu * p.sin + yv * p.cos,
                 ]
             }
             Self::Radial(r) => {
@@ -629,7 +683,7 @@ impl WarpStep {
         match self {
             Self::Affine(m) => m == Affine::IDENTITY.0,
             Self::Radial(r) => r.terms == [0.0; 3],
-            Self::Projective(p) => p.h == 0.0 && p.v == 0.0,
+            Self::Projective(p) => p.h == 0.0 && p.v == 0.0 && p.turn == 0.0,
         }
     }
     pub fn cover(self) -> f64 {
@@ -647,7 +701,7 @@ impl WarpStep {
         }
     }
     #[inline]
-    fn input_at(self, x: f64, y: f64) -> (f64, f64) {
+    pub(crate) fn input_at(self, x: f64, y: f64) -> (f64, f64) {
         match self {
             Self::Affine(m) => Affine(m).at(x, y),
             Self::Radial(r) => {
@@ -660,8 +714,7 @@ impl WarpStep {
                 )
             }
             Self::Projective(p) => {
-                let u = (x - p.centre.0) / (p.unit * p.cover);
-                let v = (y - p.centre.1) / (p.unit * p.cover);
+                let (u, v) = p.unturned(x, y);
                 let d = 1.0 - p.h * u - p.v * v;
                 (p.centre.0 + p.unit * u / d, p.centre.1 + p.unit * v / d)
             }
@@ -675,20 +728,22 @@ impl WarpStep {
             Self::Affine(m) => Some([m[0], m[1], m[2], m[3], m[4], m[5], 0.0, 0.0, 1.0]),
             Self::Radial(_) => None,
             Self::Projective(p) => {
-                // With X = x − cx and Y = y − cy, `input_at` is c + unit·(X, Y) / w for
-                // w = unit·cover − h·X − v·Y: the translation by c of [[unit, 0, 0],
-                // [0, unit, 0], [−h, −v, unit·cover]] at (X, Y, 1).
+                // With X = x − cx, Y = y − cy and the turn undone, `input_at` is
+                // c + unit·(cos·X + sin·Y, cos·Y − sin·X) / w for w = unit·cover − h·X − v·Y, where
+                // h and v are the keystone's as the turned axes see them.
                 let (cx, cy) = p.centre;
-                let w = p.unit * p.cover + p.h * cx + p.v * cy;
+                let (h, v) = (p.h * p.cos - p.v * p.sin, p.h * p.sin + p.v * p.cos);
+                let (cos, sin) = (p.unit * p.cos, p.unit * p.sin);
+                let w = p.unit * p.cover + h * cx + v * cy;
                 Some([
-                    p.unit - cx * p.h,
-                    -cx * p.v,
-                    cx * (w - p.unit),
-                    -cy * p.h,
-                    p.unit - cy * p.v,
-                    cy * (w - p.unit),
-                    -p.h,
-                    -p.v,
+                    cos - cx * h,
+                    sin - cx * v,
+                    cx * w - (cos * cx + sin * cy),
+                    -sin - cy * h,
+                    cos - cy * v,
+                    cy * w - (cos * cy - sin * cx),
+                    -h,
+                    -v,
                     w,
                 ])
             }
@@ -720,9 +775,10 @@ impl WarpStep {
                 if d <= 0.0 {
                     return Err(MapError::Outside);
                 }
+                let (u, v) = (u / d, v / d);
                 (
-                    p.centre.0 + p.unit * p.cover * u / d,
-                    p.centre.1 + p.unit * p.cover * v / d,
+                    p.centre.0 + p.unit * p.cover * (p.cos * u - p.sin * v),
+                    p.centre.1 + p.unit * p.cover * (p.sin * u + p.cos * v),
                 )
             }
         };
@@ -1354,6 +1410,9 @@ mod tests {
         let mut chain = WarpChain::new(WarpStep::Projective(Projective {
             h: 0.1,
             v: 0.0,
+            turn: 0.0,
+            sin: 0.0,
+            cos: 1.0,
             centre: (1.0, 1.0),
             unit: 1.0,
             cover: 3.0,
@@ -1363,6 +1422,9 @@ mod tests {
             .prepend(WarpStep::Projective(Projective {
                 h: 0.1,
                 v: 0.0,
+                turn: 0.0,
+                sin: 0.0,
+                cos: 1.0,
                 centre: (1.0, 1.0),
                 unit: 1.0,
                 cover: 2.0,
@@ -1401,6 +1463,71 @@ mod tests {
         let b = GeometryMap::from_steps(size, size, vec![two]).unwrap();
         assert_ne!(a.sha256(), b.sha256());
         assert_eq!(a.sha256().len(), 64);
+    }
+    /// A turned keystone's one matrix is its map, the map runs both ways, its canvas shows nothing
+    /// outside the photograph and touches its edge, and a level line at the centre falls to the
+    /// right under a positive turn.
+    #[test]
+    fn a_turned_perspective_covers_its_canvas_and_runs_both_ways() {
+        for (width, height) in [(6000, 4000), (4000, 6000), (5000, 5000)] {
+            let stage = Stage { width, height };
+            let (w, h) = (f64::from(width), f64::from(height));
+            for (horizontal, vertical, rotate) in [
+                (0, 0, 4.0),
+                (35, -25, -7.5),
+                (-100, 100, 10.0),
+                (100, 100, -10.0),
+            ] {
+                let step = WarpStep::perspective(horizontal, vertical, rotate, stage).unwrap();
+                step.validate_for(stage).unwrap();
+                let m = step.homography().unwrap();
+                let mut margin = f64::INFINITY;
+                for at in 0..=200 {
+                    let along = f64::from(at % 51) / 50.0;
+                    let (x, y) = match at / 51 {
+                        0 => (along * w, 0.0),
+                        1 => (along * w, h),
+                        2 => (0.0, along * h),
+                        _ => (w, along * h),
+                    };
+                    let (u, v) = step.input_at(x, y);
+                    margin = margin.min(u).min(v).min(w - u).min(h - v);
+                    let d = m[6] * x + m[7] * y + m[8];
+                    close((m[0] * x + m[1] * y + m[2]) / d, u, 1e-6);
+                    close((m[3] * x + m[4] * y + m[5]) / d, v, 1e-6);
+                    let back = step.output_at(u, v).unwrap();
+                    close(back.0, x, 1e-6);
+                    close(back.1, y, 1e-6);
+                    let e = 0.01;
+                    let [xx, xy, yx, yy] = step.jacobian(x, y);
+                    let (right, below) = (step.input_at(x + e, y), step.input_at(x, y + e));
+                    close((right.0 - u) / e, xx, 1e-4);
+                    close((right.1 - v) / e, yx, 1e-4);
+                    close((below.0 - u) / e, xy, 1e-4);
+                    close((below.1 - v) / e, yy, 1e-4);
+                    assert!(singular(xx, xy, yx, yy) <= step.local_scale_max() + 1e-9);
+                }
+                assert!(
+                    (0.0..0.01).contains(&margin),
+                    "{horizontal} {vertical} {rotate}: {margin}"
+                );
+            }
+            let turned = WarpStep::perspective(0, 0, 4.0, stage).unwrap();
+            let right = turned.output_at(0.75 * w, 0.5 * h).unwrap();
+            assert!(right.1 > 0.5 * h);
+        }
+        assert!(
+            WarpStep::perspective(
+                0,
+                0,
+                10.1,
+                Stage {
+                    width: 9,
+                    height: 9
+                }
+            )
+            .is_err()
+        );
     }
     #[test]
     fn local_scale_at_output_edge_stays_nonzero() {

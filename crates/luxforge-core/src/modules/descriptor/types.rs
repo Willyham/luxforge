@@ -1777,6 +1777,23 @@ pub enum CanvasInteraction {
         /// What the client's pick control and hint call the pick.
         title: String,
     },
+    /// Straight lines drawn on the photograph for `action`: every drag adds one, an end can be
+    /// dragged elsewhere, and once there are as many as the action needs, each change submits them
+    /// all as one commit. `lines` names its one parameter, a `points` parameter whose positions are
+    /// the lines' ends in turn, `[x, y]` as fractions of the content stage's width and height. The
+    /// mode stays on for the next line, and the lines are the client's until it leaves: the action
+    /// stores what it made of them, not the lines. Perspective's guided upright is one.
+    DrawLines {
+        action: String,
+        lines: String,
+        /// The mode's name in the canvas mode strip.
+        title: String,
+        /// One uppercase ASCII letter that selects the mode, unique across the registry.
+        shortcut: Option<String>,
+        /// The mode's icon in a client's mode strip; see [`CanvasInteraction::icon`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        icon: Option<String>,
+    },
     /// The host's crop-frame editor edits a transient draft of the named number parameters of
     /// `action` and derives its ratio presets from the `aspect` enum of `fit_action`. Only Apply
     /// calls an action.
@@ -1873,6 +1890,7 @@ impl CanvasInteraction {
         match self {
             Self::PointPick { title, .. }
             | Self::SampleApply { title, .. }
+            | Self::DrawLines { title, .. }
             | Self::AreaPick { title, .. }
             | Self::CropFrame { title, .. }
             | Self::BrushMask { title, .. } => title,
@@ -1885,6 +1903,7 @@ impl CanvasInteraction {
         match self {
             Self::PointPick { shortcut, .. }
             | Self::SampleApply { shortcut, .. }
+            | Self::DrawLines { shortcut, .. }
             | Self::CropFrame { shortcut, .. }
             | Self::BrushMask { shortcut, .. } => shortcut.as_deref(),
             Self::AreaPick { .. } => None,
@@ -1898,6 +1917,7 @@ impl CanvasInteraction {
         match self {
             Self::PointPick { icon, .. }
             | Self::SampleApply { icon, .. }
+            | Self::DrawLines { icon, .. }
             | Self::CropFrame { icon, .. }
             | Self::BrushMask { icon, .. } => icon.as_deref(),
             Self::AreaPick { .. } => None,

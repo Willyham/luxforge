@@ -117,6 +117,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.crop-fit` | `tool.commit` crop | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.crop-reset` | `tool.commit` crop | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.delete-correction` | `tool.commit` corrections | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.guided-upright` | `tool.commit` perspective | One commit for each change of the drawn lines that changes Perspective. |
 | `edit.pick-raw-neutral` | `tool.commit` basic | The RAW neutral pick's commit to the RAW development, which Basic presents. |
 | `edit.reorder-correction` | `tool.commit` corrections | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-basic` | `tool.commit` basic | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |

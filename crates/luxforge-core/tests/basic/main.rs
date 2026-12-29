@@ -19,6 +19,7 @@ mod auto_tone;
 mod auto_upright;
 mod colour;
 mod exposure;
+mod guided_upright;
 mod tone;
 mod white_balance;
 

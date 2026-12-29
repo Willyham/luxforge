@@ -427,6 +427,7 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CanvasModel {
             // A declared brush is listed above, after Mask.
             Some(CanvasInteraction::PointPick { .. })
             | Some(CanvasInteraction::SampleApply { .. })
+            | Some(CanvasInteraction::DrawLines { .. })
             | Some(CanvasInteraction::AreaPick { .. })
             | Some(CanvasInteraction::BrushMask { .. })
             | None => None,

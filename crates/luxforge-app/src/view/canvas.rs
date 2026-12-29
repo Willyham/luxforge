@@ -30,6 +30,7 @@ use crate::{
         corrections_canvas::CorrectionsCanvas,
         crop_canvas::{CropCanvas, Mode},
         drag_pick_canvas::DragPickCanvas,
+        lines_canvas::LinesCanvas,
         mask_canvas::{MaskCanvas, Placement},
         object_pick_canvas::ObjectPickCanvas,
         range_pick_canvas::RangePickCanvas,
@@ -885,7 +886,9 @@ fn plain<'a>(
     let drag_pick = (picking && model.drag_pick).then_some(model.covered);
     let follow = surfaces.follow_pointer;
     let (clipping, coverage) = (surfaces.clipping, surfaces.coverage);
-    let mask_draft = surfaces.mask_draft;
+    let lines = surfaces.lines.filter(|_| model.picking);
+    // Drawn lines take the photograph's presses, so an open mask's figure steps aside for them.
+    let mask_draft = surfaces.mask_draft.filter(|_| lines.is_none());
     let mask_map = surfaces.mask_map;
     let mask_handles = surfaces.mask_handles;
     let range_pick = surfaces.range_pick;
@@ -973,6 +976,39 @@ fn plain<'a>(
                         .into(),
                     ])
                     .into(),
+                    None if lines.is_some() => match lines.and_then(|data| {
+                        let rect = fit_rect((width, height), available)?;
+                        let view = CanvasView::fit(data.map.output(), rect.size())?;
+                        Some((data, view, rect))
+                    }) {
+                        Some((data, view, rect)) => stack([
+                            photo,
+                            iced::widget::container(
+                                canvas(LinesCanvas::new(
+                                    Placement {
+                                        map: data.map.clone(),
+                                        view,
+                                        scale_factor: model.scale_factor,
+                                    },
+                                    data,
+                                    model.covered,
+                                ))
+                                .width(Length::Fill)
+                                .height(Length::Fill),
+                            )
+                            .padding(iced::Padding {
+                                top: rect.y,
+                                left: rect.x,
+                                right: 0.0,
+                                bottom: 0.0,
+                            })
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .into(),
+                        ])
+                        .into(),
+                        None => photo,
+                    },
                     // The armed eyedropper's crosshair and drag rectangle, mapped through the same
                     // contained rectangle the photograph is drawn into.
                     None if range_pick.is_some() => match range_pick.and_then(|data| {
@@ -1187,6 +1223,27 @@ fn plain<'a>(
                         .into(),
                     ])
                     .into(),
+                    None if lines.is_some() => {
+                        match lines.zip(CanvasView::percent(value, model.scale_factor)) {
+                            Some((data, view)) => stack([
+                                photo,
+                                canvas(LinesCanvas::new(
+                                    Placement {
+                                        map: data.map.clone(),
+                                        view,
+                                        scale_factor: model.scale_factor,
+                                    },
+                                    data,
+                                    model.covered,
+                                ))
+                                .width(box_width)
+                                .height(box_height)
+                                .into(),
+                            ])
+                            .into(),
+                            None => photo,
+                        }
+                    }
                     None if range_pick.is_some() => {
                         match range_pick.zip(CanvasView::percent(value, model.scale_factor)) {
                             Some((data, view)) => stack([
@@ -2049,6 +2106,7 @@ mod tests {
             mask_map: None,
             mask_handles: true,
             range_pick: None,
+            lines: None,
             object_pick: None,
             corrections: None,
             draft: None,
