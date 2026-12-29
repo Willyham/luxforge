@@ -109,12 +109,19 @@ fn inverse(m: &[[f64; 3]; 3]) -> [[f64; 3]; 3] {
 /// Linear sRGB to linear Display P3, by rows, from the two spaces' published chromaticities and
 /// their shared D65 white (`docs/design/export-settings.md`, "Colour space").
 pub fn srgb_to_display_p3() -> [[f64; 3]; 3] {
+    srgb_to([[0.680, 0.320], [0.265, 0.690], [0.150, 0.060]])
+}
+
+/// Linear sRGB to linear Adobe RGB (1998), as [`srgb_to_display_p3`] is to Display P3.
+pub fn srgb_to_adobe_rgb() -> [[f64; 3]; 3] {
+    srgb_to([[0.64, 0.33], [0.21, 0.71], [0.15, 0.06]])
+}
+
+/// Linear sRGB to the linear RGB of a space with these red, green and blue chromaticities and
+/// sRGB's white, by rows.
+fn srgb_to(primaries: [[f64; 2]; 3]) -> [[f64; 3]; 3] {
     let srgb = rgb_to_xyz([[0.64, 0.33], [0.30, 0.60], [0.15, 0.06]]);
-    let from_xyz = inverse(&rgb_to_xyz([
-        [0.680, 0.320],
-        [0.265, 0.690],
-        [0.150, 0.060],
-    ]));
+    let from_xyz = inverse(&rgb_to_xyz(primaries));
     std::array::from_fn(|row| {
         std::array::from_fn(|column| (0..3).map(|k| from_xyz[row][k] * srgb[k][column]).sum())
     })
