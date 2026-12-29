@@ -339,7 +339,7 @@ pub(crate) fn crop_descriptor() -> ModuleDescriptor {
             height: "height".into(),
             fit_action: "crop-fit".into(),
             aspect: "aspect".into(),
-            level: None,
+            level: Some("suggest-angle".into()),
             title: "Crop".into(),
             shortcut: Some("R".into()),
             icon: Some("crop".into()),

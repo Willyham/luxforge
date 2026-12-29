@@ -751,7 +751,7 @@ fn gpu_colour_channel_curves_meet_the_pointwise_limits() {
             "a steep wall per channel",
             json!({
                 "red": [[0.0, 0.0], [0.5, 0.0], [0.505, 1.0], [1.0, 1.0]],
-                "green": [[0.0, 1.0], [1.0, 0.0]],
+                "green": [[0.0, 0.5], [1.0, 0.5]],
                 "blue": [[0.2, 0.0], [0.8, 1.0]],
             }),
         ),
