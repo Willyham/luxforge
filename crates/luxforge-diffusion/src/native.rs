@@ -66,6 +66,12 @@ unsafe extern "C" {
     fn lf_sd_system_info() -> *const c_char;
     fn lf_sd_warm(error: *mut c_char, error_len: usize) -> i32;
     fn lf_sd_set_gpu_slice_us(slice_us: i64);
+    #[cfg(all(test, target_os = "macos"))]
+    fn lf_sd_metal_check_possible() -> i32;
+    #[cfg(all(test, target_os = "macos"))]
+    fn lf_sd_rope_check() -> f32;
+    #[cfg(all(test, target_os = "macos"))]
+    fn lf_sd_im2col_check() -> f32;
     fn lf_sd_open(
         options: *const OpenOptionsC,
         error: *mut c_char,
@@ -164,6 +170,28 @@ pub fn warm() -> Result<(), String> {
     } else {
         Err(message(&error))
     }
+}
+
+/// Whether this machine offers a GPU to run the two checks below on.
+#[cfg(all(test, target_os = "macos"))]
+pub fn metal_check_possible() -> bool {
+    // SAFETY: takes nothing and opens and closes its own backend.
+    unsafe { lf_sd_metal_check_possible() != 0 }
+}
+
+/// The largest difference between the local Metal rotary kernel and the CPU's, over each layout it
+/// takes; negative when Metal does not offer the operation.
+#[cfg(all(test, target_os = "macos"))]
+pub fn rope_check() -> f32 {
+    // SAFETY: takes nothing and opens and closes its own backends.
+    unsafe { lf_sd_rope_check() }
+}
+
+/// Likewise between the local Metal kernel for a convolution's columns and the CPU's.
+#[cfg(all(test, target_os = "macos"))]
+pub fn im2col_check() -> f32 {
+    // SAFETY: takes nothing and opens and closes its own backends.
+    unsafe { lf_sd_im2col_check() }
 }
 
 /// Run the Metal backend's graphs in slices of about `slice` of GPU time, each waited for before

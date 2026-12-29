@@ -18,7 +18,7 @@ Three further Lightroom-familiar editing sections over the delivered editor, eac
 
 Lightroom is the familiarity reference for names, ranges and panel placement, not a rendering target: no value is claimed as Lightroom-equivalent, and the equations are selected and frozen by numerical studies against independent references before a control ships, exactly as the [tone](basic-tone.md), [white balance](basic-white-balance.md) and [colour](basic-colour.md) studies did for Basic.
 
-In scope: the supported JPEG subset and the implemented RAW sources through the same modules, with each module's stage joining both evaluation paths. Out of scope, with no placeholders: Lightroom's per-colour mixer view and targeted adjustment drag, Point Color, B&W mix, vignette styles beyond the one selected below, grain (its own [design](grain.md)), sharpening and noise reduction (the Detail module keeps its own later design), masks, and any approximate preview processing.
+In scope: the supported JPEG subset and the implemented RAW sources through the same modules, with each module's stage joining both evaluation paths. Out of scope, with no placeholders: Lightroom's per-colour mixer view, vignette styles beyond the one selected below, grain (its own [design](grain.md)), sharpening and noise reduction (the Detail module keeps its own later design), masks, and any approximate preview processing.
 
 ## Module boundaries
 
@@ -82,6 +82,12 @@ These are frozen, with their constants, property proofs, fixtures and tolerance,
 
 Twenty-four HSL `number` parameters, beside the fourteen [grading](colour-grading.md) ones, one field-patch action `set-mixer` and a non-patch `reset-mixer`, with labels of the form `Red hue +20` and group resets `Reset Hue`, `Reset Saturation`, `Reset Luminance` and `Reset HSL`.
 
+#### Drag on photo
+
+A `picker` control in the Hue, Saturation, Luminance and Black & white tabs enters the mixer's canvas mode, a `sample-apply` with `drag: true` ([canvas](modules-and-api.md)). A press locates the content pixel and runs `query.mixer-range-sample {x, y}`, which reads the mean of a 5 × 5 patch of the stage the layer receives and answers `{range, share, fields}`: the range the hue belongs to most by the sliders' own weights, its share, and that range's `set-mixer` fields, or its mix slider alone while black-and-white is on. A patch below Oklab chroma 0.02 is refused as too grey. The desktop takes the first field whose tab is open, else the first, opening its tab. The pointer's height above the press moves that slider, 400 logical points for its whole range, through the slider's own draft, so the preview, Escape and the one commit on release are the slider's. A press moved less than 3 points changes nothing. The mode stays on. An agent does the same with the query and `edit.set-mixer`.
+
+Only the strongest range moves; Lightroom divides a drag between two neighbouring ranges. The tone curve has no drag on the photograph.
+
 ### Vignette: one positional unit
 
 `PointwiseColor::apply_row` receives the row's `y` and starting `x` so a unit may depend on position; units that are not positional ignore them. A finish-stage layer is compiled against its input stage, which is the output stage of the geometry tail, so a later change to the crop, which updates the crop layer in place before the vignette layer, recentres the vignette exactly as a post-crop vignette should. The RAW linear path receives the same coordinates for its terminal evaluation, so a linear sample and a linear frame agree.
@@ -140,7 +146,7 @@ Recommendations for the owner, recorded as proposals until decided. The implemen
 | --- | --- | --- |
 | Section names | Texture, Clarity and Dehaze are a Presence section, the label Lightroom users look for; the vignette is its own Vignette section | Keep the workspace mockup's Effects label for the three sliders; fold the vignette into an Effects section once grain exists |
 | Stage order | Colour before spatial before geometry before finish, with the mixer after Basic by declared order | Spatial before colour, which would require sampling through neighbourhoods for the neutral picker |
-| Mixer layout | Three property groups (Hue, Saturation, Luminance) with eight sliders each | Lightroom's per-colour view and targeted-adjustment drag, which need a view switch and a drag canvas interaction that the vocabulary does not have |
+| Mixer layout | Three property groups (Hue, Saturation, Luminance) with eight sliders each | Lightroom's per-colour view, which needs a view switch that the vocabulary does not have |
 | Vignette style | One luminance-neutral style; positive amount lightens toward white | Highlight-priority and paint-overlay styles, colour-priority desaturation |
 | Gesture latency for spatial sliders (renderer path settled by GPU-first) | A drag the GPU draws follows motion at every zoom, the plot showing its frame's counts, marked updating. Where the reference renderer draws it, each tick is its whole frame of the drafted stack, one in flight, and in a session without a GPU the display-sized CPU proxy follows motion; whole-image counts settle on the release, the GPU's over the stack's tiles or the reference's, and stay marked updating meanwhile | Exact-only frames for every moving input, which cost a full-resolution neighbourhood pass per input |
 | Point-sample cost through a spatial layer (renderer path settled by GPU-first) | A desktop read is one GPU tile through the tile service, or the named reference fallback, whose spatial segments render whole frames once per call; a three-segment Air 2S sample measures 85.4 / 91.7 ms p50 / p95 warm ([performance](../specs/performance.md#a-three-segment-sample)) | Refusing samples through spatial layers, which would break UI/API and acceptance parity |

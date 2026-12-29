@@ -532,3 +532,97 @@ fn a_picks_fields_name_the_tab_that_holds_them() {
     );
     assert!(tabs("set-basic", "temperature").is_empty());
 }
+
+/// A press on the photograph in the mixer's dragged pick, answered by the query with blue's
+/// sliders.
+fn press_on_blue(editor: &mut Editor) {
+    let _ = editor.update(Message::Pointer(PointerMessage::Picked { x: 7, y: 9 }));
+    answer_blue(editor);
+}
+
+fn answer_blue(editor: &mut Editor) {
+    let answer = PointerMessage::SampleQueried {
+        entry: editor.displayed_entry().expect("a displayed entry"),
+        target: editor.field_target(),
+        action: "set-mixer".into(),
+        point: (100, 42),
+        result: Ok(json!({
+            "range": "blue",
+            "share": 0.9,
+            "fields": ["blue-saturation", "blue-hue", "blue-luminance", "blue-grey"],
+        })),
+    };
+    let _ = editor.update(Message::Pointer(answer));
+}
+
+fn drag(editor: &mut Editor, up: f32) {
+    let _ = editor.update(Message::Pointer(PointerMessage::Dragged { up }));
+}
+
+/// A drag on the photograph moves the slider of the colour under the press that the open tab
+/// shows, through that slider's own draft, and commits it once on release; the mode stays on.
+#[test]
+fn a_photo_drag_moves_the_shown_slider_of_the_colour_and_commits_on_release() {
+    let (mut editor, catalog) = opened_with_modules(descriptors(), 4);
+    editor.session.workspace.mode = "luxforge.mixer".into();
+    press_on_blue(&mut editor);
+    assert!(
+        editor.slider_gesture().is_none(),
+        "a press alone moves nothing"
+    );
+    drag(&mut editor, 2.0);
+    assert!(editor.slider_gesture().is_none(), "nor does a tremble");
+    drag(&mut editor, 40.0);
+    let gesture = editor.slider_gesture().expect("the slider's draft");
+    // The mixer opens on HSL's Hue.
+    assert_eq!(
+        (gesture.action.as_str(), gesture.parameter.as_str()),
+        ("set-mixer", "blue-hue")
+    );
+    let value = |editor: &Editor| editor.control_field_value("set-mixer", "blue-hue");
+    assert_eq!(value(&editor).and_then(|value| value.as_f64()), Some(20.0));
+    drag(&mut editor, -1000.0);
+    assert_eq!(
+        value(&editor).and_then(|value| value.as_f64()),
+        Some(-100.0)
+    );
+    let _ = editor.update(Message::Pointer(PointerMessage::DragEnded));
+    assert!(editor.controls.photo_drag.is_none());
+    assert_eq!(editor.session.workspace.mode, "luxforge.mixer");
+    finish(editor, catalog);
+}
+
+/// A click released before the answer moves nothing, a drag released before it commits once it
+/// comes, and a drag whose draft Escape discarded does
+/// not start another.
+#[test]
+fn a_photo_drag_ends_with_its_button_or_its_draft() {
+    let (mut editor, catalog) = opened_with_modules(descriptors(), 4);
+    editor.session.workspace.mode = "luxforge.mixer".into();
+    let _ = editor.update(Message::Pointer(PointerMessage::Picked { x: 7, y: 9 }));
+    let _ = editor.update(Message::Pointer(PointerMessage::DragEnded));
+    answer_blue(&mut editor);
+    drag(&mut editor, 60.0);
+    assert!(editor.slider_gesture().is_none());
+
+    press_on_blue(&mut editor);
+    drag(&mut editor, 50.0);
+    assert!(editor.slider_gesture().is_some());
+    let _ = editor.update(Message::Draft(
+        crate::app::message::draft::DraftMessage::Cancel,
+    ));
+    assert!(editor.slider_gesture().is_none());
+    drag(&mut editor, 60.0);
+    assert!(editor.slider_gesture().is_none());
+
+    let _ = editor.update(Message::Pointer(PointerMessage::Picked { x: 7, y: 9 }));
+    drag(&mut editor, 40.0);
+    let _ = editor.update(Message::Pointer(PointerMessage::DragEnded));
+    answer_blue(&mut editor);
+    assert!(editor.controls.photo_drag.is_none());
+    assert_eq!(
+        editor.control_field_value("set-mixer", "blue-hue"),
+        Some(json!(20.0))
+    );
+    finish(editor, catalog);
+}

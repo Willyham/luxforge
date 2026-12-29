@@ -8,6 +8,7 @@ pub(crate) mod brush_consumer;
 mod candidate_proof;
 mod capabilities_proof;
 mod capability;
+mod colour_patch;
 mod controls;
 mod corrections;
 mod crop;

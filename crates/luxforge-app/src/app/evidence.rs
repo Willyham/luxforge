@@ -4423,8 +4423,12 @@ impl Editor {
             ))));
             return Task::batch(tasks);
         }
-        if step.shift || step.to.is_some() {
-            return self.fail_step("pick shift and to belong to the armed range eyedropper");
+        // A dragged pick's `to` is where the button comes up, its pixels standing for points.
+        let drag = step.to.filter(|_| self.photo_drag_mode());
+        if step.shift || step.to != drag {
+            return self.fail_step(
+                "pick shift and to belong to the armed range eyedropper, to also to a dragged pick",
+            );
         }
         let mode = self.session.workspace.mode.clone();
         if crate::state::tools::canvas_pick(&self.modules, &mode).is_none() {
@@ -4434,10 +4438,16 @@ impl Editor {
             return self.fail_step(reason);
         }
         self.await_step(Settle::Pick);
-        self.update(Message::Pointer(PointerMessage::Picked {
+        let mut tasks = vec![self.update(Message::Pointer(PointerMessage::Picked {
             x: step.x,
             y: step.y,
-        }))
+        }))];
+        if let Some([_, to]) = drag {
+            let up = step.y as f32 - to as f32;
+            tasks.push(self.update(Message::Pointer(PointerMessage::Dragged { up })));
+            tasks.push(self.update(Message::Pointer(PointerMessage::DragEnded)));
+        }
+        Task::batch(tasks)
     }
 
     /// Answer an open slider draft's Changed elsewhere notice, through the same messages its two

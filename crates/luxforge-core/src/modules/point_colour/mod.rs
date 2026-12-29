@@ -11,7 +11,7 @@ pub(crate) use unit::PROGRAM as POINT_COLOUR_PROGRAM;
 
 use super::{
     ActionDescriptor, CanvasInteraction, ColorOperation, Control, EffectStage, NumberStyle,
-    ParameterDescriptor, Processing, StageContext,
+    ParameterDescriptor, Processing, StageContext, colour_patch,
     field_patch::{Field, FieldControl, FieldPatch, FieldPatchModule, Group, Spec, Values},
 };
 use crate::{Error, colour::oklab};
@@ -25,8 +25,6 @@ const SET: &str = "set-point-colour";
 const SAMPLE: &str = "point-colour-sample";
 const PICKER_LABEL: &str = "Pick colour";
 const TITLE: &str = "Point colour";
-/// The least Oklab chroma, in hundredths, a colour can be picked at: below it a hue is noise.
-const LEAST_CHROMA: f64 = 2.0;
 /// The most a point's chroma holds, in hundredths; sRGB's reaches 32.
 const MOST_CHROMA: f64 = 40.0;
 
@@ -225,6 +223,7 @@ impl FieldPatch for PointColour {
             title: PICKER_LABEL.into(),
             shortcut: None,
             icon: None,
+            drag: false,
         })
     }
 
@@ -261,10 +260,10 @@ impl FieldPatch for PointColour {
                     "all four points shift a colour already; reset one to pick another",
                 )
             })?;
-        let colour = patch(parameters, index, context)?;
+        let colour = colour_patch::mean(SAMPLE, parameters, index, context)?;
         let tenth = |value: f64| (value * 10.0).round() / 10.0;
         let chroma = 100.0 * f64::from(oklab::chroma(colour));
-        if chroma < LEAST_CHROMA {
+        if chroma < colour_patch::LEAST_CHROMA {
             return Err(Error::validation(
                 "too grey: this place has no clear hue, so there is no colour to pick",
             ));
@@ -276,47 +275,4 @@ impl FieldPatch for PointColour {
             point.colour_lightness: tenth((100.0 * f64::from(colour.l)).clamp(0.0, 100.0)),
         }))
     }
-}
-
-/// The mean, in Oklab, of the 5x5 patch around the named pixel of the stage before `index`.
-fn patch(
-    parameters: &Map<String, Value>,
-    index: usize,
-    context: &StageContext<'_>,
-) -> Result<oklab::Oklab, Error> {
-    let coordinate = |name: &str| {
-        parameters
-            .get(name)
-            .and_then(Value::as_i64)
-            .ok_or_else(|| Error::validation(format!("{SAMPLE} needs an integer {name}")))
-    };
-    let (x, y) = (coordinate("x")?, coordinate("y")?);
-    let stage = context.stage_before(index)?;
-    let (width, height) = (i64::from(stage.width), i64::from(stage.height));
-    let outside = || {
-        Error::validation(format!(
-            "outside the stage: ({x}, {y}) is not inside the {width}x{height} stage this layer receives"
-        ))
-    };
-    if !(0..width).contains(&x) || !(0..height).contains(&y) {
-        return Err(outside());
-    }
-    let mut sum = [0.0; 3];
-    let mut count = 0.0;
-    for row in (y - 2).max(0)..=(y + 2).min(height - 1) {
-        for column in (x - 2).max(0)..=(x + 2).min(width - 1) {
-            let pixel = context
-                .input_before(index, column as u32, row as u32)?
-                .ok_or_else(outside)?;
-            for (total, value) in sum.iter_mut().zip(pixel) {
-                *total += value;
-            }
-            count += 1.0;
-        }
-    }
-    let mean = sum.map(|total: f64| (total / count) as f32);
-    if mean.iter().any(|value| !value.is_finite()) {
-        return Err(Error::validation("this place holds no finite colour"));
-    }
-    Ok(oklab::to_oklab(mean))
 }

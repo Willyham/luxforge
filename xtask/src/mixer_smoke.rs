@@ -15,7 +15,7 @@ use crate::{
     *,
 };
 use luxforge_core::MIXER_EFFECT;
-use luxforge_evidence::{self as script, SliderStep, TabStep, ViewStep};
+use luxforge_evidence::{self as script, SliderStep, TabStep, ViewStep, WorkspaceStep};
 
 const MIXER_MODULE: &str = "luxforge.mixer";
 /// The one section the registry lists above the Colour mixer's own that is both a real toggleable
@@ -177,6 +177,34 @@ pub fn plan(_: &[PathBuf]) -> Plan {
             },
         )
         .commits(0),
+        // 13 to 15: drag on photo, from HSL's Luminance tab: a press on the wheel's aqua side
+        // dragged 50 points up raises aqua's luminance by an eighth of the slider, as one entry,
+        // and the mode stays on.
+        Step::new(
+            "hsl-tab",
+            TabStep {
+                module: MIXER_MODULE.into(),
+                group: None,
+                index: 0,
+            },
+        )
+        .commits(0),
+        Step::new("photo-mode", WorkspaceStep::default().mode(MIXER_MODULE))
+            .commits(0)
+            .mode(MIXER_MODULE),
+        Step::new(
+            "photo-drag",
+            script::Step::pick_drag([96, 240], [96, 190], false),
+        )
+        .no_draft()
+        .commits(1)
+        .label("Aqua luminance +25")
+        .payload(
+            MIXER_EFFECT,
+            json!({ RED_HUE: 100.0, "aqua-luminance": 25.0 }),
+        )
+        .same_layer(MIXER_EFFECT, "release")
+        .mode(MIXER_MODULE),
     ])
 }
 

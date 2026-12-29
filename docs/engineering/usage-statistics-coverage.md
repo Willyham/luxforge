@@ -284,6 +284,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `query.correction-sources` | Exempt (read) | Ranks automatic sources without writing; the add or update that uses one is the commit. |
 | `query.corrections` | Exempt (read) | Reads the Corrections layer as stored (pins, outlines and rows). |
 | `query.lens-profiles` | Exempt (read) | Lists lens profiles. |
+| `query.mixer-range-sample` | Exempt (read) | A pixel query (the Colour mixer's drag on photo); its commit is `edit.set-mixer`. |
 | `query.neutral-sample` | Exempt (read) | A pixel query (the neutral picker); its commit is `edit.set-basic`/`edit.set-raw`. |
 | `query.point-colour-sample` | Exempt (read) | A pixel query (the point colour picker); its commit is `edit.set-point-colour`. |
 | `query.pick-object` | Exempt (read) | Picks objects from a cached analysis, per hover move; the selection or removal that uses one is the commit. |

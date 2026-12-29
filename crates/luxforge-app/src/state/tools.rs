@@ -3105,6 +3105,8 @@ pub(crate) enum CanvasPick<'a> {
         x: &'a str,
         y: &'a str,
         action: &'a str,
+        /// The query names the fields a drag moves, instead of values to submit.
+        drag: bool,
     },
 }
 
@@ -3135,12 +3137,14 @@ pub(crate) fn canvas_pick<'a>(
             x,
             y,
             action,
+            drag,
             ..
         } => Some(CanvasPick::Sample {
             query: query.as_str(),
             x: x.as_str(),
             y: y.as_str(),
             action: action.as_str(),
+            drag: *drag,
         }),
         CanvasInteraction::CropFrame { .. }
         | CanvasInteraction::BrushMask { .. }
@@ -3463,9 +3467,19 @@ mod tests {
                 query: "neutral-sample",
                 x: "x",
                 y: "y",
-                action: "set-basic"
+                action: "set-basic",
+                drag: false,
             })
         );
+        // The mixer's pick is a drag, whose query names sliders rather than values.
+        assert!(matches!(
+            canvas_pick(&modules, "luxforge.mixer"),
+            Some(CanvasPick::Sample {
+                action: "set-mixer",
+                drag: true,
+                ..
+            })
+        ));
         // A crop frame is a different adapter, and the pointer mode names no module at all.
         assert!(canvas_pick(&modules, "luxforge.crop").is_none());
         assert!(canvas_pick(&modules, luxforge_core::POINTER_MODE).is_none());

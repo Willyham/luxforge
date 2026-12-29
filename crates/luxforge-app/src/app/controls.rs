@@ -55,6 +55,8 @@ pub(crate) struct Controls {
     pub(crate) dragging: Option<(String, String)>,
     /// Sections the person collapsed or expanded; every other follows the default.
     pub(crate) expanded: BTreeMap<String, bool>,
+    /// A press on the photograph dragging one of the sliders.
+    pub(crate) photo_drag: Option<super::pointer::PhotoDrag>,
     /// A field reset waiting for the gesture commit or request in flight to answer.
     pub(crate) pending_reset: Option<super::slider::PendingReset>,
 }
@@ -503,7 +505,7 @@ impl Editor {
     }
 
     /// The number spec of one declared number or integer parameter.
-    fn number_spec(&self, action: &str, parameter: &str) -> Option<NumberSpec> {
+    pub(crate) fn number_spec(&self, action: &str, parameter: &str) -> Option<NumberSpec> {
         fields::declared(&self.modules, action, parameter).and_then(NumberSpec::of)
     }
 

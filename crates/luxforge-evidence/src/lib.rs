@@ -1404,7 +1404,8 @@ pub struct FieldStep {
 /// With the range eyedropper armed it is that picker's pointer: a press and release at `x`, `y` is a
 /// click, with `shift` held at the release; with `to`, the press is at `x`, `y` and the release at
 /// `to`, a drag over that rectangle, which must be at least [`PickStep::DRAG_MIN`] pixels long on
-/// one side so that it is never read as a click.
+/// one side so that it is never read as a click. In a dragged pick's mode, such as the Colour mixer's,
+/// `to` is where the button comes up, a pixel standing for a logical point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PickStep {

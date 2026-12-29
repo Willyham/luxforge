@@ -461,6 +461,18 @@ pub(super) fn grey_shares(lab: Oklab) -> [f32; RANGE_COUNT] {
     shares
 }
 
+/// The range a pixel's hue belongs to most, and its share: at least half, the neighbour having the
+/// rest. The weights are the sliders' own, without their chroma ramps.
+pub(super) fn strongest_range(lab: Oklab) -> (usize, f32) {
+    let (lower, t) = segment(normalize_hue_deg(oklab::hue_degrees(lab)));
+    let weight = 0.5 * (1.0 + (std::f32::consts::PI * t).cos());
+    if weight >= 0.5 {
+        (lower, weight)
+    } else {
+        ((lower + 1) % RANGE_COUNT, 1.0 - weight)
+    }
+}
+
 /// The monochrome stage: every pixel becomes a grey of its own Oklab lightness, which the mix's
 /// eight sliders move by the pixel's hue. The hue weights are the HSL stage's.
 #[derive(Debug)]

@@ -29,6 +29,7 @@ use crate::{
         canvas_view::{CanvasView, scrolled_origin},
         corrections_canvas::CorrectionsCanvas,
         crop_canvas::{CropCanvas, Mode},
+        drag_pick_canvas::DragPickCanvas,
         mask_canvas::{MaskCanvas, Placement},
         object_pick_canvas::ObjectPickCanvas,
         range_pick_canvas::RangePickCanvas,
@@ -881,6 +882,7 @@ fn plain<'a>(
         return comparison(model, raster, surfaces, (width, height), after, position);
     }
     let picking = model.picking;
+    let drag_pick = (picking && model.drag_pick).then_some(model.covered);
     let follow = surfaces.follow_pointer;
     let (clipping, coverage) = (surfaces.clipping, surfaces.coverage);
     let mask_draft = surfaces.mask_draft;
@@ -1087,6 +1089,7 @@ fn plain<'a>(
                     layered,
                     picking.then_some(mouse::Interaction::Crosshair),
                     picking,
+                    drag_pick,
                     follow,
                     move |point| fit_pick((width, height), available, point),
                 )
@@ -1264,9 +1267,14 @@ fn plain<'a>(
                 } else {
                     None
                 };
-                photo_presses(layered, interaction, picking, follow, move |point| {
-                    percent_pick((width, height), scale, point)
-                })
+                photo_presses(
+                    layered,
+                    interaction,
+                    picking,
+                    drag_pick,
+                    follow,
+                    move |point| percent_pick((width, height), scale, point),
+                )
             })
         }
     }
@@ -1278,9 +1286,22 @@ fn photo_presses<'a>(
     layered: Element<'a, Message>,
     interaction: Option<mouse::Interaction>,
     picking: bool,
+    drag_pick: Option<bool>,
     follow: bool,
     pixel: impl Fn(Point) -> Option<(u32, u32)> + Copy + 'a,
 ) -> Element<'a, Message> {
+    // A dragged pick's canvas takes the press itself, so its moves and release follow it anywhere.
+    let layered = match drag_pick {
+        Some(covered) => stack([
+            layered,
+            canvas(DragPickCanvas { pixel, covered })
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .into(),
+        ])
+        .into(),
+        None => layered,
+    };
     let mut area = mouse_area(layered);
     if follow {
         area = area
@@ -1292,7 +1313,7 @@ fn photo_presses<'a>(
     }
     press_at(
         area,
-        picking.then_some(move |point| {
+        (picking && drag_pick.is_none()).then_some(move |point| {
             pixel(point).map(|(x, y)| Message::Pointer(PointerMessage::Picked { x, y }))
         }),
     )

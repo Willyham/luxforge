@@ -10,7 +10,9 @@
 //! conditionings for inspection and both build these pinned sources rather than copies.
 
 use std::{
+    collections::hash_map::DefaultHasher,
     env, fs,
+    hash::{Hash, Hasher},
     path::{Path, PathBuf},
 };
 
@@ -222,6 +224,82 @@ const FLUX_PATCHES: &[(&str, &str)] = &[
     ),
 ];
 
+/// The fourth local change, to ggml's Metal backend: a kernel for `GGML_OP_ROPE_APPLY`, the rotary
+/// position embedding stable-diffusion.cpp asks for in one operation wherever the backend has it
+/// (`Rope::apply_rope`), and otherwise builds from copies, repeats and products. Upstream has it on
+/// the CPU only. The kernel follows the CPU's arithmetic (THIRD_PARTY.md, "Local change").
+const ROPE_KERNEL: &str = concat!(
+    include_str!("luxforge_metal_rope.h"),
+    include_str!("luxforge_rope_apply.metal")
+);
+/// Beside it, the picture-to-columns step of every convolution, which is most of the autoencoder's
+/// time: the same columns, with its threads grouped by pixel rather than by patch.
+const IM2COL_KERNEL: &str = include_str!("luxforge_im2col.metal");
+const METAL_OPS_PATCHES: &[(&str, &str)] = &[
+    (
+        "#include \"ggml-metal-tuning.h\"\n",
+        concat!(
+            "#include \"ggml-metal-tuning.h\"\n",
+            include_str!("luxforge_metal_rope.h")
+        ),
+    ),
+    (
+        "static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {\n",
+        concat!(
+            include_str!("luxforge_metal_ops.inc"),
+            "static int ggml_metal_op_encode_impl(ggml_metal_op_t ctx, int idx) {\n"
+        ),
+    ),
+    (
+        "        case GGML_OP_IM2COL:
+            {
+",
+        "        case GGML_OP_ROPE_APPLY:
+            {
+                n_fuse = luxforge_metal_op_rope_apply(ctx, idx);
+            } break;
+        case GGML_OP_IM2COL:
+            {
+",
+    ),
+    (
+        "    auto pipeline = ggml_metal_library_get_pipeline_im2col(lib, op);\n",
+        "    if (KH*KW <= 1024) {
+        return luxforge_metal_im2col(ctx, op, args, OW, OH);
+    }
+
+    auto pipeline = ggml_metal_library_get_pipeline_im2col(lib, op);\n",
+    ),
+];
+const ROPE_SUPPORT_ANCHOR: &str = "        case GGML_OP_ROPE_BACK:
+            return true;
+";
+const ROPE_SUPPORT: &str = "        case GGML_OP_ROPE_BACK:
+            return true;
+        case GGML_OP_ROPE_APPLY:
+            return op->type == GGML_TYPE_F32 &&
+                op->src[0]->type == GGML_TYPE_F32 &&
+                op->src[1]->type == GGML_TYPE_F32 &&
+                ggml_is_contiguous(op);
+";
+
+/// The fifth local change, to the staged engine: the pictures the autoencoder encoded last are
+/// kept with the open context, so another candidate of the same fill does not encode them again.
+const ENCODE_ANCHOR: &str = "    auto latents = first_stage_model->encode(n_threads, x, vae_tiling_params, circular_x, circular_y);
+    if (latents.empty()) {
+        return {};
+    }
+";
+const ENCODE_REPLACEMENT: &str = "    sd::Tensor<float> latents;
+    if (!luxforge_encoded_supplied(x, latents)) {
+        latents = first_stage_model->encode(n_threads, x, vae_tiling_params, circular_x, circular_y);
+        if (latents.empty()) {
+            return {};
+        }
+        luxforge_encoded_observed(x, latents);
+    }
+";
+
 /// Whether a target compiles the runtime: macOS (Metal) and Linux (CPU). The crate's
 /// `cfg(luxforge_sdcpp)` is set when it does.
 pub fn builds_runtime(target_os: &str) -> bool {
@@ -279,6 +357,7 @@ fn build_with_capture(root: &Path, capture_conditioning: bool) {
     let text = replace_once(&text, HOOK_INCLUDE_ANCHOR, HOOK_INCLUDE);
     let text = replace_once(&text, HOOK_ANCHOR, HOOK_REPLACEMENT);
     let text = replace_once(&text, IGNORE_ANCHOR, IGNORE_REPLACEMENT);
+    let text = replace_once(&text, ENCODE_ANCHOR, ENCODE_REPLACEMENT);
     fs::write(&staged, text).unwrap();
 
     // The staged FLUX transformer, found before the vendored one by the include path.
@@ -301,6 +380,16 @@ fn build_with_capture(root: &Path, capture_conditioning: bool) {
         &format!("{SLICE_FUNCTIONS}\n{SLICE_ANCHOR}{SLICE_DISPATCH}"),
     );
     fs::write(&staged_context, text).unwrap();
+
+    // The staged Metal operations and device with the rotary kernel, staged everywhere likewise.
+    let mut text = fs::read_to_string(ggml.join("src/ggml-metal/ggml-metal-ops.cpp")).unwrap();
+    for (anchor, replacement) in METAL_OPS_PATCHES {
+        text = replace_once(&text, anchor, replacement);
+    }
+    fs::write(generated.join("ggml-metal-ops.cpp"), text).unwrap();
+    let text = fs::read_to_string(ggml.join("src/ggml-metal/ggml-metal-device.m")).unwrap();
+    let text = replace_once(&text, ROPE_SUPPORT_ANCHOR, ROPE_SUPPORT);
+    fs::write(generated.join("ggml-metal-device.m"), text).unwrap();
 
     let cached = native_cache::Entry::of(
         if capture_conditioning {
@@ -455,11 +544,13 @@ fn compile_runtime(root: &Path, generated: &Path, capture_conditioning: bool) {
             "src/ggml-metal/ggml-metal-device.cpp",
             "src/ggml-metal/ggml-metal-common.cpp",
             "src/ggml-metal/ggml-metal-fusion.cpp",
-            "src/ggml-metal/ggml-metal-ops.cpp",
             "src/ggml-metal/ggml-metal-tuning.cpp",
         ] {
             cpp.file(ggml.join(file));
         }
+        // The staged operations find their neighbours' headers here.
+        cpp.include(ggml.join("src/ggml-metal"));
+        cpp.file(generated.join("ggml-metal-ops.cpp"));
     }
     objects.extend(cpp.compile_intermediates());
 
@@ -471,7 +562,7 @@ fn compile_runtime(root: &Path, generated: &Path, capture_conditioning: bool) {
         // The staged context finds its neighbours' headers here, as the vendored one does beside
         // them.
         objc.include(ggml.join("src/ggml-metal"));
-        objc.file(ggml.join("src/ggml-metal/ggml-metal-device.m"));
+        objc.file(generated.join("ggml-metal-device.m"));
         objc.file(&staged_context);
         objects.extend(objc.compile_intermediates());
 
@@ -563,6 +654,7 @@ fn compile_runtime(root: &Path, generated: &Path, capture_conditioning: bool) {
     sdb.file(&staged);
     sdb.file(root.join("native/vocab.cpp"));
     sdb.file(root.join("native/shim.cpp"));
+    sdb.file(root.join("native/metal_check.cpp"));
     if capture_conditioning {
         sdb.define("LUXFORGE_CAPTURE_CONDITIONING", None);
     }
@@ -639,7 +731,18 @@ fn embed_metal_kernel(ggml: &Path, generated: &Path, kind: &str) -> PathBuf {
         text.push_str(line);
         text.push('\n');
     }
-    let embedded = generated.join(format!("ggml-metal-embed-{kind}.metal"));
+    if kind == "rope" {
+        text.push_str(ROPE_KERNEL);
+    }
+    if kind == "conv" {
+        text.push_str(IM2COL_KERNEL);
+    }
+    // The assembly file only names the kernel text, so a compiler cache would answer changed kernels
+    // with an old object; the name carries the text's hash.
+    let mut digest = DefaultHasher::new();
+    text.hash(&mut digest);
+    let digest = digest.finish();
+    let embedded = generated.join(format!("ggml-metal-embed-{kind}-{digest:016x}.metal"));
     fs::write(&embedded, text).unwrap();
     let asm = generated.join(format!("ggml-metal-embed-{kind}.s"));
     fs::write(

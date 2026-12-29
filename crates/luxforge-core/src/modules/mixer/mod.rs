@@ -20,6 +20,7 @@
 mod auto_grey;
 mod calibration;
 mod grade;
+mod target;
 mod unit;
 
 /// The calibration unit's GPU program, which runs ahead of [`MIXER_PROGRAM`].
@@ -402,12 +403,12 @@ impl FieldPatch for Mixer {
             Group::new(HSL_GROUP, [])
                 .id("hsl")
                 .tabs()
-                .subgroup(Group::new(HUE_GROUP, HSL_FIELDS[0..8].iter().copied()).id(HUE))
+                .subgroup(Group::new(HUE_GROUP, HSL_FIELDS[0..8].iter().copied()).id(HUE).extra(target::picker()))
                 .subgroup(
-                    Group::new(SATURATION_GROUP, HSL_FIELDS[8..16].iter().copied()).id(SATURATION),
+                    Group::new(SATURATION_GROUP, HSL_FIELDS[8..16].iter().copied()).id(SATURATION).extra(target::picker()),
                 )
                 .subgroup(
-                    Group::new(LUMINANCE_GROUP, HSL_FIELDS[16..24].iter().copied()).id(LUMINANCE),
+                    Group::new(LUMINANCE_GROUP, HSL_FIELDS[16..24].iter().copied()).id(LUMINANCE).extra(target::picker()),
                 ),
         )
         .group(grading_group())
@@ -417,11 +418,14 @@ impl FieldPatch for Mixer {
                 std::iter::once(MONOCHROME).chain(GREY_FIELDS),
             )
             .id("black-and-white")
-            .extra(Control::action(auto_grey::ID, "Auto mix")),
+            .extra(Control::action(auto_grey::ID, "Auto mix"))
+            .extra(target::picker()),
         )
         .group(Group::new(CALIBRATION_GROUP, CALIBRATION_FIELDS).id("calibration"))
         .action(auto_grey::descriptor())
         .query(auto_grey::query_descriptor())
+        .query(target::query_descriptor())
+        .canvas(target::canvas())
         .collapsed()
         .layout(crate::ModuleLayout::Tabs)
     }
@@ -436,10 +440,13 @@ impl FieldPatch for Mixer {
 
     fn query(
         &self,
-        _: &str,
-        _: &Map<String, Value>,
+        query: &str,
+        parameters: &Map<String, Value>,
         context: &StageContext<'_>,
     ) -> Result<Value, Error> {
+        if query == target::ID {
+            return target::query(parameters, context);
+        }
         auto_grey::query(context)
     }
 

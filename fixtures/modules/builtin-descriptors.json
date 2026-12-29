@@ -5804,7 +5804,16 @@
         "availability": {
           "kind": "available"
         },
-        "canvas": null,
+        "canvas": {
+          "action": "set-mixer",
+          "drag": true,
+          "kind": "sample-apply",
+          "query": "mixer-range-sample",
+          "shortcut": null,
+          "title": "Drag on photo",
+          "x": "x",
+          "y": "y"
+        },
         "collapsed": true,
         "controls": [
           {
@@ -6026,6 +6035,10 @@
                         ]
                       }
                     }
+                  },
+                  {
+                    "kind": "picker",
+                    "label": "Drag on photo"
                   }
                 ],
                 "id": "hue",
@@ -6222,6 +6235,10 @@
                         ]
                       }
                     }
+                  },
+                  {
+                    "kind": "picker",
+                    "label": "Drag on photo"
                   }
                 ],
                 "id": "saturation",
@@ -6458,6 +6475,10 @@
                         ]
                       }
                     }
+                  },
+                  {
+                    "kind": "picker",
+                    "label": "Drag on photo"
                   }
                 ],
                 "id": "luminance",
@@ -6967,6 +6988,10 @@
                 "kind": "action",
                 "label": "Auto mix",
                 "preset": {}
+              },
+              {
+                "kind": "picker",
+                "label": "Drag on photo"
               }
             ],
             "id": "black-and-white",
@@ -7209,6 +7234,38 @@
             "parameters": [],
             "patch": false,
             "title": "Auto black & white"
+          },
+          {
+            "id": "mixer-range-sample",
+            "notes": "names the Colour mixer range the colour at a content pixel belongs to most, from the mean of a 5x5 patch of the stage the layer receives, clipped at that stage's edges: range is its name, share its part of the colour from 0.5 to 1, the neighbouring range having the rest, and fields the set-mixer sliders that move it, saturation, hue, luminance, then its black and white mix, or that mix alone while black-and-white is on. It reads before the layer, so the answer does not depend on the mixer's own values. A patch too grey to have a hue and a point outside the stage are each refused with their reason; nothing is committed",
+            "parameters": [
+              {
+                "default": null,
+                "kind": "integer",
+                "max": 16383,
+                "min": 0,
+                "name": "x",
+                "notes": "the x coordinate, in pixels of the stage the Colour mixer layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+                "precision": null,
+                "required": true,
+                "step": null,
+                "unit": "px"
+              },
+              {
+                "default": null,
+                "kind": "integer",
+                "max": 16383,
+                "min": 0,
+                "name": "y",
+                "notes": "the y coordinate, in pixels of the stage the Colour mixer layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+                "precision": null,
+                "required": true,
+                "step": null,
+                "unit": "px"
+              }
+            ],
+            "patch": false,
+            "title": "Colour range under a point"
           }
         ],
         "reset": {
@@ -15548,6 +15605,57 @@
         "required": [
           "asset_id"
         ]
+      },
+      "query.mixer-range-sample": {
+        "mutates": false,
+        "notes": "names the Colour mixer range the colour at a content pixel belongs to most, from the mean of a 5x5 patch of the stage the layer receives, clipped at that stage's edges: range is its name, share its part of the colour from 0.5 to 1, the neighbouring range having the rest, and fields the set-mixer sliders that move it, saturation, hue, luminance, then its black and white mix, or that mix alone while black-and-white is on. It reads before the layer, so the answer does not depend on the mixer's own values. A patch too grey to have a hue and a point outside the stage are each refused with their reason; nothing is committed",
+        "optional": {
+          "entry_id": "entry to ask about; default the session's selection",
+          "mask": "the mask whose stack to ask about, as this module's actions take it; omit it to ask about the layer that applies everywhere"
+        },
+        "parameters": [
+          {
+            "default": null,
+            "kind": "integer",
+            "max": 16383,
+            "min": 0,
+            "name": "x",
+            "notes": "the x coordinate, in pixels of the stage the Colour mixer layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+            "precision": null,
+            "required": true,
+            "step": null,
+            "unit": "px"
+          },
+          {
+            "default": null,
+            "kind": "integer",
+            "max": 16383,
+            "min": 0,
+            "name": "y",
+            "notes": "the y coordinate, in pixels of the stage the Colour mixer layer receives: the content stage, the source after EXIF orientation plus any layer before it. Map a rendered pixel to it with render.locate",
+            "precision": null,
+            "required": true,
+            "step": null,
+            "unit": "px"
+          }
+        ],
+        "read_only": true,
+        "required": [
+          "asset_id",
+          "x",
+          "y"
+        ],
+        "target": {
+          "default": null,
+          "kind": "identity",
+          "name": "mask",
+          "notes": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+          "of": "mask",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        }
       },
       "query.neutral-sample": {
         "mutates": false,

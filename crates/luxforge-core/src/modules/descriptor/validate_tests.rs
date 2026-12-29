@@ -767,6 +767,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
                     title: "  ".into(),
                     shortcut: Some("W".into()),
                     icon: None,
+                    drag: false,
                 }),
                 ..sample_descriptor()
             },
@@ -782,6 +783,7 @@ fn descriptors_reject_malformed_identities_duplicates_and_invalid_controls() {
                     title: "Pick".into(),
                     shortcut: Some("w".into()),
                     icon: None,
+                    drag: false,
                 }),
                 ..sample_descriptor()
             },

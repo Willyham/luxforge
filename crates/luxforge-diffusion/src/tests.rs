@@ -511,7 +511,8 @@ mod native {
         path.with_file_name(name)
     }
 
-    /// The same crop, hole and seed give the qualification harness's candidate bytes, with each
+    /// The same crop, hole and seed give the qualification harness's candidate to one level, the
+    /// rounding of the local Metal kernels against the upstream ones it was made with, with each
     /// step reported once and the provenance naming the runtime, the backend, the seed and steps.
     #[test]
     #[ignore = "needs the pinned klein files and the harness's dumped input"]
@@ -562,8 +563,12 @@ mod native {
             .iter()
             .map(|v| (v * 255.0).round() as u8)
             .collect();
-        let differing = bytes.iter().zip(&expected).filter(|(a, b)| a != b).count();
-        assert_eq!(differing, 0, "{differing} of {} bytes differ", bytes.len());
+        let worst = bytes
+            .iter()
+            .zip(&expected)
+            .map(|(a, b)| a.abs_diff(*b))
+            .max();
+        assert!(worst <= Some(1), "a byte differs by {worst:?}");
         let provenance = &generated.provenance;
         assert_eq!(provenance.runtime.name, RUNTIME_NAME);
         assert_eq!(provenance.backend, offered_backends()[0]);
@@ -572,6 +577,32 @@ mod native {
         assert!(provenance.prompt_hash.is_none());
         assert!(!provenance.sampler.is_empty());
         let _ = fs::remove_dir_all(dir.parent().unwrap().parent().unwrap());
+    }
+
+    /// The local Metal kernel for the rotary position embedding turns as the CPU does, to float
+    /// rounding, for both pairings and for a picture stored in another order. The values reach 3.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_metal_rotary_kernel_turns_as_the_cpu_does() {
+        if !crate::native::metal_check_possible() {
+            eprintln!("skipped: this machine offers no Metal device");
+            return;
+        }
+        let difference = crate::native::rope_check();
+        assert!((0.0..=2e-6).contains(&difference), "{difference}");
+    }
+
+    /// The local Metal kernel for a convolution's columns copies what the CPU does, within one
+    /// half-precision step at the values' size of 3.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_metal_column_kernel_copies_as_the_cpu_does() {
+        if !crate::native::metal_check_possible() {
+            eprintln!("skipped: this machine offers no Metal device");
+            return;
+        }
+        let difference = crate::native::im2col_check();
+        assert!((0.0..=0.002).contains(&difference), "{difference}");
     }
 
     /// A generation that shares the GPU makes the whole-graph generation's candidate byte for
@@ -583,7 +614,6 @@ mod native {
     #[ignore = "needs the pinned klein files"]
     fn a_generation_that_shares_the_gpu_makes_the_whole_graph_candidate() {
         let (dir, model) = installed("share-gpu");
-        let generator = open(&model);
         let side = 512u32;
         let pixels = (side * side) as usize;
         let image: Vec<f32> = (0..pixels * 3)
@@ -595,6 +625,8 @@ mod native {
             mask[at + side as usize / 3..at + side as usize * 2 / 3].fill(1.0);
         }
         let generate = |share_gpu: bool| {
+            // A context of its own: a second generation in one reuses the first's encodings.
+            let generator = open(&model);
             let started = Instant::now();
             let generated = generator
                 .generate(
