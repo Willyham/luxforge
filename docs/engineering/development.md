@@ -1964,7 +1964,8 @@ Initial public [v0.1 preparation](../design/release-v0.1.md) is planned, with a 
 
 Hosted runners are shared by the whole account, macOS ones above all, so a branch holds only the
 machines that answer it soonest. Superseded runs on the same ref are cancelled, except on `main`,
-where a running check finishes and only the newest queued push runs after it.
+where each platform finishes its running check and then takes only the newest queued push, so Linux
+never waits for a macOS runner.
 
 **Warm builds.** Each job of `main` saves its whole `target/`, workspace outputs and incremental state
 included, and later runs of any branch start from it. Cargo judges a workspace file by its

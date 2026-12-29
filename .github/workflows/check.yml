@@ -12,15 +12,20 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: check-${{ github.workflow }}-${{ github.ref }}
-  # A run on main finishes even when a later push queues behind it, so main's build has a result.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  # A branch's newer push cancels its older run. On main each platform queues for itself (below),
+  # so Linux's answer never waits for a macOS runner.
+  group: check-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   # A branch push lints, builds and tests on x64 Linux alone: hosted runners are shared by the
   # whole account, macOS ones above all, and several branches' runs kept main's waiting. main and
   # pull requests add the release job and macOS; the nightly run and one started by hand add arm64
   # Linux.
   linux:
+    # A run on main finishes even when a later push queues behind it, so main's build has a result.
+    concurrency:
+      group: check-linux-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+      cancel-in-progress: false
     uses: ./.github/workflows/platform.yml
     with:
       os: ubuntu-24.04
@@ -30,6 +35,10 @@ jobs:
       nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   macos:
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    # A run on main finishes even when a later push queues behind it, so main's build has a result.
+    concurrency:
+      group: check-macos-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+      cancel-in-progress: false
     uses: ./.github/workflows/platform.yml
     with:
       os: macos-15
@@ -38,6 +47,10 @@ jobs:
       nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   linux-arm:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # A run on main finishes even when a later push queues behind it, so main's build has a result.
+    concurrency:
+      group: check-linux-arm-${{ github.ref == 'refs/heads/main' && github.ref || github.run_id }}
+      cancel-in-progress: false
     uses: ./.github/workflows/platform.yml
     with:
       os: ubuntu-24.04-arm
