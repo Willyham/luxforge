@@ -4220,9 +4220,10 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 "Basic \u{00b7} White balance",
-                "Detail \u{00b7} Colour fringes"
+                "Detail \u{00b7} Colour fringes",
+                "Detail \u{00b7} Lens vignetting"
             ],
-            "what belongs to one photograph is left out by default"
+            "what belongs to one photograph or lens is left out by default"
         );
         assert!(!opened.can_create, "a preset needs a name");
         scene.preset_form.open = true;

@@ -747,6 +747,8 @@ mod tests {
             ("colour", "0"),
             ("colour-detail", "50"),
             ("red-shift", "0.0"),
+            ("vignetting", "0"),
+            ("vignetting-midpoint", "50"),
             ("purple-fringe", "0"),
             ("green-fringe", "0"),
         ] {
@@ -839,6 +841,8 @@ mod tests {
                 "set-detail.sharpen-detail",
                 "set-detail.sharpen-masking",
                 "set-detail.sharpening",
+                "set-detail.vignetting",
+                "set-detail.vignetting-midpoint",
                 "set-grain.amount",
                 "set-grain.roughness",
                 "set-grain.size",

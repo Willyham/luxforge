@@ -97,6 +97,7 @@ pub fn counterpart(name: &str) -> Option<(&'static str, &'static str, How)> {
         "GreenSaturation" => transfer(MIXER, "calibration-green-saturation"),
         "BlueHue" => transfer(MIXER, "calibration-blue-hue"),
         "BlueSaturation" => transfer(MIXER, "calibration-blue-saturation"),
+        "VignetteAmount" => transfer(DETAIL, "vignetting"),
         "DefringePurpleAmount" => transfer(DETAIL, "purple-fringe"),
         "DefringeGreenAmount" => transfer(DETAIL, "green-fringe"),
         "PostCropVignetteAmount" => transfer(VIGNETTE, "amount"),

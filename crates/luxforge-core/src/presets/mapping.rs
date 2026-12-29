@@ -272,7 +272,6 @@ const NO_LENS: &str = "Lightroom lens corrections are not mapped to Luxforge Len
 /// The analysis step `AutoGrayscaleMix` carries.
 const AUTO_MIX: &str = "auto-black-and-white";
 const NO_CA: &str = "Luxforge has no earlier-process chromatic-aberration correction";
-const NO_LENS_VIGNETTE: &str = "Luxforge has no lens vignetting correction";
 const NO_DEFRINGE: &str = "Luxforge has no earlier-process defringe";
 const NO_DEFRINGE_HUES: &str = "Luxforge's defringe hues are fixed";
 const NO_TRANSFORM: &str = "different perspective model";
@@ -904,16 +903,20 @@ pub(super) const ROWS: &[Row] = &[
     row("AutoLateralCA", Rule::Analysis("auto-colour-fringes"), LENS),
     unsupported_row("ChromaticAberrationR", NO_CA, Zero, Unless::Nothing, LENS),
     unsupported_row("ChromaticAberrationB", NO_CA, Zero, Unless::Nothing, LENS),
-    unsupported_row(
+    neutral_transfer(
         "VignetteAmount",
-        NO_LENS_VIGNETTE,
-        Zero,
+        SET_DETAIL,
+        "vignetting",
+        SIGNED,
+        Never,
         Unless::Nothing,
         LENS,
     ),
-    unsupported_row(
+    neutral_transfer(
         "VignetteMidpoint",
-        NO_LENS_VIGNETTE,
+        SET_DETAIL,
+        "vignetting-midpoint",
+        (0.0, 100.0),
         Never,
         Unless::Zero("VignetteAmount"),
         LENS,
@@ -2066,9 +2069,9 @@ mod tests {
                 row.name
             );
         }
-        // Basic 10, Presence 3, mixer HSL 24, grading 14 and black and white 8, vignette 4, grain 3, Detail 8; and the Tone
+        // Basic 10, Presence 3, mixer HSL 24, grading 14 and black and white 8, vignette 4, grain 3, Detail 10; and the Tone
         // curve's luminance, red, green and blue.
-        assert_eq!(transfers, 90);
+        assert_eq!(transfers, 92);
         assert_eq!(curves, 4);
     }
 

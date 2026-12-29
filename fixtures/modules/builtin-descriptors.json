@@ -4611,7 +4611,7 @@
         "actions": [
           {
             "id": "set-detail",
-            "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
+            "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes lens vignetting, which precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
             "parameters": [
               {
                 "default": 0.0,
@@ -4765,6 +4765,32 @@
                 "precision": 1,
                 "required": false,
                 "step": 0.1,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "vignetting",
+                "notes": "Gives back the light the lens loses toward the picture's corners before the crop; positive brightens them, by two stops at 100, and negative darkens them; zero is off",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null,
+                "zero": 0.0
+              },
+              {
+                "default": 50.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "vignetting-midpoint",
+                "notes": "Takes effect when Vignetting is not 0: low reaches toward the centre, high keeps to the corners",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
                 "unit": null,
                 "zero": 0.0
               },
@@ -4952,6 +4978,32 @@
                 "blue-shift-curve": 0.0,
                 "red-shift": 0.0,
                 "red-shift-curve": 0.0
+              }
+            }
+          },
+          {
+            "controls": [
+              {
+                "action": "set-detail",
+                "kind": "number",
+                "label": "Vignetting",
+                "parameter": "vignetting"
+              },
+              {
+                "action": "set-detail",
+                "kind": "number",
+                "label": "Vignetting midpoint",
+                "parameter": "vignetting-midpoint"
+              }
+            ],
+            "kind": "group",
+            "label": "Lens vignetting",
+            "per_photo": true,
+            "reset": {
+              "action": "set-detail",
+              "preset": {
+                "vignetting": 0.0,
+                "vignetting-midpoint": 50.0
               }
             }
           },
@@ -9724,7 +9776,7 @@
       "edit.set-detail": {
         "mutates": true,
         "mutation": "revision",
-        "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
+        "notes": "merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes lens vignetting, which precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op",
         "optional": {
           "blue-shift": "How far blue lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
           "blue-shift-curve": "How far blue's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
@@ -9740,7 +9792,9 @@
           "red-shift-curve": "How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
           "sharpen-detail": "Takes effect when Amount is above 0",
           "sharpen-masking": "Takes effect when Amount is above 0",
-          "sharpening": "capture-sharpening gain; zero is off"
+          "sharpening": "capture-sharpening gain; zero is off",
+          "vignetting": "Gives back the light the lens loses toward the picture's corners before the crop; positive brightens them, by two stops at 100, and negative darkens them; zero is off",
+          "vignetting-midpoint": "Takes effect when Vignetting is not 0: low reaches toward the centre, high keeps to the corners"
         },
         "parameters": [
           {
@@ -9895,6 +9949,32 @@
             "precision": 1,
             "required": false,
             "step": 0.1,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "vignetting",
+            "notes": "Gives back the light the lens loses toward the picture's corners before the crop; positive brightens them, by two stops at 100, and negative darkens them; zero is off",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null,
+            "zero": 0.0
+          },
+          {
+            "default": 50.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "vignetting-midpoint",
+            "notes": "Takes effect when Vignetting is not 0: low reaches toward the centre, high keeps to the corners",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
             "unit": null,
             "zero": 0.0
           },

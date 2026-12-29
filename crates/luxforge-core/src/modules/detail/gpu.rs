@@ -320,6 +320,24 @@ pub(super) fn lateral(words: &[f32]) -> Option<GpuSpatialUnit> {
     })
 }
 
+/// Lens vignetting: a gain at the pixel, which needs no pass. `words` are the unit's.
+pub(super) fn falloff(words: &[f32]) -> Option<GpuSpatialUnit> {
+    let mut all = Words::default();
+    let first = all.push(&words.iter().map(|word| Word::F(*word)).collect::<Vec<_>>());
+    Some(GpuSpatialUnit {
+        program: &DETAIL_PROGRAM,
+        words: all.into_inner(),
+        planes: Vec::new(),
+        passes: Vec::new(),
+        apply: GpuApply {
+            function: "lf_detail_falloff",
+            planes: Vec::new(),
+            words: first,
+            identity: false,
+        },
+    })
+}
+
 /// Capture sharpening: the input in Oklab, the blur (`kernels`) and the guide (`guide`) of its
 /// lightness smoothed together, or once where they are one kernel, the change of lightness, and the apply adding it. `gain`,
 /// `theta_squared` and `mask_squared` are the unit's.
@@ -396,6 +414,7 @@ pub(crate) fn functions() -> (Vec<&'static str>, Vec<&'static str>) {
         super::defringe::Defringe::new(10.0, 10.0, scale)
             .gpu()
             .expect("defringe's description"),
+        falloff(&[0.0; 5]).expect("lens vignetting's description"),
         lateral(&[0.0; 7]).expect("lateral fringe removal's description"),
     ];
     let mut kernels: Vec<&'static str> = Vec::new();

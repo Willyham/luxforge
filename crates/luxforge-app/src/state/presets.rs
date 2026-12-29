@@ -620,6 +620,7 @@ mod tests {
                 "Detail \u{00b7} Sharpening",
                 "Detail \u{00b7} Noise reduction",
                 "Detail \u{00b7} Colour fringes",
+                "Detail \u{00b7} Lens vignetting",
                 "Detail \u{00b7} Defringe",
                 "Colour mixer \u{00b7} HSL",
                 "Colour mixer \u{00b7} Grading",
@@ -644,9 +645,9 @@ mod tests {
     fn the_checked_groups_and_steps_become_exactly_the_capture_ids() {
         let groups = settings_groups(&descriptors(), false, None);
         let mut form = PresetForm::default();
-        // By default everything but the per-photo white balance and colour fringes, and no analysis step.
+        // By default everything but the per-photo white balance and lens corrections, and no analysis step.
         let ids = form.capture_ids(&groups);
-        assert_eq!(ids.len(), groups.groups.len() - 2);
+        assert_eq!(ids.len(), groups.groups.len() - 3);
         assert!(!ids.iter().any(|id| id == "luxforge.basic/white-balance"));
         // Tone alone, as the smoke scenario creates it.
         for group in &groups.groups {

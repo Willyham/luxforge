@@ -1110,11 +1110,6 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
                 "What=Mask",
                 "Lightroom masks and local corrections are not imported"
             ),
-            because(
-                "VignetteMidpoint",
-                "40",
-                "Luxforge has no lens vignetting correction"
-            ),
         ]
     );
     assert_eq!(
@@ -1149,6 +1144,13 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
                 "set-vignette",
                 "amount",
                 json!(0)
+            ),
+            mapped(
+                "VignetteMidpoint",
+                "40",
+                "set-detail",
+                "vignetting-midpoint",
+                json!(40)
             ),
         ]
     );

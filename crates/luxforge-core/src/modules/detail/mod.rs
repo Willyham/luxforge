@@ -1,8 +1,9 @@
-//! Lateral fringe removal, defringe, manual noise reduction and capture sharpening, before the pointwise colour run.
+//! Lateral fringe removal, lens vignetting, defringe, manual noise reduction and capture sharpening, before the pointwise colour run.
 //! The independent reference and measured limits are frozen in `docs/design/detail-study.md`.
 
 mod defringe;
 mod denoise;
+mod falloff;
 mod filters;
 mod fringes;
 mod gpu;
@@ -42,6 +43,8 @@ const RED_SHIFT: &str = "red-shift";
 const RED_SHIFT_CURVE: &str = "red-shift-curve";
 const BLUE_SHIFT: &str = "blue-shift";
 const BLUE_SHIFT_CURVE: &str = "blue-shift-curve";
+const VIGNETTING: &str = "vignetting";
+const VIGNETTING_MIDPOINT: &str = "vignetting-midpoint";
 const PURPLE_FRINGE: &str = "purple-fringe";
 const GREEN_FRINGE: &str = "green-fringe";
 
@@ -79,7 +82,7 @@ impl FieldPatch for Detail {
     fn spec() -> Spec {
         Spec::new("luxforge.detail", "Detail", "Judge fine detail at 100%", DETAIL_EFFECT, EffectStage::Restoration)
             .maskable()
-            .set_notes("merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op")
+            .set_notes("merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes lens vignetting, which precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op")
             .fields([
                 field(SHARPENING,"Amount","Sharpening",0.0,150.0,"capture-sharpening gain; zero is off"),
                 Field::slider(RADIUS,"Radius","Takes effect when Amount is above 0")
@@ -94,6 +97,9 @@ impl FieldPatch for Detail {
                 shift(RED_SHIFT_CURVE,"Red\u{2013}cyan curve","How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance"),
                 shift(BLUE_SHIFT,"Blue\u{2013}yellow","How far blue lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off"),
                 shift(BLUE_SHIFT_CURVE,"Blue\u{2013}yellow curve","How far blue's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance"),
+                Field::slider(VIGNETTING,"Vignetting","Gives back the light the lens loses toward the picture's corners before the crop; positive brightens them, by two stops at 100, and negative darkens them; zero is off")
+                    .history("Lens vignetting").zero(0.0),
+                field(VIGNETTING_MIDPOINT,"Vignetting midpoint","Vignetting midpoint",50.0,100.0,"Takes effect when Vignetting is not 0: low reaches toward the centre, high keeps to the corners"),
                 field(PURPLE_FRINGE,"Purple","Purple fringe",0.0,defringe::AMOUNT_MAX,"Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off"),
                 field(GREEN_FRINGE,"Green","Green fringe",0.0,defringe::AMOUNT_MAX,"Fades green fringes within 3 pixels of a strong edge; zero is off"),
             ])
@@ -101,6 +107,7 @@ impl FieldPatch for Detail {
             .group(Group::new("Noise reduction",[LUMINANCE,LUMINANCE_DETAIL,COLOUR,COLOUR_DETAIL]))
             .group(Group::new("Colour fringes",[RED_SHIFT,RED_SHIFT_CURVE,BLUE_SHIFT,BLUE_SHIFT_CURVE]).per_photo()
                 .extra(Control::action(fringes::ID,"Auto").action_style(crate::ActionStyle::GroupHeader)))
+            .group(Group::new("Lens vignetting",[VIGNETTING,VIGNETTING_MIDPOINT]).per_photo())
             .group(Group::new("Defringe",[PURPLE_FRINGE,GREEN_FRINGE]))
             .action(fringes::descriptor())
             .query(fringes::query_descriptor())
@@ -137,7 +144,7 @@ impl FieldPatch for Detail {
         // The GPU shape holds both units and every level, a zero one changing nothing, so a drag
         // across zero keeps one program sequence (`CompileStage::gpu_shape`).
         let every = at.gpu_shape;
-        let mut units: Vec<Arc<dyn SpatialUnit>> = Vec::with_capacity(4);
+        let mut units: Vec<Arc<dyn SpatialUnit>> = Vec::with_capacity(5);
         // The corrections few photographs take are no part of the shape a drag holds ready: leaving
         // zero plans each once.
         let shift = |shift, curve| lateral::Shift {
@@ -150,6 +157,14 @@ impl FieldPatch for Detail {
         );
         if let Some(unit) = lateral::unit(red, blue, at.stage) {
             units.push(Arc::new(unit));
+        }
+        let vignetting = values.number(VIGNETTING);
+        if vignetting != 0.0 {
+            units.push(Arc::new(falloff::Falloff::new(
+                vignetting,
+                values.number(VIGNETTING_MIDPOINT),
+                at.stage,
+            )));
         }
         let (purple, green) = (values.number(PURPLE_FRINGE), values.number(GREEN_FRINGE));
         if purple != 0.0 || green != 0.0 {

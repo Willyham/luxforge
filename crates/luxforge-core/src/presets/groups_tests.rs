@@ -41,6 +41,7 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             "luxforge.detail/sharpening",
             "luxforge.detail/noise-reduction",
             "luxforge.detail/colour-fringes",
+            "luxforge.detail/lens-vignetting",
             "luxforge.detail/defringe",
             "luxforge.mixer/hsl",
             "luxforge.mixer/grading",
@@ -63,7 +64,8 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
         unchecked,
         [
             "luxforge.basic/white-balance",
-            "luxforge.detail/colour-fringes"
+            "luxforge.detail/colour-fringes",
+            "luxforge.detail/lens-vignetting"
         ]
     );
     assert!(groups.groups[0].per_photo);

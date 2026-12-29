@@ -74,9 +74,9 @@ fn defringe_with_the_rest() -> Value {
     json!({"purple-fringe": 8, "green-fringe": 4, "luminance": 40, "colour": 40, "sharpening": 50})
 }
 
-/// The red and blue planes moved almost as far as the sliders go, ahead of defringe.
+/// The red and blue planes moved almost as far as the sliders go, ahead of lens vignetting and defringe.
 fn lateral() -> Value {
-    json!({"red-shift": 30, "red-shift-curve": -20, "blue-shift": -25, "purple-fringe": 8})
+    json!({"red-shift": 30, "red-shift-curve": -20, "blue-shift": -25, "vignetting": 60, "purple-fringe": 8})
 }
 
 /// A radial component: an ellipse a little off centre, tilted, with a broad feather.

@@ -13,6 +13,7 @@ Photographs you have already edited look the same in this version.
 - **Region sliders** in the Tone curve lighten or darken Highlights, Lights, Darks and Shadows, with movable splits, and import from Lightroom presets.
 - **Calibration** joins the Colour mixer: a hue and saturation for each of the red, green and blue primaries, and a shadow tint. Lightroom presets that use Camera Calibration bring it with them.
 - **Colour fringes** in Detail lines red and blue up with green again where the lens put them apart, toward the corners. **Auto** measures the fringes from the photograph, and Lightroom presets that remove chromatic aberration bring it with them.
+- **Lens vignetting** in Detail brightens corners the lens left dark, and imports from Lightroom presets.
 - **Defringe** in Detail fades purple and green edges, such as branches against a bright sky.
 - **Auto** beside Straighten levels a photograph by its horizon or longest straight line.
 - **Auto upright** in Perspective stands up buildings that lean together when the camera was tilted.

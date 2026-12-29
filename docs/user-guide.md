@@ -497,6 +497,8 @@ The Noise reduction group offers **Luminance**, **Luminance detail**, **Colour**
 
 Many lenses put red and blue a pixel or more away from green toward the corners, which edges the picture in red and cyan or blue and yellow. **Auto** beside **Colour fringes** measures that and lines the colours up again. **Red–cyan** and **Blue–yellow** show what it found and can be moved by hand, and their curves say how the shift grows between the centre and the corners. Auto changes nothing on a photograph without fringes, and says so on one with too little detail to measure ([design](design/lateral-fringes.md)).
 
+**Lens vignetting** brightens corners the lens left dark. Raise **Vignetting** until a plain sky or wall looks even, and lower **Vignetting midpoint** if the darkness reaches far in. It belongs to the lens, so cropping does not move it; for a vignette as an effect, use the Vignette section ([design](design/lens-vignetting.md)).
+
 The Defringe group’s **Purple** and **Green**, 0–20, fade the coloured lines some lenses leave along strong edges, such as branches against a bright sky. Zoom to 100% and raise the matching slider until the line goes grey; colour away from a strong edge is left alone ([design](design/defringe.md)).
 
 At Fit, a Detail drag is drawn on the GPU; where the GPU cannot draw it, the reference renderer draws each whole picture at full resolution, one at a time. On release the picture at rest is the fully processed image reduced to the view, drawn by the GPU, and the status bar says **GPU render**. Its histogram describes the full image, counted by the GPU over the fully processed image, and shows as updating until that count arrives. At 100% and 200%, the GPU draws the visible area at full detail, in motion and at rest.

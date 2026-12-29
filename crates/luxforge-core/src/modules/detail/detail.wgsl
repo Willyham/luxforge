@@ -18,6 +18,7 @@
 //   `lf_detail_extent_y`), and the fringe hues' fade it gates (`lf_detail_defringe`);
 // - the red and blue planes read where the lens put them (`lf_detail_lateral_shift`,
 //   `lf_detail_lateral`);
+// - lens vignetting's gain (`lf_detail_falloff`);
 // - the reconstruction from Oklab, the change added and a near-neutral chroma snapped to grey
 //   (`lf_detail_denoise`, `lf_detail_sharpen`).
 //
@@ -545,4 +546,17 @@ fn lf_detail_defringe(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, pla
 fn lf_detail_lateral(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
     let change = lf_plane(planes, at).xy;
     return vec3<f32>(rgb.x + change.x, rgb.y, rgb.z + change.y);
+}
+
+// Lens vignetting: a gain that grows with the distance from the centre. Words: 0 and 1 the centre
+// in stage pixels, 2 one over the squared half-diagonal, 3 the corner's gain as a natural
+// logarithm, 4 the power of the squared distance.
+fn lf_detail_falloff(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
+    let centre = vec2<f32>(lf_f32(words), lf_f32(words + 1u));
+    let outward = vec2<f32>(at + lf_origin()) + vec2<f32>(0.5) - centre;
+    let squared = (outward.x * outward.x + outward.y * outward.y) * lf_f32(words + 2u);
+    if squared == 0.0 {
+        return rgb;
+    }
+    return rgb * exp(lf_f32(words + 3u) * pow(squared, lf_f32(words + 4u)));
 }
