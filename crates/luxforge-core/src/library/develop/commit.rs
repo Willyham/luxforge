@@ -19,6 +19,12 @@
 //! A file that is another photograph's original with other bytes is refused (`conflict`, naming
 //! that photograph): its original changed since it was developed, and two photographs are never
 //! made of one file. Identical bytes are never added twice, within a batch too.
+//!
+//! A file system may give a deleted original's file identity to the next file created (Linux's
+//! reuse inodes). A file that only has a photograph's identity, with other bytes, and was born
+//! after that photograph was developed is not its original, so it is matched as any other file is.
+//! An identity is one photograph's alone, so the same change gives the photograph whose original is
+//! gone a stand-in that no file has (`asset-source`), and undoing the Develop gives it back.
 use super::{
     Developed,
     filing::{Destination, Filer},
@@ -27,10 +33,11 @@ use crate::{
     AssetId, AssetRecord, EditorService, Error,
     catalog_types::{
         AssetSourceValue, AvailabilityRow, CaptureTime, CatalogFolderId, DevelopOutcome,
-        DevelopedPick, FileAvailability, FilePlace, ItemFailure, LibraryItem, LocalDay,
+        DevelopedPick, FileAvailability, FilePlace, ItemFailure, LibraryItem, LocalDay, born_ns,
     },
     editor::{
-        NewAsset, NewPhotograph, ReadOriginal, insert_photograph, source_signature, upsert_volume,
+        NewAsset, NewPhotograph, ReadOriginal, insert_photograph, library_rows, source_signature,
+        upsert_volume,
     },
     library::{
         availability,
@@ -58,6 +65,8 @@ pub(crate) enum Becomes {
 pub(crate) struct Decided {
     pub developed: Developed,
     pub becomes: Becomes,
+    /// The photograph that records the file's identity though the file was never its original.
+    displaced: Option<AssetId>,
 }
 
 impl Decided {
@@ -159,9 +168,10 @@ pub(crate) fn decide(
             });
             continue;
         }
+        let mut displaced = None;
         let becomes = match made.get(&file.fingerprint) {
             Some(asset) => Becomes::Linked(asset.clone()),
-            None => match matching(catalog, file, &relinked)? {
+            None => match matching(catalog, file, &relinked, &mut displaced)? {
                 Match::Named { asset, same_bytes } if same_bytes => Becomes::Linked(asset),
                 Match::Named { asset, .. } => {
                     let error = Error::conflict(format!(
@@ -218,7 +228,13 @@ pub(crate) fn decide(
                 }
             },
         };
-        decided.push(Decided { developed, becomes });
+        // A linked file writes no identity, so it takes none.
+        let displaced = displaced.filter(|_| !matches!(becomes, Becomes::Linked(_)));
+        decided.push(Decided {
+            developed,
+            becomes,
+            displaced,
+        });
     }
     Ok((decided, failed))
 }
@@ -246,16 +262,19 @@ enum Match {
 }
 
 /// What the catalog holds of `file`'s bytes, in the order the module states; `relinked` are
-/// photographs this batch already relinked, whose originals count as available.
+/// photographs this batch already relinked, whose originals count as available. `displaced` is set
+/// to a photograph whose recorded file identity the file was given after its original was deleted.
 fn matching(
     catalog: &Connection,
     file: &super::ReadFile,
     relinked: &[AssetId],
+    displaced: &mut Option<AssetId>,
 ) -> Result<Match, Error> {
-    let named: Option<(String, String, String, String, i64)> = catalog
+    let named: Option<(String, String, String, String, i64, i64)> = catalog
         .prepare_cached(
-            "SELECT id, fingerprint, locator, file_identity, byte_len FROM assets
-             WHERE canonical_locator = ?1 OR file_identity = ?2 ORDER BY row_id LIMIT 1",
+            "SELECT id, fingerprint, locator, file_identity, byte_len, developed_ms FROM assets
+             WHERE canonical_locator = ?1 OR file_identity = ?2
+             ORDER BY canonical_locator = ?1 DESC LIMIT 1",
         )?
         .query_row(
             params![file.path.to_string_lossy(), file.signature.file_identity()],
@@ -266,11 +285,12 @@ fn matching(
                     row.get(2)?,
                     row.get(3)?,
                     row.get(4)?,
+                    row.get(5)?,
                 ))
             },
         )
         .optional()?;
-    if let Some((asset, fingerprint, locator, identity, byte_len)) = named {
+    if let Some((asset, fingerprint, locator, identity, byte_len, developed_ms)) = named {
         let asset = AssetId::parse(asset)?;
         let same_bytes = fingerprint == file.fingerprint;
         let elsewhere = Path::new(&locator) != file.path;
@@ -281,7 +301,14 @@ fn matching(
         {
             return Ok(Match::Moved(asset));
         }
-        return Ok(Match::Named { asset, same_bytes });
+        if same_bytes
+            || !elsewhere
+            || original_available(Path::new(&locator), &identity, byte_len as u64)
+            || !born_after(&file.path, developed_ms)
+        {
+            return Ok(Match::Named { asset, same_bytes });
+        }
+        *displaced = Some(asset);
     }
     let same: Vec<(String, String, String, i64, String)> = catalog
         .prepare_cached(
@@ -335,6 +362,33 @@ fn original_available(locator: &Path, identity: &str, byte_len: u64) -> bool {
     })
 }
 
+/// Whether the file at `path` was created after `ms`, by its birth time, which a rename, a move and
+/// a rewrite keep. A file system that records none proves nothing.
+fn born_after(path: &Path, ms: i64) -> bool {
+    path.metadata()
+        .ok()
+        .and_then(|metadata| born_ns(&metadata))
+        .is_some_and(|born| born / 1_000_000 > ms)
+}
+
+/// Give `asset`, whose original is gone and whose file identity another file now has, a stand-in
+/// identity no file has, and answer the change to record: it still looks for its original where it
+/// did, and finds it there or by Locate by its fingerprint.
+fn displace(tx: &Transaction<'_>, asset: &AssetId) -> Result<(LibraryItem, Desired), Error> {
+    let source = library_rows::asset_source(tx, asset)?
+        .ok_or_else(|| Error::internal(format!("photo {asset} has no source")))?;
+    let before = Some(locate::encode_source(&source)?);
+    let stand_in = AssetSourceValue {
+        file_identity: format!("reused:{asset}"),
+        ..source
+    };
+    library_rows::set_asset_source(tx, asset, &stand_in)?;
+    let item = LibraryItem::AssetSource {
+        asset_id: asset.clone(),
+    };
+    Ok((item, Desired::Written { before }))
+}
+
 /// Record a batch in the owner's transaction, as one part of the Develop's request: the catalog
 /// folders the batch is the first to put a photograph in, parents first (a year, a place, a day:
 /// [`Filer`]), each new photograph filed by its own capture day as its header records it, then
@@ -363,6 +417,14 @@ pub(crate) fn write(
     }
     let mut changes = filer.changes;
     changes.reserve(2 * decided.len());
+    // Before any row takes their identities, and so given back last by an undo.
+    let displaced: Vec<&AssetId> = decided
+        .iter()
+        .filter_map(|one| one.displaced.as_ref())
+        .collect();
+    for asset in &displaced {
+        changes.push(displace(tx, asset)?);
+    }
     let mut relinked = Vec::new();
     // The photographs this batch has put back already: two identical files link to one.
     let mut put_back: Vec<&AssetId> = Vec::new();
@@ -407,12 +469,17 @@ pub(crate) fn write(
             }
             Becomes::Relinked { asset, source } => {
                 upsert_volume(tx, &file.volume)?;
-                changes.push((
-                    LibraryItem::AssetSource {
-                        asset_id: asset.clone(),
-                    },
-                    Desired::Value(Some(locate::encode_source(source)?)),
-                ));
+                if displaced.contains(&asset) {
+                    // Its change is recorded already, and reads what is written here.
+                    library_rows::set_asset_source(tx, asset, source)?;
+                } else {
+                    changes.push((
+                        LibraryItem::AssetSource {
+                            asset_id: asset.clone(),
+                        },
+                        Desired::Value(Some(locate::encode_source(source)?)),
+                    ));
+                }
                 relinked.push(AvailabilityRow {
                     asset_id: asset.clone(),
                     availability: FileAvailability::Available,

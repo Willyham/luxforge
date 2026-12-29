@@ -935,6 +935,89 @@ fn develop_picks_links_identical_files_and_relinks_a_missing_original_only_on_a_
     );
 }
 
+/// A new file given a deleted original's file identity (Linux's file systems reuse inodes) is its
+/// own photograph, and the one whose original is gone keeps everything but that identity, which an
+/// undo gives back; in the same batch, that photograph's own copy still relinks it. A file born
+/// before the photograph was developed may be its original rewritten and moved, and is refused.
+#[test]
+fn develop_picks_takes_a_new_file_with_a_deleted_originals_identity_as_new() {
+    let harness = Harness::new("reused-identity");
+    let shoot = harness.dir.join("shoot");
+    let a = photo(&shoot.join("a.jpg"), &Shot::at("2026:09:12 10:00:00"));
+    let older = photo(&shoot.join("older.jpg"), &Shot::at("2026:09:12 10:30:00"));
+    let asset_a = asset_of(&harness.develop_paths("develop-a", &[&a]), "a.jpg");
+    let kept = harness.dir.join("spare").join("a.jpg");
+    fs::create_dir_all(kept.parent().unwrap()).unwrap();
+    fs::copy(&a, &kept).unwrap();
+    let kept = kept.canonicalize().unwrap();
+    fs::remove_file(&a).unwrap();
+    // Birth times are as coarse as the kernel's tick, and the catalog's are milliseconds.
+    std::thread::sleep(std::time::Duration::from_millis(12));
+    let new = photo(&shoot.join("new.jpg"), &Shot::at("2026:09:12 09:55:00"));
+    let give_identity = |path: &Path| {
+        let (_, signature) = crate::EditorService::request_signature(path).unwrap();
+        let identity = signature.file_identity().to_owned();
+        let asset = asset_a.as_str().unwrap().to_owned();
+        harness.arrange(move |tx| {
+            tx.execute(
+                "UPDATE assets SET file_identity = ?1 WHERE id = ?2",
+                [identity, asset],
+            )
+            .map(|_| ())
+            .map_err(Into::into)
+        });
+    };
+    let identity_of_a = || {
+        harness.query(
+            "SELECT file_identity FROM assets WHERE id = ?1",
+            vec![asset_a.as_str().unwrap().to_owned()],
+            |row| row.get::<_, String>(0),
+        )[0]
+        .clone()
+    };
+
+    give_identity(&older);
+    let refused = harness.develop_paths("develop-older", &[&older]);
+    assert_eq!(refused["failed"][0]["code"], "conflict", "{refused}");
+
+    give_identity(&new);
+    let shared = identity_of_a();
+    let created = harness.develop_paths("develop-new", &[&new]);
+    assert_eq!(outcomes(&created), [("new.jpg".into(), "created".into())]);
+    assert_ne!(created["developed"][0]["asset_id"], asset_a);
+    assert_eq!(harness.state(&asset_a)["asset"]["locator"], json!(a));
+    assert_ne!(identity_of_a(), shared);
+    harness.ok(
+        "library.undo",
+        json!({"mutation": {"request_id": "undo-new", "actor": ACTOR}}),
+    );
+    assert_eq!(identity_of_a(), shared);
+    assert_eq!(harness.photographs(), 1);
+
+    // One event once indexed: its first file is a batch of its own, and the other two share one.
+    let first = photo(&shoot.join("first.jpg"), &Shot::at("2026:09:12 09:50:00"));
+    harness.index_paths(&[&first, &new, &kept]);
+    let both = harness.develop_paths("develop-both", &[&first, &new, &kept]);
+    assert_eq!(both["changes"].as_array().unwrap().len(), 2, "{both}");
+    assert_eq!(
+        outcomes(&both),
+        [
+            ("first.jpg".into(), "created".into()),
+            ("new.jpg".into(), "created".into()),
+            ("a.jpg".into(), "relinked".into())
+        ]
+    );
+    assert_eq!(harness.state(&asset_a)["asset"]["locator"], json!(kept));
+    assert_eq!(harness.photographs(), 3);
+    harness.ok(
+        "library.undo",
+        json!({"mutation": {"request_id": "undo-both", "actor": ACTOR}}),
+    );
+    assert_eq!(harness.state(&asset_a)["asset"]["locator"], json!(a));
+    assert_eq!(identity_of_a(), shared);
+    assert_eq!(harness.photographs(), 1);
+}
+
 /// A card's picks are refused unless something covers them — naming the volume — then developed
 /// from a copy in an indexed folder whose fingerprint matches, with `use_copies`; a copy with other
 /// bytes leaves its pick refused and picked unless `confirm_removable` develops it from the card.
