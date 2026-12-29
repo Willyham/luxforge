@@ -3555,6 +3555,7 @@ mod tests {
                 source: json!([[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]]),
                 points: vec![[0.0, 0.0], [1.0, 1.0]],
                 version: 7,
+                ..Default::default()
             },
         );
         // A recorded collapse of the only group changes nothing: that group has no header, so
@@ -3679,9 +3680,9 @@ mod tests {
         assert_eq!(scene.modules, modules);
     }
 
-    /// The Tone curve section, directly after Presence, has two tabs: the curve, drawn with no label
-    /// line of its own (the tab names it), and the region sliders. The curve has the add-and-remove hint shown, the Points list closed and room for sixteen
-    /// points.
+    /// The Tone curve section, directly after Presence, draws the curve with no label line of its
+    /// own (the band names it), then the region sliders, all in one stack. The Points list starts
+    /// closed and has room for sixteen points.
     #[test]
     fn the_tone_curve_section_draws_its_curve_without_a_label_line_with_the_hint_and_points_closed()
     {
@@ -3709,28 +3710,17 @@ mod tests {
             "Basic, Presence, the Tone curve and the Colour mixer lead the adjustments: {order:?}"
         );
         let drawn = section(&workspace, "luxforge.curve");
-        assert_eq!(drawn.layout, tools::SectionLayout::Tabs { selected: 0 });
-        let [ControlModel::Group(point), ControlModel::Group(region)] = drawn.controls.as_slice()
-        else {
-            panic!("the Tone curve has two tabs: {:?}", drawn.controls);
+        assert_eq!(drawn.layout, tools::SectionLayout::Stacked);
+        let Some(ControlModel::Curve(curve)) = drawn.controls.first() else {
+            panic!("the section starts with its curve: {:?}", drawn.controls);
         };
         assert_eq!(
-            (point.label.as_str(), region.label.as_str()),
-            ("Curve", "Regions")
+            drawn.controls.len(),
+            9,
+            "the curve, four regions, three splits and the picker"
         );
-        assert_eq!(
-            region.controls.len(),
-            8,
-            "four regions, three splits and the picker"
-        );
-        let [ControlModel::Curve(curve)] = point.controls.as_slice() else {
-            panic!(
-                "the first tab draws exactly its curve: {:?}",
-                point.controls
-            );
-        };
         assert_eq!(curve.label, "Tone curve");
-        assert!(!curve.label_shown, "the tab already names the curve");
+        assert!(!curve.label_shown, "the band already names the curve");
         assert_eq!(curve.hint.as_deref(), Some(tools::CURVE_HINT));
         assert!(!curve.points_open, "the Points list starts closed");
         assert_eq!(curve.points_max, 16);
@@ -4237,8 +4227,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             [
                 "Basic \u{00b7} White balance",
-                "Detail \u{00b7} Colour fringes",
-                "Detail \u{00b7} Lens vignetting"
+                "Lens correction \u{00b7} Colour fringes",
+                "Lens correction \u{00b7} Lens vignetting"
             ],
             "what belongs to one photograph or lens is left out by default"
         );
@@ -4547,6 +4537,57 @@ mod tests {
                 .collect(),
         });
         scene
+    }
+
+    /// Lens correction draws the lens groups Detail declares, after its own controls. Detail keeps
+    /// Sharpening and Noise reduction, and its band resets those alone. Inside a mask, where Lens
+    /// correction has no section to edit through, Detail draws them all.
+    #[test]
+    fn lens_correction_draws_details_lens_groups_except_inside_a_mask() {
+        let labels = |workspace: &Workspace, id: &str| -> Vec<String> {
+            section(workspace, id)
+                .controls
+                .iter()
+                .filter_map(|control| match control {
+                    ControlModel::Group(group) if group.module == "luxforge.detail" => {
+                        Some(group.label.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let face = MaskId::new();
+        let mut scene = masked_scene(&[(&face, "Face")]).all_expanded();
+        let workspace = scene.derive();
+        assert_eq!(
+            labels(&workspace, "luxforge.lens"),
+            ["Colour fringes", "Lens vignetting", "Defringe"]
+        );
+        assert_eq!(
+            labels(&workspace, "luxforge.detail"),
+            ["Sharpening", "Noise reduction"]
+        );
+        assert_eq!(
+            section(&workspace, "luxforge.lens")
+                .reset
+                .as_ref()
+                .map(|reset| reset.action.as_str()),
+            Some("reset-lens-correction")
+        );
+        let band = section(&workspace, "luxforge.detail")
+            .reset
+            .clone()
+            .expect("Detail's band resets");
+        assert_eq!(band.action, "set-detail");
+        assert_eq!(band.preset.len(), 8);
+        assert!(!band.preset.contains_key("purple-fringe"));
+
+        scene.mask_panel.selected_mask = Some(face);
+        scene.session.workspace.mode = luxforge_core::MASK_MODE.into();
+        let masked = scene.derive();
+        let inside = labels(&masked, "luxforge.detail");
+        assert_eq!(inside[..2], ["Sharpening", "Noise reduction"]);
+        assert!(inside.contains(&"Defringe".to_owned()), "{inside:?}");
     }
 
     /// The open mask's name is the scope chip on every maskable module's band while Mask mode has a

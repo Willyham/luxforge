@@ -27,7 +27,7 @@ use crate::{
             ComponentHelp, ComponentRow, DraftField, MaskDraftModel, MaskRow, MasksModel, ModelRow,
             SIZE, SIZE_RAIL,
         },
-        tools::{ControlModel, NumberControlStyle, drawn_by_range},
+        tools::{ControlModel, NumberControlStyle, drawn_elsewhere},
     },
     view::tools_panel::{
         control_copy_menu, control_menu, control_view, sized_toggle_view, ui_edit,
@@ -1107,7 +1107,7 @@ fn component_fields<'a>(
     };
     for field in fields {
         // A band draws its own number fields under itself, so they are drawn there once.
-        if drawn_by_range(fields, field) {
+        if drawn_elsewhere(fields, field) {
             continue;
         }
         match field {

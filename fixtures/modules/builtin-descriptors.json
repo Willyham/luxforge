@@ -4521,60 +4521,22 @@
                 ],
                 "kind": "curve",
                 "label": "Tone curve",
+                "regions": {
+                  "least_gap": 10,
+                  "sliders": [
+                    "region-highlights",
+                    "region-lights",
+                    "region-darks",
+                    "region-shadows"
+                  ],
+                  "splits": [
+                    "region-shadow-split",
+                    "region-midtone-split",
+                    "region-highlight-split"
+                  ]
+                },
                 "sample_query": "sample-curve"
-              }
-            ],
-            "id": "tone-curve",
-            "kind": "group",
-            "label": "Curve",
-            "reset": {
-              "action": "set-curve",
-              "preset": {
-                "blue": [
-                  [
-                    0.0,
-                    0.0
-                  ],
-                  [
-                    1.0,
-                    1.0
-                  ]
-                ],
-                "green": [
-                  [
-                    0.0,
-                    0.0
-                  ],
-                  [
-                    1.0,
-                    1.0
-                  ]
-                ],
-                "luminance": [
-                  [
-                    0.0,
-                    0.0
-                  ],
-                  [
-                    1.0,
-                    1.0
-                  ]
-                ],
-                "red": [
-                  [
-                    0.0,
-                    0.0
-                  ],
-                  [
-                    1.0,
-                    1.0
-                  ]
-                ]
-              }
-            }
-          },
-          {
-            "controls": [
+              },
               {
                 "action": "set-curve",
                 "kind": "number",
@@ -4622,12 +4584,52 @@
                 "label": "Drag on photo"
               }
             ],
-            "id": "region",
+            "id": "tone-curve",
             "kind": "group",
-            "label": "Regions",
+            "label": "Tone curve",
             "reset": {
               "action": "set-curve",
               "preset": {
+                "blue": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    1.0,
+                    1.0
+                  ]
+                ],
+                "green": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    1.0,
+                    1.0
+                  ]
+                ],
+                "luminance": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    1.0,
+                    1.0
+                  ]
+                ],
+                "red": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    1.0,
+                    1.0
+                  ]
+                ],
                 "region-darks": 0.0,
                 "region-highlight-split": 75.0,
                 "region-highlights": 0.0,
@@ -4653,7 +4655,7 @@
         "enabled": true,
         "hint": "Region sliders and point curves over the photo's tones, and curves for its red, green and blue",
         "id": "luxforge.curve",
-        "layout": "tabs",
+        "layout": "stacked",
         "origin": "built-in",
         "placements": [
           {
@@ -4695,7 +4697,7 @@
           },
           {
             "id": "sample-curve",
-            "notes": "257 samples of the curve through the one submitted channel's points",
+            "notes": "257 samples of the curve through the one submitted channel's points; with the luminance points, any of the region sliders and splits adds in result the curve they and the points make together, as the photo is drawn",
             "parameters": [
               {
                 "default": null,
@@ -4744,6 +4746,90 @@
                 "notes": "",
                 "points_max": 16,
                 "points_min": 2,
+                "precision": null,
+                "required": false,
+                "step": null,
+                "unit": null
+              },
+              {
+                "default": null,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "region-highlights",
+                "notes": "",
+                "precision": null,
+                "required": false,
+                "step": null,
+                "unit": null
+              },
+              {
+                "default": null,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "region-lights",
+                "notes": "",
+                "precision": null,
+                "required": false,
+                "step": null,
+                "unit": null
+              },
+              {
+                "default": null,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "region-darks",
+                "notes": "",
+                "precision": null,
+                "required": false,
+                "step": null,
+                "unit": null
+              },
+              {
+                "default": null,
+                "kind": "number",
+                "max": 100.0,
+                "min": -100.0,
+                "name": "region-shadows",
+                "notes": "",
+                "precision": null,
+                "required": false,
+                "step": null,
+                "unit": null
+              },
+              {
+                "default": null,
+                "kind": "number",
+                "max": 70.0,
+                "min": 10.0,
+                "name": "region-shadow-split",
+                "notes": "",
+                "precision": null,
+                "required": false,
+                "step": null,
+                "unit": null
+              },
+              {
+                "default": null,
+                "kind": "number",
+                "max": 80.0,
+                "min": 20.0,
+                "name": "region-midtone-split",
+                "notes": "",
+                "precision": null,
+                "required": false,
+                "step": null,
+                "unit": null
+              },
+              {
+                "default": null,
+                "kind": "number",
+                "max": 90.0,
+                "min": 30.0,
+                "name": "region-highlight-split",
+                "notes": "",
                 "precision": null,
                 "required": false,
                 "step": null,
@@ -8158,7 +8244,8 @@
                 "red-shift": 0.0,
                 "red-shift-curve": 0.0
               }
-            }
+            },
+            "section": "luxforge.lens"
           },
           {
             "controls": [
@@ -8184,7 +8271,8 @@
                 "vignetting": 0.0,
                 "vignetting-midpoint": 50.0
               }
-            }
+            },
+            "section": "luxforge.lens"
           },
           {
             "controls": [
@@ -8323,7 +8411,8 @@
                 "purple-fringe-from": 30.0,
                 "purple-fringe-to": 70.0
               }
-            }
+            },
+            "section": "luxforge.lens"
           }
         ],
         "developer": false,
@@ -8413,6 +8502,14 @@
             "parameters": [],
             "patch": false,
             "preset": false,
+            "title": "Clear lens profile"
+          },
+          {
+            "id": "reset-lens-correction",
+            "notes": "clears the selected profile, and the colour fringe, lens vignetting and defringe fields of the global Detail layer, as one entry; every other Detail field keeps its value",
+            "parameters": [],
+            "patch": false,
+            "preset": false,
             "title": "Reset Lens correction"
           }
         ],
@@ -8446,7 +8543,7 @@
           }
         ],
         "enabled": true,
-        "hint": "Profile distortion correction",
+        "hint": "What the lens did to the photo, undone",
         "id": "luxforge.lens",
         "layout": "stacked",
         "origin": "built-in",
@@ -8512,7 +8609,7 @@
           }
         ],
         "reset": {
-          "action": "reset-lens-profile",
+          "action": "reset-lens-correction",
           "preset": {}
         },
         "title": "Lens correction",
@@ -10836,6 +10933,21 @@
         "mutates": true,
         "mutation": "revision",
         "notes": "takes the lens blur and its depth map off, keeping its layer's identity; a no-op without one",
+        "optional": {},
+        "parameters": [],
+        "patch": false,
+        "read_only": false,
+        "required": [
+          "asset_id",
+          "mutation"
+        ],
+        "reversible": true,
+        "revision_of": "asset"
+      },
+      "edit.reset-lens-correction": {
+        "mutates": true,
+        "mutation": "revision",
+        "notes": "clears the selected profile, and the colour fringe, lens vignetting and defringe fields of the global Detail layer, as one entry; every other Detail field keeps its value",
         "optional": {},
         "parameters": [],
         "patch": false,
@@ -16962,14 +17074,21 @@
       },
       "query.sample-curve": {
         "mutates": false,
-        "notes": "257 samples of the curve through the one submitted channel's points",
+        "notes": "257 samples of the curve through the one submitted channel's points; with the luminance points, any of the region sliders and splits adds in result the curve they and the points make together, as the photo is drawn",
         "optional": {
           "blue": "",
           "entry_id": "entry to ask about; default the session's selection",
           "green": "",
           "luminance": "",
           "mask": "the mask whose stack to ask about, as this module's actions take it; omit it to ask about the layer that applies everywhere",
-          "red": ""
+          "red": "",
+          "region-darks": "",
+          "region-highlight-split": "",
+          "region-highlights": "",
+          "region-lights": "",
+          "region-midtone-split": "",
+          "region-shadow-split": "",
+          "region-shadows": ""
         },
         "parameters": [
           {
@@ -17019,6 +17138,90 @@
             "notes": "",
             "points_max": 16,
             "points_min": 2,
+            "precision": null,
+            "required": false,
+            "step": null,
+            "unit": null
+          },
+          {
+            "default": null,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "region-highlights",
+            "notes": "",
+            "precision": null,
+            "required": false,
+            "step": null,
+            "unit": null
+          },
+          {
+            "default": null,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "region-lights",
+            "notes": "",
+            "precision": null,
+            "required": false,
+            "step": null,
+            "unit": null
+          },
+          {
+            "default": null,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "region-darks",
+            "notes": "",
+            "precision": null,
+            "required": false,
+            "step": null,
+            "unit": null
+          },
+          {
+            "default": null,
+            "kind": "number",
+            "max": 100.0,
+            "min": -100.0,
+            "name": "region-shadows",
+            "notes": "",
+            "precision": null,
+            "required": false,
+            "step": null,
+            "unit": null
+          },
+          {
+            "default": null,
+            "kind": "number",
+            "max": 70.0,
+            "min": 10.0,
+            "name": "region-shadow-split",
+            "notes": "",
+            "precision": null,
+            "required": false,
+            "step": null,
+            "unit": null
+          },
+          {
+            "default": null,
+            "kind": "number",
+            "max": 80.0,
+            "min": 20.0,
+            "name": "region-midtone-split",
+            "notes": "",
+            "precision": null,
+            "required": false,
+            "step": null,
+            "unit": null
+          },
+          {
+            "default": null,
+            "kind": "number",
+            "max": 90.0,
+            "min": 30.0,
+            "name": "region-highlight-split",
+            "notes": "",
             "precision": null,
             "required": false,
             "step": null,

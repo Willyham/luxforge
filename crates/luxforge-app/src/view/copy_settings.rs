@@ -161,18 +161,18 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
     let mut indent = 0.0;
     for group in &model.groups {
         let (heading, label) = (&group.group.module_title, &group.group.label);
-        if module != group.group.module {
-            module = &group.group.module;
+        if module != group.group.module_title {
+            module = &group.group.module_title;
             let members: Vec<_> = model
                 .groups
                 .iter()
-                .filter(|row| row.group.module == group.group.module)
+                .filter(|row| row.group.module_title == group.group.module_title)
                 .collect();
             let all = members.iter().all(|row| model.form.is_checked(&row.group));
             let headed = members.len() > 1 || heading != label;
             indent = if headed { GROUP_INDENT } else { 0.0 };
             if headed {
-                let module = group.group.module.clone();
+                let module = group.group.module_title.clone();
                 // Some of its groups show a dash, and a press checks the rest.
                 let some = members.iter().any(|row| model.form.is_checked(&row.group));
                 let mark = checkbox::Icon {

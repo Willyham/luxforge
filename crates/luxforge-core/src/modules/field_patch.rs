@@ -409,6 +409,8 @@ pub(crate) struct Group {
     fields: Vec<Text>,
     /// The group's values usually belong to one photograph ([`GroupControl::per_photo`]).
     per_photo: bool,
+    /// The module whose section draws the group ([`GroupControl::section`]).
+    section: Option<Text>,
     /// The hue, chroma and lightness fields that hold the colour the group works on
     /// ([`GroupControl::swatch`]).
     swatch: Option<[Text; 3]>,
@@ -443,6 +445,7 @@ impl Group {
             id: None,
             fields: fields.into_iter().map(Text::from).collect(),
             per_photo: false,
+            section: None,
             swatch: None,
             lead: Vec::new(),
             placed: Vec::new(),
@@ -477,6 +480,12 @@ impl Group {
     /// The group's values usually belong to one photograph, as white balance's do.
     pub(crate) fn per_photo(mut self) -> Self {
         self.per_photo = true;
+        self
+    }
+
+    /// The group is drawn in `module`'s section rather than its own module's.
+    pub(crate) fn in_section(mut self, module: impl Into<Text>) -> Self {
+        self.section = Some(module.into());
         self
     }
 
@@ -1078,6 +1087,7 @@ impl Spec {
         let control = Control::group(&*group.label, controls)
             .group_layout(group.layout)
             .per_photo(group.per_photo)
+            .section(group.section.as_ref().map(ToString::to_string))
             .swatch(
                 group
                     .swatch
@@ -1533,6 +1543,19 @@ impl<M: FieldPatch> FieldPatchModule<M> {
                     .into_iter()
                     .find(|wheel| at_defaults(&wheel.fields()))
                     .map(|wheel| &*wheel.label)
+            })
+            .or_else(|| {
+                // Every group but the ones another module's section draws is this section's reset.
+                let elsewhere = |group: &&Group| group.section.is_some();
+                let own: Vec<&str> = self
+                    .spec
+                    .groups
+                    .iter()
+                    .filter(|group| !elsewhere(group))
+                    .flat_map(Group::members)
+                    .collect();
+                (self.spec.groups.iter().any(|group| elsewhere(&group)) && at_defaults(&own))
+                    .then_some(&*self.spec.title)
             })
     }
 

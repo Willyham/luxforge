@@ -156,7 +156,7 @@ pub use modules::{
     BrushSource, CONTROLS_EFFECT, CREATIVE_EFFECT, CROP_EFFECT, CURVE_EFFECT, CanvasInteraction,
     CapabilityModule, ChoiceControl, ChoiceStyle, ColorControl, ColorOperation, ColorStyle,
     CompileStage, Control, ControlCondition, ControlVariant, CropAspect, CropPayload, CropStage,
-    CurveBackground, CurveChannel, CurveControl, DENOISE_EFFECT, DETAIL_EFFECT, Edge,
+    CurveBackground, CurveChannel, CurveControl, CurveRegions, DENOISE_EFFECT, DETAIL_EFFECT, Edge,
     EffectDescriptor, EffectOperations, EffectStage, ExactGeometry, GPU_PROGRAMS, GRAIN_EFFECT,
     GroupControl, GroupSwatch, IdentityKind, LENS_BLUR_EFFECT, LENS_EFFECT, LOOK_EFFECT, LayerEdit,
     LayerReport, LayerUpdate, MAX_ANGLE, MAX_MASKED_SPATIAL_LAYERS, MAX_OPERATIONS,

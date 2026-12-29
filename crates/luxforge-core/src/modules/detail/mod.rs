@@ -23,6 +23,7 @@ use super::{
     ActionInput, ActionPlan, CompileStage, Control, EffectStage, Processing, RailDecoration,
     RangeControl, SpatialOperation, SpatialUnit, StageContext,
     field_patch::{Field, FieldPatch, FieldPatchModule, Group, Spec, Values},
+    lens::LENS_MODULE,
 };
 use crate::Error;
 use serde_json::{Map, Value};
@@ -51,6 +52,23 @@ const PURPLE_TO: &str = "purple-fringe-to";
 const GREEN_FRINGE: &str = "green-fringe";
 const GREEN_FROM: &str = "green-fringe-from";
 const GREEN_TO: &str = "green-fringe-to";
+
+/// The fields that undo what a lens does, which Lens correction's section draws and its reset
+/// clears ([`super::lens`]).
+pub(super) const LENS_FIELDS: [&str; 12] = [
+    RED_SHIFT,
+    RED_SHIFT_CURVE,
+    BLUE_SHIFT,
+    BLUE_SHIFT_CURVE,
+    VIGNETTING,
+    VIGNETTING_MIDPOINT,
+    PURPLE_FRINGE,
+    PURPLE_FROM,
+    PURPLE_TO,
+    GREEN_FRINGE,
+    GREEN_FROM,
+    GREEN_TO,
+];
 
 /// The hues each fringe colour's range runs over, evenly from 0 to 100, as sRGB codes.
 const PURPLE_RAIL: [[u8; 3]; 6] = [
@@ -158,10 +176,10 @@ impl FieldPatch for Detail {
             ])
             .group(Group::new("Sharpening",[SHARPENING,RADIUS,SHARPEN_DETAIL,SHARPEN_MASKING]))
             .group(Group::new("Noise reduction",[LUMINANCE,LUMINANCE_DETAIL,COLOUR,COLOUR_DETAIL]))
-            .group(Group::new("Colour fringes",[RED_SHIFT,RED_SHIFT_CURVE,BLUE_SHIFT,BLUE_SHIFT_CURVE]).per_photo()
+            .group(Group::new("Colour fringes",[RED_SHIFT,RED_SHIFT_CURVE,BLUE_SHIFT,BLUE_SHIFT_CURVE]).per_photo().in_section(LENS_MODULE)
                 .extra(Control::action(fringes::ID,"Auto").action_style(crate::ActionStyle::GroupHeader)))
-            .group(Group::new("Lens vignetting",[VIGNETTING,VIGNETTING_MIDPOINT]).per_photo())
-            .group(Group::new("Defringe",[PURPLE_FRINGE,PURPLE_FROM,PURPLE_TO,GREEN_FRINGE,GREEN_FROM,GREEN_TO])
+            .group(Group::new("Lens vignetting",[VIGNETTING,VIGNETTING_MIDPOINT]).per_photo().in_section(LENS_MODULE))
+            .group(Group::new("Defringe",[PURPLE_FRINGE,PURPLE_FROM,PURPLE_TO,GREEN_FRINGE,GREEN_FROM,GREEN_TO]).in_section(LENS_MODULE)
                 .after(PURPLE_TO,hues("Purple hues",PURPLE_FROM,PURPLE_TO,PURPLE_RAIL))
                 .after(GREEN_TO,hues("Green hues",GREEN_FROM,GREEN_TO,GREEN_RAIL)))
             .action(fringes::descriptor())

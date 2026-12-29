@@ -998,6 +998,13 @@ pub struct GroupControl {
     /// `default_checked`). A hint: the host accepts and applies the group's fields either way.
     #[serde(default, skip_serializing_if = "is_default")]
     pub per_photo: bool,
+    /// The module in whose section a client draws this group on the global target, after that
+    /// module's own controls, when that section is drawn: Detail's lens groups sit in Lens
+    /// correction. A hint: the group's fields stay its own module's in the API and the recipe, and
+    /// a client that does not draw the other section draws the group in its own module's. Listed
+    /// only when declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
     /// The colour the group works on, named by the fields that hold it, for a client to show as a
     /// swatch on the group's tab or header in place of those numbers. A hint: the fields stay
     /// parameters of the action like any other. Listed only when declared.
@@ -1076,6 +1083,11 @@ impl GroupControl {
     /// The group's values usually belong to one photograph ([`Self::per_photo`]).
     pub(crate) fn per_photo(self, per_photo: bool) -> Self {
         Self { per_photo, ..self }
+    }
+
+    /// The module whose section draws the group ([`Self::section`]).
+    pub(crate) fn section(self, section: Option<String>) -> Self {
+        Self { section, ..self }
     }
 
     /// The colour the group works on ([`Self::swatch`]).
@@ -1263,9 +1275,40 @@ pub struct CurveControl {
     pub sample_query: String,
     #[serde(default, skip_serializing_if = "is_default")]
     pub background: CurveBackground,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regions: Option<CurveRegions>,
+}
+
+/// Sliders that shape the first channel's tones ahead of its points: number parameters of the
+/// curve's action, which its sample query takes too, answering in `result` the curve they and the
+/// points make together. A client draws that curve in the plot and the splits as handles along its
+/// tone axis, and the sliders where the group lists them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CurveRegions {
+    /// The region sliders. All at their defaults, the points alone are the curve.
+    pub sliders: Vec<String>,
+    /// Where the regions meet, dark to light, in percent of the tone axis.
+    pub splits: Vec<String>,
+    /// The least percent between two neighbouring splits a handle may be dragged to.
+    pub least_gap: u32,
+}
+
+impl CurveRegions {
+    /// Every parameter: the sliders, then the splits.
+    pub fn parameters(&self) -> impl Iterator<Item = &String> {
+        self.sliders.iter().chain(&self.splits)
+    }
 }
 
 impl CurveControl {
+    pub fn regions(self, regions: CurveRegions) -> Self {
+        Self {
+            regions: Some(regions),
+            ..self
+        }
+    }
+
     pub fn background(self, background: CurveBackground) -> Self {
         Self { background, ..self }
     }
@@ -1722,6 +1765,7 @@ impl Control {
             label: label.into(),
             sample_query: sample_query.into(),
             background: CurveBackground::default(),
+            regions: None,
         }
     }
 
@@ -1745,6 +1789,7 @@ impl Control {
             collapsed: false,
             layout: ModuleLayout::Stacked,
             per_photo: false,
+            section: None,
             swatch: None,
             variants: Vec::new(),
         }

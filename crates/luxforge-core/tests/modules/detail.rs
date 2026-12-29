@@ -793,3 +793,28 @@ fn detail_raw_white_balance_invalidates_and_sliders_do_not_redevelop() {
     );
     fs::remove_dir_all(directory).unwrap();
 }
+
+#[test]
+fn resetting_the_lens_correction_clears_its_detail_fields_alone_in_one_entry() {
+    let s = Session::open("lens-reset");
+    s.mutate(
+        "edit.set-detail",
+        json!({"sharpening":80.0,"radius":2.2,"purple-fringe":6.0,"vignetting":30.0,"red-shift":1.0}),
+    );
+    let reset = s.mutate("edit.reset-lens-correction", json!({}));
+    assert_eq!(reset["outcome"], json!("applied"));
+    let detail = |s: &Session| {
+        let recipe = s.owner.recipe(s.client, &s.asset).unwrap();
+        let layer = recipe
+            .layers
+            .iter()
+            .find(|layer| layer.effect_id == DETAIL_EFFECT);
+        layer.unwrap().payload.clone()
+    };
+    assert_eq!(detail(&s), json!({"sharpening":80.0,"radius":2.2}));
+    let again = s.mutate("edit.reset-lens-correction", json!({}));
+    assert_eq!(again["outcome"], json!("no-op"));
+    s.mutate("history.undo", json!({}));
+    assert_eq!(detail(&s)["purple-fringe"], json!(6.0), "one entry to undo");
+    s.close();
+}

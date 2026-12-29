@@ -12,8 +12,9 @@ pub(crate) mod resolve;
 
 use super::{
     ActionDescriptor, ActionInput, ActionPlan, Control, EffectDescriptor, EffectStage,
-    ExactGeometry, LayerReport, LayerUpdate, ModuleDescriptor, NewLayer, ParameterDescriptor,
-    Processing, QueryChoiceControl, ResetAction, StageContext, ToolModule, WarpStep,
+    ExactGeometry, LayerEdit, LayerReport, LayerUpdate, ModuleDescriptor, NewLayer,
+    ParameterDescriptor, Processing, QueryChoiceControl, ResetAction, StageContext, ToolModule,
+    WarpStep,
 };
 use crate::{EFFECT_FORMAT, Error, Layer, SourceOptics};
 use serde_json::{Map, Value, json};
@@ -24,6 +25,9 @@ pub const LENS_EFFECT: &str = "luxforge.lens.distortion";
 pub(crate) const LENS_MODULE: &str = "luxforge.lens";
 const SELECT: &str = "select-lens-profile";
 const RESET: &str = "reset-lens-profile";
+/// The section's reset: the profile, and the lens fields the global Detail layer holds, which the
+/// section draws ([`super::detail::LENS_FIELDS`]).
+const RESET_ALL: &str = "reset-lens-correction";
 const QUERY: &str = "lens-profiles";
 fn acknowledgement_parameter() -> ParameterDescriptor {
     ParameterDescriptor::boolean("assume-uncorrected")
@@ -56,7 +60,7 @@ impl LensModule {
                 id: LENS_MODULE.into(),
                 title: "Lens correction".into(),
                 toolset: crate::Toolset::Adjustments,
-                hint: Some("Profile distortion correction".into()),
+                hint: Some("What the lens did to the photo, undone".into()),
                 collapsed: true,
                 effects: vec![EffectDescriptor {
                     order: 2,
@@ -81,8 +85,16 @@ impl LensModule {
                         preset: false,
                         ..ActionDescriptor::new(
                             RESET,
-                            "Reset Lens correction",
+                            "Clear lens profile",
                             "clears the selected profile while keeping the lens layer identity",
+                        )
+                    },
+                    ActionDescriptor {
+                        preset: false,
+                        ..ActionDescriptor::new(
+                            RESET_ALL,
+                            "Reset Lens correction",
+                            "clears the selected profile, and the colour fringe, lens vignetting and defringe fields of the global Detail layer, as one entry; every other Detail field keeps its value",
                         )
                     },
                 ],
@@ -110,7 +122,7 @@ impl LensModule {
                     shared: vec!["focal".into()],
                 })],
                 reset: Some(ResetAction {
-                    action: RESET.into(),
+                    action: RESET_ALL.into(),
                     preset: Map::new(),
                 }),
                 ..ModuleDescriptor::default()
@@ -216,6 +228,35 @@ impl ToolModule for LensModule {
     }
     fn plan(&self, input: &ActionInput, context: &StageContext<'_>) -> Result<ActionPlan, Error> {
         let existing = context.own_layer(LENS_EFFECT)?.map(|(_, layer)| layer);
+        if input.action_id == RESET_ALL {
+            let mut edits = Vec::new();
+            if let Some(layer) = existing
+                && payload(&layer.effect_id, layer.effect_format, &layer.payload)
+                    .is_ok_and(|payload| payload.profile.is_some())
+            {
+                edits.push(LayerEdit::Update(LayerUpdate::new(
+                    layer.id.clone(),
+                    json!({"profile":null}),
+                )));
+            }
+            if let Some((_, layer)) = context.own_layer(super::DETAIL_EFFECT)?
+                && let Some(held) = layer.payload.as_object()
+            {
+                let mut kept = held.clone();
+                kept.retain(|name, _| !super::detail::LENS_FIELDS.contains(&name.as_str()));
+                if kept.len() < held.len() {
+                    edits.push(LayerEdit::Update(LayerUpdate::new(
+                        layer.id.clone(),
+                        Value::Object(kept),
+                    )));
+                }
+            }
+            return Ok(if edits.is_empty() {
+                ActionPlan::NoOp
+            } else {
+                ActionPlan::Edits(edits)
+            });
+        }
         let new = match input.action_id.as_str() {
             RESET => {
                 if existing.is_none()
@@ -300,6 +341,9 @@ impl ToolModule for LensModule {
         fallback: &str,
     ) -> String {
         if input.action_id == RESET {
+            return "Clear lens profile".into();
+        }
+        if input.action_id == RESET_ALL {
             return "Reset Lens correction".into();
         }
         layers

@@ -311,7 +311,7 @@ Revisable by a focused plan update:
 - Repair takes the stage slot after `source` rather than an eighth stage; colour is part of its insertion boundary; a repair layer outside the leading run is refused at admission.
 - The operation number is the `id`; identities are spelled `correction-<n>`; `next` only grows, including across reset.
 - Absolute `source-x`/`source-y` in the API, stored offsets in the payload.
-- Feather and opacity are integers; the defaults are feather 50 and opacity 100 (the desktop's New correction values are view state).
+- Feather and opacity are integers; the defaults are feather 50 and opacity 100 (the desktop's next-spot values are view state).
 - `update-correction` is one field-patch action with a label per field, not one action per gesture.
 - `query.corrections` is added as the read of the layer.
 - The interaction is named `brush-mask`.

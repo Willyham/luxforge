@@ -74,7 +74,8 @@ pub struct SettingsGroup {
     pub module_title: String,
     /// The group's own label, or the module's title for its loose controls.
     pub label: String,
-    /// `<module title> · <label>`, or the module's title alone for its loose controls.
+    /// `<module title> · <label>`, or the module's title alone for its loose controls and for a
+    /// group with the module's own name.
     pub title: String,
     /// The fields capture names for the group, per field-patch action, in declaration order: a
     /// `preset.capture` `fields` value.
@@ -259,10 +260,15 @@ pub fn settings_groups<'a>(
                 id = format!("{base}-{ordinal}");
             }
             ids.push(id.clone());
+            // A group another module's section draws is listed under that section's title.
+            let section = draft
+                .section
+                .and_then(|id| modules.iter().find(|module| module.id == id))
+                .map_or(&module.title, |home| &home.title);
             let label = draft.label.unwrap_or(&module.title).to_owned();
             let title = match draft.label {
-                Some(_) => format!("{} \u{00b7} {label}", module.title),
-                None => label.clone(),
+                Some(_) if label != *section => format!("{section} \u{00b7} {label}"),
+                _ => label.clone(),
             };
             let mut fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
             for (action, name) in draft.fields {
@@ -274,7 +280,7 @@ pub fn settings_groups<'a>(
             groups.push(SettingsGroup {
                 id,
                 module: module.id.clone(),
-                module_title: module.title.clone(),
+                module_title: section.clone(),
                 label,
                 title,
                 kinds: SourceTag::ALL
@@ -357,6 +363,8 @@ struct Draft<'d> {
     /// The group's declared id, where it has one: its identity outlives a change of its label.
     id: Option<&'d str>,
     per_photo: bool,
+    /// The module whose section draws it, when that is another one's.
+    section: Option<&'d str>,
     fields: Vec<(&'d str, &'d str)>,
 }
 
@@ -406,6 +414,7 @@ fn collect<'d>(
                 label: Some(&declared.label),
                 id: declared.id.as_deref(),
                 per_photo: declared.per_photo,
+                section: declared.section.as_deref(),
                 fields: Vec::new(),
             });
             (drafts.len() - 1, !owns_fields(declared))
@@ -441,6 +450,7 @@ fn scope_or_loose(
                 label: None,
                 id: None,
                 per_photo: false,
+                section: None,
                 fields: Vec::new(),
             });
             drafts.len() - 1

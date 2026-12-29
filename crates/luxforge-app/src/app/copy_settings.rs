@@ -412,7 +412,7 @@ impl Editor {
                     for group in &chooser.groups {
                         if module
                             .as_ref()
-                            .is_none_or(|module| &group.group.module == module)
+                            .is_none_or(|module| &group.group.module_title == module)
                         {
                             chooser.form.checked.insert(
                                 group.group.id.clone(),

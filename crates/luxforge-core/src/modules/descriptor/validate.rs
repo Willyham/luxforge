@@ -980,6 +980,7 @@ impl ModuleDescriptor {
                 action,
                 channels,
                 sample_query,
+                regions,
                 ..
             }) => {
                 self.declared_action(action)?;
@@ -1013,6 +1014,19 @@ impl ModuleDescriptor {
                     if channel.label.trim().is_empty() || !seen.insert(parameter) {
                         return Err(Error::validation(format!(
                             "curve control for {parameter} of action {action} needs distinct labelled channels"
+                        )));
+                    }
+                }
+                for name in regions.iter().flat_map(|regions| regions.parameters()) {
+                    let declared = self.declared_parameter(self.declared_action(action)?, name)?;
+                    let asked = self.declared_parameter(query, name)?;
+                    if !matches!(declared.kind, ParameterKind::Number { .. })
+                        || asked.kind != declared.kind
+                        || asked.required
+                        || asked.default.is_some()
+                    {
+                        return Err(Error::validation(format!(
+                            "curve control of action {action} has region {name}, which is not a number its sample query {sample_query} may be given"
                         )));
                     }
                 }

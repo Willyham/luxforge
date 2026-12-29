@@ -170,7 +170,13 @@ pub const GALLERY_PAGES: &[(&str, &[&str])] = &[
     ),
     (
         "Curve points",
-        &["Curve · resting", "Curve · selected point dragging"],
+        &[
+            "Curve · resting",
+            "Curve · range handles and result",
+            "Curve points · closed",
+            "Curve points · open",
+            "Curve · selected point dragging",
+        ],
     ),
     (
         "Curve channels and named vector icons",
@@ -351,7 +357,7 @@ mod tests {
                 next += 1;
             }
         }
-        assert_eq!(next - 1, 138);
+        assert_eq!(next - 1, 141);
         assert!(gallery_page(GALLERY_PAGES.len()).is_none());
     }
 }

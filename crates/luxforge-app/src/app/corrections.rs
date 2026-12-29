@@ -6,7 +6,7 @@
 //! `draft.commit`; a pin, source or size-handle drag is one draft of the declared edit action on
 //! that operation, opened once the drag changes something; a row slider is one such draft; kind
 //! changes, `/`, delete, reorder and reset are single direct requests. Selection, hover, hidden pins,
-//! the set source and the New correction settings are this desktop's own view state and never
+//! the set source and the next spot's settings are this desktop's own view state and never
 //! reach the owner. Which module, action and parameter each of these is comes from the module's
 //! `brush-mask` declaration ([`crate::brush::BrushBinding`]); nothing here names a tool.
 use crate::{
@@ -541,6 +541,7 @@ impl Editor {
             }
             CorrectionMessage::Kind(kind) => {
                 self.remove.chosen = false;
+                self.correction_select(None);
                 let mut settings = self.new_settings(&binding);
                 if binding.set_mode(&mut settings, &kind) {
                     self.corrections.settings = Some(settings);
@@ -711,6 +712,10 @@ impl Editor {
                 )
             }
             CorrectionMessage::Nudge { feather, up } => {
+                // The brackets size the brush, so the band shows it rather than a selected spot.
+                if self.corrections.selected.is_some() {
+                    self.correction_select(None);
+                }
                 let mut settings = self.new_settings(&binding);
                 if feather {
                     if let (Some(name), Some(value)) = (binding.feather.clone(), settings.feather) {
@@ -748,7 +753,7 @@ impl Editor {
     }
 
     /// One edit of the band's typed slider field. Beginning opens it on the value as the slider
-    /// shows it; Enter applies what it reads as one New correction setting or one direct edit of
+    /// shows it; Enter applies what it reads as one of the next spot's settings or one direct edit of
     /// the selected correction, the same entry a slider release commits.
     fn correction_typing(&mut self, binding: &BrushBinding, edit: TypingEdit) -> Task<Message> {
         match edit {
@@ -829,22 +834,50 @@ impl Editor {
     fn correction_select(&mut self, operation: Option<String>) {
         if self.corrections.selected != operation {
             self.corrections.ranking = None;
-            // A row's field is closed with its row.
-            if matches!(
-                self.corrections.typing,
-                Some(CorrectionTyping {
-                    target: TypingTarget::Row { .. },
-                    ..
-                })
-            ) {
-                self.corrections.typing = None;
-            }
+            // The band shows other sliders now, so a field open on one of them is gone.
+            self.corrections.typing = None;
+        }
+        if operation.is_some() {
+            // The band shows the selected correction's settings, not Remove's.
+            self.remove.chosen = false;
         }
         self.corrections.selected = operation;
+        self.correction_follow_selected();
         self.correction_reads.line = None;
         if let Some(line) = self.correction_status() {
             self.status.text = line;
         }
+    }
+
+    /// The next spot starts from the settings the band shows, so putting a selected correction down
+    /// moves no slider and a size set on one spot is the size of the next. A generated patch has
+    /// none to give.
+    fn correction_follow_selected(&mut self) {
+        let Some((_, binding)) = self.corrections_binding() else {
+            return;
+        };
+        let Some(listed) = self
+            .corrections
+            .selected
+            .as_ref()
+            .and_then(|id| self.correction_listing()?.find(id))
+        else {
+            return;
+        };
+        let mut settings = self.new_settings(&binding);
+        if !binding.set_mode(&mut settings, &listed.kind) {
+            return;
+        }
+        for (name, value) in [
+            (Some(&binding.radius), listed.radius),
+            (binding.feather.as_ref(), listed.feather),
+            (binding.opacity.as_ref(), listed.opacity),
+        ] {
+            if let Some(name) = name {
+                binding.set(&mut settings, name, value);
+            }
+        }
+        self.corrections.settings = Some(settings);
     }
 
     /// Scroll the photograph so a correction's pin is in view when it is not, through the session's
@@ -1761,6 +1794,7 @@ impl Editor {
             }
             None => {}
         }
+        self.correction_follow_selected();
     }
 
     /// The canvas's data for one frame, while the mode is on screen and its map is in hand.

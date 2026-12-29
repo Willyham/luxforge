@@ -3964,7 +3964,13 @@ mod tests {
                 json!({"profile":key,"assume-uncorrected":true}),
                 "Lens profile NIKKOR Z 24-70mm f/4 S at 35 mm",
             ),
-            ("reset-lens-profile", json!({}), "Reset Lens correction"),
+            ("reset-lens-profile", json!({}), "Clear lens profile"),
+            (
+                "select-lens-profile",
+                json!({"profile":key,"assume-uncorrected":true}),
+                "Lens profile NIKKOR Z 24-70mm f/4 S at 35 mm",
+            ),
+            ("reset-lens-correction", json!({}), "Reset Lens correction"),
             (
                 "set-perspective",
                 json!({"horizontal":40,"vertical":-25}),

@@ -6,7 +6,7 @@
 /// holds.
 const SAMPLES: usize = super::MAX_POINTS;
 /// The least distance between two splits.
-const LEAST_GAP: f64 = 0.1;
+pub(super) const LEAST_GAP: f64 = 0.1;
 /// The share of an outer region's half width its slider moves its centre by at 100.
 const OUTER_REACH: f64 = 0.5;
 /// The share of an inner region's nearer side its slider moves its centre by at 100.

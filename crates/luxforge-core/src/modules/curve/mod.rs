@@ -23,7 +23,7 @@ pub(crate) use unit::PROGRAM as TONE_CURVE_PROGRAM;
 
 use super::{
     ActionDescriptor, ColorOperation, CompileStage, Control, CurveBackground, CurveChannel,
-    EffectStage, ParameterDescriptor, PointwiseColor, Processing, StageContext,
+    CurveRegions, EffectStage, ParameterDescriptor, PointwiseColor, Processing, StageContext,
     field_patch::{Field, FieldPatch, FieldPatchModule, Group, Spec, Values},
 };
 use crate::Error;
@@ -61,8 +61,6 @@ const CURVES: [(&str, &str, &str); 4] = [
     ("green", "Green", "Green curve"),
     ("blue", "Blue", "Blue curve"),
 ];
-
-const REGION_GROUP: &str = "Regions";
 
 /// The region sliders, light to dark as they are drawn: each field, its label and its tones.
 const REGIONS: [(&str, &str, &str); 4] = [
@@ -131,12 +129,20 @@ fn region_names() -> impl Iterator<Item = &'static str> {
         .chain(SPLITS.iter().map(|split| split.0))
 }
 
-/// The region values a payload holds, defaults filled, dark to light.
-fn regions(values: &Values<'_>) -> region::Regions {
-    let [highlights, lights, darks, shadows] = REGIONS.map(|region| values.number(region.0));
+/// The region sliders and splits as the sample query takes them.
+fn region_parameters() -> impl Iterator<Item = ParameterDescriptor> {
+    let sliders = REGIONS.iter().map(|region| (region.0, -100.0, 100.0));
+    sliders
+        .chain(SPLITS.iter().map(|split| (split.0, split.3, split.4)))
+        .map(|(name, least, most)| ParameterDescriptor::number(name, least, most))
+}
+
+/// The region values `value` answers by field name, dark to light.
+fn regions(value: impl Fn(&str) -> f64) -> region::Regions {
+    let [highlights, lights, darks, shadows] = REGIONS.map(|region| value(region.0));
     region::Regions {
         values: [shadows, darks, lights, highlights],
-        splits: SPLITS.map(|split| values.number(split.0)),
+        splits: SPLITS.map(|split| value(split.0)),
     }
 }
 
@@ -176,7 +182,12 @@ impl FieldPatch for Curve {
         }))
         .fields(region_fields())
         .group(
-            Group::new("Curve", CURVES.map(|(name, _, _)| name)).id("tone-curve").extra(
+            Group::new(
+                "Tone curve",
+                CURVES.map(|(name, _, _)| name).into_iter().chain(region_names()),
+            )
+            .id("tone-curve")
+            .lead(
                 Control::curve(
                     SET_CURVE,
                     CURVES
@@ -189,22 +200,30 @@ impl FieldPatch for Curve {
                     "Tone curve",
                     SAMPLE_QUERY,
                 )
-                .background(CurveBackground::Histogram),
-            ),
+                .background(CurveBackground::Histogram)
+                .regions(CurveRegions {
+                    sliders: REGIONS.map(|region| region.0.into()).into(),
+                    splits: SPLITS.map(|split| split.0.into()).into(),
+                    least_gap: (region::LEAST_GAP * 100.0) as u32,
+                }),
+            )
+            .extra(target::picker()),
         )
-        .group(Group::new(REGION_GROUP, region_names()).id("region").extra(target::picker()))
         .canvas(target::canvas())
         .query(target::query_descriptor())
         .query(ActionDescriptor {
-            parameters: CURVES.map(|(name, _, _)| curve(name)).into(),
+            parameters: CURVES
+                .iter()
+                .map(|(name, _, _)| curve(name))
+                .chain(region_parameters())
+                .collect(),
             ..ActionDescriptor::new(
                 SAMPLE_QUERY,
                 "Sample tone curve",
-                "257 samples of the curve through the one submitted channel's points",
+                "257 samples of the curve through the one submitted channel's points; with the luminance points, any of the region sliders and splits adds in result the curve they and the points make together, as the photo is drawn",
             )
         })
         .collapsed()
-        .layout(super::ModuleLayout::Tabs)
     }
 
     /// Only a layer with a curve away from its default reaches here. Points exactly on the diagonal
@@ -216,7 +235,7 @@ impl FieldPatch for Curve {
         let mut units: Vec<Arc<dyn PointwiseColor>> = Vec::new();
         // The regions' curve is the same unit and program as the luminance curve's. The GPU shape
         // does not hold its place, so an unused one costs a drag nothing.
-        let regions = regions(values);
+        let regions = regions(|name| values.number(name));
         if !regions.is_neutral() {
             units.push(Arc::new(ToneCurve::new(&Interpolant::new(
                 &regions.points(),
@@ -252,11 +271,14 @@ impl FieldPatch for Curve {
         if query_id != SAMPLE_QUERY {
             return Err(Error::validation(format!("unknown query {query_id}")));
         }
-        let points = parameters
-            .values()
-            .next()
-            .filter(|_| parameters.len() == 1)
-            .and_then(Value::as_array)
+        let mut channels = CURVES
+            .iter()
+            .filter_map(|(name, _, _)| Some((*name, parameters.get(*name)?)));
+        let one = channels.next().filter(|_| channels.next().is_none());
+        let shaped = one.is_some_and(|(name, _)| parameters.len() > 1 && name == LUMINANCE);
+        let points = one
+            .filter(|_| parameters.len() == 1 || shaped)
+            .and_then(|(_, points)| points.as_array())
             .map(|points| {
                 points
                     .iter()
@@ -268,17 +290,35 @@ impl FieldPatch for Curve {
             });
         let Some(Some(points)) = points else {
             return Err(Error::validation(
-                "sample-curve requires exactly one channel's points",
+                "sample-curve requires exactly one channel's points, and takes the regions with luminance alone",
             ));
         };
         let curve = Interpolant::new(&points);
-        let sampled: Vec<Value> = (0..=SAMPLE_SEGMENTS)
-            .map(|index| {
-                let x = index as f64 / SAMPLE_SEGMENTS as f64;
-                json!([x, curve.value(x)])
-            })
-            .collect();
-        Ok(json!({"points": sampled}))
+        let sampled = |value: &dyn Fn(f64) -> f64| -> Vec<Value> {
+            (0..=SAMPLE_SEGMENTS)
+                .map(|index| {
+                    let x = index as f64 / SAMPLE_SEGMENTS as f64;
+                    json!([x, value(x)])
+                })
+                .collect()
+        };
+        let mut answer = json!({"points": sampled(&|x| curve.value(x))});
+        if shaped {
+            let regions = regions(|name| {
+                parameters
+                    .get(name)
+                    .and_then(Value::as_f64)
+                    .unwrap_or_else(|| {
+                        SPLITS
+                            .iter()
+                            .find(|split| split.0 == name)
+                            .map_or(0.0, |split| split.5)
+                    })
+            });
+            let shape = Interpolant::new(&regions.points());
+            answer["result"] = sampled(&|x| curve.value(shape.value(x).clamp(0.0, 1.0))).into();
+        }
+        Ok(answer)
     }
 }
 
@@ -373,12 +413,51 @@ mod tests {
         }
     }
 
+    /// With the regions, the query also answers what the photo is drawn with: the luminance curve
+    /// of the regions' own, the splits it is not given at their defaults.
+    #[test]
+    fn sample_curve_answers_the_curve_the_regions_and_the_points_make_together() {
+        let points = json!([[0.0, 0.0], [0.5, 0.6], [1.0, 1.0]]);
+        let plain = sample(json!({"luminance": points})).unwrap();
+        assert!(plain.get("result").is_none());
+        let still = sample(json!({"luminance": points, "region-darks": 0})).unwrap();
+        for (result, point) in still["result"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .zip(plain["points"].as_array().unwrap())
+        {
+            let apart = result[1].as_f64().unwrap() - point[1].as_f64().unwrap();
+            assert!(apart.abs() < 1e-6, "{result} against {point}");
+        }
+        let lifted = sample(json!({"luminance": points, "region-darks": 50})).unwrap();
+        assert_eq!(lifted["points"], plain["points"]);
+        assert_eq!(
+            lifted["result"].as_array().unwrap().len(),
+            SAMPLE_SEGMENTS + 1
+        );
+        let at = |answer: &Value, index: usize| answer["result"][index][1].as_f64().unwrap();
+        assert!(at(&lifted, 96) > at(&still, 96) + 0.02);
+        let moved =
+            sample(json!({"luminance": points, "region-darks": 50, "region-midtone-split": 70}))
+                .unwrap();
+        assert_ne!(moved["result"], lifted["result"]);
+
+        for refused in [
+            json!({"region-darks": 50}),
+            json!({"red": points, "region-darks": 50}),
+            json!({"luminance": points, "red": points}),
+        ] {
+            assert!(sample(refused).is_err());
+        }
+    }
+
     #[test]
     fn sample_curve_without_points_is_refused() {
         let error = sample(json!({})).unwrap_err();
         assert_eq!(
             error.detail,
-            "sample-curve requires exactly one channel's points"
+            "sample-curve requires exactly one channel's points, and takes the regions with luminance alone"
         );
         let error = module()
             .query(

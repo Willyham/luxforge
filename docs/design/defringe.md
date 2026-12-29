@@ -2,7 +2,7 @@
 
 Status: implemented on the reference renderer and the GPU. Its strength and reach are not measured against Lightroom, and its M4 qualification is open.
 
-**Purple** and **Green** in [Detail](detail.md)'s **Defringe** group (`purple-fringe` and `green-fringe` of `edit.set-detail`, each 0 to 20, default 0) fade the coloured lines a lens leaves beside strong edges, such as purple along branches against a bright sky. The range is Lightroom's Defringe amount's. Detail is maskable, so a mask can defringe a part of the picture alone.
+**Purple** and **Green** in the **Defringe** group, which [Detail](detail.md) declares and the [Lens correction](lens-and-perspective.md) section draws (`purple-fringe` and `green-fringe` of `edit.set-detail`, each 0 to 20, default 0) fade the coloured lines a lens leaves beside strong edges, such as purple along branches against a bright sky. The range is Lightroom's Defringe amount's. Detail is maskable, so a mask can defringe a part of the picture alone.
 
 Each colour has a range of hues, **from** and **to** (`purple-fringe-from` and `-to`, 0 to 100, default 30 and 70; `green-fringe-from` and `-to`, default 40 and 60), on Lightroom's numbers and with its defaults. The panel draws each pair as one band with two handles over the hues, **Purple hues** and **Green hues**. Purple's scale runs from blue to pink and green's from orange to blue. The two ends may be in either order, and matter only while the colour's amount is above zero. Lightroom presets bring their ranges.
 

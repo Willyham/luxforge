@@ -159,7 +159,7 @@ pub use denoise::DENOISE_EFFECT;
 pub(crate) use denoise::{DenoiseModule, cleaned_layer, cleaned_of, decode_cleaned_frame};
 pub use descriptor::{
     ActionControl, ActionDescriptor, ActionStyle, AnalysisAction, Availability, CanvasInteraction,
-    ChoiceStyle, ColorStyle, Control, CurveBackground, CurveChannel, CurveControl,
+    ChoiceStyle, ColorStyle, Control, CurveBackground, CurveChannel, CurveControl, CurveRegions,
     EffectDescriptor, EffectStage, GroupControl, GroupSwatch, ModuleDescriptor, ModuleLayout,
     NumberControl, NumberStyle, ParameterDescriptor, ParameterKind, PickerControl, PresetsControl,
     QueryChoiceControl, RailDecoration, ResetAction, StoredControl, check_parameters, check_value,

@@ -2195,7 +2195,7 @@ fn a_typed_kind_is_created_by_its_button_with_no_gesture() {
 /// same field sends and copies.
 #[test]
 fn a_luminance_band_is_one_range_whose_thumb_drafts_and_commits_its_own_field() {
-    use crate::state::tools::{ControlModel, RailStyle, drawn_by_range};
+    use crate::state::tools::{ControlModel, RailStyle, drawn_elsewhere};
     const BAND: &str = "mask.set-luminance-range";
 
     let mut masking = Masking::opened();
@@ -2236,7 +2236,7 @@ fn a_luminance_band_is_one_range_whose_thumb_drafts_and_commits_its_own_field() 
     for field in &fields {
         if let ControlModel::Slider(slider) = field {
             assert!(
-                drawn_by_range(&fields, field),
+                drawn_elsewhere(&fields, field),
                 "{} drawn twice",
                 slider.parameter
             );

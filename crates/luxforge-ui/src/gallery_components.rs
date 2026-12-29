@@ -219,6 +219,8 @@ pub(crate) fn gallery_components() -> Vec<Element<'static, ()>> {
         |_| (),
     ));
     let curve = CurveEditorModel {
+        result: Vec::new(),
+        splits: Vec::new(),
         points: vec![[0.0, 0.0], [0.5, 0.62], [1.0, 1.0]],
         sampled: vec![
             [0.0, 0.0],
@@ -254,6 +256,37 @@ pub(crate) fn gallery_components() -> Vec<Element<'static, ()>> {
         hint: Some("Click to add a point, or double-click one to remove it".into()),
     };
     states.push(curve_editor(&curve, |_| ()));
+    states.push(curve_editor(
+        &CurveEditorModel {
+            result: vec![
+                [0.0, 0.0],
+                [0.25, 0.42],
+                [0.5, 0.66],
+                [0.75, 0.82],
+                [1.0, 1.0],
+            ],
+            splits: [25.0, 50.0, 75.0]
+                .map(|value| CurveSplit {
+                    value,
+                    min: value - 15.0,
+                    max: value + 15.0,
+                    step: 1.0,
+                    dragging: value == 50.0,
+                })
+                .into(),
+            version: 4,
+            ..curve.clone()
+        },
+        |_| (),
+    ));
+    states.push(curve_points(&curve, |_| ()));
+    states.push(curve_points(
+        &CurveEditorModel {
+            points_open: true,
+            ..curve.clone()
+        },
+        |_| (),
+    ));
     states.push(curve_editor(
         &CurveEditorModel {
             selected: Some(1),
