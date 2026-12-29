@@ -40,7 +40,7 @@ pub(in crate::api) fn set(
         let proof = held.ok_or_else(|| {
             Error::validation("this client proofs through no profile; name one with path")
         })?;
-        return hold(owner, client, Some(ProofState { paper, ..proof }));
+        return hold(owner, client, Some(ProofState { paper, ..*proof }));
     };
     if !path.is_absolute() {
         return Err(Error::validation(format!(
@@ -77,6 +77,7 @@ fn hold(
     proof: Option<ProofState>,
 ) -> Result<Value, Error> {
     let session = owner.sessions.entry(client).or_default();
+    let proof = proof.map(Box::new);
     if session.proof != proof {
         session.proof = proof;
         session.touch();

@@ -6903,6 +6903,9 @@ mod tests {
         assert_eq!(session["proof"]["paper"], json!(false));
         let proofed = job(one);
         assert_ne!(proofed.identity, plain.identity);
+        // What a client keys the pixels it holds by.
+        let pixels = |job: &PreviewJob| job.evaluation.pixel_content_key().unwrap();
+        assert_ne!(pixels(&proofed), pixels(&plain));
         assert_eq!(job(two).identity, plain.identity);
         assert_eq!(sample(), read);
         assert_eq!(set(json!({"paper": true}))["proof"]["paper"], json!(true));

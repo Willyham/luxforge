@@ -415,14 +415,22 @@ impl Evaluation {
     }
 
     /// A process-local identity of the photograph's pixels. Unbound masks and draft/history
-    /// bookkeeping do not change pixels. Bound masks, source development and every layer do.
+    /// bookkeeping do not change pixels. Bound masks, source development and every layer do, and
+    /// so does the print a preview is drawn as.
     pub fn pixel_content_key(&self) -> Result<u64, Error> {
-        let layers = &self.recipe().layers;
-        self.stack_key(|mask| {
-            layers
+        let recipe = self.recipe();
+        let stack = self.stack_key(|mask| {
+            recipe
+                .layers
                 .iter()
                 .any(|layer| layer.mask.as_ref() == Some(&mask.id))
-        })
+        })?;
+        let Some(proof) = &recipe.proof else {
+            return Ok(stack);
+        };
+        let mut hasher = DefaultHasher::new();
+        (stack, proof.id()).hash(&mut hasher);
+        Ok(hasher.finish())
     }
 
     /// The exact dependencies that must stay fixed while accepted revisions of one edited mask

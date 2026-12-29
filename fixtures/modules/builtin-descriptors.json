@@ -5455,7 +5455,15 @@
         "availability": {
           "kind": "available"
         },
-        "canvas": null,
+        "canvas": {
+          "action": "set-lens-blur",
+          "kind": "sample-apply",
+          "query": "lens-blur-focus",
+          "shortcut": null,
+          "title": "Pick focus",
+          "x": "x",
+          "y": "y"
+        },
         "capabilities": [
           {
             "id": "download-depth-anything-v2-small",
@@ -5480,7 +5488,8 @@
         "controls": [
           {
             "kind": "task",
-            "label": "Find depth",
+            "label": "Add lens blur",
+            "one_step": true,
             "task": "find-depth"
           },
           {
@@ -5512,6 +5521,10 @@
             "kind": "number",
             "label": "Focus range",
             "parameter": "range"
+          },
+          {
+            "kind": "picker",
+            "label": "Pick focus"
           }
         ],
         "developer": false,
@@ -5535,7 +5548,40 @@
             "toolset": "adjustments"
           }
         ],
-        "queries": [],
+        "queries": [
+          {
+            "id": "lens-blur-focus",
+            "notes": "reads how near the photo's depth map says a content pixel is and returns it as focus, for set-lens-blur. Refused without a lens blur and outside the photo; nothing is committed",
+            "parameters": [
+              {
+                "default": null,
+                "kind": "integer",
+                "max": 16383,
+                "min": 0,
+                "name": "x",
+                "notes": "the x coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+                "precision": null,
+                "required": true,
+                "step": null,
+                "unit": "px"
+              },
+              {
+                "default": null,
+                "kind": "integer",
+                "max": 16383,
+                "min": 0,
+                "name": "y",
+                "notes": "the y coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+                "precision": null,
+                "required": true,
+                "step": null,
+                "unit": "px"
+              }
+            ],
+            "patch": false,
+            "title": "Focus at a point"
+          }
+        ],
         "reset": {
           "action": "reset-lens-blur",
           "preset": {}
@@ -16465,6 +16511,45 @@
         "read_only": true,
         "required": [
           "asset_id"
+        ]
+      },
+      "query.lens-blur-focus": {
+        "mutates": false,
+        "notes": "reads how near the photo's depth map says a content pixel is and returns it as focus, for set-lens-blur. Refused without a lens blur and outside the photo; nothing is committed",
+        "optional": {
+          "entry_id": "entry to ask about; default the session's selection"
+        },
+        "parameters": [
+          {
+            "default": null,
+            "kind": "integer",
+            "max": 16383,
+            "min": 0,
+            "name": "x",
+            "notes": "the x coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+            "precision": null,
+            "required": true,
+            "step": null,
+            "unit": "px"
+          },
+          {
+            "default": null,
+            "kind": "integer",
+            "max": 16383,
+            "min": 0,
+            "name": "y",
+            "notes": "the y coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+            "precision": null,
+            "required": true,
+            "step": null,
+            "unit": "px"
+          }
+        ],
+        "read_only": true,
+        "required": [
+          "asset_id",
+          "x",
+          "y"
         ]
       },
       "query.lens-profiles": {
