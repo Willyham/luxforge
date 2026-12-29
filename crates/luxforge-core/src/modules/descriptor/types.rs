@@ -1392,8 +1392,9 @@ impl ActionControl {
 /// mode strip. It binds to the [`CanvasInteraction`] this module declares — a `point-pick` or a
 /// `sample-apply`, never a `crop-frame` — and carries no action of its own: entering and leaving
 /// the mode is `workspace.set`, and the pick itself is what the canvas declares. A module declares
-/// at most one. A module that declares a pick canvas declares one, or is reached by another
-/// module's picker variant, so every pick mode is reachable from the panel.
+/// at most one, or one in each tab of a tab row. A module that declares a pick canvas declares one,
+/// or is reached by another module's picker variant, so every pick mode is reachable from the
+/// panel.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PickerControl {
@@ -1752,6 +1753,13 @@ pub enum CanvasInteraction {
         /// The mode's icon in a client's mode strip; see [`CanvasInteraction::icon`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
         icon: Option<String>,
+        /// The pick is a drag. The query answers `fields`, the names of the number parameters of
+        /// `action` that move the picked colour, instead of values; a client takes the first whose
+        /// control is on screen, else the first, moves it as the pointer goes up or down, and
+        /// commits it on release through that field's own draft. The mode stays on for the next
+        /// drag. The Colour mixer's is one.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        drag: bool,
     },
     /// **The host's own pick for a mask's value-based components**: a click or a drag on the
     /// photograph sends `action`, a `mask.pick-<kind>` command, with the content coordinates of the

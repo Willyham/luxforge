@@ -368,12 +368,17 @@ impl Editor {
     /// descriptor, so no module is named here.
     pub(super) fn canvas_mode_hint(&self) -> Option<String> {
         let mode = &self.session.workspace.mode;
-        tools::canvas_pick(&self.modules, mode)?;
+        let waits_for = match tools::canvas_pick(&self.modules, mode)? {
+            tools::CanvasPick::Sample { drag: true, .. } => {
+                "press on a colour in the photo and drag up or down"
+            }
+            _ => "click the photo to pick from it",
+        };
         let title = tools::module_of(&self.modules, mode)?
             .canvas
             .as_ref()?
             .title();
-        Some(format!("{title} · click the photo to pick from it"))
+        Some(format!("{title} · {waits_for}"))
     }
 
     pub(super) fn gallery_page(&self) -> Option<usize> {

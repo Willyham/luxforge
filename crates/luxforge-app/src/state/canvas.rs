@@ -323,6 +323,8 @@ pub(crate) struct CanvasModel {
     /// work is turning a reported point into a pixel of the raster on screen; the core maps that
     /// to the content stage.
     pub(crate) picking: bool,
+    /// The pick is a drag up or down, which moves the slider of the colour under the press.
+    pub(crate) drag_pick: bool,
     /// What a drag over the photograph does to the view.
     pub(crate) drag: PhotoDrag,
     pub(crate) surface_mode: SurfaceMode,
@@ -467,6 +469,10 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CanvasModel {
                 inputs.target,
                 &inputs.session.workspace.mode,
             ),
+        drag_pick: matches!(
+            canvas_pick(inputs.modules, &inputs.session.workspace.mode),
+            Some(crate::state::tools::CanvasPick::Sample { drag: true, .. })
+        ),
         drag: photo_drag(inputs, &photo),
         surface_mode: if inputs.crop_section.space {
             SurfaceMode::Pan

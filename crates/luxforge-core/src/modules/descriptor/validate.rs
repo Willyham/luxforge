@@ -224,14 +224,12 @@ impl ModuleDescriptor {
                 self.id
             )));
         }
-        // One picker stands for one pick mode, so two would be two ways into the same mode and a
-        // panel could not say which is selected.
-        let pickers = Self::count(&self.controls, &|control| {
-            matches!(control, Control::Picker(_))
-        });
+        // One picker stands for one pick mode, so two on screen would be two ways into the same
+        // mode. Each tab of a row may hold one, since only one tab shows.
+        let pickers = Self::pickers_shown(&self.controls, self.layout);
         if pickers > 1 {
             return Err(Error::validation(format!(
-                "module {} declares {pickers} picker controls; a module declares at most one",
+                "module {} shows {pickers} picker controls at once; a module shows at most one",
                 self.id
             )));
         }
@@ -298,6 +296,7 @@ impl ModuleDescriptor {
                 title,
                 shortcut,
                 icon,
+                drag: _,
             }) => {
                 self.check_canvas_mode(title, shortcut.as_deref(), icon.as_deref())?;
                 // The query answers the pick and the action receives its result, so both identities
@@ -1353,6 +1352,20 @@ impl ModuleDescriptor {
     }
 
     /// How many controls of one kind this module declares, at any depth.
+    /// The most pickers a client shows at once: a row of tabs shows one of its groups.
+    fn pickers_shown(controls: &[Control], layout: ModuleLayout) -> usize {
+        let shown = controls.iter().map(|control| match control {
+            Control::Picker(_) => 1,
+            Control::Group(group) => Self::pickers_shown(control.children(), group.layout),
+            control => Self::pickers_shown(control.children(), ModuleLayout::Stacked),
+        });
+        if layout == ModuleLayout::Tabs {
+            shown.max().unwrap_or(0)
+        } else {
+            shown.sum()
+        }
+    }
+
     fn count(controls: &[Control], kind: &dyn Fn(&Control) -> bool) -> usize {
         controls
             .iter()

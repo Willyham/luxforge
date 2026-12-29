@@ -136,6 +136,7 @@ pub(super) fn sample_apply(query: &str, x: &str, y: &str, action: &str) -> Canva
         title: "Pick".into(),
         shortcut: Some("W".into()),
         icon: None,
+        drag: false,
     }
 }
 

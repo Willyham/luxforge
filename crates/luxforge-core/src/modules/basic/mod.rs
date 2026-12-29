@@ -260,6 +260,7 @@ impl FieldPatch for Basic {
                 title: NEUTRAL_PICKER_LABEL.into(),
                 shortcut: Some("W".into()),
                 icon: None,
+                drag: false,
             })
     }
 
