@@ -362,6 +362,11 @@ fn collect<'d>(
     drafts: &mut Vec<Draft<'d>>,
     loose: &mut Option<usize>,
 ) {
+    let presettable = |action: &str, parameter: &str| {
+        module.action(action).is_some_and(|declared| {
+            declared.patch && declared.preset && declared.parameter(parameter).is_some()
+        })
+    };
     for control in controls {
         // A view's fields are its holder's.
         if let Control::View(view) = control {
@@ -371,10 +376,7 @@ fn collect<'d>(
         }
         let Control::Group(declared) = control else {
             for (action, parameter) in control_fields(control) {
-                let presettable = module.action(action).is_some_and(|declared| {
-                    declared.patch && declared.preset && declared.parameter(parameter).is_some()
-                });
-                if presettable {
+                if presettable(action, parameter) {
                     let index = scope_or_loose(scope, drafts, loose);
                     drafts[index].fields.push((action, parameter));
                 }
@@ -394,6 +396,14 @@ fn collect<'d>(
             });
             (drafts.len() - 1, !owns_fields(declared))
         };
+        // The colour on the group's tab is the group's as much as its sliders are.
+        if let Some(swatch) = &declared.swatch {
+            for name in [&swatch.hue, &swatch.chroma, &swatch.lightness] {
+                if presettable(&swatch.action, name) {
+                    drafts[index].fields.push((&swatch.action, name));
+                }
+            }
+        }
         collect(
             module,
             &declared.controls,

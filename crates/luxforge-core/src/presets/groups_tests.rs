@@ -70,6 +70,15 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             "luxforge.detail/lens-vignetting"
         ]
     );
+    assert_eq!(
+        groups
+            .group("luxforge.point/point-colour")
+            .expect("Point colour")
+            .fields["set-point-colour"]
+            .len(),
+        28,
+        "a point's picked colour travels with its shifts"
+    );
     assert!(groups.groups[1].per_photo);
     let tone = groups.group("luxforge.basic/tone").expect("Tone");
     assert_eq!(
@@ -82,7 +91,7 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             .iter()
             .all(|group| group.unavailable.is_none())
     );
-    let [auto, fringes, mix] = groups.analysis.as_slice() else {
+    let [auto, mix, fringes] = groups.analysis.as_slice() else {
         panic!("three analysis steps: {:?}", groups.analysis);
     };
     assert_eq!(mix.id, "auto-black-and-white");
