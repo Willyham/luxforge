@@ -2071,9 +2071,9 @@ mod tests {
                 row.name
             );
         }
-        // Basic 10, Presence 3, mixer HSL 24, grading 14 and black and white 8, vignette 4, grain 3, Detail 10; and the Tone
+        // Basic 10, Presence 3, mixer HSL 24, grading 14 and black and white 8, vignette 5, grain 3, Detail 10; and the Tone
         // curve's luminance, red, green and blue.
-        assert_eq!(transfers, 96);
+        assert_eq!(transfers, 97);
         assert_eq!(curves, 4);
     }
 

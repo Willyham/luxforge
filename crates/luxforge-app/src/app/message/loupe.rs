@@ -18,8 +18,11 @@ pub(crate) enum LoupeMessage {
     Jump(u32),
     /// `Z`: the 100% focus check, on or off.
     ToggleFocus,
-    /// `C`: the moment's frames side by side, on or off.
+    /// `C`: the selected frames, or the moment's, side by side, on or off; over the grid, the loupe
+    /// opened on them.
     ToggleCompare,
+    /// A frame compare shows pressed: the one at this view position is active.
+    Show(u32),
     /// `P`: pick or clear the active frame.
     Pick,
     /// The pointer over the picture, as fractions of it, or off it.

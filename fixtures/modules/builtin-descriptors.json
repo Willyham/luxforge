@@ -8992,7 +8992,7 @@
         "actions": [
           {
             "id": "set-vignette",
-            "notes": "merges the named Vignette fields into the stack's one Vignette layer. A missing key means that field's own default (amount 0, midpoint 50, roundness 0, feather 50), not neutral 0 for every field: unlike Basic, midpoint and feather default away from 0. The host places the layer at the end of the stack, after the geometry tail, on the first commit whose merged amount is non-zero, and updates it there in place afterwards; a patch that changes nothing is a reported no-op, and a first set whose merged amount is still 0 commits no layer at all.",
+            "notes": "merges the named Vignette fields into the stack's one Vignette layer. A missing key means that field's own default (amount 0, midpoint 50, roundness 0, feather 50, highlights 0), not neutral 0 for every field: unlike Basic, midpoint and feather default away from 0. The host places the layer at the end of the stack, after the geometry tail, on the first commit whose merged amount is non-zero, and updates it there in place afterwards; a patch that changes nothing is a reported no-op, and a first set whose merged amount is still 0 commits no layer at all.",
             "parameters": [
               {
                 "default": 0.0,
@@ -9043,6 +9043,18 @@
                 "required": false,
                 "step": 1.0,
                 "unit": null
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "highlights",
+                "notes": "how much of the darkening bright pixels are spared, so a lamp or a window in a corner keeps shining: 100 leaves white as it was, and nothing below the middle of the tone scale changes; no effect while amount is 0 or more; a missing key defaults to 0.",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
               }
             ],
             "patch": true,
@@ -9087,6 +9099,12 @@
                 "kind": "number",
                 "label": "Feather",
                 "parameter": "feather"
+              },
+              {
+                "action": "set-vignette",
+                "kind": "number",
+                "label": "Highlights",
+                "parameter": "highlights"
               }
             ],
             "kind": "group",
@@ -9096,6 +9114,7 @@
               "preset": {
                 "amount": 0.0,
                 "feather": 50.0,
+                "highlights": 0.0,
                 "midpoint": 50.0,
                 "roundness": 0.0
               }
@@ -13389,10 +13408,11 @@
       "edit.set-vignette": {
         "mutates": true,
         "mutation": "revision",
-        "notes": "merges the named Vignette fields into the stack's one Vignette layer. A missing key means that field's own default (amount 0, midpoint 50, roundness 0, feather 50), not neutral 0 for every field: unlike Basic, midpoint and feather default away from 0. The host places the layer at the end of the stack, after the geometry tail, on the first commit whose merged amount is non-zero, and updates it there in place afterwards; a patch that changes nothing is a reported no-op, and a first set whose merged amount is still 0 commits no layer at all.",
+        "notes": "merges the named Vignette fields into the stack's one Vignette layer. A missing key means that field's own default (amount 0, midpoint 50, roundness 0, feather 50, highlights 0), not neutral 0 for every field: unlike Basic, midpoint and feather default away from 0. The host places the layer at the end of the stack, after the geometry tail, on the first commit whose merged amount is non-zero, and updates it there in place afterwards; a patch that changes nothing is a reported no-op, and a first set whose merged amount is still 0 commits no layer at all.",
         "optional": {
           "amount": "post-crop vignette strength: negative darkens toward black in linear light with gain 1 - |amount|*mask, positive lightens toward encoded white through a compressive mapping that never pushes a below-white channel past it. 0 is the exact identity whatever midpoint, roundness and feather hold, and a missing key defaults to 0.",
           "feather": "the width of the falloff transition, as a fraction of the shape radius; a missing key defaults to 50.",
+          "highlights": "how much of the darkening bright pixels are spared, so a lamp or a window in a corner keeps shining: 100 leaves white as it was, and nothing below the middle of the tone scale changes; no effect while amount is 0 or more; a missing key defaults to 0.",
           "midpoint": "where the falloff begins, as a fraction of the shape radius from the centre; a missing key defaults to 50.",
           "roundness": "morphs the mask shape from a rounded rectangle (-100) through an ellipse (0) to a circle (100); a missing key defaults to 0."
         },
@@ -13442,6 +13462,18 @@
             "min": 0.0,
             "name": "feather",
             "notes": "the width of the falloff transition, as a fraction of the shape radius; a missing key defaults to 50.",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "highlights",
+            "notes": "how much of the darkening bright pixels are spared, so a lamp or a window in a corner keeps shining: 100 leaves white as it was, and nothing below the middle of the tone scale changes; no effect while amount is 0 or more; a missing key defaults to 0.",
             "precision": 0,
             "required": false,
             "step": 1.0,

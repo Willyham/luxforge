@@ -421,8 +421,8 @@ fn an_xmp_develop_preset_maps_its_values_and_reports_every_other_setting() {
     assert_eq!(
         preset.report.counts(),
         ReportCounts {
-            mapped: 34,
-            neutral: 11,
+            mapped: 35,
+            neutral: 10,
             unsupported: 1,
             refused: 0
         }

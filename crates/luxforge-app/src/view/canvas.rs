@@ -42,7 +42,6 @@ use iced::{
     mouse::{self, Cursor},
     widget::{Column, Row, canvas, container, mouse_area, responsive, scrollable, stack, text},
 };
-use luxforge_core::CropGuides;
 use luxforge_ui::{
     ChipModel, ControlKey, ControlKeyEvent, DraftBarModel, DraftFinish, DraftSubject, Icon,
     MenuEntry, MenuItem, ModeEntry, NoticeCardModel, PhotoGesture, PhotoGesturesModel, Tone, chip,
@@ -433,7 +432,7 @@ fn draft_bar_view(model: &DraftBar) -> Element<'_, Message> {
     if let Some(guides) = model.guides {
         controls.push(chip(
             &ChipModel {
-                label: format!("Guides \u{b7} {}", guides_label(guides)),
+                label: format!("Guides \u{b7} {guides}"),
                 trailing: Some("O".into()),
                 selected: false,
                 enabled: true,
@@ -466,19 +465,6 @@ fn draft_bar_view(model: &DraftBar) -> Element<'_, Message> {
             .then_some(Message::Draft(DraftMessage::Commit)),
         controls,
     )
-}
-
-/// The crop frame's guides as its bar names them.
-fn guides_label(guides: CropGuides) -> &'static str {
-    match guides {
-        CropGuides::Thirds => "Thirds",
-        CropGuides::GoldenRatio => "Golden ratio",
-        CropGuides::Diagonals => "Diagonals",
-        CropGuides::Triangles => "Triangles",
-        CropGuides::GoldenSpiral => "Spiral",
-        CropGuides::Grid => "Grid",
-        CropGuides::None => "None",
-    }
 }
 
 fn notice_view(notice: &Notice) -> Element<'_, Message> {

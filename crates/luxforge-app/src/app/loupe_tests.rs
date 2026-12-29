@@ -321,6 +321,58 @@ fn loupe_steps_frames_and_moments_through_the_session() {
     finish(editor, catalog);
 }
 
+/// `C` over the grid opens the loupe on the selected frames; moving among them, by key or press,
+/// keeps them selected, and so does a pick.
+#[test]
+fn loupe_compares_the_selected_frames_and_keeps_them_selected() {
+    let (mut editor, catalog) = viewing();
+    let (burst, _) = moment(&editor, MomentKind::Burst);
+    let (bracket, _) = moment(&editor, MomentKind::Bracket);
+    let chosen = [burst.min(bracket), burst.max(bracket)];
+    assert!(editor.loupe_select(chosen[1]));
+    assert!(editor.loupe_gesture(
+        SelectGesture::Toggle {
+            item: chosen[0],
+            span: 1,
+            adding: true,
+        },
+        chosen[0],
+    ));
+    assert!(!editor.loupe_open());
+    send(&mut editor, LoupeMessage::ToggleCompare);
+    assert!(editor.loupe_open());
+    let shown = |editor: &Editor| -> Vec<(u32, bool)> {
+        let cells = &editor.workspace.select.loupe.compare;
+        cells
+            .iter()
+            .map(|cell| (cell.position, cell.active))
+            .collect()
+    };
+    assert_eq!(shown(&editor), [(chosen[0], true), (chosen[1], false)]);
+    send(&mut editor, LoupeMessage::Frame(Travel::Forward));
+    assert_eq!(shown(&editor), [(chosen[0], false), (chosen[1], true)]);
+    send(&mut editor, LoupeMessage::Frame(Travel::Forward));
+    assert_eq!(active(&editor), Some(chosen[1]), "the last one selected");
+    send(&mut editor, LoupeMessage::Show(burst));
+    assert_eq!(active(&editor), Some(burst));
+    send(&mut editor, LoupeMessage::Pick);
+    evaluate(&mut editor);
+    read_rows(&mut editor);
+    assert_eq!(active(&editor), Some(burst), "no move to the next moment");
+    let cells = &editor.workspace.select.loupe.compare;
+    assert_eq!(cells.len(), 2);
+    assert!(
+        cells
+            .iter()
+            .all(|cell| cell.picked == (cell.position == burst))
+    );
+    // `C` again is the one frame, still with both selected.
+    send(&mut editor, LoupeMessage::ToggleCompare);
+    assert!(editor.workspace.select.loupe.compare.is_empty());
+    assert_eq!(editor.session.browse.selection.count, 2);
+    finish(editor, catalog);
+}
+
 /// Compare shows up to four frames of a moment and nothing for a single, which the status bar
 /// says; the focus check asks for the rectangle under the pointer in the frame's upright header
 /// size, and the two are exclusive. `P` picks the active frame through Select's own pick;
@@ -342,7 +394,7 @@ fn loupe_compares_checks_focus_and_moves_on_after_a_burst_pick() {
     send(&mut editor, LoupeMessage::ToggleCompare);
     assert!(!editor.select.state.loupe.compare);
     assert!(
-        editor.status.text.contains("single frame"),
+        editor.status.text.contains("Select several frames"),
         "{}",
         editor.status.text
     );
@@ -617,6 +669,7 @@ fn loupe_view_builds_in_every_state() {
         height: 600.0,
     };
     let frame = |position: u32, active: bool| FrameModel {
+        picked: false,
         position,
         item: PreviewItem::File {
             file_id: FileId(i64::from(position)),

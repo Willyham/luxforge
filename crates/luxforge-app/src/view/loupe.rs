@@ -22,7 +22,7 @@ use crate::{
 };
 use iced::{
     Border, ContentFit, Length, Padding, Size,
-    widget::{Row, Space, column, container, image, mouse_area, stack, text},
+    widget::{Column, Row, Space, column, container, image, mouse_area, stack, text},
 };
 use luxforge_ui::{Element, Theme, Token};
 use luxforge_ui::{
@@ -43,7 +43,7 @@ pub(crate) fn loupe<'a>(model: &'a LoupeModel, images: LoupeImages<'a>) -> Eleme
         source: model.info.source.clone(),
     });
     let photograph: Element<'a, Message> = if !model.compare.is_empty() {
-        compare(&model.compare, images)
+        compare(&model.compare, model.compare_columns, images)
     } else if let Some(frame) = &model.frame {
         single(frame, model.focus.as_ref(), images)
     } else {
@@ -162,10 +162,15 @@ fn single<'a>(
     container(area).center(Length::Fill).into()
 }
 
-/// Compare: the moment's frames side by side at one zoom, each its own frame's picture, the active
-/// one outlined in the accent, each numbered.
-fn compare<'a>(cells: &'a [FrameModel], images: LoupeImages<'a>) -> Element<'a, Message> {
-    Row::with_children(cells.iter().map(|cell| {
+/// Compare: the selected or the moment's frames side by side at one zoom, `columns` to a row, each its own frame's picture, the active
+/// one outlined in the accent, each numbered, a picked one marked. A press makes a frame active.
+fn compare<'a>(
+    cells: &'a [FrameModel],
+    columns: u32,
+    images: LoupeImages<'a>,
+) -> Element<'a, Message> {
+    let columns = columns.max(1) as usize;
+    let cell = move |cell: &'a FrameModel| -> Element<'a, Message> {
         let active = cell.active;
         // The active frame's accent outline, drawn over the picture's edge so the picture keeps
         // its fitted size.
@@ -184,14 +189,18 @@ fn compare<'a>(cells: &'a [FrameModel], images: LoupeImages<'a>) -> Element<'a, 
                 })
             });
         let number = container(
-            text(cell.number.to_string())
-                .size(theme::SIZE_CAPTION)
-                .font(theme::FONT_SEMIBOLD)
-                .style(theme::ink(Token::Text)),
+            text(if cell.picked {
+                format!("{} \u{b7} Picked", cell.number)
+            } else {
+                cell.number.to_string()
+            })
+            .size(theme::SIZE_CAPTION)
+            .font(theme::FONT_SEMIBOLD)
+            .style(theme::ink(Token::Text)),
         )
         .padding([2.0, 6.0])
         .style(theme::tag_surface(4.0));
-        container(stack![
+        let frame = mouse_area(stack![
             picture(cell, images),
             outline,
             container(number).padding(Padding {
@@ -200,8 +209,18 @@ fn compare<'a>(cells: &'a [FrameModel], images: LoupeImages<'a>) -> Element<'a, 
                 ..Padding::ZERO
             })
         ])
-        .center(Length::Fill)
-        .into()
+        .on_press(loupe_message(LoupeMessage::Show(cell.position)));
+        container(frame).center(Length::Fill).into()
+    };
+    // The last row is filled out, so every cell keeps one size.
+    Column::with_children(cells.chunks(columns).map(|row| {
+        let spare = columns - row.len();
+        Row::with_children(row.iter().map(cell))
+            .extend((0..spare).map(|_| Space::new().width(Length::Fill).into()))
+            .spacing(COMPARE_GAP)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
     }))
     .spacing(COMPARE_GAP)
     .width(Length::Fill)

@@ -33,8 +33,10 @@ pub(crate) const LOOK_AHEAD_FRAMES: u32 = 3;
 /// so each has to be asked for that much sooner. With the active frame and the next moment's, ten
 /// frames of the largest picture cached (2560 × 1707 pixels) are 167 MiB of the loupe's budget.
 pub(crate) const STEPPING_AHEAD_FRAMES: u32 = 8;
-/// The most frames compare shows side by side.
+/// The most of a moment's frames compare shows side by side.
 pub(crate) const COMPARE_FRAMES: u32 = 4;
+/// The most of the selected frames compare shows at once: three rows of three.
+pub(crate) const SURVEY_FRAMES: u32 = 9;
 
 // -- Geometry, in points, matched to the burst board -------------------------------------------------
 
@@ -118,17 +120,39 @@ pub(crate) fn fitted(area: Area, width: u32, height: u32) -> Area {
     }
 }
 
-/// `count` equal cells side by side across `area`, [`COMPARE_GAP`] apart.
+/// The columns `count` cells take in `area`: those that draw a 3:2 frame largest.
+pub(crate) fn compare_columns(area: Area, count: u32) -> u32 {
+    let count = count.max(1);
+    let width = |columns: u32| {
+        let cell = compare_cell(area, columns, count.div_ceil(columns));
+        cell.0.min(cell.1 * 1.5)
+    };
+    (1..=count)
+        .max_by(|a, b| width(*a).total_cmp(&width(*b)))
+        .unwrap_or(1)
+}
+
+/// The size of one of `columns` by `rows` cells of `area`, [`COMPARE_GAP`] apart.
+fn compare_cell(area: Area, columns: u32, rows: u32) -> (f32, f32) {
+    let one = |size: f32, count: u32| {
+        ((size - COMPARE_GAP * (count - 1) as f32) / count as f32)
+            .floor()
+            .max(1.0)
+    };
+    (one(area.width, columns), one(area.height, rows))
+}
+
+/// `count` equal cells over `area`, [`COMPARE_GAP`] apart, in rows of [`compare_columns`].
 pub(crate) fn compare_cells(area: Area, count: u32) -> Vec<Area> {
     let count = count.max(1);
-    let gaps = COMPARE_GAP * (count - 1) as f32;
-    let width = ((area.width - gaps) / count as f32).floor().max(1.0);
+    let columns = compare_columns(area, count);
+    let (width, height) = compare_cell(area, columns, count.div_ceil(columns));
     (0..count)
         .map(|at| Area {
-            x: area.x + at as f32 * (width + COMPARE_GAP),
-            y: area.y,
+            x: area.x + (at % columns) as f32 * (width + COMPARE_GAP),
+            y: area.y + (at / columns) as f32 * (height + COMPARE_GAP),
             width,
-            height: area.height,
+            height,
         })
         .collect()
 }
@@ -288,6 +312,101 @@ pub(crate) fn compare_frames(summary: &ViewSummary, active: u32) -> Option<Range
     unit.moment?;
     let window = window(unit.len, active - unit.start, COMPARE_FRAMES);
     Some(unit.start + window.start..unit.start + window.end)
+}
+
+/// The frames compare shows and what they are: some of the selection when several are selected,
+/// the active one among them, else the active frame's moment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Compared {
+    /// The frames' view positions, in the view's order.
+    pub(crate) positions: Vec<u32>,
+    /// The number of the first of them, from 0, in the selection or the moment.
+    pub(crate) first: u32,
+    /// The active frame's number, from 0, and how many there are, when these are the selection's.
+    pub(crate) selected: Option<(u32, u32)>,
+}
+
+/// The active frame's number among the selected, from 0, and how many they are, when several are
+/// selected. A selection that is one whole moment, as a collapsed burst's cell makes, is that
+/// moment and not a choice of frames.
+fn selected_at(summary: &ViewSummary, browse: &BrowseSession, active: u32) -> Option<(u32, u32)> {
+    let selection = &browse.selection;
+    let unit = unit_of(summary, active);
+    if selection.count < 2
+        || (unit.moment.is_some()
+            && matches!(selection.ranges.as_slice(), [only] if (only.start, only.len) == (unit.start, unit.len)))
+    {
+        return None;
+    }
+    let mut before = 0;
+    for range in &selection.ranges {
+        if (range.start..range.start.saturating_add(range.len)).contains(&active) {
+            return Some((before + active - range.start, selection.count));
+        }
+        before += range.len;
+    }
+    None
+}
+
+/// The view position of the selection's frame `number`, from 0.
+fn selected_position(browse: &BrowseSession, mut number: u32) -> Option<u32> {
+    for range in &browse.selection.ranges {
+        if number < range.len {
+            return Some(range.start + number);
+        }
+        number -= range.len;
+    }
+    None
+}
+
+/// What compare shows for the active frame; none for a single frame that is not one of several
+/// selected.
+pub(crate) fn compared(
+    summary: &ViewSummary,
+    browse: &BrowseSession,
+    active: u32,
+) -> Option<Compared> {
+    if let Some((index, count)) = selected_at(summary, browse, active) {
+        let shown = window(count, index, SURVEY_FRAMES);
+        return Some(Compared {
+            first: shown.start,
+            positions: shown
+                .filter_map(|number| selected_position(browse, number))
+                .collect(),
+            selected: Some((index, count)),
+        });
+    }
+    let frames = compare_frames(summary, active)?;
+    Some(Compared {
+        first: frames.start - unit_of(summary, active).start,
+        positions: frames.collect(),
+        selected: None,
+    })
+}
+
+/// Where `goto` moves among the selected frames compare shows, `columns` to a row: the arrows walk
+/// the selection and its rows, a digit is that frame of the selection. None where it would leave
+/// the selection.
+pub(crate) fn survey_target(
+    summary: &ViewSummary,
+    browse: &BrowseSession,
+    active: u32,
+    columns: u32,
+    goto: Goto,
+) -> Option<u32> {
+    let (index, count) = selected_at(summary, browse, active)?;
+    let step = |travel: Travel, by: u32| match travel {
+        Travel::Forward => index.checked_add(by),
+        Travel::Back => index.checked_sub(by),
+    };
+    let to = match goto {
+        Goto::Frame(travel) => step(travel, 1)?,
+        Goto::Moment(travel) => step(travel, columns)?,
+        Goto::Frame0(number) => number,
+    };
+    (to < count && to != index)
+        .then(|| selected_position(browse, to))
+        .flatten()
 }
 
 /// Which of `total` frames to draw, at most `capacity` of them, keeping `active` in view and as near
@@ -468,7 +587,7 @@ pub(crate) struct Holding {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct LoupeState {
     pub(crate) open: bool,
-    /// `C`: the moment's frames side by side.
+    /// `C`: the selected frames, or the moment's, side by side.
     pub(crate) compare: bool,
     /// `Z`: the 100% focus check under the pointer.
     pub(crate) focus: bool,
@@ -497,7 +616,8 @@ pub(crate) struct LoupeModel {
     pub(crate) frame: Option<FrameModel>,
     pub(crate) info: InfoText,
     pub(crate) strip: Option<StripModel>,
-    /// Compare's cells, while it is on.
+    /// Compare's cells, while it is on, and how many there are to a row.
+    pub(crate) compare_columns: u32,
     pub(crate) compare: Vec<FrameModel>,
     pub(crate) focus: Option<FocusModel>,
     pub(crate) hints: Vec<(String, String)>,
@@ -533,8 +653,9 @@ pub(crate) struct FrameModel {
     pub(crate) position: u32,
     pub(crate) item: PreviewItem,
     pub(crate) name: String,
-    /// Its number in its moment, from 1 (compare's caption).
+    /// Its number in its moment, or in the selection compare shows, from 1 (compare's caption).
     pub(crate) number: u32,
+    pub(crate) picked: bool,
     pub(crate) active: bool,
     /// The picture to draw, whose item is `item`; none while it is read.
     pub(crate) picture: Option<Picture>,
@@ -632,6 +753,13 @@ fn row_at(state: &SelectState, revision: u64, position: u32) -> Option<&ViewRow>
     (state.rows.revision() == revision)
         .then(|| state.rows.row(position))
         .flatten()
+        .or_else(|| {
+            // One of several selected, away from the screen: Select reads those for its panels.
+            let read = state.catalog.selection_rows.as_ref()?;
+            (read.revision == revision)
+                .then(|| read.rows.get(&position))
+                .flatten()
+        })
 }
 
 /// What the app holds for `item` among `held` (its frames, or its strip thumbnails), when it holds
@@ -668,6 +796,7 @@ fn frame_model(
         item,
         name: row.file_name.clone(),
         number,
+        picked: row.picked,
         active,
         picture,
         rect: fitted(area, width, height),
@@ -726,8 +855,20 @@ fn offset_text(first: &ViewRow, row: &ViewRow) -> Option<String> {
 }
 
 /// The loupe's key hints, as the board lists them; jump and compare only in a moment.
-fn hints(moment_len: Option<u32>) -> Vec<(String, String)> {
+/// Over the selected frames compare shows (`selected` of them), only what moves among those.
+fn hints(moment_len: Option<u32>, selected: Option<u32>, survey: bool) -> Vec<(String, String)> {
     let hint = |key: &str, action: &str| (key.to_owned(), action.to_owned());
+    if let Some(len) = selected.filter(|_| survey) {
+        return vec![
+            hint("\u{2190} \u{2192} \u{2191} \u{2193}", "frames"),
+            hint(&format!("1\u{2013}{}", len.min(9)), "jump"),
+            hint("P", "pick"),
+            hint("C", "one frame"),
+            hint("Z", "100%"),
+            hint("Tab", "panels"),
+            hint("Esc", "grid"),
+        ];
+    }
     let mut hints = vec![hint("\u{2190} \u{2192}", "frames")];
     if let Some(len) = moment_len {
         hints.push(hint(&format!("1\u{2013}{}", len.min(9)), "jump"));
@@ -735,7 +876,9 @@ fn hints(moment_len: Option<u32>) -> Vec<(String, String)> {
     hints.push(hint("P", "pick"));
     hints.push(hint("Z", "100%"));
     hints.push(hint("\u{2191} \u{2193}", "moments"));
-    if moment_len.is_some() {
+    if selected.is_some() {
+        hints.push(hint("C", "compare selected"));
+    } else if moment_len.is_some() {
         hints.push(hint("C", "side by side"));
     }
     hints.push(hint("Tab", "panels"));
@@ -815,7 +958,14 @@ pub(crate) fn derive(state: &SelectState, browse: &BrowseSession) -> LoupeModel 
     let moment = unit
         .moment
         .and_then(|index| summary.groups.moments.get(index as usize));
-    model.hints = hints(moment.map(|_| unit.len));
+    let compared = compared(summary, browse, subject.position);
+    let selected = compared.as_ref().and_then(|compared| compared.selected);
+    let survey = selected.filter(|_| loupe.compare);
+    model.hints = hints(
+        moment.map(|_| unit.len),
+        selected.map(|(_, count)| count),
+        survey.is_some(),
+    );
     let Some(row) = row_at(state, subject.revision, subject.position) else {
         if state.rows.revision() == subject.revision && state.rows.refused(subject.position) {
             model.info.moment = "Frame unavailable".into();
@@ -858,10 +1008,14 @@ pub(crate) fn derive(state: &SelectState, browse: &BrowseSession) -> LoupeModel 
         exposure: exposure_text(&row.exposure),
         source: source_text(frame.picture.as_ref(), frame.note.as_deref()),
     };
+    if let Some((index, count)) = survey {
+        model.info.moment.clone_from(&row.file_name);
+        model.info.frame = format!("{} of {} selected", thousands(index + 1), thousands(count));
+    }
     // The strip: the moment's frames, or the single frame alone, each a photograph's thumbnail
     // only when it is the one held for its own item.
     let shown = strip_window(state, unit, index);
-    model.strip = Some(StripModel {
+    model.strip = survey.is_none().then(|| StripModel {
         first: shown.start,
         frames: shown
             .clone()
@@ -891,19 +1045,21 @@ pub(crate) fn derive(state: &SelectState, browse: &BrowseSession) -> LoupeModel 
         previous: unit.start > 0,
         next: unit.start + unit.len < summary.count,
     });
-    // Compare: the moment's frames at one zoom, each its own row's picture.
+    // Compare: the selected or the moment's frames at one zoom, each its own row's picture.
     if loupe.compare
-        && let Some(frames) = compare_frames(summary, subject.position)
+        && let Some(compared) = compared
     {
-        let cells = compare_cells(area, frames.len() as u32);
-        model.compare = frames
-            .zip(cells)
-            .filter_map(|(position, cell)| {
+        let count = compared.positions.len() as u32;
+        model.compare_columns = compare_columns(area, count);
+        model.compare = (compared.first + 1..)
+            .zip(compared.positions)
+            .zip(compare_cells(area, count))
+            .filter_map(|((number, position), cell)| {
                 let row = row_at(state, subject.revision, position)?;
                 Some(frame_model(
                     loupe,
                     row,
-                    position - unit.start + 1,
+                    number,
                     position == subject.position,
                     cell,
                 ))
@@ -997,18 +1153,25 @@ pub(crate) fn wanted(state: &SelectState, browse: &BrowseSession) -> Vec<WantedF
     };
     let compare = loupe
         .compare
-        .then(|| compare_frames(summary, subject.position))
+        .then(|| compared(summary, browse, subject.position))
         .flatten();
+    let survey = compare
+        .as_ref()
+        .is_some_and(|compared| compared.selected.is_some());
     match compare {
-        Some(range) => {
-            let cell = compare_cells(area, range.len() as u32)[0];
+        Some(compared) => {
+            let cell = compare_cells(area, compared.positions.len() as u32)[0];
             let pixels = display_pixels(cell, loupe.scale);
             push(subject.position, pixels, true);
-            for position in range {
+            for position in compared.positions {
                 push(position, pixels, true);
             }
         }
         None => push(subject.position, full, true),
+    }
+    // The selected frames are the whole of what a survey steps through, and it draws no strip.
+    if survey {
+        return frames;
     }
     for position in look_ahead(summary, subject.position, loupe.travel, loupe.stepping) {
         push(position, full, false);
@@ -1045,7 +1208,7 @@ mod tests {
     use crate::state::select::RowCache;
     use luxforge_core::catalog_types::{
         Exposure, FileAvailability, FileId, GroupLayout, Moment, MomentRef, PreviewState, RowItem,
-        ViewQuery, ViewSelection, ViewSource,
+        ViewQuery, ViewRange, ViewSelection, ViewSource,
     };
     use luxforge_core::{SourceTag, catalog_types::LibraryChangeSeq};
 
@@ -1372,6 +1535,63 @@ mod tests {
         let widths: Vec<f32> = model.compare.iter().map(|cell| cell.rect.width).collect();
         assert!(widths.windows(2).all(|pair| pair[0] == pair[1]), "one zoom");
         assert!(model.focus.is_none(), "no focus check in compare");
+    }
+
+    /// With several frames selected compare shows those, wherever they are in the view, in the rows
+    /// that draw them largest, and the arrows and digits stay among them.
+    #[test]
+    fn loupe_compare_shows_the_selected_frames_and_moves_among_them() {
+        let mut browse = browse(1, Some(9));
+        browse.selection.ranges = [(2, 2), (9, 1), (14, 3)]
+            .map(|(start, len)| ViewRange { start, len })
+            .to_vec();
+        browse.selection.count = 6;
+        let mut state = state(bursts(1, 20, &[(6, 10)]));
+        state.loupe.compare = true;
+        let model = derive(&state, &browse);
+        let cells: Vec<_> = model
+            .compare
+            .iter()
+            .map(|cell| (cell.position, cell.number, cell.active))
+            .collect();
+        assert_eq!(
+            cells,
+            [
+                (2, 1, false),
+                (3, 2, false),
+                (9, 3, true),
+                (14, 4, false),
+                (15, 5, false),
+                (16, 6, false)
+            ]
+        );
+        assert_eq!(model.compare_columns, 3);
+        assert_eq!(model.info.frame, "3 of 6 selected");
+        assert!(model.strip.is_none());
+        let wanted = super::wanted(&state, &browse);
+        assert_eq!(wanted.len(), 6, "nothing past the selection is read");
+        assert!(wanted.iter().all(|frame| frame.shown));
+
+        let summary = state.summary.as_ref().unwrap();
+        let to = |goto| survey_target(summary, &browse, 9, 3, goto);
+        assert_eq!(to(Goto::Frame(Travel::Back)), Some(3));
+        assert_eq!(to(Goto::Frame(Travel::Forward)), Some(14));
+        assert_eq!(to(Goto::Moment(Travel::Forward)), Some(16));
+        assert_eq!(to(Goto::Moment(Travel::Back)), None, "the first row");
+        assert_eq!(to(Goto::Frame0(0)), Some(2));
+        assert_eq!(to(Goto::Frame0(6)), None);
+
+        // More than fit: a window of nine that keeps the active frame in view.
+        browse.selection.ranges = vec![ViewRange { start: 0, len: 20 }];
+        browse.selection.count = 20;
+        let shown = compared(summary, &browse, 9).unwrap();
+        assert_eq!(shown.positions, (5..14).collect::<Vec<_>>());
+        assert_eq!(shown.selected, Some((9, 20)));
+        // The whole of one moment is that moment.
+        browse.selection.ranges = vec![ViewRange { start: 6, len: 10 }];
+        browse.selection.count = 10;
+        let shown = compared(summary, &browse, 9).unwrap();
+        assert_eq!((shown.positions.len(), shown.selected), (4, None));
     }
 
     /// P7: picking a burst frame moves on to the next moment's first frame; a clear, a bracket's

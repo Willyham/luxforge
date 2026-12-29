@@ -11,6 +11,7 @@
 use crate::{
     app::message::{Message, crop::CropMessage, crop::CropPointer},
     crop_draft::{Corner, CropDraft, Handle},
+    state::canvas::CropGuides,
     view::canvas_view::CanvasView,
 };
 use iced::{
@@ -18,7 +19,6 @@ use iced::{
     mouse::{self, Cursor},
     widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke},
 };
-use luxforge_core::CropGuides;
 use luxforge_ui::Theme;
 
 /// The hit radius of a handle in logical pixels: a corner answers inside a 16 pt square, larger than

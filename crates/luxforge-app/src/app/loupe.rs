@@ -42,8 +42,8 @@ use crate::app::{
     waker::Signal,
 };
 use crate::state::loupe::{
-    self as model, Goto, Holding, Picture, Region, StripFrame, Travel, after_pick, focus_request,
-    subject, target, unit_of,
+    self as model, Compared, Goto, Holding, Picture, Region, StripFrame, Travel, after_pick,
+    compared, focus_request, subject, survey_target, target,
 };
 use crate::state::select::{SelectGesture, select_params};
 use iced::{
@@ -216,10 +216,15 @@ impl Editor {
                 }
             }
             LoupeMessage::ToggleCompare => {
-                if self.select.state.loupe.open {
+                if self.loupe_comparable() {
                     self.usage_interaction(luxforge_core::usage::Feature::CompareMoment, false);
                 }
-                self.loupe_compare()
+                return self.loupe_compare();
+            }
+            LoupeMessage::Show(position) => {
+                if self.loupe_open() && self.loupe_position() != Some(position) {
+                    self.loupe_move(position);
+                }
             }
             LoupeMessage::Pick => return self.loupe_pick(),
             LoupeMessage::Pointer(pointer) => {
@@ -298,29 +303,67 @@ impl Editor {
         self.frames_task(batch)
     }
 
-    /// `C`: compare the active frame's moment side by side, or back to the one frame. A single frame
-    /// has nothing to compare, which the status bar says.
-    fn loupe_compare(&mut self) {
-        let Some(summary) = self.select.state.summary.as_ref() else {
-            return;
-        };
-        let Some(subject) = subject(Some(summary), &self.session.browse) else {
-            return;
+    /// What compare would show for the active frame.
+    fn compared(&self) -> Option<Compared> {
+        let summary = self.select.state.summary.as_ref()?;
+        let subject = subject(Some(summary), &self.session.browse)?;
+        compared(summary, &self.session.browse, subject.position)
+    }
+
+    /// `C` has frames to show or to put away.
+    fn loupe_comparable(&self) -> bool {
+        self.select_shown() && (self.select.state.loupe.compare || self.compared().is_some())
+    }
+
+    /// `C`: the selected frames side by side, or the active frame's moment when only it is selected,
+    /// or back to the one frame; over the grid it opens the loupe on them. A single frame has
+    /// nothing to compare, which the status bar says.
+    fn loupe_compare(&mut self) -> Task<Message> {
+        if !self.select_shown()
+            || subject(self.select.state.summary.as_ref(), &self.session.browse).is_none()
+        {
+            return Task::none();
+        }
+        if self.select.state.loupe.open && self.select.state.loupe.compare {
+            self.select.state.loupe.compare = false;
+            return Task::none();
+        }
+        if self.compared().is_none() {
+            self.status.text =
+                "Select several frames to compare them, or a frame of a burst or bracket".into();
+            return Task::none();
+        }
+        let task = if self.select.state.loupe.open {
+            Task::none()
+        } else {
+            self.loupe_show()
         };
         let loupe = &mut self.select.state.loupe;
-        if !loupe.open {
-            return;
-        }
-        if loupe.compare {
-            loupe.compare = false;
-        } else if unit_of(summary, subject.position).moment.is_some() {
-            loupe.compare = true;
-            loupe.focus = false;
-            self.select.loupe.focus.release();
+        loupe.compare = true;
+        loupe.focus = false;
+        self.select.loupe.focus.release();
+        task
+    }
+
+    /// Several frames are selected and compare shows them, so moving stays among them.
+    fn loupe_surveys(&self) -> bool {
+        self.select.state.loupe.compare
+            && self
+                .compared()
+                .is_some_and(|compared| compared.selected.is_some())
+    }
+
+    /// Make the frame at `position` active: alone, or as one of the selected frames compare shows.
+    fn loupe_move(&mut self, position: u32) {
+        let gesture = if self.loupe_surveys() {
+            SelectGesture::Activate { item: position }
         } else {
-            self.status.text =
-                "Compare shows a burst's or a bracket's frames: this is a single frame".into();
-        }
+            SelectGesture::Only {
+                item: position,
+                span: 1,
+            }
+        };
+        self.loupe_gesture(gesture, position);
     }
 
     /// A key that moves the active frame as `goto` says: moved, and recorded for the evidence log
@@ -458,10 +501,26 @@ impl Editor {
         let Some(subject) = subject(Some(summary), &self.session.browse) else {
             return;
         };
+        let to = if self.loupe_surveys() {
+            let state = &self.select.state;
+            let area = model::frame_area(state.loupe.window, state.sources_panel, state.info_panel);
+            let shown = self
+                .compared()
+                .map_or(1, |compared| compared.positions.len() as u32);
+            survey_target(
+                summary,
+                &self.session.browse,
+                subject.position,
+                model::compare_columns(area, shown),
+                goto,
+            )
+        } else {
+            target(summary, subject.position, goto)
+        };
         self.select.state.loupe.travel = travel;
         self.select.state.loupe.stepping = matches!(goto, Goto::Frame(_));
-        if let Some(position) = target(summary, subject.position, goto) {
-            self.loupe_select(position);
+        if let Some(position) = to {
+            self.loupe_move(position);
         }
     }
 
@@ -483,16 +542,21 @@ impl Editor {
     /// `browse.select` of `position` alone, synchronously in this update, and the grid under the
     /// loupe scrolled to it. Answers whether the owner took it.
     fn loupe_select(&mut self, position: u32) -> bool {
-        let Some(revision) = self.select.state.revision() else {
-            return false;
-        };
-        let params = select_params(
+        self.loupe_gesture(
             SelectGesture::Only {
                 item: position,
                 span: 1,
             },
-            Some(revision),
-        );
+            position,
+        )
+    }
+
+    /// A gesture of the loupe's that makes `position` active.
+    fn loupe_gesture(&mut self, gesture: SelectGesture, position: u32) -> bool {
+        let Some(revision) = self.select.state.revision() else {
+            return false;
+        };
+        let params = select_params(gesture, Some(revision));
         match select_call(&self.owner, self.client, params) {
             Ok(session) => {
                 self.adopt(session);
@@ -535,7 +599,8 @@ impl Editor {
         else {
             return;
         };
-        if !positions.contains(&active) {
+        // Among the selected frames the next choice is one of them, not the next moment.
+        if !positions.contains(&active) || self.loupe_surveys() {
             return;
         }
         if let Some(next) = after_pick(summary, active, picked) {

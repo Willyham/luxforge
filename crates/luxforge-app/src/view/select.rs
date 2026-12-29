@@ -1086,6 +1086,7 @@ fn info<'a>(model: &'a InfoModel, images: GridImages<'a>) -> Element<'a, Message
                     .style(theme::ink(Token::TextBright)),
             ]
             .spacing(theme::PANEL_SECTION_SPACING);
+            content = content.push(compare_button());
             if let Some(pick) = pick {
                 content = content.push(pick_band(pick));
             }
@@ -1146,6 +1147,24 @@ fn pick_band(band: &PickBand) -> Element<'_, Message> {
         band_column = band_column.push(caption(note.clone()));
     }
     band_column.width(Length::Fill).into()
+}
+
+/// Several selected: the loupe's compare of them, as `C`.
+pub(crate) fn compare_button<'a>() -> Element<'a, Message> {
+    labelled_button(
+        &LabelledButtonModel {
+            label: "Compare".into(),
+            icon: Some(Icon::Compare),
+            key_hint: Some("C".into()),
+            tone: ButtonTone::Control,
+            size: ButtonSize::Regular,
+            fill: true,
+            enabled: true,
+        },
+        Some(Message::Select(SelectMessage::Loupe(
+            LoupeMessage::ToggleCompare,
+        ))),
+    )
 }
 
 /// The Info panel's preview of one item: its decoded grid preview, or a placeholder at its shape

@@ -134,7 +134,9 @@ Every change of source, filter, sort or grouping asks the catalog owner for the 
 - `↑` `↓` go to the first frame of the previous or next moment; a single frame counts as a moment of its own, so every frame is reached.
 - `1`–`9` jump to that frame of a burst or bracket.
 - `Z` turns the 100% focus check on or off: a box on the photograph follows the pointer (the middle while the pointer is elsewhere), and an inset at its lower right shows the rectangle under it at 100%, one of the photograph's pixels to one of the screen's. It is the camera's own full-size preview, labelled "100% · Focus check under the pointer", or, where the camera's preview is smaller than the sensor, a neutral Luxforge development of that frame, labelled "100% · Luxforge development"; a first development can take a second or more.
-- `C` shows up to four frames of the moment side by side at one zoom, the active one outlined; `←` `→` move through them. A single frame has nothing to compare, and the status bar says so.
+- `C` puts frames side by side at one zoom, the active one outlined and picked ones marked. Click one to make it active.
+  - With several frames selected, from anywhere in the view, it shows those, up to nine at once, and works from the grid as well as the loupe; Compare in the Info panel does the same. The arrows and `1`–`9` move among the selected frames, `P` picks without leaving them, and the selection stays when you go back.
+  - With one frame selected it shows up to four frames of its moment. A single frame has nothing to compare, and the status bar says so.
 - `P` picks or clears the frame, as in the grid; picking a frame of a burst moves on to the next moment's first frame, since one frame of a burst is usually the one.
 - `Tab` hides the side panels, as in the grid.
 

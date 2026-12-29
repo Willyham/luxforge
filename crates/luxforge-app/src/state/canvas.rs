@@ -8,9 +8,10 @@ use crate::{
         tools::{PresetChip, applies, canvas_pick, crop_frame, pick_reachable, preset_chips},
     },
 };
+pub(crate) use luxforge_core::CropGuides;
 use luxforge_core::{
-    Availability, CanvasInteraction, ComponentMode, CropGuides, ErrorKind, MASK_MODE,
-    ModuleDescriptor, POINTER_MODE, PREVIEW_PROGRESS_QUIET, PreviewProgress, Toolset, Zoom,
+    Availability, CanvasInteraction, ComponentMode, ErrorKind, MASK_MODE, ModuleDescriptor,
+    POINTER_MODE, PREVIEW_PROGRESS_QUIET, PreviewProgress, Toolset, Zoom,
     mask::commands::MaskListing, preferences::CanvasBackground,
 };
 use std::time::{Duration, Instant};
@@ -153,8 +154,8 @@ pub(crate) struct ModeEntry {
 pub(crate) struct DraftBar {
     /// The crop draft's declared ratio shortcuts, empty for every other gesture.
     pub(crate) crop_ratios: Vec<PresetChip>,
-    /// The crop frame's guides, on the crop's own bar.
-    pub(crate) guides: Option<CropGuides>,
+    /// What the crop frame's guides are called, on the crop's own bar.
+    pub(crate) guides: Option<&'static str>,
     pub(crate) crop_enabled: bool,
     /// The lead, in the accent: the crop mode's title, or the name of the mask a gesture edits.
     pub(crate) title: String,
@@ -660,7 +661,7 @@ fn draft_bar(inputs: &Inputs<'_>) -> Option<DraftBar> {
         None => return None,
     };
     Some(DraftBar {
-        guides: Some(inputs.session.workspace.crop_guides),
+        guides: Some(guides_label(inputs.session.workspace.crop_guides)),
         crop_ratios: crop_frame(inputs.modules)
             .zip(inputs.draft)
             .map(|(frame, draft)| preset_chips(&frame.presets(), &draft.preset))
@@ -677,6 +678,19 @@ fn draft_bar(inputs: &Inputs<'_>) -> Option<DraftBar> {
         done: false,
         cancel_only: false,
     })
+}
+
+/// The crop frame's guides as its bar names them.
+fn guides_label(guides: CropGuides) -> &'static str {
+    match guides {
+        CropGuides::Thirds => "Thirds",
+        CropGuides::GoldenRatio => "Golden ratio",
+        CropGuides::Diagonals => "Diagonals",
+        CropGuides::Triangles => "Triangles",
+        CropGuides::GoldenSpiral => "Spiral",
+        CropGuides::Grid => "Grid",
+        CropGuides::None => "None",
+    }
 }
 
 /// The bar over an open mask gesture: the mask in the accent, the component and its mode beside its
