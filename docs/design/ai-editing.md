@@ -253,7 +253,7 @@ klein Q8_0 scored the same as Q4_0 (mean +0.08 dB) for 1.8 GB more download and 
 
 When the wider patch would not fit the candidate budget, the fill keeps to the region. klein is released before OSOR loads and OSOR before klein, so one model is held at a time, and OSOR's answers are kept, so Regenerate on the same region neither runs nor loads it again. A Replace fills the region as it is, without OSOR, from the outlined reference.
 
-**A fill that strays is made again.** The fill is compared with the picture it started from under the person's region, both blurred past their texture (a Gaussian of 1/64 of the square). One over 50 codes away at its worst pixel, as whole redraws are (74 and more), is made once more from the next seed, and the closer of the two is published. The distance is in the candidate's provenance as `finder_difference`, and `seeds` in the result names the seeds published.
+**A fill that strays is made again.** The fill is compared with the picture it started from under the person's region, both blurred past their texture (a Gaussian of 1/64 of the square). One over 42 codes away at its worst pixel, as redraws are (48 and more, where good fills reach 37), is made once more from the next seed with OSOR's picture as the reference too, so there is no object to copy, at the price of a softer fill. The closer of the two is published. The distance is in the candidate's provenance as `finder_difference`, and `seeds` in the result names the seeds published.
 
 The project converts OSOR to one Q4_0 GGUF and publishes it with its recorded conditioning and its licence (CreativeML OpenRAIL++-M, whose use restriction the setup shows) on its releases under `models-removal-1`.
 
