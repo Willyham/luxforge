@@ -33,13 +33,11 @@
 //! - `srgb_profile()` is the one embedded profile, which `crate::profile::check` accepts; the codec
 //!   writes it as ICC chunks numbered from 1.
 
+use super::colour::ColourSpace;
 use super::limit::{self, LimitProgress, Limited};
 use crate::Error;
 use luxforge_jpeg::{Encoder, Progress, Settings};
-use std::{
-    io::{self, Write},
-    sync::OnceLock,
-};
+use std::io::{self, Write};
 
 const EXIF_HEADER: &[u8] = b"Exif\0\0";
 
@@ -61,6 +59,8 @@ pub(crate) struct JpegOptions {
     pub(crate) quality: u8,
     pub(crate) chroma: Chroma,
     pub(crate) optimise: bool,
+    /// The space the pixels are in, whose profile the file embeds.
+    pub(crate) colour: ColourSpace,
 }
 
 /// The export's encoding before its settings arrive: quality 90, 4:4:4, baseline, as
@@ -69,6 +69,7 @@ pub(crate) const BASELINE_90: JpegOptions = JpegOptions {
     quality: super::QUALITY,
     chroma: Chroma::Full,
     optimise: false,
+    colour: crate::ColourSpace::Srgb,
 };
 
 /// The bytes an encode of a `width` × `height` output with `options` holds beyond the bands it is
@@ -232,7 +233,7 @@ fn encode<W: Write, B: AsRef<[u8]>>(
         optimise: options.optimise,
         pixels_per_inch,
         segments: &segments,
-        icc: Some(srgb_profile()),
+        icc: Some(options.colour.profile()),
     };
     let mut checked = |at: Progress| {
         if cancel().is_err() {
@@ -334,28 +335,10 @@ pub(crate) fn encode_jpeg_limited(
     limit::search(limit_bytes, options.quality, &mut attempt, progress, cancel)
 }
 
-/// The embedded profile header's creation date and time (ICC.1 header bytes 24 to 35: year, month,
-/// day, hours, minutes and seconds, each a big-endian `u16`). `moxcms` stamps the moment it encodes,
-/// so without a fixed date the same picture exported by two launches differs in those bytes.
-const PROFILE_DATE: [u16; 6] = [2000, 1, 1, 0, 0, 0];
-
-/// The one embedded sRGB ICC profile, built once from `moxcms`'s own sRGB definition (which
-/// carries its `ProfileDescription` tag) and encoded through its writer, dated [`PROFILE_DATE`]:
-/// the same pixels always export as the same bytes. The header carries no profile ID, so nothing
-/// else covers the date.
+/// The sRGB profile an sRGB export embeds ([`ColourSpace::profile`]).
+#[cfg(test)]
 pub(crate) fn srgb_profile() -> &'static [u8] {
-    static PROFILE: OnceLock<Vec<u8>> = OnceLock::new();
-    PROFILE
-        .get_or_init(|| {
-            let mut profile = moxcms::ColorProfile::new_srgb()
-                .encode()
-                .expect("the built-in sRGB profile always encodes");
-            for (field, value) in profile[24..36].chunks_exact_mut(2).zip(PROFILE_DATE) {
-                field.copy_from_slice(&value.to_be_bytes());
-            }
-            profile
-        })
-        .as_slice()
+    ColourSpace::Srgb.profile()
 }
 
 #[cfg(test)]
@@ -562,6 +545,7 @@ mod tests {
                     quality: 90,
                     chroma,
                     optimise,
+                    colour: crate::ColourSpace::Srgb,
                 };
                 let mut bytes = Vec::new();
                 encode_jpeg(
@@ -662,6 +646,7 @@ mod tests {
             quality: 85,
             chroma: Chroma::Half,
             optimise: true,
+            colour: crate::ColourSpace::Srgb,
         };
         let mut progress = Vec::new();
         let mut whole = Vec::new();
@@ -714,6 +699,7 @@ mod tests {
             quality: 80,
             chroma,
             optimise,
+            colour: crate::ColourSpace::Srgb,
         };
         assert_eq!(encoder_bytes(6000, 4000, &options(Chroma::Full, false)), 0);
         assert_eq!(encoder_bytes(6000, 4000, &options(Chroma::Half, false)), 0);
@@ -829,7 +815,7 @@ mod tests {
             .chunks_exact(2)
             .map(|field| u16::from_be_bytes([field[0], field[1]]))
             .collect();
-        assert_eq!(date, PROFILE_DATE);
+        assert_eq!(date, crate::export::colour::PROFILE_DATE);
         // No profile ID (an MD5 over the header with the date in it) to go stale.
         assert!(profile[84..100].iter().all(|byte| *byte == 0));
         crate::profile::check(profile, 3).expect("still accepted as standard sRGB");

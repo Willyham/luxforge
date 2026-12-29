@@ -22,8 +22,9 @@ Boards: [Web preset](export-settings/web.webp), [Print preset, changed](export-s
    - **Limit file size to** *N* KB, a switch and the kilobytes. Chooses the highest quality, at most the slider's, whose file fits the limit. The slider is disabled while the limit is on.
 6. **Bit depth** (TIFF). 16-bit or 8-bit. For TIFF, **Optimise file size** means lossless compression.
 7. **Sharpen.** None, Screen, Matte or Glossy, then Low, Standard or High ([output sharpening](#output-sharpening)). The amount is disabled while Sharpen is None, and kept for the next medium chosen. Once the row differs from the selected preset's, a line under it says how: *Changed from Print (Glossy, Standard)*.
-8. **Metadata.** None, Copyright, All but location or All (see [metadata](#metadata)).
-9. **Save to.** The original's folder or a chosen folder (**Choose…** opens the native folder dialog), then the name: the photograph's stem, an editable suffix and the format's extension, with the name that will be written under them. A merge's result, which has no original, takes its stack's first input's stem with the kind's suffix, `-hdr` or `-pano` (`LXF_0005-pano-web.jpg`). A name the editor gives has no spaces: each run of whitespace in the stem and suffix is one `-`. A name already taken is reported in the sheet, with the name that will be written instead (`-2`, `-3` and so on). A plan that names no file and refuses nothing says why Export is off: the photograph has no file name, or every name is taken. Nothing is ever replaced.
+8. **Colour.** sRGB or Display P3 ([colour space](#colour-space)), with a line saying what the choice does.
+9. **Metadata.** None, Copyright, All but location or All (see [metadata](#metadata)).
+10. **Save to.** The original's folder or a chosen folder (**Choose…** opens the native folder dialog), then the name: the photograph's stem, an editable suffix and the format's extension, with the name that will be written under them. A merge's result, which has no original, takes its stack's first input's stem with the kind's suffix, `-hdr` or `-pano` (`LXF_0005-pano-web.jpg`). A name the editor gives has no spaces: each run of whitespace in the stem and suffix is one `-`. A name already taken is reported in the sheet, with the name that will be written instead (`-2`, `-3` and so on). A plan that names no file and refuses nothing says why Export is off: the photograph has no file name, or every name is taken. Nothing is ever replaced.
 
 The footer summarises the export (output pixels, format, quality and colour) beside **Save as preset…**, **Cancel** and **Export**. Escape and Cancel close the sheet without exporting. Export writes the file directly into the folder, with no second save dialog, and closes the sheet. The status bar then reports the export with what the settings decided: *Exported will-sapa-drone-web.jpg · 1639 × 2048 · 612 KB · quality 80*, or *quality 71 to fit 500 KB*.
 
@@ -60,11 +61,11 @@ The Select workspace's **Export N…** opens the same sheet, titled *Export 5 ph
 
 Every built-in preset saves to the original's folder. Web is optimised by default: smaller pixels, a smaller encoding and no personal metadata. Print favours fidelity and speed at full resolution: it streams as it renders, which is why its Optimise is off by default (see [encoding](#encoding)). Master is the lossless, high-bit hand-off for printing and other editors, so it is not sharpened: what receives it sharpens for its own output.
 
-Colour is sRGB with its profile embedded for every format. Wide-gamut output (Display P3, Adobe RGB) is not in this plan; it needs its own decision and tolerance ([decisions](../decisions.md#export)).
+Every built-in preset is sRGB.
 
 ## Settings
 
-One settings object, `ExportSettings`, is shared by `export.plan`, `export.write`, `batch.export`, presets and the remembered last export. Each field is validated by name: a refusal is `validation` whose message starts with `settings.<field>` and whose `data.field` names it. Every field that applies to the format is required, a nullable one sent as `null`, except `creator` and `copyright`. A field that does not apply to the chosen format must be left out: sending it, even as `null`, is refused rather than ignored.
+One settings object, `ExportSettings`, is shared by `export.plan`, `export.write`, `batch.export`, presets and the remembered last export. Each field is validated by name: a refusal is `validation` whose message starts with `settings.<field>` and whose `data.field` names it. Every field that applies to the format is required, a nullable one sent as `null`, except `colour_space`, `creator` and `copyright`. A field that does not apply to the chosen format must be left out: sending it, even as `null`, is refused rather than ignored.
 
 | Field | Values | Applies to |
 | --- | --- | --- |
@@ -76,6 +77,7 @@ One settings object, `ExportSettings`, is shared by `export.plan`, `export.write
 | `limit_bytes` | `null`, or 10,240–1,073,741,824 | JPEG, WebP |
 | `bit_depth` | `8`, `16` | TIFF |
 | `sharpen` | `null` for none, or `{medium: "screen" \| "matte" \| "glossy", amount: "low" \| "standard" \| "high"}` | all |
+| `colour_space` | `srgb`, `display-p3` | all; may be left out, and is for `srgb` |
 | `metadata` | `none`, `copyright`, `no_location`, `all` | all |
 | `pixels_per_inch` | `null`, or 1–65,535 | all; written to JPEG's JFIF header and TIFF's resolution tags, while WebP has no density field and carries none |
 | `folder` | `"original"`, or `{path}`, an absolute existing directory | all |
@@ -101,6 +103,12 @@ A refusal `export.plan` can predict (`webp-too-large`, `tiff-too-large`, `folder
 - *The full-size 8-bit stream* is its tiles' own codes, never held or resampled. Sharpened, a full-size 8-bit output goes through the held stage instead, its taps a single weight of one, as a 16-bit one does.
 
 **16-bit output** (TIFF only). The output encoding produces 16-bit sRGB once. The reference encodes its terminal once at 16 bits. The GPU draws a full-size 16-bit output through the same held stage, each cut's taps a single weight of one, encodes it by the core's 16-bit thresholds and reads its bands back at 16 bits per channel.
+
+### Colour space
+
+The editor works in unbounded linear sRGB: a colour outside sRGB is a value below zero or above one, and nothing is cut off until the output is clamped and encoded. A Display P3 export evaluates one more colour unit after the whole stack, the matrix from linear sRGB to linear Display P3 (`luxforge_core`'s `export/colour.rs`). The two spaces share their D65 white and their tone curve, so resampling, clamping, encoding and sharpening are the sRGB export's own, on either renderer, and the file embeds the Display P3 profile. Its EXIF ColorSpace is Uncalibrated, as EXIF has no value for Display P3.
+
+What it gains depends on the original. A RAW photograph's development and its edits can hold colours outside sRGB. A JPEG, HEIC, PNG or TIFF is converted to sRGB when it is opened, so only colours an edit made stronger gain anything. The editor's own canvas and the export's preview stay sRGB, so the extra colours show in the file, not in Luxforge. A Display P3 export is held to its stack class's display limit like any other. Adobe RGB is not offered: its tone curve differs, so it needs an encoding of its own.
 
 **Tolerances.** Each of these outputs declares its tolerance; any cell that misses its limit is a defect to fix, not a reason to loosen the limit:
 - *Resized output.* Judged against the reference export resized by the reference resampler, within the display limit of the stack's class: the four statistics over every pixel. A linear resampling filter does not add new error classes.
@@ -309,4 +317,4 @@ Every GPU export was the same bytes from a second device. Ten of the corpus's 42
 - **Output sharpening's judgement in print.** Its constants were set by eye on screen ([output sharpening](#rendering)).
 - **The harness's RAW artifact stacks.** The ten model-mask and frozen-patch stacks over RAW sources do not run in `gpu-qualification`, for any kind.
 - **Native GPU evidence on Windows and Linux.** Qualification and measurement ran only on the M4 Pro's Metal adapter.
-- **Wide-gamut output** needs its own decision and tolerance ([decisions](../decisions.md#export)).
+- **Adobe RGB output** and a wide-gamut canvas are not built ([colour space](#colour-space)).

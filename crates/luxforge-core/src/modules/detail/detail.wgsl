@@ -522,8 +522,9 @@ fn lf_detail_sharpen(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, plan
 }
 
 // Defringe: the input's chroma faded by its hue's share and by the range of lightness beside it, in
-// plane `planes`. Words: 0 and 1 the purple and green strengths, 2 to 5 their hues' directions, 6
-// and 7 the hue span's outer cosine and scale, 8 and 9 the edge's start and scale.
+// plane `planes`. Words: five for purple, then five for green (0 the strength, 1 and 2 the direction
+// of the hue range's middle, 3 and 4 the range's outer cosine and scale), 10 and 11 the edge's start
+// and scale.
 fn lf_detail_defringe(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
     let lab = lf_detail_to_oklab(rgb);
     let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
@@ -532,13 +533,14 @@ fn lf_detail_defringe(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, pla
     }
     var hues = 0.0;
     for (var i = 0u; i < 2u; i++) {
-        let centre = vec2<f32>(lf_f32(words + 2u + 2u * i), lf_f32(words + 3u + 2u * i));
-        let cosine = (lab.y * centre.x + lab.z * centre.y) / chroma;
-        hues += lf_f32(words + i)
-            * lf_detail_fringe_smooth((cosine - lf_f32(words + 6u)) * lf_f32(words + 7u));
+        let colour = words + 5u * i;
+        let cosine = (lab.y * lf_f32(colour + 1u) + lab.z * lf_f32(colour + 2u)) / chroma;
+        hues += lf_f32(colour)
+            * lf_detail_fringe_smooth((cosine - lf_f32(colour + 3u)) * lf_f32(colour + 4u));
     }
     let range = lf_plane(planes, at).x;
-    let share = hues * lf_detail_fringe_smooth((range - lf_f32(words + 8u)) * lf_f32(words + 9u));
+    let share = min(hues, 1.0)
+        * lf_detail_fringe_smooth((range - lf_f32(words + 10u)) * lf_f32(words + 11u));
     return lf_detail_reconstruct(rgb, lab, vec3<f32>(0.0, -share * lab.y, -share * lab.z));
 }
 

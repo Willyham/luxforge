@@ -73,7 +73,8 @@ fn files_decode_to_the_output_with_the_profile_and_the_levels_exif() {
     let without_gps = capture_metadata(false);
     let levels = [Some(&full), Some(&without_gps), None];
     for (index, metadata) in levels.into_iter().enumerate() {
-        let payload = metadata.map(|metadata| metadata.exif_payload(width, height));
+        let payload =
+            metadata.map(|metadata| metadata.exif_payload(crate::ColourSpace::Srgb, width, height));
         let options = WebpOptions {
             quality: [80, 1, 100][index],
             optimise: index != 1,

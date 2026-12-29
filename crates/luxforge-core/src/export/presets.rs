@@ -7,6 +7,7 @@
 //! and kept unchanged. Every stored value is checked as a request's is: each preset's settings by
 //! [`ExportSettings::check`], its name by [`check_name`], at most [`MAX_PRESETS`] presets, names
 //! unique ignoring case across built-in and stored presets alike, and identities unique.
+use super::colour::ColourSpace;
 use super::settings::{
     Chroma, ExportFolder, ExportSettings, FormatSettings, MetadataLevel, OutputSize,
 };
@@ -75,6 +76,7 @@ pub fn builtin() -> [ExportPreset; 3] {
                     medium: SharpenMedium::Screen,
                     amount: SharpenAmount::Standard,
                 }),
+                colour_space: ColourSpace::Srgb,
                 metadata: MetadataLevel::Copyright,
                 pixels_per_inch: None,
                 folder: ExportFolder::Original,
@@ -98,6 +100,7 @@ pub fn builtin() -> [ExportPreset; 3] {
                     medium: SharpenMedium::Glossy,
                     amount: SharpenAmount::Standard,
                 }),
+                colour_space: ColourSpace::Srgb,
                 metadata: MetadataLevel::NoLocation,
                 pixels_per_inch: Some(300),
                 folder: ExportFolder::Original,
@@ -116,6 +119,7 @@ pub fn builtin() -> [ExportPreset; 3] {
                 size: OutputSize::Full,
                 optimise: true,
                 sharpen: None,
+                colour_space: ColourSpace::Srgb,
                 metadata: MetadataLevel::All,
                 pixels_per_inch: Some(300),
                 folder: ExportFolder::Original,

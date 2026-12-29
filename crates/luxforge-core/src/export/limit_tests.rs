@@ -211,6 +211,7 @@ fn a_jpeg_under_a_limit_is_the_highest_fitting_file() {
             quality: 90,
             chroma: Chroma::Half,
             optimise,
+            colour: crate::ColourSpace::Srgb,
         };
         let at_60 = jpeg(
             &frame,

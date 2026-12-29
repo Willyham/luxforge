@@ -15,10 +15,11 @@ Photographs you have already edited look the same in this version.
 - **Calibration** joins the Colour mixer: a hue and saturation for each of the red, green and blue primaries, and a shadow tint. Lightroom presets that use Camera Calibration bring it with them.
 - **Point colour**, a new section after the Colour mixer, shifts the hue, saturation and luminance of up to four colours you pick in the photograph and leaves the rest alone. Works inside masks.
 - **Profiles**: import a `.cube` LUT, such as a film emulation, in Presets and apply it with a click. The new Profile section names it and sets how strongly it shows, from 0 to 200.
+- **Display P3 export**: the Export sheet's new Colour row writes Display P3 as well as sRGB, keeping the stronger colours of a RAW photo that sRGB cuts off.
 - **Colour fringes** in Detail lines red and blue up with green again where the lens put them apart, toward the corners. **Auto** measures the fringes from the photograph, and Lightroom presets that remove chromatic aberration bring it with them.
 - **Lens vignetting** in Detail brightens corners the lens left dark, and imports from Lightroom presets.
 - **Creator and Copyright** in the Export sheet write your name and copyright line into the files you export. Save them in a preset to use them every time.
-- **Defringe** in Detail fades purple and green edges, such as branches against a bright sky.
+- **Defringe** in Detail fades purple and green edges, such as branches against a bright sky, with a range of hues for each.
 - **Auto** beside Straighten levels a photograph by its horizon or longest straight line.
 - **Auto upright** in Perspective stands up buildings that lean together when the camera was tilted. **Full upright** also squares a wall photographed from the side.
 - **Guided upright** beside it squares the picture by lines you draw: drag along two to four edges that should be upright or level. **Rotate** joins Horizontal and Vertical.

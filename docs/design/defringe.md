@@ -2,7 +2,9 @@
 
 Status: implemented on the reference renderer and the GPU. Its strength and reach are not measured against Lightroom, and its M4 qualification is open.
 
-Two sliders in [Detail](detail.md)'s **Defringe** group, **Purple** and **Green** (`purple-fringe` and `green-fringe` of `edit.set-detail`, each 0 to 20, default 0), fade the coloured lines a lens leaves beside strong edges, such as purple along branches against a bright sky. The range is Lightroom's Defringe amount's. Detail is maskable, so a mask can defringe a part of the picture alone.
+**Purple** and **Green** in [Detail](detail.md)'s **Defringe** group (`purple-fringe` and `green-fringe` of `edit.set-detail`, each 0 to 20, default 0) fade the coloured lines a lens leaves beside strong edges, such as purple along branches against a bright sky. The range is Lightroom's Defringe amount's. Detail is maskable, so a mask can defringe a part of the picture alone.
+
+Each colour has a range of hues, **from** and **to** (`purple-fringe-from` and `-to`, 0 to 100, default 30 and 70; `green-fringe-from` and `-to`, default 40 and 60), on Lightroom's numbers and with its defaults. The panel draws each pair as one band with two handles over the hues, **Purple hues** and **Green hues**. Purple's scale runs from blue to pink and green's from orange to blue. The two ends may be in either order, and matter only while the colour's amount is above zero. Lightroom presets bring their ranges.
 
 ## Processing
 
@@ -11,8 +13,10 @@ Defringe follows [lateral fringe removal](lateral-fringes.md) in Detail, before 
 ```text
 range  = max L - min L over the 7 x 7 window       edge-clamped; 3 pixels each way at full resolution
 edge   = smoothstep((range - 0.10) / 0.20)
-near_c = smoothstep((cos(h - centre_c) - cos 45°) / (cos 25° - cos 45°))   centres 305° and 145°
-share  = edge * sum over c of (1 - (1 - amount_c / 20)²) * near_c
+mid_c  = at50_c + ((from_c + to_c) / 2 - 50) * step_c       at50 305° and 145°, step 1° and 2°
+half_c = |to_c - from_c| / 2 * step_c + 5°                  25° for both at the defaults
+near_c = smoothstep((cos(h - mid_c) - cos(half_c + 20°)) / (cos half_c - cos(half_c + 20°)))
+share  = edge * min 1, sum over c of (1 - (1 - amount_c / 20)²) * near_c
 a, b   = (1 - share) * (a, b)
 ```
 
@@ -24,5 +28,6 @@ The unit is compiled only while a slider is above zero, on the GPU as well, so t
 
 ## Outstanding
 
-- Hue range sliders and the fringe picker; importing a preset's hue ranges
+- The fringe picker, which sets a colour's amount and range from a click on a fringe
+- How Lightroom's hue numbers map to colours is not published; the scales here are chosen so its defaults cover the usual purple and green fringes
 - Fitting to Lightroom from the owner's exports, M4 qualification and the corpus gate

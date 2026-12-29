@@ -59,6 +59,7 @@ pub static GPU_PROGRAMS: &[&crate::GpuProgram] = &[
     &grain::GRAIN_PROGRAM,
     &presence::PRESENCE_PROGRAM,
     &crate::repair::REPAIR_PROGRAM,
+    &crate::export::colour::PROGRAM,
 ];
 /// The built-in effects whose payload changed meaning, each with the format marker it declares
 /// now; every other built-in effect is at the shared [`crate::EFFECT_FORMAT`].

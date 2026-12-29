@@ -214,7 +214,7 @@ impl Session {
     }
 }
 fn ancillary() -> Value {
-    json!({"red-shift":0.0,"red-shift-curve":0.0,"blue-shift":0.0,"blue-shift-curve":0.0,"vignetting":0.0,"vignetting-midpoint":50.0,"purple-fringe":0.0,"green-fringe":0.0,"sharpening":0.0,"radius":1.7,"sharpen-detail":73.0,"sharpen-masking":22.0,"luminance":0.0,"luminance-detail":62.0,"colour":0.0,"colour-detail":84.0})
+    json!({"red-shift":0.0,"red-shift-curve":0.0,"blue-shift":0.0,"blue-shift-curve":0.0,"vignetting":0.0,"vignetting-midpoint":50.0,"purple-fringe":0.0,"purple-fringe-from":30.0,"purple-fringe-to":70.0,"green-fringe":0.0,"green-fringe-from":40.0,"green-fringe-to":60.0,"sharpening":0.0,"radius":1.7,"sharpen-detail":73.0,"sharpen-masking":22.0,"luminance":0.0,"luminance-detail":62.0,"colour":0.0,"colour-detail":84.0})
 }
 fn library_mutation(tag: &str) -> Value {
     json!({"request_id":client::request_id(tag),"actor":"detail-test"})

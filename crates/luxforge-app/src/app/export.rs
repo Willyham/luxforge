@@ -437,6 +437,7 @@ impl Editor {
             SheetMessage::Chroma(chroma) => sheet.set_chroma(chroma),
             SheetMessage::Limit(on) => sheet.set_limit(on),
             SheetMessage::BitDepth(depth) => sheet.set_bit_depth(depth),
+            SheetMessage::ColourSpace(space) => sheet.set_colour_space(space),
             SheetMessage::Metadata(level) => sheet.set_metadata(level),
             SheetMessage::Sharpen(medium) => sheet.set_sharpen(medium),
             SheetMessage::SharpenAmount(amount) => sheet.set_sharpen_amount(amount),

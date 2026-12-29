@@ -411,6 +411,13 @@ pub(crate) struct Compiled {
 }
 
 impl Compiled {
+    /// Evaluate `operation` after every other, on the stack's output.
+    pub(crate) fn finish_with(&mut self, operation: crate::ColorOperation) {
+        let segment = self.segments.last_mut().expect("one segment always exists");
+        segment.has_color = true;
+        segment.operations.push(Processing::Color(operation));
+    }
+
     /// Plan on `cancel`'s progress meter, when it has one, the spatial tiles a whole-frame render
     /// of the entries of `segments` runs: each spatial entry over the stage it receives, the
     /// output of the segment before it, or `source` for segment 0.

@@ -65,6 +65,7 @@ pub(crate) enum SheetMessage {
     Chroma(Chroma),
     Limit(bool),
     BitDepth(Depth),
+    ColourSpace(luxforge_core::ColourSpace),
     Metadata(MetadataLevel),
     /// Sharpen's medium, or `None` for no output sharpening.
     Sharpen(Option<luxforge_core::SharpenMedium>),

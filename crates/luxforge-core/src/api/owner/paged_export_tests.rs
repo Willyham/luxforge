@@ -488,6 +488,7 @@ fn reference_bands_export_a_paged_photograph_with_every_setting_through_the_owne
             quality,
             chroma,
             optimise: true,
+            colour: crate::ColourSpace::Srgb,
         },
         None,
         None,

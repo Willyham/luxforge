@@ -751,7 +751,11 @@ mod tests {
             ("vignetting", "0"),
             ("vignetting-midpoint", "50"),
             ("purple-fringe", "0"),
+            ("purple-fringe-from", "30"),
+            ("purple-fringe-to", "70"),
             ("green-fringe", "0"),
+            ("green-fringe-from", "40"),
+            ("green-fringe-to", "60"),
         ] {
             assert_eq!(fields.get("set-detail", name), Some(expected), "{name}");
         }
@@ -835,9 +839,13 @@ mod tests {
                 "set-detail.colour",
                 "set-detail.colour-detail",
                 "set-detail.green-fringe",
+                "set-detail.green-fringe-from",
+                "set-detail.green-fringe-to",
                 "set-detail.luminance",
                 "set-detail.luminance-detail",
                 "set-detail.purple-fringe",
+                "set-detail.purple-fringe-from",
+                "set-detail.purple-fringe-to",
                 "set-detail.radius",
                 "set-detail.red-shift",
                 "set-detail.red-shift-curve",

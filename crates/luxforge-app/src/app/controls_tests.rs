@@ -1827,7 +1827,7 @@ fn detail_controls_generate_three_groups_with_editable_zero_strength_fields() {
         ("Noise reduction", 4),
         ("Colour fringes", 4),
         ("Lens vignetting", 2),
-        ("Defringe", 2),
+        ("Defringe", 6),
     ]) {
         let tools::ControlModel::Group(group) = control else {
             panic!("expected generated group");

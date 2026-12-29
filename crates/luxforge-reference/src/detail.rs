@@ -423,15 +423,20 @@ pub fn lateral(pixels: &[[f64; 3]], width: usize, red: [f64; 2], blue: [f64; 2])
 }
 
 /// Defringe (`docs/design/defringe.md`) of a row-major `pixels` frame `width` wide at full
-/// resolution: purple and green chroma faded beside strong edges, by a brute-force window.
-pub fn defringe(pixels: &[[f64; 3]], width: usize, purple: f64, green: f64) -> Vec<[f64; 3]> {
+/// resolution: purple and green chroma faded beside strong edges, by a brute-force window. Each
+/// colour is its Amount and the two ends of its hue range.
+pub fn defringe(
+    pixels: &[[f64; 3]],
+    width: usize,
+    purple: (f64, [f64; 2]),
+    green: (f64, [f64; 2]),
+) -> Vec<[f64; 3]> {
     let height = pixels.len() / width;
     let lab: Vec<Oklab> = pixels.iter().map(|p| colour::to_oklab(*p)).collect();
     let smooth = |t: f64| {
         let t = t.clamp(0.0, 1.0);
         t * t * (3.0 - 2.0 * t)
     };
-    let (inner, outer) = (25f64.to_radians().cos(), 45f64.to_radians().cos());
     lab.iter()
         .enumerate()
         .map(|(at, centre)| {
@@ -445,14 +450,19 @@ pub fn defringe(pixels: &[[f64; 3]], width: usize, purple: f64, green: f64) -> V
                 }
             }
             let hue = centre.b.atan2(centre.a);
-            let share = [(purple, 305f64), (green, 145f64)]
+            let share = [(purple, 305f64, 1.0), (green, 145f64, 2.0)]
                 .into_iter()
-                .map(|(amount, middle)| {
+                .map(|((amount, ends), at_50, step)| {
+                    let low = at_50 + (ends[0].min(ends[1]) - 50.0) * step - 5.0;
+                    let high = at_50 + (ends[0].max(ends[1]) - 50.0) * step + 5.0;
+                    let (middle, half) = ((low + high) / 2.0, (high - low) / 2.0);
+                    let cos = |degrees: f64| degrees.to_radians().cos();
                     let near = (hue - middle.to_radians()).cos();
                     let strength = 1.0 - (1.0 - amount / 20.0).powi(2);
-                    strength * smooth((near - outer) / (inner - outer))
+                    strength * smooth((near - cos(half + 20.0)) / (cos(half) - cos(half + 20.0)))
                 })
                 .sum::<f64>()
+                .min(1.0)
                 * smooth((most - least - 0.10) / 0.20);
             colour::from_oklab(Oklab {
                 l: centre.l,

@@ -734,3 +734,71 @@ fn refusals_failed_searches_and_cancels_write_nothing_and_change_nothing() {
         );
     }
 }
+
+/// A 16-bit TIFF's codes as linear values, and whether its profile is `space`'s.
+fn linear_tiff(bytes: &[u8], space: crate::ColourSpace) -> Vec<[f64; 3]> {
+    use tiff::{decoder::Decoder, tags::Tag};
+    let mut decoder = Decoder::new(Cursor::new(bytes)).unwrap();
+    let icc = decoder.get_tag_u8_vec(Tag::IccProfile).unwrap();
+    assert_eq!(icc, space.profile(), "{space:?}");
+    let tiff::decoder::DecodingResult::U16(codes) = decoder.read_image().unwrap() else {
+        panic!("16 bits");
+    };
+    let decode = |code: &u16| luxforge_reference::srgb::decode_encoded(f64::from(*code) / 65_535.0);
+    codes
+        .chunks_exact(3)
+        .map(|pixel| [decode(&pixel[0]), decode(&pixel[1]), decode(&pixel[2])])
+        .collect()
+}
+
+/// A Display P3 export is the sRGB one converted by the reference wherever sRGB holds the colour,
+/// names its own profile and an uncalibrated EXIF ColorSpace, and keeps colours sRGB cuts off.
+#[test]
+fn a_display_p3_export_keeps_the_colours_srgb_cuts_off() {
+    let harness = Harness::start("display-p3");
+    let asset = camera(&harness);
+    harness.ok(
+        "edit.set-basic",
+        json!({
+            "asset_id": asset, "saturation": 100,
+            "mutation": {"expected_revision": 0, "request_id": "saturate", "actor": "test"},
+        }),
+    );
+    let out = destinations(&harness);
+    let master = presets::builtin()[2].settings.to_json();
+    let export = |name: &str, space: &str| {
+        let mut settings = master.clone();
+        settings["colour_space"] = json!(space);
+        let destination = out.join(name);
+        let accepted = harness
+            .export(json!({"asset_id": asset, "destination": destination, "settings": settings}));
+        assert_eq!(harness.settle(&accepted["job_id"])["status"], "ready");
+        fs::read(destination).unwrap()
+    };
+    let srgb = export("srgb.tif", "srgb");
+    let p3 = export("p3.tif", "display-p3");
+    let exif = exif::Reader::new()
+        .read_from_container(&mut Cursor::new(&p3))
+        .unwrap();
+    let space = exif
+        .get_field(exif::Tag::ColorSpace, exif::In::PRIMARY)
+        .unwrap();
+    assert_eq!(space.value.get_uint(0), Some(0xffff));
+    let srgb = linear_tiff(&srgb, crate::ColourSpace::Srgb);
+    let p3 = linear_tiff(&p3, crate::ColourSpace::DisplayP3);
+    let matrix = luxforge_reference::colour::srgb_to_display_p3();
+    let (mut held, mut wider) = (0, 0);
+    for (plain, wide) in srgb.iter().zip(&p3) {
+        let expected = matrix.map(|row| (0..3).map(|k| row[k] * plain[k]).sum::<f64>());
+        let error = (0..3)
+            .map(|k| (expected[k] - wide[k]).abs())
+            .fold(0.0, f64::max);
+        if plain.iter().all(|value| (1e-9..1.0).contains(value)) {
+            assert!(error < 1e-4, "{plain:?} {wide:?}");
+            held += 1;
+        } else if error > 0.002 {
+            wider += 1;
+        }
+    }
+    assert!(held > 100 && wider > 100, "{held} held, {wider} wider");
+}

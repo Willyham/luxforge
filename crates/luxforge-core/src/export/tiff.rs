@@ -38,7 +38,7 @@
 
 mod strips;
 
-use super::metadata::CaptureMetadata;
+use super::{colour::ColourSpace, metadata::CaptureMetadata};
 use crate::{
     Error,
     tiles::{Depth, PixelRows},
@@ -74,7 +74,8 @@ pub(crate) struct TiffImage<'a> {
     pub(crate) strip_offsets: &'a [u32],
     pub(crate) strip_byte_counts: &'a [u32],
     pub(crate) pixels_per_inch: Option<u16>,
-    pub(crate) icc: &'a [u8],
+    /// The space the pixels are in, whose profile IFD0 holds.
+    pub(crate) colour: ColourSpace,
 }
 
 /// The most bytes a `width` × `height` TIFF of `depth` samples, with an ICC profile of `icc_bytes`
@@ -95,12 +96,16 @@ pub(crate) fn tiff_worst_case_bytes(
     8 + samples + deflate + directories
 }
 
-/// Whether a `width` × `height` TIFF of `depth` samples with the export's sRGB profile always
+/// Whether a `width` × `height` TIFF of `depth` samples with either export profile always
 /// fits a classic TIFF's 4 GiB, as [`TiffWriter::start`] requires: what `export.plan` refuses
 /// `tiff-too-large` before anything renders.
 pub(crate) fn tiff_fits(width: u32, height: u32, depth: Depth) -> bool {
-    tiff_worst_case_bytes(width, height, depth, super::encode::srgb_profile().len())
-        <= MAX_FILE_BYTES
+    let profile = ColourSpace::ALL
+        .map(|space| space.profile().len())
+        .into_iter()
+        .max()
+        .unwrap_or(0);
+    tiff_worst_case_bytes(width, height, depth, profile) <= MAX_FILE_BYTES
 }
 
 /// The refusal of a TIFF whose file could pass 4 GiB, with [`TIFF_TOO_LARGE`] as `data.code`.
@@ -125,7 +130,7 @@ pub(crate) struct TiffWriter<W: Write + Seek> {
     width: u32,
     height: u32,
     options: TiffOptions,
-    icc: Vec<u8>,
+    colour: ColourSpace,
     metadata: Option<CaptureMetadata>,
     strips: Strips,
     reported: f64,
@@ -138,13 +143,15 @@ impl<W: Write + Seek> TiffWriter<W> {
         width: u32,
         height: u32,
         options: &TiffOptions,
-        icc: &[u8],
+        colour: ColourSpace,
         metadata: Option<&CaptureMetadata>,
     ) -> Result<Self, Error> {
         if width == 0 || height == 0 {
             return Err(Error::internal("a TIFF export needs at least one pixel"));
         }
-        if tiff_worst_case_bytes(width, height, options.depth, icc.len()) > MAX_FILE_BYTES {
+        if tiff_worst_case_bytes(width, height, options.depth, colour.profile().len())
+            > MAX_FILE_BYTES
+        {
             return Err(too_large(width, height, options.depth));
         }
         let origin = out.stream_position().map_err(written)?;
@@ -155,7 +162,7 @@ impl<W: Write + Seek> TiffWriter<W> {
             width,
             height,
             options: *options,
-            icc: icc.to_vec(),
+            colour,
             metadata: metadata.cloned(),
             strips: Strips::new(width, height, options.depth, options.compress, 8),
             reported: 0.0,
@@ -213,7 +220,7 @@ impl<W: Write + Seek> TiffWriter<W> {
             strip_offsets,
             strip_byte_counts,
             pixels_per_inch: self.options.pixels_per_inch,
-            icc: &self.icc,
+            colour: self.colour,
         };
         // `start` refused any image whose file could pass 4 GiB, so `at` fits.
         let directories =

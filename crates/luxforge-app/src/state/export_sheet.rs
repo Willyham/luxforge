@@ -12,7 +12,8 @@ use luxforge_core::{
     AssetId, EntryId, ExportFolder, ExportPreset, ExportSettings, FormatSettings, OutputSize,
 };
 pub(crate) use luxforge_core::{
-    Chroma, ExportFormat, MetadataLevel, Sharpen, SharpenAmount, SharpenMedium, tiles::Depth,
+    Chroma, ColourSpace, ExportFormat, MetadataLevel, Sharpen, SharpenAmount, SharpenMedium,
+    tiles::Depth,
 };
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -459,6 +460,10 @@ impl ExportSheet {
         }
     }
 
+    pub(crate) fn set_colour_space(&mut self, space: ColourSpace) {
+        self.settings.colour_space = space;
+    }
+
     pub(crate) fn set_metadata(&mut self, metadata: MetadataLevel) {
         self.settings.metadata = metadata;
     }
@@ -609,7 +614,7 @@ impl ExportSheet {
 }
 
 /// The settings with everything `export.plan` does not depend on made equal: the quality, which
-/// changes no output size, name, estimate or notice, the metadata level, creator and copyright, and output sharpening. Two
+/// changes no output size, name, estimate or notice, the metadata level, creator and copyright, and output sharpening, and the colour space. Two
 /// settings with the same key are planned the same.
 pub(crate) fn plan_key(settings: &ExportSettings) -> ExportSettings {
     let mut key = settings.clone();
@@ -621,6 +626,7 @@ pub(crate) fn plan_key(settings: &ExportSettings) -> ExportSettings {
     key.creator.clear();
     key.copyright.clear();
     key.sharpen = None;
+    key.colour_space = ColourSpace::Srgb;
     key
 }
 
@@ -747,6 +753,9 @@ pub(crate) struct ExportSheetModel {
     /// The amber large-image notice under Quality, exactly when the plan carries it.
     pub(crate) large_image: Option<String>,
     pub(crate) sharpen: SharpenModel,
+    /// The Colour row: an index into [`ColourSpace::ALL`], and what it means.
+    pub(crate) colour: usize,
+    pub(crate) colour_caption: &'static str,
     pub(crate) metadata: usize,
     pub(crate) metadata_caption: String,
     /// The creator and copyright as typed; `None` when the metadata level writes neither.
@@ -1023,9 +1032,9 @@ pub(crate) fn model(
             ExportFormat::Tiff => 2,
         },
         format_caption: match format {
-            ExportFormat::Jpeg => "8-bit sRGB, profile embedded",
-            ExportFormat::Webp => "lossy WebP, sRGB profile embedded",
-            ExportFormat::Tiff => "sRGB, profile embedded",
+            ExportFormat::Jpeg => "8-bit, profile embedded",
+            ExportFormat::Webp => "lossy WebP, profile embedded",
+            ExportFormat::Tiff => "lossless, profile embedded",
         }
         .to_owned(),
         bit_depth: match settings.format {
@@ -1051,6 +1060,16 @@ pub(crate) fn model(
         quality,
         compress: (format == ExportFormat::Tiff).then_some(settings.optimise),
         large_image,
+        colour: ColourSpace::ALL
+            .iter()
+            .position(|space| *space == settings.colour_space)
+            .unwrap_or(0),
+        colour_caption: match settings.colour_space {
+            ColourSpace::Srgb => "Looks right everywhere",
+            ColourSpace::DisplayP3 => {
+                "Keeps stronger colours from RAW photos, on screens and apps that show them"
+            }
+        },
         sharpen: SharpenModel {
             medium: settings.sharpen.map_or(0, |sharpen| {
                 1 + SHARPEN_MEDIA
@@ -1295,7 +1314,7 @@ fn summary(
     if let Some(density) = settings.pixels_per_inch {
         parts.push(format!("{density} ppi"));
     }
-    parts.push("sRGB".to_owned());
+    parts.push(settings.colour_space.label().to_owned());
     parts.join(" \u{b7} ")
 }
 

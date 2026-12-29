@@ -227,6 +227,31 @@ impl Evaluation {
         }
     }
 
+    /// This evaluation with its output in `space`: the stack as compiled, ending in the unit that
+    /// takes linear sRGB there ([`crate::export::colour`]). What an export renders.
+    pub fn in_space(self, space: crate::ColourSpace) -> Self {
+        let Some(unit) = crate::export::colour::output_unit(space) else {
+            return self;
+        };
+        let bound = &self.bound;
+        let compiled = bound.compiled.clone().map(|mut compiled| {
+            compiled.finish_with(crate::ColorOperation::new(vec![unit]));
+            compiled
+        });
+        Self {
+            bound: Arc::new(Bound {
+                entry: bound.entry.clone(),
+                recipe: bound.recipe.clone(),
+                registry: bound.registry.clone(),
+                context: bound.context.clone(),
+                fingerprint: bound.fingerprint.clone(),
+                draft: bound.draft.clone(),
+                compiled,
+            }),
+            ..self
+        }
+    }
+
     /// This evaluation of a photograph of `kind`, where its source alone does not say it: a
     /// derived photograph's linear planes, which [`Self::new`] takes for a RAW's.
     pub(crate) fn of_kind(self, kind: crate::SourceTag) -> Self {

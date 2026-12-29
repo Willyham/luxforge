@@ -2,6 +2,7 @@
 //! every input, and reads back every payload the export writes.
 
 use super::{CaptureInfo, CaptureMetadata, FIELDS, Ifd, MAX_PAYLOAD, Value, jpeg_orientation};
+use crate::ColourSpace;
 use exif::experimental::Writer;
 use exif::{Field, In, Rational, Reader, SRational, Tag, Value as ExifValue};
 use luxforge_test_macros::slow;
@@ -238,7 +239,7 @@ fn every_kept_field_round_trips_from_each_container() {
             assert!(!metadata.is_empty());
             assert_eq!(metadata.field_names(), all_names());
             assert_eq!(
-                read_back(&metadata.exif_payload(6000, 4000)),
+                read_back(&metadata.exif_payload(ColourSpace::Srgb, 6000, 4000)),
                 expected(&kept(), 6000, 4000),
                 "little-endian input: {little_endian}"
             );
@@ -276,7 +277,7 @@ fn each_metadata_level_keeps_exactly_its_tabled_fields() {
         let names: Vec<String> = wanted.iter().map(|(tag, _)| tag.to_string()).collect();
         assert_eq!(at_level.field_names(), names, "{level:?}");
         assert_eq!(
-            read_back(&at_level.exif_payload(300, 200)),
+            read_back(&at_level.exif_payload(ColourSpace::Srgb, 300, 200)),
             expected(&wanted, 300, 200),
             "{level:?}"
         );
@@ -306,12 +307,12 @@ fn a_creator_and_copyright_replace_the_originals() {
         .collect();
     let credited = original.credited("  ", "© Ansel ");
     assert_eq!(
-        read_back(&credited.exif_payload(300, 200)),
+        read_back(&credited.exif_payload(ColourSpace::Srgb, 300, 200)),
         expected(&wanted, 300, 200)
     );
     let bare = CaptureMetadata::default().credited("Ansel", "© Ansel");
     assert_eq!(
-        read_back(&bare.exif_payload(300, 200)),
+        read_back(&bare.exif_payload(ColourSpace::Srgb, 300, 200)),
         expected(
             &[
                 (Tag::Artist, ascii("Ansel")),
@@ -372,7 +373,7 @@ fn excluded_fields_and_thumbnails_never_reach_the_export() {
     let mut input = kept();
     input.extend(excluded());
     let metadata = CaptureMetadata::from_raw(&tiff(&input, false, true));
-    let payload = metadata.exif_payload(10, 20);
+    let payload = metadata.exif_payload(ColourSpace::Srgb, 10, 20);
     let exif = Reader::new().read_raw(payload.clone()).unwrap();
     for tag in [
         Tag::MakerNote,
@@ -403,8 +404,13 @@ fn empty_metadata_writes_only_the_structural_fields() {
     let empty = CaptureMetadata::default();
     assert!(empty.is_empty());
     assert!(empty.field_names().is_empty());
-    assert_eq!(read_back(&empty.exif_payload(3, 2)), expected(&[], 3, 2));
-    let exif = Reader::new().read_raw(empty.exif_payload(3, 2)).unwrap();
+    assert_eq!(
+        read_back(&empty.exif_payload(ColourSpace::Srgb, 3, 2)),
+        expected(&[], 3, 2)
+    );
+    let exif = Reader::new()
+        .read_raw(empty.exif_payload(ColourSpace::Srgb, 3, 2))
+        .unwrap();
     assert!(
         exif.get_field(Tag::GPSInfoIFDPointer, In::PRIMARY)
             .is_none()
@@ -413,7 +419,9 @@ fn empty_metadata_writes_only_the_structural_fields() {
     // No GPS field, no GPS IFD.
     let camera = CaptureMetadata::from_raw(&tiff(&[(Tag::Make, ascii("FUJIFILM"))], true, false));
     assert_eq!(camera.field_names(), ["Make"]);
-    let exif = Reader::new().read_raw(camera.exif_payload(3, 2)).unwrap();
+    let exif = Reader::new()
+        .read_raw(camera.exif_payload(ColourSpace::Srgb, 3, 2))
+        .unwrap();
     assert!(
         exif.get_field(Tag::GPSInfoIFDPointer, In::PRIMARY)
             .is_none()
@@ -466,7 +474,7 @@ fn fields_of_the_wrong_type_or_count_are_dropped() {
         let metadata = CaptureMetadata::from_raw(&tiff(&input, little_endian, false));
         assert_eq!(metadata.field_names(), ["Artist", "Flash"]);
         assert_eq!(
-            read_back(&metadata.exif_payload(1, 1)),
+            read_back(&metadata.exif_payload(ColourSpace::Srgb, 1, 1)),
             expected(
                 &[
                     (Tag::Artist, ascii(&long_text)),
@@ -620,7 +628,7 @@ fn truncated_and_corrupted_inputs_never_panic_and_always_write_a_readable_payloa
     let mut input = kept();
     input.extend(excluded());
     let check = |metadata: CaptureMetadata| {
-        let payload = metadata.exif_payload(7, 5);
+        let payload = metadata.exif_payload(ColourSpace::Srgb, 7, 5);
         assert!(payload.len() <= MAX_PAYLOAD);
         let exif = Reader::new()
             .read_raw(payload)
@@ -692,7 +700,7 @@ fn oversized_fields_are_dropped_longest_descriptive_first() {
     // Artist goes first although it is the shortest; then the longest of the rest.
     metadata.fit();
     assert_eq!(metadata.field_names(), ["Model"]);
-    let payload = metadata.exif_payload(1, 1);
+    let payload = metadata.exif_payload(ColourSpace::Srgb, 1, 1);
     assert!(payload.len() <= MAX_PAYLOAD);
     Reader::new().read_raw(payload).unwrap();
 }

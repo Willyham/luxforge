@@ -20,6 +20,15 @@
           "420"
         ]
       },
+      "colour_space": {
+        "applies": "all",
+        "notes": "the space the pixels are written in, with its ICC profile embedded; srgb when left out; display-p3 keeps the saturated colours of a RAW photo that sRGB cuts off, and adds nothing to a photo whose original is sRGB",
+        "optional": true,
+        "values": [
+          "srgb",
+          "display-p3"
+        ]
+      },
       "copyright": {
         "applies": "all",
         "max_characters": 200,
@@ -57,7 +66,7 @@
       },
       "metadata": {
         "applies": "all",
-        "notes": "none: no EXIF; copyright: Artist and Copyright; no_location: every supported field but the GPS group; all: every supported field; every level but none also writes Orientation 1, ColorSpace sRGB, the output's pixel dimensions, ExifVersion and Software",
+        "notes": "none: no EXIF; copyright: Artist and Copyright; no_location: every supported field but the GPS group; all: every supported field; every level but none also writes Orientation 1, ColorSpace, the output's pixel dimensions, ExifVersion and Software",
         "values": [
           "none",
           "copyright",
@@ -119,7 +128,7 @@
         "notes": "no path separator, no control character and no leading dot"
       }
     },
-    "notes": "ExportSettings, one flat JSON object. Every field that applies to the chosen format is required but creator and copyright, a nullable one as null when it is unset; every field that does not apply is left out, and sending one, even as null, is validation naming it; so jpeg has quality, chroma and limit_bytes and no bit_depth, webp has quality and limit_bytes, and tiff has bit_depth and none of quality, chroma or limit_bytes. Every refusal is validation naming the field as settings.<field> in the message and in data.field. The output size scales the output stage, after orientation, transforms and crop, by one factor never above 1 and rounds each side to whole pixels, half up, at least 1, so an output is never enlarged. A file is named <original stem><suffix>.<extension> (jpg, webp or tif), counting up <stem><suffix>-2.<extension> and so on while a name is taken, reading at most 64 names; nothing is ever replaced."
+    "notes": "ExportSettings, one flat JSON object. Every field that applies to the chosen format is required but colour_space, creator and copyright, a nullable one as null when it is unset; every field that does not apply is left out, and sending one, even as null, is validation naming it; so jpeg has quality, chroma and limit_bytes and no bit_depth, webp has quality and limit_bytes, and tiff has bit_depth and none of quality, chroma or limit_bytes. Every refusal is validation naming the field as settings.<field> in the message and in data.field. The output size scales the output stage, after orientation, transforms and crop, by one factor never above 1 and rounds each side to whole pixels, half up, at least 1, so an output is never enlarged. A file is named <original stem><suffix>.<extension> (jpg, webp or tif), counting up <stem><suffix>-2.<extension> and so on while a name is taken, reading at most 64 names; nothing is ever replaced."
   },
   "host": [
     {
@@ -5338,10 +5347,14 @@
         "colour": "chroma-noise suppression; zero is off",
         "colour-detail": "Takes effect when Colour is above 0",
         "green-fringe": "Fades green fringes within 3 pixels of a strong edge; zero is off",
+        "green-fringe-from": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
+        "green-fringe-to": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
         "luminance": "lightness-noise suppression; zero is off",
         "luminance-detail": "Takes effect when Luminance is above 0",
         "mask": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
         "purple-fringe": "Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off",
+        "purple-fringe-from": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
+        "purple-fringe-to": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
         "radius": "Takes effect when Amount is above 0",
         "red-shift": "How far red lies outward of green at the picture's corners, which is taken back, in ten-thousandths of half the diagonal; zero is off",
         "red-shift-curve": "How far red's shift leaves a straight line between the centre and the corners; zero is a shift in proportion to the distance",
@@ -5547,6 +5560,30 @@
           "zero": 0.0
         },
         {
+          "default": 30.0,
+          "kind": "number",
+          "max": 100.0,
+          "min": 0.0,
+          "name": "purple-fringe-from",
+          "notes": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
+          "precision": 0,
+          "required": false,
+          "step": 1.0,
+          "unit": null
+        },
+        {
+          "default": 70.0,
+          "kind": "number",
+          "max": 100.0,
+          "min": 0.0,
+          "name": "purple-fringe-to",
+          "notes": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
+          "precision": 0,
+          "required": false,
+          "step": 1.0,
+          "unit": null
+        },
+        {
           "default": 0.0,
           "kind": "number",
           "max": 20.0,
@@ -5558,6 +5595,30 @@
           "step": 1.0,
           "unit": null,
           "zero": 0.0
+        },
+        {
+          "default": 40.0,
+          "kind": "number",
+          "max": 100.0,
+          "min": 0.0,
+          "name": "green-fringe-from",
+          "notes": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
+          "precision": 0,
+          "required": false,
+          "step": 1.0,
+          "unit": null
+        },
+        {
+          "default": 60.0,
+          "kind": "number",
+          "max": 100.0,
+          "min": 0.0,
+          "name": "green-fringe-to",
+          "notes": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
+          "precision": 0,
+          "required": false,
+          "step": 1.0,
+          "unit": null
         }
       ],
       "patch": true,
@@ -18357,6 +18418,30 @@
               "zero": 0.0
             },
             {
+              "default": 30.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "purple-fringe-from",
+              "notes": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            },
+            {
+              "default": 70.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "purple-fringe-to",
+              "notes": "Takes effect when Purple is above 0: one end of the hues that fade, 0 blue to 100 pink; the two ends may be in either order",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            },
+            {
               "default": 0.0,
               "kind": "number",
               "max": 20.0,
@@ -18368,6 +18453,30 @@
               "step": 1.0,
               "unit": null,
               "zero": 0.0
+            },
+            {
+              "default": 40.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "green-fringe-from",
+              "notes": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            },
+            {
+              "default": 60.0,
+              "kind": "number",
+              "max": 100.0,
+              "min": 0.0,
+              "name": "green-fringe-to",
+              "notes": "Takes effect when Green is above 0: one end of the hues that fade, 0 orange to 100 blue; the two ends may be in either order",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
             }
           ],
           "patch": true,
@@ -18567,8 +18676,118 @@
             {
               "action": "set-detail",
               "kind": "number",
+              "label": "Purple from",
+              "parameter": "purple-fringe-from"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Purple to",
+              "parameter": "purple-fringe-to"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
               "label": "Green",
               "parameter": "green-fringe"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Green from",
+              "parameter": "green-fringe-from"
+            },
+            {
+              "action": "set-detail",
+              "kind": "number",
+              "label": "Green to",
+              "parameter": "green-fringe-to"
+            },
+            {
+              "action": "set-detail",
+              "high": "purple-fringe-to",
+              "kind": "range",
+              "label": "Purple hues",
+              "low": "purple-fringe-from",
+              "rail": {
+                "gradient": {
+                  "stops": [
+                    [
+                      4,
+                      125,
+                      241
+                    ],
+                    [
+                      96,
+                      105,
+                      255
+                    ],
+                    [
+                      144,
+                      79,
+                      254
+                    ],
+                    [
+                      190,
+                      5,
+                      244
+                    ],
+                    [
+                      214,
+                      2,
+                      189
+                    ],
+                    [
+                      228,
+                      1,
+                      135
+                    ]
+                  ]
+                }
+              }
+            },
+            {
+              "action": "set-detail",
+              "high": "green-fringe-to",
+              "kind": "range",
+              "label": "Green hues",
+              "low": "green-fringe-from",
+              "rail": {
+                "gradient": {
+                  "stops": [
+                    [
+                      254,
+                      106,
+                      0
+                    ],
+                    [
+                      199,
+                      150,
+                      8
+                    ],
+                    [
+                      134,
+                      176,
+                      9
+                    ],
+                    [
+                      8,
+                      186,
+                      135
+                    ],
+                    [
+                      13,
+                      179,
+                      193
+                    ],
+                    [
+                      31,
+                      166,
+                      255
+                    ]
+                  ]
+                }
+              }
             }
           ],
           "kind": "group",
@@ -18577,7 +18796,11 @@
             "action": "set-detail",
             "preset": {
               "green-fringe": 0.0,
-              "purple-fringe": 0.0
+              "green-fringe-from": 40.0,
+              "green-fringe-to": 60.0,
+              "purple-fringe": 0.0,
+              "purple-fringe-from": 30.0,
+              "purple-fringe-to": 70.0
             }
           }
         }

@@ -5,7 +5,7 @@
 //!   `CaptureMetadata::from_raw(bytes)` reads a TIFF-structured RAW (NEF, DNG) or the EXIF of the
 //!   JPEG a RAF embeds. Neither ever fails: malformed or absent EXIF is empty metadata.
 //! - `exif_payload(width, height)` is the TIFF payload of the export's APP1 segment, without the
-//!   `Exif\0\0` header: the kept fields plus Orientation 1, ColorSpace sRGB, PixelXDimension,
+//!   `Exif\0\0` header: the kept fields plus Orientation 1, ColorSpace, PixelXDimension,
 //!   PixelYDimension, ExifVersion and Software.
 //! - `field_names()` lists the kept fields by their EXIF names, in a stable order.
 //! - `at_level(level)` keeps exactly the fields an export's metadata level writes: none, Artist
@@ -25,6 +25,7 @@ pub(crate) mod header;
 mod read;
 mod write;
 
+use super::colour::ColourSpace;
 use super::settings::MetadataLevel;
 use serde::{Deserialize, Serialize};
 
@@ -301,7 +302,7 @@ impl CaptureMetadata {
     /// then the longest of any. With every ASCII field capped at [`MAX_ASCII`] the table cannot
     /// reach the limit, so this only bounds the writer; it never runs on a real original.
     fn fit(&mut self) {
-        while write::payload(&self.fields, 0, 0).len() > MAX_PAYLOAD {
+        while write::payload(&self.fields, ColourSpace::Srgb, 0, 0).len() > MAX_PAYLOAD {
             let Some(victim) = self
                 .fields
                 .iter()
@@ -381,7 +382,7 @@ impl CaptureMetadata {
     /// The export's EXIF: a little-endian TIFF with IFD0, the Exif IFD and, when any GPS field is
     /// kept, the GPS IFD, and no IFD1, so no thumbnail. `width` and `height` are the exported
     /// frame's. At most [`MAX_PAYLOAD`] bytes.
-    pub(crate) fn exif_payload(&self, width: u32, height: u32) -> Vec<u8> {
-        write::payload(&self.fields, width, height)
+    pub(crate) fn exif_payload(&self, colour: ColourSpace, width: u32, height: u32) -> Vec<u8> {
+        write::payload(&self.fields, colour, width, height)
     }
 }

@@ -273,7 +273,6 @@ const NO_LENS: &str = "Lightroom lens corrections are not mapped to Luxforge Len
 const AUTO_MIX: &str = "auto-black-and-white";
 const NO_CA: &str = "Luxforge has no earlier-process chromatic-aberration correction";
 const NO_DEFRINGE: &str = "Luxforge has no earlier-process defringe";
-const NO_DEFRINGE_HUES: &str = "Luxforge's defringe hues are fixed";
 const NO_TRANSFORM: &str = "different perspective model";
 const NO_PROFILES: &str = "Luxforge has no profiles";
 const NO_MASKS: &str = "Lightroom masks and local corrections are not imported";
@@ -923,34 +922,26 @@ pub(super) const ROWS: &[Row] = &[
     ),
     unsupported_row("Defringe", NO_DEFRINGE, Zero, Unless::Nothing, LENS),
     defringe("DefringePurpleAmount", "purple-fringe"),
-    unsupported_row(
+    defringe_hue(
         "DefringePurpleHueLo",
-        NO_DEFRINGE_HUES,
-        Equals(30.0),
-        Unless::Zero("DefringePurpleAmount"),
-        LENS,
+        "purple-fringe-from",
+        "DefringePurpleAmount",
     ),
-    unsupported_row(
+    defringe_hue(
         "DefringePurpleHueHi",
-        NO_DEFRINGE_HUES,
-        Equals(70.0),
-        Unless::Zero("DefringePurpleAmount"),
-        LENS,
+        "purple-fringe-to",
+        "DefringePurpleAmount",
     ),
     defringe("DefringeGreenAmount", "green-fringe"),
-    unsupported_row(
+    defringe_hue(
         "DefringeGreenHueLo",
-        NO_DEFRINGE_HUES,
-        Equals(40.0),
-        Unless::Zero("DefringeGreenAmount"),
-        LENS,
+        "green-fringe-from",
+        "DefringeGreenAmount",
     ),
-    unsupported_row(
+    defringe_hue(
         "DefringeGreenHueHi",
-        NO_DEFRINGE_HUES,
-        Equals(60.0),
-        Unless::Zero("DefringeGreenAmount"),
-        LENS,
+        "green-fringe-to",
+        "DefringeGreenAmount",
     ),
     // Transform and upright.
     unsupported_row(
@@ -1158,6 +1149,18 @@ const fn defringe(name: &'static str, field: &'static str) -> Row {
             neutral: Never,
             unless: Unless::Nothing,
         },
+        LENS,
+    )
+}
+
+const fn defringe_hue(name: &'static str, field: &'static str, amount: &'static str) -> Row {
+    neutral_transfer(
+        name,
+        SET_DETAIL,
+        field,
+        (0.0, 100.0),
+        Never,
+        Unless::Zero(amount),
         LENS,
     )
 }
@@ -2071,7 +2074,7 @@ mod tests {
         }
         // Basic 10, Presence 3, mixer HSL 24, grading 14 and black and white 8, vignette 4, grain 3, Detail 10; and the Tone
         // curve's luminance, red, green and blue.
-        assert_eq!(transfers, 92);
+        assert_eq!(transfers, 96);
         assert_eq!(curves, 4);
     }
 

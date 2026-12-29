@@ -20,8 +20,8 @@ pub(crate) use gpu::functions as gpu_functions;
 mod oracle;
 
 use super::{
-    ActionInput, ActionPlan, CompileStage, Control, EffectStage, Processing, SpatialOperation,
-    SpatialUnit, StageContext,
+    ActionInput, ActionPlan, CompileStage, Control, EffectStage, Processing, RailDecoration,
+    RangeControl, SpatialOperation, SpatialUnit, StageContext,
     field_patch::{Field, FieldPatch, FieldPatchModule, Group, Spec, Values},
 };
 use crate::Error;
@@ -46,7 +46,29 @@ const BLUE_SHIFT_CURVE: &str = "blue-shift-curve";
 const VIGNETTING: &str = "vignetting";
 const VIGNETTING_MIDPOINT: &str = "vignetting-midpoint";
 const PURPLE_FRINGE: &str = "purple-fringe";
+const PURPLE_FROM: &str = "purple-fringe-from";
+const PURPLE_TO: &str = "purple-fringe-to";
 const GREEN_FRINGE: &str = "green-fringe";
+const GREEN_FROM: &str = "green-fringe-from";
+const GREEN_TO: &str = "green-fringe-to";
+
+/// The hues each fringe colour's range runs over, evenly from 0 to 100, as sRGB codes.
+const PURPLE_RAIL: [[u8; 3]; 6] = [
+    [4, 125, 241],
+    [96, 105, 255],
+    [144, 79, 254],
+    [190, 5, 244],
+    [214, 2, 189],
+    [228, 1, 135],
+];
+const GREEN_RAIL: [[u8; 3]; 6] = [
+    [254, 106, 0],
+    [199, 150, 8],
+    [134, 176, 9],
+    [8, 186, 135],
+    [13, 179, 193],
+    [31, 166, 255],
+];
 
 #[derive(Debug, Default)]
 pub(crate) struct Detail;
@@ -65,6 +87,33 @@ fn field(
         .default(default)
         .zero(0.0)
         .history(history)
+}
+
+/// One end of a fringe colour's hue range, on Lightroom's 0 to 100 slider.
+fn hue(name: &'static str, label: &str, default: f64, amount: &str, ends: &str) -> Field {
+    Field::slider(
+        name,
+        label,
+        format!("Takes effect when {amount} is above 0: one end of the hues that fade, {ends}; the two ends may be in either order"),
+    )
+    .range(0.0, 100.0)
+    .default(default)
+    .history(label)
+}
+
+/// The two ends of a fringe colour's hue range as one band over its hues.
+fn hues(label: &str, from: &str, to: &str, stops: [[u8; 3]; 6]) -> Control {
+    Control::Range(RangeControl {
+        action: fringes::SET_DETAIL.to_owned(),
+        low: from.to_owned(),
+        high: to.to_owned(),
+        low_feather: None,
+        high_feather: None,
+        label: label.to_owned(),
+        rail: Some(RailDecoration::Gradient {
+            stops: stops.to_vec(),
+        }),
+    })
 }
 
 /// One of the lateral shift's fields: ten-thousandths of the half-diagonal, either way.
@@ -101,14 +150,20 @@ impl FieldPatch for Detail {
                     .history("Lens vignetting").zero(0.0),
                 field(VIGNETTING_MIDPOINT,"Vignetting midpoint","Vignetting midpoint",50.0,100.0,"Takes effect when Vignetting is not 0: low reaches toward the centre, high keeps to the corners"),
                 field(PURPLE_FRINGE,"Purple","Purple fringe",0.0,defringe::AMOUNT_MAX,"Fades purple and magenta fringes within 3 pixels of a strong edge; zero is off"),
+                hue(PURPLE_FROM,"Purple from",30.0,"Purple","0 blue to 100 pink"),
+                hue(PURPLE_TO,"Purple to",70.0,"Purple","0 blue to 100 pink"),
                 field(GREEN_FRINGE,"Green","Green fringe",0.0,defringe::AMOUNT_MAX,"Fades green fringes within 3 pixels of a strong edge; zero is off"),
+                hue(GREEN_FROM,"Green from",40.0,"Green","0 orange to 100 blue"),
+                hue(GREEN_TO,"Green to",60.0,"Green","0 orange to 100 blue"),
             ])
             .group(Group::new("Sharpening",[SHARPENING,RADIUS,SHARPEN_DETAIL,SHARPEN_MASKING]))
             .group(Group::new("Noise reduction",[LUMINANCE,LUMINANCE_DETAIL,COLOUR,COLOUR_DETAIL]))
             .group(Group::new("Colour fringes",[RED_SHIFT,RED_SHIFT_CURVE,BLUE_SHIFT,BLUE_SHIFT_CURVE]).per_photo()
                 .extra(Control::action(fringes::ID,"Auto").action_style(crate::ActionStyle::GroupHeader)))
             .group(Group::new("Lens vignetting",[VIGNETTING,VIGNETTING_MIDPOINT]).per_photo())
-            .group(Group::new("Defringe",[PURPLE_FRINGE,GREEN_FRINGE]))
+            .group(Group::new("Defringe",[PURPLE_FRINGE,PURPLE_FROM,PURPLE_TO,GREEN_FRINGE,GREEN_FROM,GREEN_TO])
+                .extra(hues("Purple hues",PURPLE_FROM,PURPLE_TO,PURPLE_RAIL))
+                .extra(hues("Green hues",GREEN_FROM,GREEN_TO,GREEN_RAIL)))
             .action(fringes::descriptor())
             .query(fringes::query_descriptor())
             .collapsed()
@@ -166,8 +221,13 @@ impl FieldPatch for Detail {
                 at.stage,
             )));
         }
-        let (purple, green) = (values.number(PURPLE_FRINGE), values.number(GREEN_FRINGE));
-        if purple != 0.0 || green != 0.0 {
+        let fringe = |amount, from, to| defringe::Fringe {
+            amount: values.number(amount),
+            hues: [values.number(from), values.number(to)],
+        };
+        let purple = fringe(PURPLE_FRINGE, PURPLE_FROM, PURPLE_TO);
+        let green = fringe(GREEN_FRINGE, GREEN_FROM, GREEN_TO);
+        if purple.amount != 0.0 || green.amount != 0.0 {
             units.push(Arc::new(defringe::Defringe::new(purple, green, at.scale)));
         }
         let (luminance, colour) = (values.number(LUMINANCE), values.number(COLOUR));
