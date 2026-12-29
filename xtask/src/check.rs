@@ -22,6 +22,36 @@ use std::{
 /// Tests that require real OS watcher delivery, selected by the dedicated native gate.
 pub const NATIVE: &str = "native_watch_";
 
+/// One of `count` machines that run the ordinary tests of one build between them: every `count`th
+/// test of each binary, starting at `index`. Neighbouring tests, which tend to cost alike, spread
+/// over all of them, and together the shards run every selected test exactly once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Shard {
+    index: usize,
+    count: usize,
+}
+
+impl Shard {
+    const WHOLE: Self = Self { index: 0, count: 1 };
+
+    /// `I/N`, with I from 1 to N.
+    pub fn parse(text: &str) -> Result<Self> {
+        let parsed = text
+            .split_once('/')
+            .and_then(|(index, count)| Some((index.parse().ok()?, count.parse().ok()?)))
+            .filter(|(index, count): &(usize, usize)| (1..=*count).contains(index))
+            .ok_or_else(|| format!("A shard is I/N with I from 1 to N, not {text}"))?;
+        Ok(Self {
+            index: parsed.0 - 1,
+            count: parsed.1,
+        })
+    }
+
+    fn takes(self, position: usize) -> bool {
+        position % self.count == self.index
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Selection {
     Ordinary { quick: bool },
@@ -83,6 +113,75 @@ struct Outcome {
     native_left_out: usize,
     selected: usize,
     output: String,
+}
+
+/// Where a build for other machines lists its test binaries, and the files those machines need,
+/// under the workspace root.
+const PREBUILT: &str = "target/test-binaries.json";
+const PREBUILT_FILES: &str = "target/test-files.txt";
+
+/// Builds every test binary and lists them for [`prebuilt`] on another machine with the same
+/// checkout at the same path: the binaries for it to run, and every file it needs, one path a line.
+pub fn build_for_shards(root: &Path) -> Result {
+    let within = |path: &Path| -> Result<String> {
+        Ok(path
+            .strip_prefix(root)
+            .map_err(|_| format!("{} is outside the workspace", path.display()))?
+            .to_str()
+            .ok_or("A test binary's path is not UTF-8")?
+            .to_owned())
+    };
+    let mut listed = Vec::new();
+    let mut files = vec![PREBUILT.to_owned()];
+    for binary in build(root)? {
+        let executable = within(&binary.executable)?;
+        listed.push(json!({
+            "label": binary.label,
+            "executable": executable,
+            "dir": within(&binary.dir)?,
+        }));
+        files.push(executable);
+    }
+    // The packages' own executables, which integration tests start.
+    for entry in fs::read_dir(root.join("target/debug"))? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_file()
+            && (path.extension().is_none() || path.extension().is_some_and(|e| e == "exe"))
+            && !entry.file_name().to_string_lossy().starts_with('.')
+        {
+            files.push(within(&path)?);
+        }
+    }
+    fs::write(root.join(PREBUILT), serde_json::to_vec_pretty(&listed)?)?;
+    fs::write(root.join(PREBUILT_FILES), files.join("\n") + "\n")?;
+    println!("{} test binaries listed in {PREBUILT}", listed.len());
+    Ok(())
+}
+
+/// The ordinary tests that fall to `shard`, from the binaries [`build_for_shards`] listed. The
+/// doctests need the build itself, so the machine that built runs them.
+pub fn prebuilt(root: &Path, shard: Shard) -> Result {
+    let listed: Vec<Value> = serde_json::from_slice(&fs::read(root.join(PREBUILT))?)?;
+    let binaries = listed
+        .iter()
+        .map(|binary| {
+            let text = |key: &str| {
+                binary[key]
+                    .as_str()
+                    .ok_or_else(|| format!("{PREBUILT} lists a binary without its {key}"))
+            };
+            Ok(Binary {
+                label: text("label")?.to_owned(),
+                executable: root.join(text("executable")?),
+                dir: root.join(text("dir")?),
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    ensure(!binaries.is_empty(), "No test binary is listed")?;
+    // `CARGO_TARGET_TMPDIR`, which Cargo makes when it builds integration tests.
+    fs::create_dir_all(root.join("target/tmp"))?;
+    run_selected(root, &binaries, Selection::Ordinary { quick: false }, shard)
 }
 
 /// Every test binary of the workspace, built once. Compiler diagnostics go to the terminal.
@@ -227,7 +326,7 @@ fn captured(mut command: Command) -> std::io::Result<(std::process::ExitStatus, 
 }
 
 /// List and select one binary's tests, then run only that exact selection.
-fn run_one(root: &Path, binary: &Binary, selection: Selection) -> Option<Outcome> {
+fn run_one(root: &Path, binary: &Binary, selection: Selection, shard: Shard) -> Option<Outcome> {
     let started = Instant::now();
     let mut outcome = Outcome {
         label: binary.label.clone(),
@@ -280,7 +379,13 @@ fn run_one(root: &Path, binary: &Binary, selection: Selection) -> Option<Outcome
     } else {
         (listed, Vec::new())
     };
-    let selected = select(&listed, &slow, selection);
+    let mut selected = select(&listed, &slow, selection);
+    if shard != Shard::WHOLE {
+        let mut position = 0..;
+        selected
+            .names
+            .retain(|_| position.next().is_some_and(|at| shard.takes(at)));
+    }
     outcome.slow_left_out = selected.slow_left_out;
     outcome.native_left_out = selected.native_left_out;
     outcome.selected = selected.names.len();
@@ -296,6 +401,7 @@ fn run_one(root: &Path, binary: &Binary, selection: Selection) -> Option<Outcome
     let mut args = vec!["--exact".to_owned()];
     match selection {
         Selection::NativeWatchers => args.extend(selected.names),
+        Selection::Ordinary { .. } if shard != Shard::WHOLE => args.extend(selected.names),
         Selection::Ordinary { .. } => {
             for name in selected.excluded {
                 args.push("--skip".into());
@@ -351,7 +457,7 @@ fn run_one(root: &Path, binary: &Binary, selection: Selection) -> Option<Outcome
 }
 
 /// Ordinary tests run concurrently; the native gate runs its selected binaries one at a time.
-fn run_selected(root: &Path, binaries: &[Binary], selection: Selection) -> Result {
+fn run_selected(root: &Path, binaries: &[Binary], selection: Selection, shard: Shard) -> Result {
     let started = Instant::now();
     let print = |o: &Outcome| {
         println!(
@@ -381,7 +487,7 @@ fn run_selected(root: &Path, binaries: &[Binary], selection: Selection) -> Resul
     let outcomes = if matches!(selection, Selection::NativeWatchers) {
         binaries
             .iter()
-            .filter_map(|binary| run_one(root, binary, selection))
+            .filter_map(|binary| run_one(root, binary, selection, shard))
             .inspect(&print)
             .collect::<Vec<_>>()
     } else {
@@ -389,7 +495,7 @@ fn run_selected(root: &Path, binaries: &[Binary], selection: Selection) -> Resul
         thread::scope(|scope| {
             for binary in binaries {
                 let sender = sender.clone();
-                scope.spawn(move || sender.send(run_one(root, binary, selection)));
+                scope.spawn(move || sender.send(run_one(root, binary, selection, shard)));
             }
             drop(sender);
             receiver
@@ -448,7 +554,12 @@ fn ordinary(root: &Path, binaries: &[Binary], quick: bool) -> Result {
     let text = |result: Result| result.map_err(|e| e.to_string());
     let (tests, doc) = thread::scope(|scope| {
         let doc = (!quick).then(|| scope.spawn(|| text(doctests(root))));
-        let tests = text(run_selected(root, binaries, Selection::Ordinary { quick }));
+        let tests = text(run_selected(
+            root,
+            binaries,
+            Selection::Ordinary { quick },
+            Shard::WHOLE,
+        ));
         (
             tests,
             doc.map(|handle| handle.join().unwrap_or(Err("panicked".into()))),
@@ -464,7 +575,7 @@ fn ordinary(root: &Path, binaries: &[Binary], quick: bool) -> Result {
 
 /// The workspace's doctests through Cargo, as one line like a test binary's, and their whole
 /// output when they fail.
-fn doctests(root: &Path) -> Result {
+pub fn doctests(root: &Path) -> Result {
     let started = Instant::now();
     let mut command = cargo_command();
     command
@@ -482,7 +593,7 @@ fn doctests(root: &Path) -> Result {
 
 /// The required real-platform watcher gate. A successful ordinary run never implies this passed.
 pub fn native_watchers(root: &Path) -> Result {
-    run_selected(root, &build(root)?, Selection::NativeWatchers)
+    run_selected(root, &build(root)?, Selection::NativeWatchers, Shard::WHOLE)
 }
 
 /// Whether every workspace package is formatted, each package's `cargo fmt --check` at once:
@@ -675,9 +786,23 @@ mod tests {
     }
 
     #[test]
+    fn shards_run_every_test_between_them_exactly_once() {
+        let shards: Vec<Shard> = (1..=4)
+            .map(|index| Shard::parse(&format!("{index}/4")).unwrap())
+            .collect();
+        for position in 0..50 {
+            assert_eq!(shards.iter().filter(|s| s.takes(position)).count(), 1);
+        }
+        assert!((0..50).all(|position| Shard::WHOLE.takes(position)));
+        for refused in ["0/4", "5/4", "1", "a/b", "1/0", ""] {
+            assert!(Shard::parse(refused).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
     fn an_empty_native_gate_fails_instead_of_claiming_qualification() {
         assert!(
-            run_selected(Path::new("."), &[], Selection::NativeWatchers)
+            run_selected(Path::new("."), &[], Selection::NativeWatchers, Shard::WHOLE)
                 .unwrap_err()
                 .to_string()
                 .contains("No native watcher tests")
@@ -720,7 +845,7 @@ printf '%s\n' '{result}'
         };
         write("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out");
         assert!(
-            run_one(dir.path(), &binary, Selection::NativeWatchers)
+            run_one(dir.path(), &binary, Selection::NativeWatchers, Shard::WHOLE)
                 .unwrap()
                 .passed
         );
@@ -729,9 +854,14 @@ printf '%s\n' '{result}'
             format!("--exact\nmodule::native_watch_delivery\n{threads}")
         );
         assert!(
-            run_one(dir.path(), &binary, Selection::Ordinary { quick: true })
-                .unwrap()
-                .passed
+            run_one(
+                dir.path(),
+                &binary,
+                Selection::Ordinary { quick: true },
+                Shard::WHOLE
+            )
+            .unwrap()
+            .passed
         );
         assert_eq!(
             fs::read_to_string(executable.with_extension("trace")).unwrap(),
@@ -741,7 +871,7 @@ printf '%s\n' '{result}'
         );
         write("test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out");
         assert!(
-            !run_one(dir.path(), &binary, Selection::NativeWatchers)
+            !run_one(dir.path(), &binary, Selection::NativeWatchers, Shard::WHOLE)
                 .unwrap()
                 .passed
         );

@@ -112,12 +112,32 @@ fn main_result() -> Result<ExitCode> {
         "test" => {
             let quick = a.flag("--quick");
             let native = a.flag("--native-watchers");
+            let build_only = a.flag("--build-only");
+            let doc = a.flag("--doc");
+            let shard = a.value("--shard")?;
             a.done()?;
             xtask_cli::ensure(
                 !(quick && native),
                 "--quick and --native-watchers are separate gates",
             )?;
-            if native {
+            xtask_cli::ensure(
+                [quick || native, build_only, doc, shard.is_some()]
+                    .iter()
+                    .filter(|&&chosen| chosen)
+                    .count()
+                    <= 1,
+                "Choose one of --build-only, --doc, --shard and a gate",
+            )?;
+            if build_only {
+                check::build_for_shards(&root)?;
+            } else if doc {
+                check::doctests(&root)?;
+            } else if let Some(shard) = shard {
+                check::prebuilt(
+                    &root,
+                    check::Shard::parse(shard.to_str().ok_or("Shard encoding")?)?,
+                )?;
+            } else if native {
                 check::native_watchers(&root)?;
             } else {
                 check::tests(&root, quick)?;
