@@ -8,7 +8,7 @@
 use super::{DESTINATION, TEST_DESTINATION, TEST_RELEASE};
 use crate::Error;
 use serde::Serialize;
-use std::net::IpAddr;
+use std::{net::IpAddr, sync::OnceLock};
 
 /// Production delivery's checked-in activation switch, on since Will activated production
 /// reporting. While it is off every production launch is ineligible and reports
@@ -18,6 +18,15 @@ pub const PRODUCTION_ACTIVE: bool = true;
 /// The compile-time variable `cargo xtask package` sets to the clean tree's full source revision.
 /// Any other build (plain `cargo`, `cargo xtask develop`, a dirty tree) leaves it unset.
 pub const SOURCE_REVISION_ENV: &str = "LUXFORGE_SOURCE_REVISION";
+
+static SOURCE_REVISION: OnceLock<Option<&str>> = OnceLock::new();
+
+/// Names this executable's embedded source revision, its own `option_env!` of
+/// [`SOURCE_REVISION_ENV`]. Every executable calls it first thing. Only the executables read the
+/// variable, since a library that did would be rebuilt, with everything above it, for every commit.
+pub fn embed_source_revision(revision: Option<&'static str>) {
+    let _ = SOURCE_REVISION.set(revision);
+}
 
 /// How many hexadecimal characters of the revision the reported release carries.
 const RELEASE_REVISION_CHARS: usize = 12;
@@ -70,11 +79,11 @@ pub struct BuildIdentity {
 
 impl BuildIdentity {
     /// This executable's identity: [`crate::APPLICATION_VERSION`], as every executable's
-    /// `--version` reports it, and [`SOURCE_REVISION_ENV`] as it was when the core was compiled.
+    /// `--version` reports it, and the revision it named with [`embed_source_revision`], none otherwise.
     pub fn current() -> Self {
         Self::new(
             crate::APPLICATION_VERSION,
-            option_env!("LUXFORGE_SOURCE_REVISION"),
+            SOURCE_REVISION.get().copied().flatten(),
         )
     }
 
@@ -332,9 +341,7 @@ mod tests {
         let build = BuildIdentity::new("0.1.0-rc.1+build.5", Some(REVISION));
         assert_eq!(build.revision(), Some(REVISION));
         assert_eq!(build.release().as_deref(), Some("0.1.0+9d4138ca1f2e"));
-        if option_env!("LUXFORGE_SOURCE_REVISION").is_none() {
-            assert_eq!(BuildIdentity::current().release(), None);
-        }
+        assert_eq!(BuildIdentity::current().release(), None);
     }
 
     #[test]

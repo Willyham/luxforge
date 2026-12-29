@@ -176,6 +176,9 @@ unsafe_code = "forbid"
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
+# Without this, every rebuild of an optimized crate ends in a ThinLTO pass over all its codegen
+# units: 143 s of the 197 s a one-line edit to the core took on four cores.
+lto = "off"
 
 [profile.dev.package."*"]
 debug = false

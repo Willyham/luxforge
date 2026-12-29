@@ -22,6 +22,14 @@ use std::{
 /// Tests that require real OS watcher delivery, selected by the dedicated native gate.
 pub const NATIVE: &str = "native_watch_";
 
+/// Tests whose photo-sized work holds every core of a hosted machine for minutes, one of them for
+/// five: the shards leave them to the nightly run, and say so. `check`, and `test` without
+/// `--quick`, always run them.
+const NIGHTLY: &[&str] = &[
+    "api::owner::paged_export_tests::reference_bands_export_and_analyse_a_paged_source_above_128_megapixels",
+    "artifacts::derived_source::paged_source::tests::paged_source_512_megapixels_65000_wide_round_trips_in_bounded_memory",
+];
+
 /// One of `count` machines that run the ordinary tests of one build between them: every `count`th
 /// test of each binary, starting at `index`. Neighbouring tests, which tend to cost alike, spread
 /// over all of them, and together the shards run every selected test exactly once.
@@ -29,13 +37,19 @@ pub const NATIVE: &str = "native_watch_";
 pub struct Shard {
     index: usize,
     count: usize,
+    /// Whether the [`NIGHTLY`] tests run too.
+    nightly: bool,
 }
 
 impl Shard {
-    const WHOLE: Self = Self { index: 0, count: 1 };
+    const WHOLE: Self = Self {
+        index: 0,
+        count: 1,
+        nightly: true,
+    };
 
     /// `I/N`, with I from 1 to N.
-    pub fn parse(text: &str) -> Result<Self> {
+    pub fn parse(text: &str, nightly: bool) -> Result<Self> {
         let parsed = text
             .split_once('/')
             .and_then(|(index, count)| Some((index.parse().ok()?, count.parse().ok()?)))
@@ -44,6 +58,7 @@ impl Shard {
         Ok(Self {
             index: parsed.0 - 1,
             count: parsed.1,
+            nightly,
         })
     }
 
@@ -111,6 +126,7 @@ struct Outcome {
     counts: String,
     slow_left_out: usize,
     native_left_out: usize,
+    nightly_left_out: usize,
     selected: usize,
     output: String,
 }
@@ -335,6 +351,7 @@ fn run_one(root: &Path, binary: &Binary, selection: Selection, shard: Shard) -> 
         counts: String::new(),
         slow_left_out: 0,
         native_left_out: 0,
+        nightly_left_out: 0,
         selected: 0,
         output: String::new(),
     };
@@ -381,6 +398,13 @@ fn run_one(root: &Path, binary: &Binary, selection: Selection, shard: Shard) -> 
     };
     let mut selected = select(&listed, &slow, selection);
     if shard != Shard::WHOLE {
+        if !shard.nightly {
+            let before = selected.names.len();
+            selected
+                .names
+                .retain(|name| !NIGHTLY.contains(&name.as_str()));
+            outcome.nightly_left_out = before - selected.names.len();
+        }
         let mut position = 0..;
         selected
             .names
@@ -414,6 +438,11 @@ fn run_one(root: &Path, binary: &Binary, selection: Selection, shard: Shard) -> 
     }
     let mut run = command(binary);
     run.args(&args);
+    if shard != Shard::WHOLE {
+        // Each test's own time, unstable in libtest, so the longest can be named.
+        run.args(["-Z", "unstable-options", "--report-time"])
+            .env("RUSTC_BOOTSTRAP", "1");
+    }
     match captured(run) {
         Ok((status, output)) => {
             outcome.passed = status.success();
@@ -456,6 +485,14 @@ fn run_one(root: &Path, binary: &Binary, selection: Selection, shard: Shard) -> 
     Some(outcome)
 }
 
+/// A test's name and seconds, from the line `--report-time` prints for it:
+/// `test NAME ... ok <1.234s>`.
+fn test_time(line: &str) -> Option<(&str, f64)> {
+    let (name, result) = line.strip_prefix("test ")?.split_once(" ... ")?;
+    let seconds = result.rsplit_once('<')?.1.strip_suffix("s>")?;
+    Some((name, seconds.parse().ok()?))
+}
+
 /// Ordinary tests run concurrently; the native gate runs its selected binaries one at a time.
 fn run_selected(root: &Path, binaries: &[Binary], selection: Selection, shard: Shard) -> Result {
     let started = Instant::now();
@@ -495,7 +532,10 @@ fn run_selected(root: &Path, binaries: &[Binary], selection: Selection, shard: S
         thread::scope(|scope| {
             for binary in binaries {
                 let sender = sender.clone();
-                scope.spawn(move || sender.send(run_one(root, binary, selection, shard)));
+                scope.spawn(move || {
+                    // The receiver outlives every binary's thread.
+                    let _ = sender.send(run_one(root, binary, selection, shard));
+                });
             }
             drop(sender);
             receiver
@@ -509,13 +549,34 @@ fn run_selected(root: &Path, binaries: &[Binary], selection: Selection, shard: S
     for o in &failed {
         println!("\n==== {} ====\n{}", o.label, o.output);
     }
+    // What bounds a shard: its longest tests, which one machine cannot split.
+    let mut longest: Vec<(f64, &str, &str)> = outcomes
+        .iter()
+        .flat_map(|o| {
+            o.output
+                .lines()
+                .filter_map(test_time)
+                .map(|(name, seconds)| (seconds, o.label.as_str(), name))
+        })
+        .filter(|(seconds, ..)| *seconds >= 5.0)
+        .collect();
+    longest.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (seconds, label, name) in longest.iter().take(25) {
+        println!("LONG {seconds:>5.1} s  {label} {name}");
+    }
     let slow: usize = outcomes.iter().map(|o| o.slow_left_out).sum();
     let native: usize = outcomes.iter().map(|o| o.native_left_out).sum();
+    let nightly: usize = outcomes.iter().map(|o| o.nightly_left_out).sum();
     let selected: usize = outcomes.iter().map(|o| o.selected).sum();
     println!(
-        "{} test binaries in {:.1} s; {selected} selected, {slow} slow and {native} native left out{}",
+        "{} test binaries in {:.1} s; {selected} selected, {slow} slow and {native} native left out{}{}",
         outcomes.len(),
         started.elapsed().as_secs_f64(),
+        if nightly > 0 {
+            format!("; {nightly} left to the nightly run")
+        } else {
+            String::new()
+        },
         if matches!(selection, Selection::Ordinary { quick: true }) {
             "; doctests left out"
         } else {
@@ -788,14 +849,25 @@ mod tests {
     #[test]
     fn shards_run_every_test_between_them_exactly_once() {
         let shards: Vec<Shard> = (1..=4)
-            .map(|index| Shard::parse(&format!("{index}/4")).unwrap())
+            .map(|index| Shard::parse(&format!("{index}/4"), false).unwrap())
             .collect();
         for position in 0..50 {
             assert_eq!(shards.iter().filter(|s| s.takes(position)).count(), 1);
         }
         assert!((0..50).all(|position| Shard::WHOLE.takes(position)));
         for refused in ["0/4", "5/4", "1", "a/b", "1/0", ""] {
-            assert!(Shard::parse(refused).is_err(), "{refused}");
+            assert!(Shard::parse(refused, false).is_err(), "{refused}");
+        }
+    }
+
+    #[test]
+    fn a_reported_time_is_read_with_its_test() {
+        assert_eq!(
+            test_time("test a::b ... ok <12.345s>"),
+            Some(("a::b", 12.345))
+        );
+        for other in ["test a::b ... ok", "test result: ok. 1 passed", "a <1s>"] {
+            assert_eq!(test_time(other), None, "{other}");
         }
     }
 

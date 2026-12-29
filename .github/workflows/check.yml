@@ -27,7 +27,7 @@ jobs:
       shards: '["1/4", "2/4", "3/4", "4/4"]'
       lint: true
       release: ${{ github.event_name != 'push' || github.ref == 'refs/heads/main' }}
-      save: ${{ contains(github.event.head_commit.message, '[warm]') }}
+      nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   macos:
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     uses: ./.github/workflows/platform.yml
@@ -35,7 +35,7 @@ jobs:
       os: macos-15
       shards: '["1/2", "2/2"]'
       release: true
-      save: ${{ contains(github.event.head_commit.message, '[warm]') }}
+      nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   linux-arm:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     uses: ./.github/workflows/platform.yml
@@ -43,9 +43,10 @@ jobs:
       os: ubuntu-24.04-arm
       shards: '["1/4", "2/4", "3/4", "4/4"]'
       release: true
-      save: ${{ contains(github.event.head_commit.message, '[warm]') }}
+      nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
 
   dependencies:
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

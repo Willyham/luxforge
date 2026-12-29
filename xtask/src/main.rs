@@ -311,6 +311,7 @@ fn main_result() -> Result {
             let build_only = a.flag("--build-only");
             let doc = a.flag("--doc");
             let shard = a.value("--shard")?;
+            let nightly = a.flag("--nightly");
             a.done()?;
             ensure(
                 !(quick && native),
@@ -324,6 +325,10 @@ fn main_result() -> Result {
                     <= 1,
                 "Choose one of --build-only, --doc, --shard and a gate",
             )?;
+            ensure(
+                !nightly || shard.is_some(),
+                "--nightly adds a shard's nightly tests",
+            )?;
             if build_only {
                 check::build_for_shards(&root)?;
             } else if doc {
@@ -331,7 +336,7 @@ fn main_result() -> Result {
             } else if let Some(shard) = shard {
                 check::prebuilt(
                     &root,
-                    check::Shard::parse(shard.to_str().ok_or("Shard encoding")?)?,
+                    check::Shard::parse(shard.to_str().ok_or("Shard encoding")?, nightly)?,
                 )?;
             } else if native {
                 check::native_watchers(&root)?;

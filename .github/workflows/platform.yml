@@ -11,8 +11,8 @@ on:
       lint: { type: boolean, default: false }
       # Release acceptance, the package and Linux's rendered journeys.
       release: { type: boolean, default: false }
-      # Save this run's builds for later runs, as main always does.
-      save: { type: boolean, default: false }
+      # The tests that take minutes each.
+      nightly: { type: boolean, default: false }
 permissions:
   contents: read
 env:
@@ -74,12 +74,12 @@ jobs:
       - name: Clippy
         run: cargo xtask lint
       - name: Record what this build was made from
-        if: github.ref == 'refs/heads/main' || inputs.save
+        if: github.ref == 'refs/heads/main'
         run: |
           python3 tools/warm_target.py record
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main' || inputs.save
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -149,12 +149,12 @@ jobs:
           compression-level: 0
           retention-days: 1
       - name: Record what this build was made from
-        if: github.ref == 'refs/heads/main' || inputs.save
+        if: github.ref == 'refs/heads/main'
         run: |
           python3 tools/warm_target.py record
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main' || inputs.save
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -201,7 +201,7 @@ jobs:
         run: zstd -dc "$RUNNER_TEMP/tests.tar.zst" | tar -xf -
       # Slow tests included; every shard's tests together are the whole ordinary run.
       - name: Tests
-        run: target/debug/xtask-cli test --shard ${{ matrix.shard }}
+        run: target/debug/xtask-cli test --shard ${{ matrix.shard }} ${{ inputs.nightly && '--nightly' || '' }}
         env:
           # Linux has no graphics adapter here: every Vulkan and EGL driver is hidden from the
           # loaders, so the reference renderer's tests run without one and the GPU tests skip,
@@ -270,12 +270,12 @@ jobs:
       - name: Optimized native build, local development artifact and notices
         run: cargo run --release --locked --package xtask -- package --output artifacts/package
       - name: Record what this build was made from
-        if: github.ref == 'refs/heads/main' || inputs.save
+        if: github.ref == 'refs/heads/main'
         run: |
           python3 tools/warm_target.py record
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main' || inputs.save
+        if: github.ref == 'refs/heads/main'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |

@@ -55,7 +55,7 @@ The unit tests need no model. Three ignored tests need the pinned klein files fr
 | The quick tier with its summary, with no release build | `cargo xtask verify --tier quick --output NEW_DIR` |
 | A whole verification tier with one summary | `cargo run --release --locked --package xtask -- verify --tier quick\|rendered\|timing\|full --output NEW_DIR [--jobs N] [--binary PATH] [--manifest FILE]` |
 | Required native watcher delivery and recovery gate; run for watcher changes and each release platform | `cargo xtask test --native-watchers` |
-| Individual steps | `cargo xtask check-repository`, `fmt`, `lint`, `test [--quick\|--native-watchers\|--build-only\|--doc\|--shard I/N]`, `build [--release]` (the editor, the headless `luxforge-json`, the live-session client `luxforge-ctl` and the MCP server `luxforge-mcp`) |
+| Individual steps | `cargo xtask check-repository`, `fmt`, `lint`, `test [--quick\|--native-watchers\|--build-only\|--doc\|--shard I/N [--nightly]]`, `build [--release]` (the editor, the headless `luxforge-json`, the live-session client `luxforge-ctl` and the MCP server `luxforge-mcp`) |
 | Run the editor, release build | `cargo xtask develop [--catalog FILE] [--open PATH] [--data-root DIR]` |
 | Run a lightly optimized debug build, debugging only | `cargo xtask develop --debug ...` |
 | Run an agent's editor check without taking focus (macOS) | `cargo xtask develop --background --catalog FILE [--open PATH] [--binary PATH]` |
@@ -1948,15 +1948,18 @@ Initial public [v0.1 preparation](../design/release-v0.1.md) is planned, with a 
   machine needs to run them; the job hands those files to the test jobs, then runs the native watcher
   gate and the doctests (`cargo xtask test --doc`), which need the build itself.
 - **tests**: `cargo xtask test --shard I/N`, one job per shard. Each shard runs every Nth test of each
-  binary, slow tests included; the shards together are the whole ordinary run.
+  binary, slow tests included; the shards together are the whole ordinary run. Two photo-sized
+  tests that hold every core for minutes (`NIGHTLY` in `xtask/src/check.rs`) run in the nightly and
+  hand-started runs only (`--nightly`); each shard says what it left out and names its tests of 5 s
+  or more.
 - **release**: `editor-acceptance` in release, `package`, whose release build is the optimized
   build, and the platform's packaged-editor checks, with seven-day retention of its artifacts.
 
 | Event | What runs |
 | --- | --- |
 | Push to a branch | x64 Linux: lint, build, tests |
-| Push to `main`, pull request | x64 Linux and macOS arm64, release included |
-| Nightly, or started by hand (**Actions → Build and verify → Run workflow**) | The same and arm64 Linux |
+| Push to `main`, pull request | x64 Linux and macOS arm64, release included, and the dependency policy |
+| Nightly, or started by hand (**Actions → Build and verify → Run workflow**) | The same, arm64 Linux and the nightly tests |
 | Tag push | The release workflow alone |
 
 Hosted runners are shared by the whole account, macOS ones above all, so a branch holds only the
