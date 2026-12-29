@@ -1874,7 +1874,10 @@ fn enum_view<'a>(
         choice.parameter.clone(),
         choice.options.clone(),
     );
-    let mut field = column![label_line(choice.label.clone(), enabled)].spacing(theme::SLIDER_GAP);
+    let label = choice
+        .label_shown
+        .then(|| label_line(choice.label.clone(), enabled));
+    let mut field = column![].push(label).spacing(theme::SLIDER_GAP);
     match choice.style {
         ChoiceControlStyle::Segmented => {
             field = field.push(segmented(

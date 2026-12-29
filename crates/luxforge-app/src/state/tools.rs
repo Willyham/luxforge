@@ -520,6 +520,8 @@ pub(crate) struct EnumControl {
     pub(crate) parameter: String,
     pub(crate) id: String,
     pub(crate) label: String,
+    /// Draw the label line above the options. False where the section's own name already says it.
+    pub(crate) label_shown: bool,
     pub(crate) options: Vec<String>,
     /// What each option shows: the control's declared labels, or the options themselves.
     pub(crate) labels: Vec<String>,
@@ -1357,6 +1359,12 @@ fn module_controls(
                 }
             }
         }
+    }
+    // A choice named as its section, the Look's, does not say it twice.
+    if let Some(ControlModel::Enum(choice)) = controls.first_mut()
+        && choice.label == module.title
+    {
+        choice.label_shown = false;
     }
     // Exact transforms lead the combined section, followed by the host's Ratio and Angle editor.
     // The canvas declaration supplies this editor; no module identity is special-cased here.
@@ -2261,6 +2269,7 @@ fn value_model(
             parameter: parameter.to_owned(),
             id: field_id(action, parameter, None),
             label: labelled(label, declared),
+            label_shown: true,
             options: options.clone(),
             labels: options.clone(),
             selected: options.iter().position(|option| option == text.trim()),

@@ -1553,6 +1553,22 @@ impl<M: FieldPatch> FieldPatchModule<M> {
         })
     }
 
+    /// The group whose colour a patch sets, when it is exactly that: a pick reads `Point 1 colour`.
+    fn whole_swatch(&self, sent: &[(&String, Value)]) -> Option<String> {
+        self.spec
+            .all_groups()
+            .into_iter()
+            .find(|group| {
+                group.swatch.as_ref().is_some_and(|colour| {
+                    sent.len() == colour.len()
+                        && sent
+                            .iter()
+                            .all(|(name, _)| colour.iter().any(|field| **field == ***name))
+                })
+            })
+            .map(|group| format!("{} colour", group.label))
+    }
+
     /// The group a patch sets entirely, when it is one: a patch holding exactly one group's fields
     /// reads as that group, such as a neutral pick's temperature and tint as `White balance`.
     fn whole_group(&self, sent: &[(&String, Value)]) -> Option<&str> {
@@ -1774,6 +1790,7 @@ impl<M: FieldPatch> ToolModule for FieldPatchModule<M> {
                 .whole_group(&sent)
                 .map(str::to_owned)
                 .or_else(|| self.whole_wheel(&sent))
+                .or_else(|| self.whole_swatch(&sent))
         {
             return scope;
         }
