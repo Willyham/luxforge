@@ -134,14 +134,14 @@ fn the_crop_is_a_centred_square_with_one_region_length_of_context() {
     );
     assert_eq!(c.origin, (0, 400));
     assert_eq!(c.inside, rect(0, 400, 300, 300));
-    // Larger than the stage: padded by reflection, centred on the region.
+    // Larger than the stage: a quarter of it, padded by reflection, centred on the region.
     let c = plan_crop(
         rect(100, 50, 400, 300),
         stage(600, 400),
         crop::CONTEXT_SHARE,
     );
-    assert_eq!((c.context, c.side), (400, 1200));
-    assert_eq!(c.origin, (-300, -400));
+    assert_eq!((c.context, c.side), (100, 600));
+    assert_eq!(c.origin, (0, -100));
     assert_eq!(c.inside, rect(0, 0, 600, 400));
     // Larger on one axis only: square on the other, padded on this one.
     let c = plan_crop(
@@ -149,8 +149,8 @@ fn the_crop_is_a_centred_square_with_one_region_length_of_context() {
         stage(4000, 200),
         crop::CONTEXT_SHARE,
     );
-    assert_eq!(c.side, 900);
-    assert_eq!(c.inside, rect(700, 0, 900, 200));
+    assert_eq!(c.side, 450);
+    assert_eq!(c.inside, rect(925, 0, 450, 200));
     // Every case contains the region and the square's inside lies in the stage.
     for (b, s) in [
         (rect(0, 0, 1, 1), stage(10, 10)),
@@ -166,14 +166,14 @@ fn the_crop_is_a_centred_square_with_one_region_length_of_context() {
     }
 }
 
-/// A model that asks for more of the scene gets it while the stage holds it, and never less than
-/// every model gets.
+/// A model gets the context it asks for while the stage holds it, then what the stage holds, and
+/// padding only for the least of it.
 #[test]
-fn a_larger_context_stops_at_the_stage() {
+fn the_context_stops_at_the_stage() {
     let side = |bounds, s| plan_crop(bounds, s, 2.0).side;
     assert_eq!(side(rect(1000, 1000, 100, 50), stage(4000, 3000)), 500);
     assert_eq!(side(rect(1000, 1000, 1000, 50), stage(4000, 3500)), 3500);
-    assert_eq!(side(rect(100, 50, 400, 300), stage(600, 400)), 1200);
+    assert_eq!(side(rect(100, 50, 400, 300), stage(600, 400)), 600);
 }
 
 #[test]

@@ -49,12 +49,12 @@ fn drawn_seed() -> u64 {
 
 /// The most a fill may differ from what the finder saw under the region
 /// ([`Context::disagreement`]) before it is taken for one that drew the object back in. On the
-/// photographs it was set on, such fills differed by 48 and more and good ones by 37 at most.
+/// photographs it was set on, such fills differed by 48 and more. A good one can too, by up to 65,
+/// which only costs it a second try.
 const REDRAWN: f32 = 42.0;
 
 /// The fills one candidate may take: the first, and another from the next seed when that one drew
-/// the object back in. The other is not shown the object at all: it is given the finder's picture
-/// for the photo, which leaves it softer but nothing to copy.
+/// the object back in.
 const ATTEMPTS: u32 = 2;
 
 /// What a finder answered for one square, kept so Regenerate on the same region neither runs nor
@@ -316,10 +316,7 @@ pub(crate) fn run(
                 &GenerateRequest {
                     width: n,
                     height: n,
-                    image: cleared
-                        .as_deref()
-                        .filter(|_| attempt > 0)
-                        .unwrap_or(&prepared.model_image),
+                    image: &prepared.model_image,
                     mask: &prepared.model_mask,
                     conditioning,
                     cleared: cleared.as_deref(),
