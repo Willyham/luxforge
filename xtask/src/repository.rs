@@ -320,6 +320,7 @@ const SHIPPED_SOURCES: &[&str] = &[
     "crates/luxforge-evidence/src",
     "crates/luxforge-jpeg/src",
     "crates/luxforge-webp/src",
+    "crates/luxforge-heif/src",
     "crates/luxforge-install/src",
     "crates/luxforge-sparkle/src",
     "crates/luxforge-wasm/src",
@@ -344,6 +345,7 @@ const SHIPPED_CRATES: &[&str] = &[
     "crates/luxforge-evidence",
     "crates/luxforge-jpeg",
     "crates/luxforge-webp",
+    "crates/luxforge-heif",
     "crates/luxforge-install",
     "crates/luxforge-sparkle",
     "crates/luxforge-wasm",
@@ -1625,6 +1627,23 @@ const DEPENDENCY_RULES: &[DependencyRule] = &[
         tables: &[Table::Normal, Table::Build],
         allowed: &[],
         reason: "luxforge-webp may depend on no workspace crate and no path but in its tests",
+    },
+    // The HEIC decoder's crate is a leaf behind the core too.
+    DependencyRule {
+        name: "heif-codec-users",
+        refuses: Depends::On("luxforge-heif"),
+        manifests: &["crates/*", "xtask"],
+        tables: EVERY_TABLE,
+        allowed: &["crates/luxforge-core"],
+        reason: "only luxforge-core may depend on luxforge-heif",
+    },
+    DependencyRule {
+        name: "heif-codec-leaf",
+        refuses: Depends::WorkspaceCrate,
+        manifests: &["crates/luxforge-heif"],
+        tables: EVERY_TABLE,
+        allowed: &[],
+        reason: "luxforge-heif may depend on no workspace crate and no path",
     },
     // The watcher's platform code is a leaf the core's index uses: it builds against no workspace
     // crate. Its tests may use the test base, which reaches no workspace crate either.

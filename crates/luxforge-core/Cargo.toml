@@ -16,6 +16,7 @@ luxforge-gpu-types = { path = "../luxforge-gpu-types" }
 half = { version = "=2.7.1", default-features = false, features = ["std"] }
 idna_adapter.workspace = true
 luxforge-jpeg = { path = "../luxforge-jpeg" }
+luxforge-heif = { path = "../luxforge-heif" }
 luxforge-webp = { path = "../luxforge-webp" }
 # The TIFF export's lossless strip compression (Deflate), the version and default `miniz_oxide`
 # backend the Linux updater and xtask already build, so it adds no package.

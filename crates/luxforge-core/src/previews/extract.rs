@@ -596,7 +596,7 @@ impl WholeDecode {
 /// the task's cancellation between them. Within the JPEG original's limits, checked at the frame's
 /// full size before anything scales with it.
 fn decode_jpeg(bytes: &[u8], side: u32, control: &JobControl) -> Result<Pixels, Error> {
-    // A PNG or TIFF has no smaller scale to decode at: whole, and `finish` fits it.
+    // A PNG, TIFF or HEIC has no smaller scale to decode at: whole, and `finish` fits it.
     if let Some(format) = crate::picture::format(bytes) {
         let whole = WholeDecode::begin();
         control.checkpoint()?;

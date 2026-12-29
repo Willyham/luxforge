@@ -1,9 +1,13 @@
-//! PNG and TIFF originals beside JPEG (`docs/design/png-and-tiff.md`): telling a plain picture from
-//! a RAW, and decoding one to the same 8-bit sRGB frame a JPEG decodes to.
+//! PNG, TIFF and HEIC originals beside JPEG (`docs/design/png-and-tiff.md`, `docs/design/heic.md`):
+//! telling a plain picture from a RAW, and decoding one to the same 8-bit sRGB frame a JPEG decodes to.
 //!
 //! A TIFF's magic is also that of NEF, ARW, CR2, PEF and DNG files, so a TIFF is a picture only
 //! when its first image is a full-size rendered one in a compression a picture is written in.
-use crate::{Error, source::JPEG_LIMITS};
+use crate::{
+    Error,
+    heif::{self, Colour, Photo},
+    source::JPEG_LIMITS,
+};
 use image::{DynamicImage, ImageDecoder, ImageError, codecs::png::PngDecoder};
 use std::io::Cursor;
 use tiff::{
@@ -22,18 +26,21 @@ const MAX_ALLOCATION: u64 = 2 * 8 * JPEG_LIMITS.max_pixels;
 pub(crate) enum Format {
     Png,
     Tiff,
+    Heic,
 }
 
-/// Whether `bytes` are a picture the byte path decodes, a JPEG, PNG or plain TIFF, rather than a
-/// RAW.
+/// Whether `bytes` are a picture the byte path decodes, a JPEG, PNG, HEIC or plain TIFF, rather
+/// than a RAW.
 pub(crate) fn is_picture(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xff, 0xd8]) || format(bytes).is_some()
 }
 
-/// The PNG or plain TIFF `bytes` are, if either.
+/// The PNG, HEIC or plain TIFF `bytes` are, if any.
 pub(crate) fn format(bytes: &[u8]) -> Option<Format> {
     if bytes.starts_with(PNG_MAGIC) {
         Some(Format::Png)
+    } else if heif::is_heic(bytes) {
+        Some(Format::Heic)
     } else {
         plain_tiff(bytes).then_some(Format::Tiff)
     }
@@ -113,7 +120,7 @@ fn too_large() -> Error {
     Error::resource_limit("the picture is too large")
 }
 
-/// What a PNG or TIFF says of itself before a pixel is decoded.
+/// What a PNG, TIFF or HEIC says of itself before a pixel is decoded.
 #[derive(Debug, Default)]
 pub(crate) struct Header {
     /// The size as stored, before `orientation`.
@@ -124,7 +131,7 @@ pub(crate) struct Header {
     pub icc: Option<Vec<u8>>,
     /// The components a JPEG of the same colour would hold: 1 for grey, 3 for colour.
     pub components: u8,
-    /// A PNG's EXIF block, as a TIFF structure.
+    /// A PNG's or HEIC's EXIF block, as a TIFF structure.
     pub exif: Option<Vec<u8>>,
 }
 
@@ -219,15 +226,94 @@ fn open_tiff(bytes: &[u8]) -> Result<OpenTiff<'_>, Error> {
     Ok((decoder, header, colour))
 }
 
-/// The header of a PNG or TIFF of `format`, checked as [`decode`] checks it.
+fn heif_failed(error: luxforge_heif::Error) -> Error {
+    match error {
+        luxforge_heif::Error::NoDecoder(reason) => Error::unsupported_input(reason),
+        luxforge_heif::Error::Failed(reason) => Error::decode(reason),
+    }
+}
+
+fn open_heic(bytes: &[u8]) -> Result<(Photo, Header), Error> {
+    let photo = heif::photo(bytes)?;
+    check_size(photo.coded.0, photo.coded.1)?;
+    let (width, height) = photo.size();
+    let icc = match &photo.colour {
+        None => None,
+        Some(Colour::Icc(profile)) => Some(profile.clone()),
+        Some(Colour::Coded {
+            primaries,
+            transfer,
+        }) => coded_profile(*primaries, *transfer)?,
+    };
+    let exif = photo.exif.and_then(|(at, length)| {
+        let at = usize::try_from(at).ok()?;
+        let end = at.checked_add(usize::try_from(length).ok()?)?;
+        bytes.get(at..end).map(<[u8]>::to_vec)
+    });
+    let header = Header {
+        width,
+        height,
+        orientation: photo.orientation,
+        icc,
+        components: 3,
+        exif,
+    };
+    Ok((photo, header))
+}
+
+/// The profile of a colour named by its H.273 numbers: none for sRGB, which a video-style or
+/// unspecified transfer is also read as, and Display P3's for its primaries. The high-dynamic-range
+/// transfers and other primaries are refused.
+fn coded_profile(primaries: u16, transfer: u16) -> Result<Option<Vec<u8>>, Error> {
+    match (primaries, transfer) {
+        (_, 16 | 18) => Err(Error::unsupported_input(
+            "an HDR HEIC (PQ or HLG); Luxforge opens standard-range ones",
+        )),
+        (1 | 2, 1 | 2 | 6 | 13) => Ok(None),
+        (12, 1 | 2 | 6 | 13) => moxcms::ColorProfile::new_display_p3()
+            .encode()
+            .map(Some)
+            .map_err(|error| Error::internal(error.to_string())),
+        _ => Err(Error::unsupported_profile(format!(
+            "a HEIC in colour primaries {primaries} with transfer {transfer}; Luxforge opens sRGB, \
+             Display P3 and embedded profiles"
+        ))),
+    }
+}
+
+/// The photo's stored pixels, cut to its crop unless the system's decoder already did.
+fn decode_heic(bytes: &[u8]) -> Result<(Header, Vec<u8>), Error> {
+    let (photo, header) = open_heic(bytes)?;
+    let frame = luxforge_heif::decode(bytes, photo.coded).map_err(heif_failed)?;
+    let size = (frame.width, frame.height);
+    if size == (header.width, header.height) {
+        return Ok((header, frame.rgba));
+    }
+    let Some(crop) = photo.crop.filter(|_| size == photo.coded) else {
+        return Err(Error::decode(format!(
+            "the HEIC decoded to {}×{} pixels but declares {}×{}",
+            size.0, size.1, photo.coded.0, photo.coded.1
+        )));
+    };
+    let row = crop.width as usize * 4;
+    let mut rgba = Vec::with_capacity(row * crop.height as usize);
+    for y in crop.y..crop.y + crop.height {
+        let from = (y as usize * size.0 as usize + crop.x as usize) * 4;
+        rgba.extend_from_slice(&frame.rgba[from..from + row]);
+    }
+    Ok((header, rgba))
+}
+
+/// The header of a PNG, TIFF or HEIC of `format`, checked as [`decode`] checks it.
 pub(crate) fn header(bytes: &[u8], format: Format) -> Result<Header, Error> {
     match format {
         Format::Png => open_png(bytes).map(|(_, header)| header),
         Format::Tiff => open_tiff(bytes).map(|(_, header, _)| header),
+        Format::Heic => open_heic(bytes).map(|(_, header)| header),
     }
 }
 
-/// Decode a PNG or TIFF of `format` to 8-bit RGBA as stored, not yet turned upright and in its own
+/// Decode a PNG, TIFF or HEIC of `format` to 8-bit RGBA as stored, not yet turned upright and in its own
 /// profile's colour. 16-bit samples are rounded to 8, and a transparent pixel is laid over white.
 pub(crate) fn decode(bytes: &[u8], format: Format) -> Result<(Header, Vec<u8>), Error> {
     let (header, mut rgba) = match format {
@@ -269,6 +355,7 @@ pub(crate) fn decode(bytes: &[u8], format: Format) -> Result<(Header, Vec<u8>), 
             }
             (header, rgba)
         }
+        Format::Heic => decode_heic(bytes)?,
     };
     for pixel in rgba.chunks_exact_mut(4) {
         let alpha = u32::from(pixel[3]);

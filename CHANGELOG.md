@@ -25,6 +25,7 @@ Photographs you have already edited look the same in this version.
 ### Files that now open
 
 - **PNG and TIFF files open** beside JPEG and RAW, 16-bit ones included. They are edited at 8 bits, and your original is not changed.
+- **HEIC photographs open**, as iPhones save them, with their colour, orientation and date. On Linux this uses the libheif your system has, and Luxforge tells you what to install if it is missing.
 - **Display P3 and Adobe RGB JPEGs open**, iPhone photographs among them. They are converted to sRGB as they open, and your original is not changed. The grid and loupe show the same colours.
 - **JPEGs with extra data after the picture open**, as some phones write them.
 - **A new photograph is no longer refused on Linux** as the original of one whose file you had deleted.

@@ -26,6 +26,7 @@ mod export;
 mod file_metadata;
 pub mod flags;
 mod folder_sync;
+mod heif;
 /// The index of the files Luxforge browses, beside the catalog.
 mod index;
 pub mod inference;

@@ -23,7 +23,7 @@ Recorded defaults the owner can revise:
 - macOS first, through ImageCaptureCore. Linux and Windows answer that connected devices are not supported there; their backends are later work with no plan yet. Copying on Develop from a card works on every platform.
 - The dated layout is `<originals>/<YYYY>/<YYYY-MM-DD>/<file name>`, by the photograph's camera-local capture day, and `<originals>/Undated/<file name>` without one. It does not follow catalog folder names, which the person may rename.
 - A RAW file and the camera's JPEG beside it are copied together when the pair is picked; the catalog develops the RAW, as now.
-- A phone's files are read as the phone stores them, never as the platform's converted copies. Only JPEG and DNG are shown, since Luxforge reads no HEIC or video; the view says how many items it does not show.
+- A phone's files are read as the phone stores them, never as the platform's converted copies. JPEG, HEIC and DNG are shown, and no video; the view says how many items it does not show.
 - Connected devices are behind the off-by-default `sources.devices` flag until they are qualified on the M4 with a real camera. Copying from a card is not flagged.
 - Files a camera writes while it is connected appear at the next refresh or reconnection, not live.
 
@@ -198,7 +198,7 @@ The UI thread never waits on a device, device queues and the spool are bounded, 
 
 **In:** cameras and phones over USB on macOS as Select sources; listing, headers, previews, the loupe and focus check over the connection; picks; the originals folder and copying on Develop from devices and cards, verified; copying everything on a device to a folder; the API above; the flag.
 
-**Later, each by its own decision:** Linux and Windows backends; files appearing live while a camera shoots; tethered capture and camera control; network and wireless cameras; HEIC and video as photographs; a second copy as backup; renaming files on copy; deleting from a device.
+**Later, each by its own decision:** Linux and Windows backends; files appearing live while a camera shoots; tethered capture and camera control; network and wireless cameras; video as photographs; a second copy as backup; renaming files on copy; deleting from a device.
 
 **Not in scope:** anything that writes to, deletes from or sends control commands to a camera, phone or card.
 

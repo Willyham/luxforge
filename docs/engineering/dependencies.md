@@ -100,6 +100,10 @@ The TIFF writer is the core's own: its strips are compressed with `flate2` 1.1.1
 
 Three packages are for the export tests only, as independent decoders: `image-webp` 0.2.4 (MIT or Apache-2.0) for WebP, and `tiff` 0.11.3 (MIT), with only its `deflate` feature, for TIFF, which brings `quick-error` 2.0.1 (MIT or Apache-2.0). Their other dependencies (`byteorder-lite`, `half`, `flate2`) were already in the lockfile. As with every other dependency, passing the automated checks is not the deferred manual review.
 
+## HEIC decoding
+
+HEIC originals are decoded by the system ([design](../design/heic.md#the-decoder-is-the-systems)), through the leaf crate `luxforge-heif` *(enforced: only `luxforge-core` depends on it, and it depends on no workspace crate)*. Luxforge ships and links no HEVC decoder. On Linux the crate loads the installed libheif 1 (LGPL-3.0-or-later) at run time through `libloading` 0.8.9 (ISC); on macOS it calls ImageIO with `objc2-core-foundation` and `objc2-core-graphics` 0.3.2 (MIT). All three were already in the lockfile.
+
 ## MCP schema tests
 
 The [MCP adapter](../design/mcp.md#schema-generation)'s generated input schemas are checked, in `luxforge-cli`'s tests only, by an independent validator: `jsonschema` 0.60.1 (MIT), pinned exactly in the workspace manifest with no default features, so it brings no HTTP or file retrieval, TLS stack or IDNA data. It validates every generated schema against the bundled JSON Schema 2020-12 metaschema and cross-checks the adapter's own request check. It is a development dependency of `luxforge-cli` alone; no shipped binary links it, and the adapter's request check is its own code over the core's value check. It adds 27 packages to the lockfile:

@@ -82,4 +82,4 @@ Manual Locate and the MCP adapter are specified in [source recovery](source-reco
 6. Native M4 rendered content correlated with state, logs, entry IDs, revisions and render generation, plus queue, memory and latency measurements and unchanged original hashes.
 7. Locate preserves asset identity, edits and history while verifying replacement bytes; MCP interoperability and complete native package acceptance remain open.
 
-RAW, tonal controls and the multi-image catalog are delivered within their documented qualification boundaries. PNG and TIFF open as a JPEG does ([PNG and TIFF](../design/png-and-tiff.md)). Externally loaded modules remain later scope. A Lightroom-style interaction reference does not imply Adobe rendering compatibility.
+RAW, tonal controls and the multi-image catalog are delivered within their documented qualification boundaries. PNG, TIFF and HEIC open as a JPEG does ([PNG and TIFF](../design/png-and-tiff.md), [HEIC](../design/heic.md)). Externally loaded modules remain later scope. A Lightroom-style interaction reference does not imply Adobe rendering compatibility.

@@ -75,6 +75,8 @@ pub const MAX_THUMBNAIL_SIDE: u32 = 1024;
 pub enum Container {
     Jpeg,
     Png,
+    /// A HEIC: the primary item of an ISO-BMFF `meta` box.
+    Heic,
     /// TIFF with the standard magic: NEF, ARW, CR2, DNG, PEF.
     Tiff,
     Orf,

@@ -6,12 +6,18 @@ JPEG Basic exposure, tone, white balance and colour controls are built, with the
 
 [Detail](design/detail.md) provides manual capture sharpening and luminance/colour noise reduction. Its photographic quality qualification remains open; the [numerical study](design/detail-study.md) records the outstanding gates. Output sharpening for the screen or paper is an export setting instead ([exporting](#exporting)).
 
-RAW profiles cover 316 observed recording modes on 259 camera/phone identities, including older DSLRs, compacts, high-resolution bodies and sampled Pixel/Galaxy DNGs. The [sample manifest](../fixtures/sample-corpus.json) lists the retained qualified files. A listed camera does not imply every compression, resolution, burst or drone camera-module mode is supported. Sony A7 V Compressed HQ opens with a separate 1 GiB decoder working-space allowance; total process memory can exceed that. Nikon High Efficiency and High Efficiency★ NEF remain refused: record Lossless compressed RAW. DNG development applies supported embedded corrections in their recorded order; unknown required corrections fail explicitly. Selected iPhones and other phones without licensed samples remain unqualified, including their HEIC/ProRAW paths. A failed Open keeps the previous photo. The bundled [camera catalog](../crates/luxforge-raw/data/cameras.json) defines admission; a matching filename extension alone does not enable a camera.
+RAW profiles cover 316 observed recording modes on 259 camera/phone identities, including older DSLRs, compacts, high-resolution bodies and sampled Pixel/Galaxy DNGs. The [sample manifest](../fixtures/sample-corpus.json) lists the retained qualified files. A listed camera does not imply every compression, resolution, burst or drone camera-module mode is supported. Sony A7 V Compressed HQ opens with a separate 1 GiB decoder working-space allowance; total process memory can exceed that. Nikon High Efficiency and High Efficiency★ NEF remain refused: record Lossless compressed RAW. DNG development applies supported embedded corrections in their recorded order; unknown required corrections fail explicitly. Selected iPhones and other phones without licensed samples remain unqualified, including their ProRAW paths. A failed Open keeps the previous photo. The bundled [camera catalog](../crates/luxforge-raw/data/cameras.json) defines admission; a matching filename extension alone does not enable a camera.
 
 An optional [extended test corpus](design/sample-corpus.md) collects samples for
 a broader camera and recent flagship phone selection. That selection is a test
 and acquisition target; the bundled camera catalog above still defines which
-RAW files the editor opens. Phone HEIC and Apple ProRAW support remain unqualified.
+RAW files the editor opens. Apple ProRAW support remains unqualified.
+
+HEIC photos, as iPhones save them, open beside JPEG, PNG and TIFF. macOS has the
+decoder they need. On Linux, install your distribution's libheif with its HEVC
+decoder: `libheif1` and `libheif-plugin-libde265` on Debian and Ubuntu,
+`libheif` on Arch, `libheif-freeworld` from RPM Fusion on Fedora. Luxforge says
+so when it is missing. Windows does not open them yet.
 
 ## Start the editor
 

@@ -2392,6 +2392,7 @@ dependencies = [
  "kamadak-exif",
  "luxforge-devices",
  "luxforge-gpu-types",
+ "luxforge-heif",
  "luxforge-jpeg",
  "luxforge-process",
  "luxforge-raw",
@@ -2472,6 +2473,15 @@ dependencies = [
 [[package]]
 name = "luxforge-gpu-types"
 version = "0.0.0"
+
+[[package]]
+name = "luxforge-heif"
+version = "0.0.0"
+dependencies = [
+ "libloading",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+]
 
 [[package]]
 name = "luxforge-input"

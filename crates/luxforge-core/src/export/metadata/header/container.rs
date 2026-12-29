@@ -5,6 +5,7 @@
 //! Dimensions, before orientation, as each container declares them:
 //! - JPEG: the frame header (SOF).
 //! - PNG: the `IHDR` chunk.
+//! - HEIC: the primary item's `ispe`, cropped to its `clap`.
 //! - TIFF, ORF: the largest full-resolution raw IFD (NewSubfileType 0 or absent, and not a
 //!   rendered preview) among IFD0, its SubIFDs and the IFD chain, cropped to its DefaultCropSize
 //!   (DNG, 0xc620) or Sony's crop size (0x74c8) when it declares one; when no raw IFD declares a
@@ -81,6 +82,7 @@ pub(super) fn read(source: &mut impl Source) -> FileHeader {
         Container::Raf => raf(source, &mut walk, &mut found),
         Container::Cr3 => cr3(source, &mut found),
         Container::Png => png(source, &mut walk, &mut found),
+        Container::Heic => heic(source, &mut walk, &mut found),
         Container::Unknown => {}
     }
     found.finish(container)
@@ -105,6 +107,15 @@ fn recognize(source: &mut impl Source) -> Container {
     }
     if &head[4..12] == b"ftypcrx " {
         return Container::Cr3;
+    }
+    if &head[4..8] == b"ftyp" {
+        let mut head = [0; 64];
+        let length = usize::try_from(source.len()).unwrap_or(usize::MAX).min(64);
+        return if source.read(0, &mut head[..length]) && crate::heif::is_heic(&head[..length]) {
+            Container::Heic
+        } else {
+            Container::Unknown
+        };
     }
     match Magic::of([head[0], head[1], head[2], head[3]]) {
         Some(Magic::Standard) => Container::Tiff,
@@ -247,6 +258,36 @@ fn png(source: &mut impl Source, walk: &mut Walk, found: &mut Found) {
         }
         at = data + length + 4;
     }
+}
+
+/// A HEIC's size and turn from its `meta` box, and the fields of its EXIF item. The EXIF's own
+/// orientation repeats the container's turn, which is the one that counts.
+fn heic(source: &mut impl Source, walk: &mut Walk, found: &mut Found) {
+    let end = source.len();
+    let Some(meta) = find_box(source, 0, end, b"meta", None)
+        .filter(|meta| meta.end - meta.body <= crate::heif::MAX_META_BYTES)
+    else {
+        return;
+    };
+    let mut body = vec![0; (meta.end - meta.body) as usize];
+    if !source.read(meta.body, &mut body) {
+        return;
+    }
+    let Ok(photo) = crate::heif::parse(&body, meta.body) else {
+        return;
+    };
+    let exif = photo
+        .exif
+        .and_then(|(at, length)| crate::heif::tiff_in_exif(at, length, |at| source.array(at)))
+        .filter(|(at, length)| at.checked_add(*length).is_some_and(|to| to <= end));
+    if let Some((tiff, ifd0)) =
+        exif.and_then(|(at, length)| Tiff::open(source, at, at + length, Magic::Standard))
+    {
+        exif_tiff(source, &tiff, ifd0, walk, found);
+    }
+    let (width, height) = photo.size();
+    found.dimensions = dimensions(Some(width), Some(height));
+    found.orientation = Some(photo.orientation);
 }
 
 /// The Exif IFD, its maker note and the GPS IFD that `ifd0` points at.
