@@ -123,7 +123,6 @@ fn expect_error(result: Result<ImportedPreset, Error>, kind: ErrorKind, detail: 
     assert!(error.detail.contains(detail), "{error}");
 }
 
-const PARAMETRIC: &str = "Luxforge has no parametric curve";
 const CURVE_SATURATION: &str = "Luxforge's tone curve changes no saturation";
 const CURVE_NAME: &str = "names a curve whose points are not in the preset";
 const PROFILES: &str = "Luxforge has no profiles";
@@ -1091,7 +1090,6 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
         vec![
             neutral("CameraProfile", "Adobe Color"),
             neutral("CameraProfileDigest", "ABC"),
-            neutral("ParametricShadows", "0"),
             neutral("PerspectiveScale", "100"),
             neutral("PerspectiveUpright", "0"),
             neutral("PostCropVignetteHighlightContrast", "20"),
@@ -1112,8 +1110,6 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
                 "What=Mask",
                 "Lightroom masks and local corrections are not imported"
             ),
-            because("ParametricLights", "5", PARAMETRIC),
-            because("ParametricShadowSplit", "30", PARAMETRIC),
             because(
                 "VignetteMidpoint",
                 "40",
@@ -1126,6 +1122,27 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
         vec![
             mapped("Exposure2012", "0", "set-basic", "exposure", json!(0)),
             mapped("GrayMixerRed", "-10", "set-mixer", "red-grey", json!(-10)),
+            mapped(
+                "ParametricLights",
+                "5",
+                "set-curve",
+                "region-lights",
+                json!(5)
+            ),
+            mapped(
+                "ParametricShadowSplit",
+                "30",
+                "set-curve",
+                "region-shadow-split",
+                json!(30)
+            ),
+            mapped(
+                "ParametricShadows",
+                "0",
+                "set-curve",
+                "region-shadows",
+                json!(0)
+            ),
             mapped(
                 "PostCropVignetteAmount",
                 "0",
@@ -1237,7 +1254,10 @@ fn a_tone_curve_transfers_as_points_on_the_unit_scale() {
                 "blue": unit(&[[0.0, 0.0], [255.0, 255.0]]),
                 "green": unit(&[[0.0, 0.0], [128.0, 120.0], [255.0, 255.0]]),
                 "luminance": unit(&points),
-                "red": unit(&[[0.0, 0.0], [255.0, 255.0]])
+                "red": unit(&[[0.0, 0.0], [255.0, 255.0]]),
+                "region-darks": 0, "region-highlight-split": 75, "region-highlights": -10,
+                "region-lights": 0, "region-midtone-split": 50, "region-shadow-split": 25,
+                "region-shadows": 0
             }
         }))
     );
@@ -1253,6 +1273,55 @@ fn a_tone_curve_transfers_as_points_on_the_unit_scale() {
             process_version: Some("15.4".into()),
             mapped: vec![
                 mapped("Exposure2012", "+0.10", "set-basic", "exposure", json!(0.1)),
+                mapped(
+                    "ParametricDarks",
+                    "0",
+                    "set-curve",
+                    "region-darks",
+                    json!(0)
+                ),
+                mapped(
+                    "ParametricHighlightSplit",
+                    "75",
+                    "set-curve",
+                    "region-highlight-split",
+                    json!(75)
+                ),
+                mapped(
+                    "ParametricHighlights",
+                    "-10",
+                    "set-curve",
+                    "region-highlights",
+                    json!(-10)
+                ),
+                mapped(
+                    "ParametricLights",
+                    "0",
+                    "set-curve",
+                    "region-lights",
+                    json!(0)
+                ),
+                mapped(
+                    "ParametricMidtoneSplit",
+                    "50",
+                    "set-curve",
+                    "region-midtone-split",
+                    json!(50)
+                ),
+                mapped(
+                    "ParametricShadowSplit",
+                    "25",
+                    "set-curve",
+                    "region-shadow-split",
+                    json!(25)
+                ),
+                mapped(
+                    "ParametricShadows",
+                    "0",
+                    "set-curve",
+                    "region-shadows",
+                    json!(0)
+                ),
                 curve_mapped("0, 24; 60, 58; 128,132; 200, 212; 255, 250", &points),
                 channel_mapped(
                     "ToneCurvePV2012Blue",
@@ -1275,15 +1344,9 @@ fn a_tone_curve_transfers_as_points_on_the_unit_scale() {
             ],
             neutral: vec![
                 neutral("CurveRefineSaturation", "100"),
-                neutral("ParametricDarks", "0"),
-                neutral("ParametricHighlightSplit", "75"),
-                neutral("ParametricLights", "0"),
-                neutral("ParametricMidtoneSplit", "50"),
-                neutral("ParametricShadowSplit", "25"),
-                neutral("ParametricShadows", "0"),
                 neutral("ToneCurveName2012", "Custom"),
             ],
-            unsupported: vec![because("ParametricHighlights", "-10", PARAMETRIC),],
+            unsupported: vec![],
             refused: vec![],
             derived: Vec::new(),
         }
@@ -2173,7 +2236,7 @@ fn malformed_oversized_and_over_deep_input_fails_with_a_structured_error() {
                          xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\
                          <rdf:Description xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\" \
                          tiff:Make=\"X\"/></rdf:RDF></x:xmpmeta>";
-    let neutral_only = settings_template("ParametricLights = 0, GrainAmount = 0");
+    let neutral_only = settings_template("PerspectiveScale = 100, GrainAmount = 0");
     let cases: Vec<(String, ErrorKind, &str)> = vec![
         (
             truncated.into(),

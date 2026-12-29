@@ -17,7 +17,7 @@ In scope:
 - The shared curve editor's gesture and layout changes listed under [module boundaries](#module-boundaries), which every `curve` control receives.
 - Masks, presets, Lightroom preset import of the composite point curve, history, undo and redo, with the exact-image and numerical verification every module has.
 
-Out of scope, with no placeholders: Lightroom's parametric region sliders and region splits, a "linear versus strong contrast" preset menu, dragging the histogram, targeted-adjustment drags on the photograph, non-monotone curves, a second curve editor, the board's full-width plot, dashed reference diagonal, `# Input Output` header and row layout without remove buttons, and any approximate preview.
+Out of scope, with no placeholders: a "linear versus strong contrast" preset menu, dragging the histogram, targeted-adjustment drags on the photograph, non-monotone curves, a second curve editor, the board's full-width plot, dashed reference diagonal, `# Input Output` header and row layout without remove buttons, and any approximate preview.
 
 ## Module boundaries
 
@@ -34,8 +34,8 @@ The descriptor vocabulary needs no change: no new control kind, parameter kind, 
 ## The module
 
 - **Identity.** Module `luxforge.curve`, title `Tone curve`, hint `A point curve over the photograph's tones`; effect `luxforge.curve.tone` (`CURVE_EFFECT`, exported at the crate root beside `MIXER_EFFECT`), stage `color`, order `5`, `single`, `maskable`; actions `set-curve` (the field patch) and `reset-curve`; query `sample-curve`. The registry lists it directly after Presence, which follows Basic, so its section follows Presence in the tools panel, collapsed, where the [workspace tool array](develop-workspace.md#tool-array) places it, and ahead of the [Detail](detail.md) section ([panel order](#landing-beside-detail-and-lens)).
-- **Four fields**, `luminance`, `red`, `green` and `blue`, declared alike; what follows describes `luminance`, and the others are in [channel curves](#channel-curves): kind `curve` with `points_min 2`, `points_max 16`, `monotone true`, no `fixed_x`; default `[[0, 0], [1, 1]]`; `step 0.01`, `precision 2`, no `fine_step` (the Option nudge falls back to a tenth of the step, `0.001`). The host stores exactly the points it was sent, which the `curve` kind has already checked. Its refusals are the kind's generic texts, which name the field: "parameter luminance has an invalid curve point count" and "parameter luminance has an invalid curve point N". A patch that changes nothing is a no-op; `{}` is the canonical neutral payload and `{"luminance": [[0, 0], [1, 1]]}` the same state written differently.
-- **One group**, `Tone curve`, whose only control is the curve: `Control::curve("set-curve", [{luminance, "Luminance"}], "Tone curve", "sample-curve")` with `background: histogram`. A stacked module whose controls are one group is drawn headerless: the curve editor sits directly under the band, with no sub-group header, no disclosure, and no Original or Custom caption. Its four channels are chosen by the editor's channel switch. The band carries the module reset and the active dot.
+- **Four curve fields**, `luminance`, `red`, `green` and `blue`, declared alike; what follows describes `luminance`, and the others are in [channel curves](#channel-curves): kind `curve` with `points_min 2`, `points_max 16`, `monotone true`, no `fixed_x`; default `[[0, 0], [1, 1]]`; `step 0.01`, `precision 2`, no `fine_step` (the Option nudge falls back to a tenth of the step, `0.001`). The host stores exactly the points it was sent, which the `curve` kind has already checked. Its refusals are the kind's generic texts, which name the field: "parameter luminance has an invalid curve point count" and "parameter luminance has an invalid curve point N". A patch that changes nothing is a no-op; `{}` is the canonical neutral payload and `{"luminance": [[0, 0], [1, 1]]}` the same state written differently.
+- **Two groups**, drawn as tabs. `Tone curve` holds the curve: `Control::curve("set-curve", …, "Tone curve", "sample-curve")` with `background: histogram`, its four channels chosen by the editor's switch, and no label line because the tab names it. `Region` holds the [region sliders](#region-sliders). Each is its own reset and preset scope, and the band carries the module reset and the active dot.
 - **History words.** The field declares `.history("Tone curve")`, so a field patch is labelled by the delivered rule for a curve, its point count: `Tone curve 3 points`. A patch that returns the field to its default is `Reset Tone curve`, and so is `reset-curve`. A recipe row reads `Tone curve 3 points` or `Neutral`.
 - **Neutrality** is the framework's rule: the layer is neutral exactly when `luminance` is canonically its default two points. An agent that posts exact on-diagonal points, or a person who clicks the drawn identity diagonal (the add snaps to a sample on it, so `x == y` exactly; [controls](#controls-and-interaction)), adds a point that a geometric rule would treat as a no-op whose point vanishes on the next refresh. So an on-diagonal three-point curve is a stored, described, labelled layer. `compile` still maps a curve that is the exact identity map to a colour operation with no units, so such a layer keeps the identity byte path and shares the source allocation. The exact identity test is, in `f64`, `points[0] == [0.0, 0.0] && points[n - 1] == [1.0, 1.0] && every x == y`, so `-0.0` equals `0.0`. Any other curve compiles to exactly one unit.
 - **Points are a function of the encoded tone.** The plot's `x` axis is the sRGB-encoded luminance the histogram is drawn in, so the histogram background and the curve share one axis by construction, and `y` is the encoded output luminance. This is the same domain the Basic tone controls act in; the curve's `x = 0.5` is Basic's contrast pivot.
@@ -142,6 +142,21 @@ Inside a segment the free splines also leave the segment's own knot values, by `
 
 `red`, `green` and `blue` hold one curve each, in the same kind, bounds and interpolant as `luminance`. They are one second `PointwiseColor`, `ChannelCurves`, after the luminance unit: `c_out = decode(C_c(encode(c)))` for each linear channel `c`, with the frozen transfer functions and `C`'s tails, so values outside `[0, 1]` keep their order and nothing is clamped. A channel whose curve is the exact identity passes untouched, bit for bit, and with all three the unit is not compiled. Unlike the luminance curve it moves greys and hues, which is its purpose. The GPU program is `channels.wgsl`. History names them `Red curve 3 points`, and a curve returned to the diagonal is `Reset Red curve`.
 
+### Region sliders
+
+The **Region** tab holds Lightroom's parametric curve: `region-highlights`, `region-lights`, `region-darks` and `region-shadows` (-100 to 100, 0 by default), and `region-shadow-split` (10 to 70, 25), `region-midtone-split` (20 to 80, 50) and `region-highlight-split` (30 to 90, 75). They make one curve that runs ahead of the luminance curve through the same `ToneCurve` unit and program, compiled only while a region slider is moved.
+
+With the splits `a < b < c` as fractions, each closer than 0.1 to the one below read as 0.1 above it, a region adds `v / 100 · reach` times a smooth bump that is 1 at its centre and 0 outside its support:
+
+| Region | Support | Centre | Reach at 100 |
+| --- | --- | --- | --- |
+| Shadows | 0 to `b` | `a / 2` | half the centre's distance from 0 |
+| Darks | 0 to `c` | `(a + b) / 2` | 0.3 of the centre's nearer side |
+| Lights | `a` to 1 | `(b + c) / 2` | 0.3 of the centre's nearer side |
+| Highlights | `b` to 1 | `(c + 1) / 2` | half the centre's distance from 1 |
+
+The sum over `x` is read at sixteen even tones, held to `[0, 1]` and to a running maximum, so opposing sliders flatten tones and never reverse them. Those points are the curve. `luxforge_reference::curve::region_points` is the independent reference. The reaches are chosen, not fitted to Lightroom.
+
 ### Production evaluation
 
 `ToneCurve::new` builds everything in `f64` and casts each value to `f32` once:
@@ -228,7 +243,8 @@ Lightroom import maps the composite point curve and the three channel curves:
 | `ToneCurvePV2012` | `set-curve.luminance` | `Rule::CurveTransfer { action: "set-curve", field: "luminance" }`, a value transfer. Parsed in this order, each refusal with its reason: a list (XMP `rdf:Seq` and lrtemplate pair arrays both arrive as `"x, y"` items), else "not a list of \"x, y\" points"; the count in `2..=16` before any item is parsed, else "has {n} points; Luxforge's tone curve holds at most 16" or "has {n} points; Luxforge's tone curve needs at least 2" ("has 1 point" for one); each item split once at `,`, trimmed and read with `json_number`, else "point {k} is not \"x, y\"" (an odd flat lrtemplate array arrives as bare numbers and is refused here); each value in `0..=255`, else "point {k} is outside 0..255"; `x` strictly increasing, else "point {k}'s input does not increase"; `y` non-decreasing, else "point {k}'s output decreases; Luxforge's tone curve is monotone". The value is `[x / 255, y / 255]` in `f64`, in order, checked with `check_value` against the registry parameter; never decimated, clamped or reordered. An identity list is mapped like any other (the two-point identity transfers as `[[0, 0], [1, 1]]` and resets the curve). Lightroom applies its composite curve to each channel and Luxforge applies it to luminance, so the tonal intent transfers and the colour rendering is Luxforge's own |
 | `ToneCurveName2012` | none | Neutral when `ToneCurvePV2012` is in the preset (`Unless::Present("ToneCurvePV2012")`), because it names the points the list carries, and neutral as `Linear`; otherwise unsupported, "names a curve whose points are not in the preset" |
 | `ToneCurvePV2012Red`, `Green`, `Blue` | `set-curve.red`, `green`, `blue` | The same transfer; an identity curve is written too, and resets its channel |
-| `ParametricShadows`, `Darks`, `Lights`, `Highlights` and the three splits | none | Unsupported, "Luxforge has no parametric curve"; neutral at their defaults |
+| `ParametricShadows`, `Darks`, `Lights`, `Highlights` | `region-shadows`, `region-darks`, `region-lights`, `region-highlights` | The same number |
+| `ParametricShadowSplit`, `MidtoneSplit`, `HighlightSplit` | `region-shadow-split`, `region-midtone-split`, `region-highlight-split` | The same number; neutral while all four regions are 0 |
 | `CurveRefineSaturation` | none | Unsupported, "Luxforge's tone curve changes no saturation"; neutral at `100` |
 | `EnableToneCurve` | panel switch | As delivered: when false, the mapped curve is refused as disabled in the preset. `Rule::CurveTransfer` joins `Rule::Transfer` in the switch-off, legacy-era and unknown-switch arms, so a disabled or legacy curve is refused, never reported neutral |
 
@@ -277,7 +293,6 @@ Items 1 to 8 pass on the M4 Mac; the measurements are not recorded ([above](#res
 - **Steep segments.** A segment steeper than a slope of 64 is held to the backward tolerance, not the forward one; the desktop's drag clamp can place two points `4 · f64::EPSILON` apart, and such a curve renders as a step.
 - **Monotone only.** The host refuses a decreasing `y`, so solarization and other inversions are not expressible; a flat segment is expressible and discards the tones it covers.
 - **Bounded by the points.** Sixteen points; a Lightroom curve with more is refused at import rather than decimated.
-- **No parametric mode.** Lightroom's region sliders are not built; Basic's Highlights, Shadows, Whites and Blacks already cover that shape of adjustment.
 
 ## Decided
 

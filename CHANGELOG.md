@@ -8,6 +8,7 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 - **Red, green and blue curves** join the Tone curve beside Luminance, and presets that use them import whole.
 - **Calibration** joins the Colour mixer: a hue and saturation for each of the red, green and blue primaries, and a shadow tint. Lightroom presets that use Camera Calibration bring it with them.
 - **PNG and TIFF files open** beside JPEG and RAW, 16-bit ones included. They are edited at 8 bits, and your original is not changed.
+- **Region sliders** in the Tone curve lighten or darken Highlights, Lights, Darks and Shadows, with movable splits, and import from Lightroom presets.
 - **Auto** beside Straighten levels a photograph by its horizon or longest straight line.
 - **Defringe** in Detail fades purple and green edges, such as branches against a bright sky.
 

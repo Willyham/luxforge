@@ -264,7 +264,6 @@ const CALIBRATION: Option<Panel> = Some(Panel::Calibration);
 const NO_NOISE_CONTROL: &str = "Luxforge's noise reduction has no such control";
 const GRAIN_PATTERN: &str =
     "Luxforge's grain has one fixed pattern, a property of the output position";
-const NO_PARAMETRIC: &str = "Luxforge has no parametric curve";
 const NO_CURVE_SATURATION: &str = "Luxforge's tone curve changes no saturation";
 const CURVE_NAME: &str = "names a curve whose points are not in the preset";
 const NO_AUTO_MIX: &str = "Luxforge has no automatic black-and-white mix";
@@ -536,7 +535,8 @@ pub(super) const ROWS: &[Row] = &[
     row("AutoBrightness", Rule::EarlierProcess, None),
     row("AutoContrast", Rule::EarlierProcess, None),
     // Tone curves: the composite point curve transfers onto the luminance curve and each channel's
-    // onto its own; Luxforge has no parametric curve.
+    // onto its own. The parametric regions transfer onto the region sliders, and the splits
+    // qualify them.
     row(
         "ToneCurvePV2012",
         Rule::CurveTransfer {
@@ -577,52 +577,52 @@ pub(super) const ROWS: &[Row] = &[
         Unless::Present("ToneCurvePV2012"),
         CURVE,
     ),
-    unsupported_row(
+    transfer(
         "ParametricShadows",
-        NO_PARAMETRIC,
-        Zero,
-        Unless::Nothing,
+        TONE_CURVE,
+        "region-shadows",
+        SIGNED,
         CURVE,
     ),
-    unsupported_row(
-        "ParametricDarks",
-        NO_PARAMETRIC,
-        Zero,
-        Unless::Nothing,
-        CURVE,
-    ),
-    unsupported_row(
+    transfer("ParametricDarks", TONE_CURVE, "region-darks", SIGNED, CURVE),
+    transfer(
         "ParametricLights",
-        NO_PARAMETRIC,
-        Zero,
-        Unless::Nothing,
+        TONE_CURVE,
+        "region-lights",
+        SIGNED,
         CURVE,
     ),
-    unsupported_row(
+    transfer(
         "ParametricHighlights",
-        NO_PARAMETRIC,
-        Zero,
-        Unless::Nothing,
+        TONE_CURVE,
+        "region-highlights",
+        SIGNED,
         CURVE,
     ),
-    unsupported_row(
+    neutral_transfer(
         "ParametricShadowSplit",
-        NO_PARAMETRIC,
-        Equals(25.0),
+        TONE_CURVE,
+        "region-shadow-split",
+        (10.0, 70.0),
+        Never,
         Unless::AllZero(PARAMETRIC_REGIONS),
         CURVE,
     ),
-    unsupported_row(
+    neutral_transfer(
         "ParametricMidtoneSplit",
-        NO_PARAMETRIC,
-        Equals(50.0),
+        TONE_CURVE,
+        "region-midtone-split",
+        (20.0, 80.0),
+        Never,
         Unless::AllZero(PARAMETRIC_REGIONS),
         CURVE,
     ),
-    unsupported_row(
+    neutral_transfer(
         "ParametricHighlightSplit",
-        NO_PARAMETRIC,
-        Equals(75.0),
+        TONE_CURVE,
+        "region-highlight-split",
+        (30.0, 90.0),
+        Never,
         Unless::AllZero(PARAMETRIC_REGIONS),
         CURVE,
     ),
@@ -2041,7 +2041,7 @@ mod tests {
         }
         // Basic 10, Presence 3, mixer HSL 24, grading 14 and black and white 8, vignette 4, grain 3, Detail 8; and the Tone
         // curve's luminance, red, green and blue.
-        assert_eq!(transfers, 83);
+        assert_eq!(transfers, 90);
         assert_eq!(curves, 4);
     }
 

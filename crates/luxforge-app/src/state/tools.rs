@@ -1285,6 +1285,16 @@ fn module_controls(
                     &[index],
                 ));
             }
+            // So is a curve that is its tab's only control: the tab names it.
+            if module.layout == luxforge_core::ModuleLayout::Tabs {
+                for control in &mut controls {
+                    if let ControlModel::Group(group) = control
+                        && let [ControlModel::Curve(curve)] = group.controls.as_mut_slice()
+                    {
+                        curve.label_shown = false;
+                    }
+                }
+            }
         }
     }
     // Exact transforms lead the combined section, followed by the host's Ratio and Angle editor.
