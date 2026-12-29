@@ -52,9 +52,9 @@ fn drawn_seed() -> u64 {
 /// more, and good ones 0.15 at most.
 const REDRAWN: f32 = 0.2;
 
-/// The fills one candidate may take: the first, and another from the next seed when that one drew
-/// the object back in.
-const ATTEMPTS: u32 = 2;
+/// The fills one candidate may take: the first, and others from the next seeds while each drew the
+/// object back in. The hardest photograph it was set on drew it back twice running.
+const ATTEMPTS: u32 = 3;
 
 /// What a finder answered for one square, kept so Regenerate on the same region neither runs nor
 /// loads it again.

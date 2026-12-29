@@ -153,6 +153,7 @@ impl Coverage {
     }
 
     /// The coverage at stage pixel `(x, y)`.
+    #[cfg(test)]
     pub(crate) fn at(&self, x: u32, y: u32) -> f32 {
         if !self.bounds.contains(x, y) {
             return 0.0;
