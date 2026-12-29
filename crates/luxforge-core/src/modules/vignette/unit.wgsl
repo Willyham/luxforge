@@ -17,6 +17,7 @@
 //   8  the branch, an integer: 0 darkens (amount < 0), 1 lifts
 //   9  amount / 100
 //   10 |amount| / 100
+//   11 highlights / 100: how much of the darkening the brightest pixels are spared
 // Each value is computed in f64 as the CPU unit computes it and narrowed to f32.
 
 fn lf_vignette_vignette_encode(linear: f32) -> f32 {
@@ -81,7 +82,14 @@ fn lf_vignette_vignette(rgb: vec3<f32>, pos: vec2<f32>, words: u32, block: u32) 
         return rgb;
     }
     if lf_word(words + 8u) == 0u {
-        return rgb * (1.0 - lf_f32(words + 10u) * mask);
+        var darkening = lf_f32(words + 10u) * mask;
+        let spared = lf_f32(words + 11u);
+        if spared > 0.0 {
+            let brightest = lf_vignette_vignette_encode(max(rgb.x, max(rgb.y, rgb.z)));
+            let t = clamp(2.0 * brightest - 1.0, 0.0, 1.0);
+            darkening = darkening * (1.0 - spared * t * t * (3.0 - 2.0 * t));
+        }
+        return rgb * (1.0 - darkening);
     }
     let lift = lf_f32(words + 9u) * mask;
     return vec3<f32>(

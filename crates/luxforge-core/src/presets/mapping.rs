@@ -281,7 +281,6 @@ const NO_RED_EYE: &str = "Luxforge has no red-eye correction";
 const NO_MOIRE: &str = "Luxforge has no moiré reduction";
 const CROP: &str = "crop belongs to one photo, not to a preset";
 const VIGNETTE_STYLE: &str = "Luxforge draws one vignette style";
-const VIGNETTE_HIGHLIGHTS: &str = "Luxforge's vignette has no highlight contrast";
 pub(super) const NOT_RECOGNISED: &str = "not recognised";
 pub(super) const DISABLED: &str = "disabled in the preset";
 
@@ -499,6 +498,13 @@ pub(super) const ROWS: &[Row] = &[
         "PostCropVignetteFeather",
         VIGNETTE,
         "feather",
+        UNSIGNED,
+        EFFECTS,
+    ),
+    transfer(
+        "PostCropVignetteHighlightContrast",
+        VIGNETTE,
+        "highlights",
         UNSIGNED,
         EFFECTS,
     ),
@@ -858,13 +864,6 @@ pub(super) const ROWS: &[Row] = &[
         "PostCropVignetteStyle",
         VIGNETTE_STYLE,
         Equals(1.0),
-        Unless::Zero("PostCropVignetteAmount"),
-        EFFECTS,
-    ),
-    unsupported_row(
-        "PostCropVignetteHighlightContrast",
-        VIGNETTE_HIGHLIGHTS,
-        Zero,
         Unless::Zero("PostCropVignetteAmount"),
         EFFECTS,
     ),

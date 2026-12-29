@@ -18,6 +18,7 @@ Photographs you have already edited look the same in this version.
 - **Display P3 and Adobe RGB export**: the Export sheet's new Colour row writes Display P3 or Adobe RGB as well as sRGB, keeping stronger colours of a RAW photo that sRGB cuts off.
 - **Soft proof**, in the Export menu, shows the photograph as a printer or a press will print it. Choose the ICC profile your print shop or paper maker supplies, and show the paper's white and the ink's black if you like. Your edits and exports do not change.
 - **Reference photo**: right-click a photograph in the filmstrip, or press `⇧R`, to keep it beside the one you are editing.
+- **Highlights** in Vignette keeps lamps and windows bright while the corners darken, and comes in with Lightroom presets.
 - **Crop guides**: press `O` while cropping for golden ratio, diagonals, triangles, a spiral or a grid instead of thirds, and `⇧O` to turn them.
 - **Colour fringes** in Detail lines red and blue up with green again where the lens put them apart, toward the corners. **Auto** measures the fringes from the photograph, and Lightroom presets that remove chromatic aberration bring it with them.
 - **Lens blur**, a new section after Detail, blurs what is in front of and behind your subject, as a wide aperture would. A model that runs on your computer finds the distances, and you choose how strong the blur is and click on what should stay sharp.

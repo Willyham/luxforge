@@ -1350,6 +1350,15 @@ fn gpu_colour_vignette_meets_the_pointwise_limits() {
             json!({"amount": -60, "midpoint": 40, "roundness": 20, "feather": 60}),
         ),
     ));
+    for highlights in [40, 100] {
+        cases.push((
+            format!("highlights {highlights}"),
+            Layer::new(
+                VIGNETTE_EFFECT,
+                json!({"amount": -100, "highlights": highlights}),
+            ),
+        ));
+    }
     // A 3:2 stage, so the shape is not a circle.
     qualify(
         "gpu_colour_vignette_meets_the_pointwise_limits",
