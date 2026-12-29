@@ -42,7 +42,8 @@ jobs:
     uses: ./.github/workflows/platform.yml
     with:
       os: macos-15
-      shards: '["1/2", "2/2"]'
+      # A second wait for a macOS runner costs more than sharing the tests saves.
+      shards: '[]'
       release: true
       nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   linux-arm:

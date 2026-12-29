@@ -6,7 +6,8 @@ on:
   workflow_call:
     inputs:
       os: { type: string, required: true }
-      # The machines that share the tests, as a JSON list of I/N.
+      # The machines that share the tests, as a JSON list of I/N; empty runs them where they were
+      # built.
       shards: { type: string, required: true }
       lint: { type: boolean, default: false }
       # Release acceptance, the package and Linux's rendered journeys.
@@ -146,8 +147,10 @@ jobs:
       - name: Build the tests
         run: cargo xtask test --build-only
       - name: Pack the tests
+        if: inputs.shards != '[]'
         run: tar -cf - -T target/test-files.txt | zstd -T0 -3 -o "$RUNNER_TEMP/tests.tar.zst" && ls -lh "$RUNNER_TEMP/tests.tar.zst"
       - name: Hand the tests to the shards
+        if: inputs.shards != '[]'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tests-${{ inputs.os }}
@@ -182,9 +185,20 @@ jobs:
           VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
           VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
           __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
+      - name: Tests, where they were built
+        if: inputs.shards == '[]'
+        run: target/debug/xtask-cli test --shard 1/1 ${{ inputs.nightly && '--nightly' || '' }}
+        env:
+          # Linux has no graphics adapter here: every Vulkan and EGL driver is hidden from the
+          # loaders, so the reference renderer's tests run without one and the GPU tests skip,
+          # saying so. The variables mean nothing on macOS, which uses the hosted VM's own adapter.
+          VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
+          VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
+          __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
 
   tests:
     needs: build
+    if: inputs.shards != '[]'
     strategy:
       fail-fast: false
       matrix:

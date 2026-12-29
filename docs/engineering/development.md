@@ -1948,7 +1948,8 @@ Initial public [v0.1 preparation](../design/release-v0.1.md) is planned, with a 
   machine needs to run them; the job hands those files to the test jobs, then runs the native watcher
   gate and the doctests (`cargo xtask test --doc`), which need the build itself.
 - **tests**: `cargo xtask test --shard I/N`, one job per shard. Each shard runs every Nth test of each
-  binary, slow tests included; the shards together are the whole ordinary run. Two photo-sized
+  binary, slow tests included; the shards together are the whole ordinary run. macOS runs
+  its tests in the build job, since a second wait for a runner costs more than sharing them saves. Two photo-sized
   tests that hold every core for minutes (`NIGHTLY` in `xtask/src/check.rs`) run in the nightly and
   hand-started runs only (`--nightly`); each shard says what it left out and names its tests of 5 s
   or more.
