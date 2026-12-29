@@ -1,6 +1,6 @@
 # Guided upright
 
-Status: implemented; verified on synthetic lines and generated photographs. Not tried on natural photographs or on the Mac.
+Status: implemented; verified on synthetic lines, generated photographs and one natural photograph of a shop front. Not tried on the Mac.
 
 **Guided upright**, beside Auto upright under the Perspective sliders, corrects a photograph by lines the person draws along edges that should be upright or level. It sets Horizontal, Vertical and Rotate together. Lightroom's Guided Upright is the reference for the gesture; the values are not fitted to it.
 
@@ -24,5 +24,4 @@ Rotate turns the photograph about its centre after the keystone, −10° to 10°
 
 ## Outstanding
 
-- Trying it on natural photographs
-- Auto upright finding the turn and Horizontal as well
+- Trying it on more natural photographs
