@@ -214,7 +214,7 @@ impl Session {
     }
 }
 fn ancillary() -> Value {
-    json!({"sharpening":0.0,"radius":1.7,"sharpen-detail":73.0,"sharpen-masking":22.0,"luminance":0.0,"luminance-detail":62.0,"colour":0.0,"colour-detail":84.0})
+    json!({"purple-fringe":0.0,"green-fringe":0.0,"sharpening":0.0,"radius":1.7,"sharpen-detail":73.0,"sharpen-masking":22.0,"luminance":0.0,"luminance-detail":62.0,"colour":0.0,"colour-detail":84.0})
 }
 fn library_mutation(tag: &str) -> Value {
     json!({"request_id":client::request_id(tag),"actor":"detail-test"})
@@ -284,7 +284,7 @@ fn detail_ancillary_commit_is_reported_and_later_activation_uses_its_radius() {
 }
 
 #[test]
-fn detail_native_preset_round_trips_all_eight_fields_and_zero_strengths() {
+fn detail_native_preset_round_trips_every_field_and_zero_strengths() {
     let s = Session::open("native-preset");
     s.mutate("edit.set-detail", ancillary());
     let mask = s.mutate(

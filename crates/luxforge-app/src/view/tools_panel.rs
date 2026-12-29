@@ -2524,7 +2524,17 @@ fn crop_section_view<'a>(
     if let Some(angle) = &model.angle {
         rows.push(number_control(model.enabled, angle));
     }
-    rows.push(straighten_button(model));
+    let mut straighten = vec![straighten_button(model)];
+    if model.level {
+        straighten.push(level_button(model));
+    }
+    rows.push(equal_button_row(
+        straighten,
+        RowPlacement {
+            after_header: false,
+            followed: false,
+        },
+    ));
     if !model.drafting {
         return column(rows).spacing(theme::ROW_SPACING).into();
     }
@@ -2650,6 +2660,26 @@ fn straighten_button(model: &CropSectionModel) -> Element<'_, Message> {
     let on = model.guide;
     focus_control(control, model.enabled, move |event| {
         activates(event).then(|| Message::Crop(CropMessage::Guide(!on)))
+    })
+}
+
+/// Auto: the module's own suggestion of the angle.
+fn level_button(model: &CropSectionModel) -> Element<'_, Message> {
+    let enabled = model.enabled && !model.levelling;
+    let control = labelled_button(
+        &LabelledButtonModel {
+            label: "Auto".into(),
+            icon: None,
+            key_hint: None,
+            tone: ButtonTone::Control,
+            size: ButtonSize::Regular,
+            fill: true,
+            enabled,
+        },
+        enabled.then_some(Message::Crop(CropMessage::Level)),
+    );
+    focus_control(control, enabled, |event| {
+        activates(event).then_some(Message::Crop(CropMessage::Level))
     })
 }
 

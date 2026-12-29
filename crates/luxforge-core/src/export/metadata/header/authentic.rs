@@ -571,7 +571,7 @@ fn independent(bytes: &[u8], header: &FileHeader) -> Independent {
                 }
             }
         }
-        Container::Unknown => {}
+        Container::Png | Container::Unknown => {}
     }
     found
 }

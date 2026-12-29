@@ -130,6 +130,11 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 - Owner review of the recorded defaults: what the composite acts on, channels, order, endpoints, the point limit, the Lightroom transfer and the editor gestures; below black the curve uses a floor-subtracted ratio
 - Dehaze's and Blacks' slider responses are not re-fitted to Lightroom since Dehaze took full-resolution coefficients and Blacks the floor-subtracted ratio; that needs the owner's Lightroom exports
 
+**Black and white and auto straighten** ([black and white](design/black-and-white.md), [auto straighten](design/auto-straighten.md)). Both are delivered ([feature status](features.md)).
+- M4 qualification of the black and white and channel curve GPU programs, and fitting the black and white mix to Lightroom's from the owner's exports
+- Fitting [calibration](design/calibration.md)'s strengths to Lightroom's, and its M4 qualification
+- An automatic black and white mix; measuring auto straighten on natural photographs
+
 **Corrections** ([design](design/corrections.md), [workspace](design/corrections-workspace.md), [numerics](design/corrections-numerics.md)). Delivered and qualified on the M4 against the corpus and on JPEG and RAW; the owner accepted Heal after a blinded review ([feature status](features.md)). Offline Clone/Heal, the repair stage before Detail, the shared brush, the `luxforge.corrections` module, the desktop workflow, and frozen patches with the candidate accept, input identity and stale-export acknowledgement are implemented.
 - Deferred and not run (they are not passes): the timing, memory and idle measurements (the timing tier, `editor-latency --mode corrections` and `measure`), the `gpu-qualification` run of the 60 MP far-source Heal stack with the read-set atlas, and the gate run of the `repair-patch` family
 - Heal's failure classes (seams across continuing lines, large repairs repeating their source, objects whose surroundings hold the object) are documented in the user guide; a quality improvement is later work

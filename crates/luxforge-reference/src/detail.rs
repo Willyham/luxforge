@@ -383,3 +383,44 @@ pub fn sharpen(image: &Image, params: Params, scale: [f64; 2]) -> Image {
 pub fn apply(image: &Image, params: Params, scale: [f64; 2]) -> Image {
     sharpen(&denoise(image, params, scale, 4), params, scale)
 }
+
+/// Defringe (`docs/design/defringe.md`) of a row-major `pixels` frame `width` wide at full
+/// resolution: purple and green chroma faded beside strong edges, by a brute-force window.
+pub fn defringe(pixels: &[[f64; 3]], width: usize, purple: f64, green: f64) -> Vec<[f64; 3]> {
+    let height = pixels.len() / width;
+    let lab: Vec<Oklab> = pixels.iter().map(|p| colour::to_oklab(*p)).collect();
+    let smooth = |t: f64| {
+        let t = t.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let (inner, outer) = (25f64.to_radians().cos(), 45f64.to_radians().cos());
+    lab.iter()
+        .enumerate()
+        .map(|(at, centre)| {
+            let (x, y) = (at % width, at / width);
+            let (mut least, mut most) = (centre.l, centre.l);
+            for row in y.saturating_sub(3)..=(y + 3).min(height - 1) {
+                for column in x.saturating_sub(3)..=(x + 3).min(width - 1) {
+                    let l = lab[row * width + column].l;
+                    least = least.min(l);
+                    most = most.max(l);
+                }
+            }
+            let hue = centre.b.atan2(centre.a);
+            let share = [(purple, 305f64), (green, 145f64)]
+                .into_iter()
+                .map(|(amount, middle)| {
+                    let near = (hue - middle.to_radians()).cos();
+                    let strength = 1.0 - (1.0 - amount / 20.0).powi(2);
+                    strength * smooth((near - outer) / (inner - outer))
+                })
+                .sum::<f64>()
+                * smooth((most - least - 0.10) / 0.20);
+            colour::from_oklab(Oklab {
+                l: centre.l,
+                a: centre.a * (1.0 - share),
+                b: centre.b * (1.0 - share),
+            })
+        })
+        .collect()
+}

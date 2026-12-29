@@ -65,6 +65,15 @@ fn sharpen_stress() -> Value {
     json!({"sharpening": 150, "radius": 3, "sharpen-detail": 100, "sharpen-masking": 0})
 }
 
+/// Defringe alone at its strongest, and ahead of the two other units.
+fn defringe() -> Value {
+    json!({"purple-fringe": 20, "green-fringe": 20})
+}
+
+fn defringe_with_the_rest() -> Value {
+    json!({"purple-fringe": 8, "green-fringe": 4, "luminance": 40, "colour": 40, "sharpening": 50})
+}
+
 /// A radial component: an ellipse a little off centre, tilted, with a broad feather.
 fn radial() -> luxforge_core::Component {
     luxforge_core::Component::new(
@@ -108,6 +117,8 @@ fn gpu_detail_the_program_passes_the_surfaces_own_convention() {
         sharpen_stress(),
         json!({"luminance": 30}),
         json!({"colour": 30}),
+        defringe(),
+        defringe_with_the_rest(),
     ] {
         for stack in [
             recipe(payload.clone()),
@@ -1116,6 +1127,8 @@ fn gpu_detail_units_meet_the_spatial_limits() {
         json!({"luminance": 60}),
         json!({"colour": 70, "colour-detail": 20}),
         json!({"sharpening": 80, "radius": 0.5, "sharpen-masking": 60}),
+        defringe(),
+        defringe_with_the_rest(),
     ];
     let (mut programs, mut drawn, mut missed) = (Vec::new(), Vec::new(), Vec::new());
     let mut linear = 0.0_f64;
@@ -1202,7 +1215,12 @@ fn gpu_detail_on_the_byte_path_meets_the_spatial_limits() {
         .map(|pixel| [0, 1, 2].map(|c| table[usize::from(pixel[c])]))
         .collect();
     let (mut statistics, mut missed) = (Vec::new(), Vec::new());
-    for payload in [moderate(), noise_stress(), sharpen_stress()] {
+    for payload in [
+        moderate(),
+        noise_stress(),
+        sharpen_stress(),
+        defringe_with_the_rest(),
+    ] {
         let stack = recipe(payload.clone());
         let cpu = render(
             &registry,

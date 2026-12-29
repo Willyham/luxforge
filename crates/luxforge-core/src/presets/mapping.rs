@@ -11,9 +11,7 @@
 //! A value that does not parse or lies outside the control's hard range is refused, never clamped.
 use super::calibration;
 use super::report::{DerivedSettings, ImportReport, MappedSetting, ReportedSetting};
-use super::value::{
-    RawSetting, RawValue, boolean, identity_curve, json_number, number, report_text,
-};
+use super::value::{RawSetting, RawValue, boolean, json_number, number, report_text};
 use crate::Error;
 use crate::{ModuleRegistry, ParameterKind, check_value};
 use serde_json::{Map, Value};
@@ -89,8 +87,6 @@ pub(super) enum Neutral {
     Equals(f64),
     /// A boolean `false`, in any form Lightroom writes one.
     Off,
-    /// A curve whose every point has `x == y`.
-    Identity,
     /// Blank text, an empty sequence or an empty structure: no masks, spots or red-eye fixes.
     Empty,
     Text(&'static str),
@@ -127,6 +123,12 @@ pub(super) enum Rule {
         neutral: Neutral,
         unless: Unless,
     },
+    /// A switch transferred onto a presettable boolean field, `false` included: a preset holding it
+    /// turns the field off.
+    SwitchTransfer {
+        action: &'static str,
+        field: &'static str,
+    },
     /// A point curve transferred onto a presettable curve field: Lightroom's `"x, y"` points on
     /// its 0–255 scale, each coordinate divided by 255, in order ([`curve_transfer_value`]).
     CurveTransfer {
@@ -144,7 +146,8 @@ pub(super) enum Rule {
     /// values it names are mapped and refused otherwise; `Auto` and named modes are refused.
     WhiteBalance,
     AutoTone,
-    /// `CameraProfile` or a nested `Look`: neutral for Lightroom's default profile.
+    /// `CameraProfile` or a nested `Look`: neutral for Lightroom's default profile, and for its
+    /// default monochrome one in a black-and-white preset.
     Profile,
     /// A field of a process version before 2012: neutral in a modern preset, refused in a legacy
     /// one.
@@ -261,17 +264,15 @@ const CALIBRATION: Option<Panel> = Some(Panel::Calibration);
 const NO_NOISE_CONTROL: &str = "Luxforge's noise reduction has no such control";
 const GRAIN_PATTERN: &str =
     "Luxforge's grain has one fixed pattern, a property of the output position";
-const NO_CHANNEL_CURVES: &str = "Luxforge's tone curve has no per-channel curves";
-const NO_PARAMETRIC: &str = "Luxforge has no parametric curve";
 const NO_CURVE_SATURATION: &str = "Luxforge's tone curve changes no saturation";
 const CURVE_NAME: &str = "names a curve whose points are not in the preset";
-const NO_GRAYSCALE: &str = "Luxforge has no black-and-white conversion";
+const NO_AUTO_MIX: &str = "Luxforge has no automatic black-and-white mix";
 const NO_LENS: &str = "Lightroom lens corrections are not mapped to Luxforge Lens";
 const NO_CA: &str = "Luxforge has no chromatic-aberration correction";
 const NO_LENS_VIGNETTE: &str = "Luxforge has no lens vignetting correction";
-const NO_DEFRINGE: &str = "Luxforge has no defringe";
+const NO_DEFRINGE: &str = "Luxforge has no earlier-process defringe";
+const NO_DEFRINGE_HUES: &str = "Luxforge's defringe hues are fixed";
 const NO_TRANSFORM: &str = "different perspective model";
-const NO_CALIBRATION: &str = "Luxforge has no calibration";
 const NO_PROFILES: &str = "Luxforge has no profiles";
 const NO_MASKS: &str = "Lightroom masks and local corrections are not imported";
 const NO_SPOTS: &str = "spot removal belongs to one photo, not to a preset";
@@ -334,7 +335,7 @@ fn legacy_split_toning() -> impl Iterator<Item = (&'static str, &'static str, f6
         })
 }
 
-use Neutral::{Empty, Equals, Identity, Never, Off, Zero};
+use Neutral::{Empty, Equals, Never, Off, Zero};
 
 /// Every recognized setting, exactly once. [`PREFIXES`] covers families named by a prefix.
 pub(super) const ROWS: &[Row] = &[
@@ -533,8 +534,9 @@ pub(super) const ROWS: &[Row] = &[
     row("AutoShadows", Rule::EarlierProcess, None),
     row("AutoBrightness", Rule::EarlierProcess, None),
     row("AutoContrast", Rule::EarlierProcess, None),
-    // Tone curves: the composite point curve transfers onto the luminance curve; Luxforge has no
-    // per-channel or parametric curve.
+    // Tone curves: the composite point curve transfers onto the luminance curve and each channel's
+    // onto its own. The parametric regions transfer onto the region sliders, and the splits
+    // qualify them.
     row(
         "ToneCurvePV2012",
         Rule::CurveTransfer {
@@ -543,25 +545,28 @@ pub(super) const ROWS: &[Row] = &[
         },
         CURVE,
     ),
-    unsupported_row(
+    row(
         "ToneCurvePV2012Red",
-        NO_CHANNEL_CURVES,
-        Identity,
-        Unless::Nothing,
+        Rule::CurveTransfer {
+            action: TONE_CURVE,
+            field: "red",
+        },
         CURVE,
     ),
-    unsupported_row(
+    row(
         "ToneCurvePV2012Green",
-        NO_CHANNEL_CURVES,
-        Identity,
-        Unless::Nothing,
+        Rule::CurveTransfer {
+            action: TONE_CURVE,
+            field: "green",
+        },
         CURVE,
     ),
-    unsupported_row(
+    row(
         "ToneCurvePV2012Blue",
-        NO_CHANNEL_CURVES,
-        Identity,
-        Unless::Nothing,
+        Rule::CurveTransfer {
+            action: TONE_CURVE,
+            field: "blue",
+        },
         CURVE,
     ),
     // The name of the points `ToneCurvePV2012` carries, which say everything the name does.
@@ -572,52 +577,52 @@ pub(super) const ROWS: &[Row] = &[
         Unless::Present("ToneCurvePV2012"),
         CURVE,
     ),
-    unsupported_row(
+    transfer(
         "ParametricShadows",
-        NO_PARAMETRIC,
-        Zero,
-        Unless::Nothing,
+        TONE_CURVE,
+        "region-shadows",
+        SIGNED,
         CURVE,
     ),
-    unsupported_row(
-        "ParametricDarks",
-        NO_PARAMETRIC,
-        Zero,
-        Unless::Nothing,
-        CURVE,
-    ),
-    unsupported_row(
+    transfer("ParametricDarks", TONE_CURVE, "region-darks", SIGNED, CURVE),
+    transfer(
         "ParametricLights",
-        NO_PARAMETRIC,
-        Zero,
-        Unless::Nothing,
+        TONE_CURVE,
+        "region-lights",
+        SIGNED,
         CURVE,
     ),
-    unsupported_row(
+    transfer(
         "ParametricHighlights",
-        NO_PARAMETRIC,
-        Zero,
-        Unless::Nothing,
+        TONE_CURVE,
+        "region-highlights",
+        SIGNED,
         CURVE,
     ),
-    unsupported_row(
+    neutral_transfer(
         "ParametricShadowSplit",
-        NO_PARAMETRIC,
-        Equals(25.0),
+        TONE_CURVE,
+        "region-shadow-split",
+        (10.0, 70.0),
+        Never,
         Unless::AllZero(PARAMETRIC_REGIONS),
         CURVE,
     ),
-    unsupported_row(
+    neutral_transfer(
         "ParametricMidtoneSplit",
-        NO_PARAMETRIC,
-        Equals(50.0),
+        TONE_CURVE,
+        "region-midtone-split",
+        (20.0, 80.0),
+        Never,
         Unless::AllZero(PARAMETRIC_REGIONS),
         CURVE,
     ),
-    unsupported_row(
+    neutral_transfer(
         "ParametricHighlightSplit",
-        NO_PARAMETRIC,
-        Equals(75.0),
+        TONE_CURVE,
+        "region-highlight-split",
+        (30.0, 90.0),
+        Never,
         Unless::AllZero(PARAMETRIC_REGIONS),
         CURVE,
     ),
@@ -863,28 +868,29 @@ pub(super) const ROWS: &[Row] = &[
         EFFECTS,
     ),
     // Black and white.
-    unsupported_row(
+    row(
         "ConvertToGrayscale",
-        NO_GRAYSCALE,
-        Off,
-        Unless::Nothing,
+        Rule::SwitchTransfer {
+            action: MIXER,
+            field: "black-and-white",
+        },
         None,
     ),
     unsupported_row(
         "AutoGrayscaleMix",
-        NO_GRAYSCALE,
+        NO_AUTO_MIX,
         Off,
         Unless::Off("ConvertToGrayscale"),
         Some(Panel::GrayscaleMix),
     ),
-    gray_mix("GrayMixerRed"),
-    gray_mix("GrayMixerOrange"),
-    gray_mix("GrayMixerYellow"),
-    gray_mix("GrayMixerGreen"),
-    gray_mix("GrayMixerAqua"),
-    gray_mix("GrayMixerBlue"),
-    gray_mix("GrayMixerPurple"),
-    gray_mix("GrayMixerMagenta"),
+    gray_mix("GrayMixerRed", "red-grey"),
+    gray_mix("GrayMixerOrange", "orange-grey"),
+    gray_mix("GrayMixerYellow", "yellow-grey"),
+    gray_mix("GrayMixerGreen", "green-grey"),
+    gray_mix("GrayMixerAqua", "aqua-grey"),
+    gray_mix("GrayMixerBlue", "blue-grey"),
+    gray_mix("GrayMixerPurple", "purple-grey"),
+    gray_mix("GrayMixerMagenta", "magenta-grey"),
     // Lens corrections.
     unsupported_row("LensProfileEnable", NO_LENS, Off, Unless::Nothing, LENS),
     unsupported_row(
@@ -912,45 +918,33 @@ pub(super) const ROWS: &[Row] = &[
         LENS,
     ),
     unsupported_row("Defringe", NO_DEFRINGE, Zero, Unless::Nothing, LENS),
-    unsupported_row(
-        "DefringePurpleAmount",
-        NO_DEFRINGE,
-        Zero,
-        Unless::Nothing,
-        LENS,
-    ),
+    defringe("DefringePurpleAmount", "purple-fringe"),
     unsupported_row(
         "DefringePurpleHueLo",
-        NO_DEFRINGE,
-        Never,
+        NO_DEFRINGE_HUES,
+        Equals(30.0),
         Unless::Zero("DefringePurpleAmount"),
         LENS,
     ),
     unsupported_row(
         "DefringePurpleHueHi",
-        NO_DEFRINGE,
-        Never,
+        NO_DEFRINGE_HUES,
+        Equals(70.0),
         Unless::Zero("DefringePurpleAmount"),
         LENS,
     ),
-    unsupported_row(
-        "DefringeGreenAmount",
-        NO_DEFRINGE,
-        Zero,
-        Unless::Nothing,
-        LENS,
-    ),
+    defringe("DefringeGreenAmount", "green-fringe"),
     unsupported_row(
         "DefringeGreenHueLo",
-        NO_DEFRINGE,
-        Never,
+        NO_DEFRINGE_HUES,
+        Equals(40.0),
         Unless::Zero("DefringeGreenAmount"),
         LENS,
     ),
     unsupported_row(
         "DefringeGreenHueHi",
-        NO_DEFRINGE,
-        Never,
+        NO_DEFRINGE_HUES,
+        Equals(60.0),
         Unless::Zero("DefringeGreenAmount"),
         LENS,
     ),
@@ -1012,47 +1006,47 @@ pub(super) const ROWS: &[Row] = &[
         TRANSFORM,
     ),
     // Calibration.
-    unsupported_row(
+    transfer(
         "ShadowTint",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-shadow-tint",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row("RedHue", NO_CALIBRATION, Zero, Unless::Nothing, CALIBRATION),
-    unsupported_row(
+    transfer("RedHue", MIXER, "calibration-red-hue", SIGNED, CALIBRATION),
+    transfer(
         "RedSaturation",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-red-saturation",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row(
+    transfer(
         "GreenHue",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-green-hue",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row(
+    transfer(
         "GreenSaturation",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-green-saturation",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row(
+    transfer(
         "BlueHue",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-blue-hue",
+        SIGNED,
         CALIBRATION,
     ),
-    unsupported_row(
+    transfer(
         "BlueSaturation",
-        NO_CALIBRATION,
-        Zero,
-        Unless::Nothing,
+        MIXER,
+        "calibration-blue-saturation",
+        SIGNED,
         CALIBRATION,
     ),
     // Auto Tone, masks, retouching and moiré.
@@ -1150,10 +1144,26 @@ pub(super) const ROWS: &[Row] = &[
     metadata("AlreadyApplied"),
 ];
 
-const fn gray_mix(name: &'static str) -> Row {
-    unsupported_row(
+const fn defringe(name: &'static str, field: &'static str) -> Row {
+    row(
         name,
-        NO_GRAYSCALE,
+        Rule::Transfer {
+            action: SET_DETAIL,
+            field,
+            lightroom: (0.0, 20.0),
+            neutral: Never,
+            unless: Unless::Nothing,
+        },
+        LENS,
+    )
+}
+
+const fn gray_mix(name: &'static str, field: &'static str) -> Row {
+    neutral_transfer(
+        name,
+        MIXER,
+        field,
+        SIGNED,
         Never,
         Unless::Off("ConvertToGrayscale"),
         Some(Panel::GrayscaleMix),
@@ -1360,12 +1370,21 @@ fn is_zero(value: Option<&&RawValue>) -> bool {
     value.and_then(|value| number(value)) == Some(0.0)
 }
 
-fn is_default_profile(value: &RawValue) -> bool {
-    let name = match value {
+fn profile_name(value: &RawValue) -> Option<&str> {
+    match value {
         RawValue::Struct(_) => value.field("Name").and_then(RawValue::text),
         other => other.text(),
-    };
-    name.is_some_and(|name| DEFAULT_PROFILES.contains(&name.trim()))
+    }
+    .map(str::trim)
+}
+
+fn is_default_profile(value: &RawValue) -> bool {
+    profile_name(value).is_some_and(|name| DEFAULT_PROFILES.contains(&name))
+}
+
+/// Lightroom's default black-and-white profile, neutral beside the conversion it names.
+fn is_monochrome_profile(value: &RawValue) -> bool {
+    profile_name(value) == Some("Adobe Monochrome")
 }
 
 fn own_neutral(neutral: Neutral, value: &RawValue) -> bool {
@@ -1374,7 +1393,6 @@ fn own_neutral(neutral: Neutral, value: &RawValue) -> bool {
         Neutral::Zero => number(value) == Some(0.0),
         Neutral::Equals(expected) => number(value) == Some(expected),
         Neutral::Off => boolean(value) == Some(false),
-        Neutral::Identity => identity_curve(value),
         Neutral::Empty => value.is_empty(),
         Neutral::Text(expected) => value.text().is_some_and(|text| text.trim() == expected),
     }
@@ -1690,9 +1708,9 @@ pub(super) fn map(
         let switch = row.panel.map_or(Switch::On, |panel| switches[&panel]);
         if switch == Switch::Off {
             match row.rule {
-                Rule::Transfer { .. } | Rule::CurveTransfer { .. } => {
-                    refused.push(reported(setting, Some(DISABLED)))
-                }
+                Rule::Transfer { .. }
+                | Rule::SwitchTransfer { .. }
+                | Rule::CurveTransfer { .. } => refused.push(reported(setting, Some(DISABLED))),
                 Rule::Metadata => {}
                 _ => neutral.push(reported(setting, None)),
             }
@@ -1718,7 +1736,9 @@ pub(super) fn map(
                 },
                 None => refused.push(reported(setting, Some("AutoTone is not a boolean"))),
             },
-            Rule::Transfer { action, field, .. } | Rule::CurveTransfer { action, field } => {
+            Rule::Transfer { action, field, .. }
+            | Rule::SwitchTransfer { action, field }
+            | Rule::CurveTransfer { action, field } => {
                 if auto_tone
                     && auto_writes
                         .and_then(|writes| writes.get(action))
@@ -1756,6 +1776,9 @@ pub(super) fn map(
                     (Rule::CurveTransfer { .. }, _) => {
                         curve_transfer_value(registry, action, field, value)
                     }
+                    (Rule::SwitchTransfer { .. }, _) => boolean(value)
+                        .ok_or_else(|| "not a boolean".to_owned())
+                        .and_then(|on| checked(registry, action, field, Value::Bool(on))),
                     (_, Some(map)) => calibrated_value(registry, action, field, value, map),
                     _ => transfer_value(registry, action, field, value),
                 };
@@ -1865,7 +1888,11 @@ pub(super) fn map(
                 )),
             },
             Rule::Profile => {
-                if is_default_profile(value) {
+                if is_default_profile(value)
+                    || (is_monochrome_profile(value)
+                        && by_name.get("ConvertToGrayscale").and_then(|on| boolean(on))
+                            == Some(true))
+                {
                     neutral.push(reported(setting, None));
                 } else {
                     unsupported_list.push(reported(setting, Some(NO_PROFILES)));
@@ -2012,10 +2039,10 @@ mod tests {
                 row.name
             );
         }
-        // Basic 10, Presence 3, mixer HSL 24 and grading 14, vignette 4, grain 3, Detail 8; and the Tone
-        // curve's luminance.
-        assert_eq!(transfers, 66);
-        assert_eq!(curves, 1);
+        // Basic 10, Presence 3, mixer HSL 24, grading 14 and black and white 8, vignette 4, grain 3, Detail 8; and the Tone
+        // curve's luminance, red, green and blue.
+        assert_eq!(transfers, 90);
+        assert_eq!(curves, 4);
     }
 
     #[test]

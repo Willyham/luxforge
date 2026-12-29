@@ -324,6 +324,51 @@ pub(crate) fn reconstruct_over_floor(
     rgb.map(|channel| l_floor + channel * scale)
 }
 
+/// The region sliders' curve (`docs/design/tone-curve.md`, "Region sliders") as its sixteen
+/// points: `values` are Shadows, Darks, Lights and Highlights, `-100..=100`, and `splits` the three
+/// boundaries between them in percent.
+pub fn region_points(values: [f64; 4], splits: [f64; 3]) -> Vec<[f64; 2]> {
+    let a = splits[0] / 100.0;
+    let b = f64::max(splits[1] / 100.0, a + 0.1);
+    let c = f64::max(splits[2] / 100.0, b + 0.1);
+    let smooth = |t: f64| {
+        if t <= 0.0 {
+            0.0
+        } else if t >= 1.0 {
+            1.0
+        } else {
+            3.0 * t.powi(2) - 2.0 * t.powi(3)
+        }
+    };
+    // Each region's support, centre and reach at 100.
+    let shape = |region: usize| match region {
+        0 => (0.0, a / 2.0, b, a / 4.0),
+        1 => {
+            let centre = (a + b) / 2.0;
+            (0.0, centre, c, 0.3 * f64::min(centre, c - centre))
+        }
+        2 => {
+            let centre = (b + c) / 2.0;
+            (a, centre, 1.0, 0.3 * f64::min(centre - a, 1.0 - centre))
+        }
+        _ => (b, (c + 1.0) / 2.0, 1.0, (1.0 - c) / 4.0),
+    };
+    let mut points: Vec<[f64; 2]> = Vec::new();
+    for step in 0..16 {
+        let x = f64::from(step) / 15.0;
+        let mut y = x;
+        for (region, value) in values.iter().enumerate() {
+            let (low, centre, high, reach) = shape(region);
+            let rise = smooth((x - low) / (centre - low));
+            let fall = smooth((high - x) / (high - centre));
+            y += value / 100.0 * reach * if x <= centre { rise } else { fall };
+        }
+        let before = points.last().map_or(0.0, |point| point[1]);
+        points.push([x, y.clamp(0.0, 1.0).max(before)]);
+    }
+    points
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

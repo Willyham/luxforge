@@ -1,15 +1,22 @@
 //! The Tone curve module: one colour-stage layer holding a monotone point curve over the
 //! photograph's encoded luminance, edited by one field-patch action (`docs/design/tone-curve.md`).
 //!
-//! This is a field-patch module ([`super::field_patch`]): the payload is a JSON object whose one
-//! key, `luminance`, holds the points the host's `curve` kind has checked, a missing key is the
-//! identity `[[0, 0], [1, 1]]`, and the canonical neutral payload is `{}`. The module owns exactly
+//! Beside the luminance curve it holds one curve for each of red, green and blue, applied after it, and the
+//! region sliders, whose curve ([`region::Regions`]) runs ahead of it.
+//!
+//! This is a field-patch module ([`super::field_patch`]): the payload is a JSON object whose keys,
+//! `luminance`, `red`, `green` and `blue`, hold the points the host's `curve` kind has checked, a
+//! missing key is the identity `[[0, 0], [1, 1]]`, and the canonical neutral payload is `{}`. The module owns exactly
 //! one layer of `luxforge.curve.tone`, declared order 5 so the layer always lands after the Basic
-//! layer and before the colour mixer's in the colour run. The interpolant and the one pointwise unit
-//! are [`unit::Interpolant`] and [`unit::ToneCurve`]; this file owns the field table, the
+//! layer and before the colour mixer's in the colour run. The interpolant and the two pointwise units
+//! are [`unit::Interpolant`], [`unit::ToneCurve`] and [`channels::ChannelCurves`]; this file owns the field table, the
 //! compilation into that unit and the curve control's sample query.
+mod channels;
+mod region;
 mod unit;
 
+/// The channel curves' GPU program, which [`super::GPU_PROGRAMS`] lists.
+pub(crate) use channels::PROGRAM as CHANNEL_CURVES_PROGRAM;
 /// The Tone curve unit's GPU program, which [`super::GPU_PROGRAMS`] lists.
 pub(crate) use unit::PROGRAM as TONE_CURVE_PROGRAM;
 
@@ -19,6 +26,7 @@ use super::{
     field_patch::{Field, FieldPatch, FieldPatchModule, Group, Spec, Values},
 };
 use crate::Error;
+use channels::ChannelCurves;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use unit::ToneCurve;
@@ -41,8 +49,100 @@ pub(crate) const SAMPLE_SEGMENTS: usize = 256;
 /// The field patch the curve control sends.
 const SET_CURVE: &str = "set-curve";
 
-/// The one field, the curve control's one channel and the sample query's one parameter.
+/// The luminance curve's field.
 const LUMINANCE: &str = "luminance";
+
+/// Every field with its label and history words, in payload order: the curve control's channels and
+/// the sample query's parameters, of which a request sends one.
+const CURVES: [(&str, &str, &str); 4] = [
+    (LUMINANCE, "Luminance", "Tone curve"),
+    ("red", "Red", "Red curve"),
+    ("green", "Green", "Green curve"),
+    ("blue", "Blue", "Blue curve"),
+];
+
+const REGION_GROUP: &str = "Region";
+
+/// The region sliders, light to dark as they are drawn: each field, its label and its tones.
+const REGIONS: [(&str, &str, &str); 4] = [
+    ("region-highlights", "Highlights", "the brightest tones"),
+    ("region-lights", "Lights", "the tones above the middle"),
+    ("region-darks", "Darks", "the tones below the middle"),
+    ("region-shadows", "Shadows", "the darkest tones"),
+];
+
+/// The splits between the regions, dark to light: each field, its label, its history words, its
+/// least, its most and its default.
+const SPLITS: [(&str, &str, &str, f64, f64, f64); 3] = [
+    (
+        "region-shadow-split",
+        "Shadow split",
+        "Shadows and Darks",
+        10.0,
+        70.0,
+        25.0,
+    ),
+    (
+        "region-midtone-split",
+        "Midtone split",
+        "Darks and Lights",
+        20.0,
+        80.0,
+        50.0,
+    ),
+    (
+        "region-highlight-split",
+        "Highlight split",
+        "Lights and Highlights",
+        30.0,
+        90.0,
+        75.0,
+    ),
+];
+
+/// The region sliders, then the splits.
+fn region_fields() -> Vec<Field> {
+    let sliders = REGIONS.iter().map(|&(name, label, tones)| {
+        Field::slider(
+            name,
+            label,
+            format!("lightens {tones} when positive and darkens them when negative, before the point curves; black and white stay where they are"),
+        )
+        .history(format!("Curve {}", label.to_lowercase()))
+        .zero(0.0)
+    });
+    let splits = SPLITS.iter().map(|&(name, label, between, least, most, default)| {
+        Field::slider(
+            name,
+            label,
+            format!("where {between} meet, in percent of the tone scale; splits closer than 10 to the one below act 10 above it, and none changes a tone while every region slider is 0"),
+        )
+        .range(least, most)
+        .default(default)
+    });
+    sliders.chain(splits).collect()
+}
+
+fn region_names() -> impl Iterator<Item = &'static str> {
+    REGIONS
+        .iter()
+        .map(|region| region.0)
+        .chain(SPLITS.iter().map(|split| split.0))
+}
+
+/// The region values a payload holds, defaults filled, dark to light.
+fn regions(values: &Values<'_>) -> region::Regions {
+    let [highlights, lights, darks, shadows] = REGIONS.map(|region| values.number(region.0));
+    region::Regions {
+        values: [shadows, darks, lights, highlights],
+        splits: SPLITS.map(|split| values.number(split.0)),
+    }
+}
+
+/// A curve parameter of this module's kind.
+fn curve(name: &str) -> ParameterDescriptor {
+    ParameterDescriptor::curve(name, 2, MAX_POINTS).monotone()
+}
 
 /// The Tone curve's table, compilation and sample query.
 #[derive(Debug, Default)]
@@ -56,59 +156,82 @@ impl FieldPatch for Curve {
         Spec::new(
             "luxforge.curve",
             "Tone curve",
-            "A point curve over the photo's tones",
+            "Region sliders and point curves over the photo's tones, and curves for its red, green and blue",
             CURVE_EFFECT,
             EffectStage::Color,
         )
         .order(5)
         .maskable()
-        .set_notes("A monotone point curve over encoded luminance, placed after Basic and before the colour mixer by declared order")
-        .fields([Field::new(
-            ParameterDescriptor::curve(LUMINANCE, 2, MAX_POINTS)
-                .monotone()
-                .step(0.01)
-                .precision(2)
-                .default(json!([[0, 0], [1, 1]])),
-            "Luminance",
-        )
-        .history("Tone curve")])
+        .set_notes("Region sliders and then a monotone point curve over encoded luminance, then one over each encoded red, green and blue channel, placed after Basic and before the colour mixer by declared order")
+        .fields(CURVES.map(|(name, label, history)| {
+            Field::new(
+                curve(name)
+                    .step(0.01)
+                    .precision(2)
+                    .default(json!([[0, 0], [1, 1]])),
+                label,
+            )
+            .history(history)
+        }))
+        .fields(region_fields())
         .group(
-            Group::new("Tone curve", [LUMINANCE]).extra(
+            Group::new("Tone curve", CURVES.map(|(name, _, _)| name)).id("tone-curve").extra(
                 Control::curve(
                     SET_CURVE,
-                    vec![CurveChannel {
-                        parameter: LUMINANCE.into(),
-                        label: "Luminance".into(),
-                    }],
+                    CURVES
+                        .iter()
+                        .map(|(name, label, _)| CurveChannel {
+                            parameter: (*name).into(),
+                            label: (*label).into(),
+                        })
+                        .collect(),
                     "Tone curve",
                     SAMPLE_QUERY,
                 )
                 .background(CurveBackground::Histogram),
             ),
         )
+        .group(Group::new(REGION_GROUP, region_names()).id("region"))
         .query(ActionDescriptor {
-            parameters: vec![ParameterDescriptor::curve(LUMINANCE, 2, MAX_POINTS).monotone()],
+            parameters: CURVES.map(|(name, _, _)| curve(name)).into(),
             ..ActionDescriptor::new(
                 SAMPLE_QUERY,
                 "Sample tone curve",
-                "257 samples of the curve through the submitted points",
+                "257 samples of the curve through the one submitted channel's points",
             )
         })
         .collapsed()
+        .layout(super::ModuleLayout::Tabs)
     }
 
-    /// Only a layer whose points differ from the default reaches here. Points exactly on the
-    /// diagonal are still the identity map, which compiles to no units so the layer keeps the
-    /// identity byte path; every other curve is one unit.
+    /// Only a layer with a curve away from its default reaches here. Points exactly on the diagonal
+    /// are still the identity map, which compiles to no unit so the layer keeps the identity byte
+    /// path: the luminance curve is one unit and the three channel curves together another, each
+    /// present only when it is not the identity.
     fn compile(&self, values: &Values<'_>, at: CompileStage) -> Result<Processing, Error> {
         let points = values.curve(LUMINANCE);
+        let mut units: Vec<Arc<dyn PointwiseColor>> = Vec::new();
+        // The regions' curve is the same unit and program as the luminance curve's. The GPU shape
+        // does not hold its place, so an unused one costs a drag nothing.
+        let regions = regions(values);
+        if !regions.is_neutral() {
+            units.push(Arc::new(ToneCurve::new(&Interpolant::new(
+                &regions.points(),
+            ))));
+        }
         // In the GPU shape an identity curve is still its unit, so a drag that starts from the
         // straight line keeps one program sequence (`CompileStage::gpu_shape`).
-        if !at.gpu_shape && Interpolant::is_identity(&points) {
-            return Ok(Processing::Color(ColorOperation::neutral()));
+        if at.gpu_shape || !Interpolant::is_identity(&points) {
+            units.push(Arc::new(ToneCurve::new(&Interpolant::new(&points))));
         }
-        let curve: Arc<dyn PointwiseColor> = Arc::new(ToneCurve::new(&Interpolant::new(&points)));
-        Ok(Processing::Color(ColorOperation::new(vec![curve])))
+        let channels = ["red", "green", "blue"].map(|name| {
+            let points = values.curve(name);
+            (!Interpolant::is_identity(&points)).then(|| ToneCurve::new(&Interpolant::new(&points)))
+        });
+        if at.gpu_shape || channels.iter().any(Option::is_some) {
+            units.push(Arc::new(ChannelCurves::new(channels)));
+        }
+        Ok(Processing::Color(ColorOperation::new(units)))
     }
 
     /// 257 samples of the curve through the submitted points, computed in `f64` by the
@@ -124,7 +247,9 @@ impl FieldPatch for Curve {
             return Err(Error::validation(format!("unknown query {query_id}")));
         }
         let points = parameters
-            .get(LUMINANCE)
+            .values()
+            .next()
+            .filter(|_| parameters.len() == 1)
             .and_then(Value::as_array)
             .map(|points| {
                 points
@@ -137,7 +262,7 @@ impl FieldPatch for Curve {
             });
         let Some(Some(points)) = points else {
             return Err(Error::validation(
-                "sample-curve requires the luminance points",
+                "sample-curve requires exactly one channel's points",
             ));
         };
         let curve = Interpolant::new(&points);
@@ -245,7 +370,10 @@ mod tests {
     #[test]
     fn sample_curve_without_points_is_refused() {
         let error = sample(json!({})).unwrap_err();
-        assert_eq!(error.detail, "sample-curve requires the luminance points");
+        assert_eq!(
+            error.detail,
+            "sample-curve requires exactly one channel's points"
+        );
         let error = module()
             .query(
                 "sample-other",

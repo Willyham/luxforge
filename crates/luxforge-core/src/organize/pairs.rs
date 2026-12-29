@@ -22,6 +22,16 @@ fn stem(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(stem, _)| stem)
 }
 
+fn camera_jpeg(name: &str) -> bool {
+    std::path::Path::new(name)
+        .extension()
+        .is_some_and(|extension| {
+            ["jpg", "jpeg"]
+                .iter()
+                .any(|jpeg| extension.eq_ignore_ascii_case(jpeg))
+        })
+}
+
 /// The RAW+JPEG pairs among `frames`, as `(raw, jpeg)` indices into them, in the RAW files'
 /// order. `kind` says what each frame's file is; a frame it answers `None` for (a photograph, a
 /// merge's result) pairs with nothing.
@@ -43,7 +53,8 @@ pub(crate) fn pairs(
     }
     let mut found = Vec::new();
     for (at, frame) in frames.iter().enumerate() {
-        if !file(frame) || kind(frame) != Some(SourceTag::Jpeg) {
+        // A PNG or TIFF of a RAW's name is work made from it, not the camera's own second file.
+        if !file(frame) || kind(frame) != Some(SourceTag::Jpeg) || !camera_jpeg(&frame.name) {
             continue;
         }
         let key = (frame.folder, stem(&frame.name).to_lowercase());
@@ -89,7 +100,10 @@ mod tests {
         let kinds = names
             .iter()
             .map(|(_, name, _)| {
-                if name.to_lowercase().ends_with(".jpg") {
+                if [".jpg", ".tif"]
+                    .iter()
+                    .any(|end| name.to_lowercase().ends_with(end))
+                {
                     SourceTag::Jpeg
                 } else {
                     SourceTag::Raw
@@ -101,7 +115,7 @@ mod tests {
 
     /// A RAW file and a JPEG of one name in one folder pair, ignoring case and order; another
     /// folder, another name, two shots of one name minutes apart, a second JPEG or RAW of one
-    /// name, and a photograph do not.
+    /// name, a TIFF and a photograph do not.
     #[test]
     fn organize_a_raw_and_its_jpeg_pair() {
         let t = 1_789_000_000_000;
@@ -117,6 +131,8 @@ mod tests {
             ("/card", "DJI_0001.DNG", None),
             ("/card", "DJI_0001.JPG", Some(t)),
             ("/card", "DJI_0001.jpg", Some(t)),
+            ("/card", "DSC_0011.NEF", Some(t)),
+            ("/card", "DSC_0011.tif", Some(t)),
         ]);
         let kind = |frame: &FrameFacts| match frame.item {
             ViewItem::File(FileId(id)) => Some(kinds[id as usize - 1]),

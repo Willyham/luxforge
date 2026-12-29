@@ -39,9 +39,11 @@ pub(crate) static PROGRAM: GpuProgram = GpuProgram {
     enabled: true,
 };
 
-/// The stage flags' bits, the unit's first word: the HSL stage runs; the grading stage runs.
+/// The stage flags' bits, the unit's first word: the HSL stage runs; the grading stage runs; the
+/// monochrome stage runs in the HSL stage's place, on the HSL stage's luminance words.
 const HSL_STAGE: u32 = 1;
 const GRADE_STAGE: u32 = 2;
+const MONOCHROME_STAGE: u32 = 4;
 
 /// The eight hue ranges, in wheel order (ascending Oklab hue angle).
 pub(super) const RANGE_COUNT: usize = 8;
@@ -436,26 +438,122 @@ impl Hsl {
     }
 }
 
-/// The colour mixer's one unit: an Oklab round trip around the HSL stage, then the grading stage,
+/// The Oklab chroma at and above which the black and white mix acts in full on a colour. It is
+/// wider than the HSL stage's [`CHROMA_RAMP_EDGE`]: greys show a tone step the colour picture
+/// hides, so a pale sky fading to white, or noise around a grey, must not cross the whole ramp
+/// within a few codes.
+const GREY_RAMP_EDGE: f32 = 0.08;
+
+/// The mix's gain: a slider at `±100` is a weighted amount of `±1.5`, so its colour's `L` takes the
+/// exponent `2^(-1.5)` or `2^1.5`. A blue sky then reaches the near-black a red filter gives.
+const GREY_GAIN: f64 = 1.5;
+
+/// The monochrome stage: every pixel becomes a grey of its own Oklab lightness, which the mix's
+/// eight sliders move by the pixel's hue. The hue weights are the HSL stage's.
+#[derive(Debug)]
+pub(super) struct Monochrome {
+    mix: [f64; RANGE_COUNT],
+    /// `mix_i / 100 *` [`GREY_GAIN`]: this range's contribution to the luminance amount.
+    amount: [f32; RANGE_COUNT],
+}
+
+impl Monochrome {
+    /// Build the stage from the mix's eight values, in the wheel order of [`RANGE_NAMES`].
+    pub(super) fn new(mix: [f64; RANGE_COUNT]) -> Self {
+        Self {
+            mix,
+            amount: mix.map(|value| (value / 100.0 * GREY_GAIN) as f32),
+        }
+    }
+
+    /// The stage on one Oklab pixel: `a` and `b` are exactly zero, which the conversion back gives
+    /// three bit-identical channels.
+    #[inline(always)]
+    pub(super) fn apply(&self, lab: Oklab) -> Oklab {
+        let grey = |l| Oklab { l, a: 0.0, b: 0.0 };
+        if lab.a == 0.0 && lab.b == 0.0 {
+            return grey(lab.l);
+        }
+        let ramp = smoothstep(oklab::chroma(lab) / GREY_RAMP_EDGE);
+        let (lower, t) = segment(normalize_hue_deg(oklab::hue_degrees(lab)));
+        let upper = (lower + 1) % RANGE_COUNT;
+        let weight = 0.5 * (1.0 + (std::f32::consts::PI * t).cos());
+        let amount = ramp * (weight * self.amount[lower] + (1.0 - weight) * self.amount[upper]);
+        if amount == 0.0 {
+            return grey(lab.l);
+        }
+        grey(luminance_response(lab.l, amount))
+    }
+
+    /// The amounts in the HSL stage's 48 words, where its luminance amounts are.
+    fn words(&self) -> impl Iterator<Item = u32> + '_ {
+        std::iter::repeat_n(0, HSL_WORDS - RANGE_COUNT)
+            .chain(self.amount.iter().map(|value| (value + 0.0).to_bits()))
+    }
+
+    fn is_finite(&self) -> bool {
+        self.amount.iter().all(|value| value.is_finite())
+    }
+
+    fn describe_fields(&self, fields: &mut Vec<String>) {
+        fields.push("black-and-white".into());
+        for (range, value) in self.mix.iter().enumerate() {
+            if *value != 0.0 {
+                fields.push(format!("{}-grey:{value:+}", RANGE_NAMES[range]));
+            }
+        }
+    }
+}
+
+/// The unit's first stage: the HSL sliders, or black and white in their place. A unit
+/// holds one, shared for the render, so boxing the larger would buy nothing.
+#[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
+pub(super) enum Colour {
+    Hsl(Hsl),
+    Monochrome(Monochrome),
+}
+
+impl Colour {
+    fn stage(&self) -> u32 {
+        match self {
+            Self::Hsl(_) => HSL_STAGE,
+            Self::Monochrome(_) => MONOCHROME_STAGE,
+        }
+    }
+
+    fn words(&self) -> Vec<u32> {
+        match self {
+            Self::Hsl(hsl) => hsl.words().collect(),
+            Self::Monochrome(monochrome) => monochrome.words().collect(),
+        }
+    }
+
+    fn is_finite(&self) -> bool {
+        match self {
+            Self::Hsl(hsl) => hsl.is_finite(),
+            Self::Monochrome(monochrome) => monochrome.is_finite(),
+        }
+    }
+}
+
+/// The colour mixer's one unit: an Oklab round trip around the HSL or monochrome stage, then the grading stage,
 /// each present only when it changes a pixel. A unit with neither, which only the GPU shape
 /// compiles, leaves every pixel untouched.
 #[derive(Debug)]
 pub(super) struct Mixer {
-    hsl: Option<Hsl>,
+    colour: Option<Colour>,
     grade: Option<Grade>,
 }
 
 impl Mixer {
-    pub(super) fn new(hsl: Option<Hsl>, grade: Option<Grade>) -> Self {
-        Self { hsl, grade }
+    pub(super) fn new(colour: Option<Colour>, grade: Option<Grade>) -> Self {
+        Self { colour, grade }
     }
 
-    /// [`HSL_STAGE`] and [`GRADE_STAGE`] for the stages present.
+    /// The flags of the stages present.
     fn stages(&self) -> u32 {
-        let mut stages = 0;
-        if self.hsl.is_some() {
-            stages |= HSL_STAGE;
-        }
+        let mut stages = self.colour.as_ref().map_or(0, Colour::stage);
         if self.grade.is_some() {
             stages |= GRADE_STAGE;
         }
@@ -468,8 +566,8 @@ impl PointwiseColor for Mixer {
     /// pixel reads, so a dormant grading hue, Blending or Balance changes no identity.
     fn identity(&self) -> crate::OperationIdentity {
         let mut identity = crate::OperationIdentity::new("mixer", [u64::from(self.stages())]);
-        if let Some(hsl) = &self.hsl {
-            identity = identity.with_words(hsl.words().map(u64::from));
+        if let Some(colour) = &self.colour {
+            identity = identity.with_words(colour.words().into_iter().map(u64::from));
         }
         if let Some(grade) = &self.grade {
             identity = identity.with_words(grade.words().map(u64::from));
@@ -484,16 +582,24 @@ impl PointwiseColor for Mixer {
     /// compile into these row loops. Left to the inliner, they become per-pixel calls, and HSL
     /// alone runs about 7% slower than a separate unit (`measure_the_mixer_colour_cost_at_24_mp`).
     fn apply_row(&self, _y: u32, _x0: u32, rgb: &mut [[f32; 3]]) {
-        match (&self.hsl, &self.grade) {
+        match (&self.colour, &self.grade) {
             (None, None) => {}
-            (Some(hsl), None) => round_trip(rgb, |lab| hsl.apply(lab)),
+            (Some(Colour::Hsl(hsl)), None) => round_trip(rgb, |lab| hsl.apply(lab)),
             (None, Some(grade)) => round_trip(rgb, |lab| grade.apply(lab)),
-            (Some(hsl), Some(grade)) => round_trip(rgb, |lab| grade.apply(hsl.apply(lab))),
+            (Some(Colour::Hsl(hsl)), Some(grade)) => {
+                round_trip(rgb, |lab| grade.apply(hsl.apply(lab)))
+            }
+            (Some(Colour::Monochrome(monochrome)), None) => {
+                round_trip(rgb, |lab| monochrome.apply(lab))
+            }
+            (Some(Colour::Monochrome(monochrome)), Some(grade)) => {
+                round_trip(rgb, |lab| grade.apply(monochrome.apply(lab)))
+            }
         }
     }
 
     fn is_finite(&self) -> bool {
-        self.hsl.as_ref().is_none_or(Hsl::is_finite)
+        self.colour.as_ref().is_none_or(Colour::is_finite)
             && self.grade.as_ref().is_none_or(Grade::is_finite)
     }
 
@@ -502,11 +608,15 @@ impl PointwiseColor for Mixer {
     /// compares compiled units by [`PointwiseColor::identity`].
     fn describe(&self) -> String {
         let mut fields = Vec::new();
-        if let Some(hsl) = &self.hsl {
-            hsl.describe_fields(&mut fields);
-            if fields.is_empty() {
-                fields.push("hsl:neutral".into());
+        match &self.colour {
+            Some(Colour::Hsl(hsl)) => {
+                hsl.describe_fields(&mut fields);
+                if fields.is_empty() {
+                    fields.push("hsl:neutral".into());
+                }
             }
+            Some(Colour::Monochrome(monochrome)) => monochrome.describe_fields(&mut fields),
+            None => {}
         }
         if let Some(grade) = &self.grade {
             grade.describe_fields(&mut fields);
@@ -522,8 +632,8 @@ impl PointwiseColor for Mixer {
     fn gpu(&self) -> Option<GpuDescription> {
         let mut words = Vec::with_capacity(PROGRAM.words);
         words.push(self.stages());
-        match &self.hsl {
-            Some(hsl) => words.extend(hsl.words()),
+        match &self.colour {
+            Some(colour) => words.extend(colour.words()),
             None => words.extend([0; HSL_WORDS]),
         }
         match &self.grade {
@@ -576,11 +686,17 @@ mod tests {
         saturation: [f64; RANGE_COUNT],
         luminance: [f64; RANGE_COUNT],
     ) -> Mixer {
-        Mixer::new(Some(Hsl::new(hue, saturation, luminance)), None)
+        Mixer::new(
+            Some(Colour::Hsl(Hsl::new(hue, saturation, luminance))),
+            None,
+        )
     }
 
     fn stage(unit: &Mixer) -> &Hsl {
-        unit.hsl.as_ref().expect("an HSL stage")
+        match &unit.colour {
+            Some(Colour::Hsl(hsl)) => hsl,
+            _ => panic!("an HSL stage"),
+        }
     }
 
     /// The HSL stage at every slider zero: the Oklab round trip and nothing else.
@@ -1054,10 +1170,16 @@ mod tests {
                 .map(|[hue, saturation, luminance]| hsl_unit(*hue, *saturation, *luminance))
                 .collect();
             units.push(Mixer::new(None, None));
+            for mix in [[0.0; RANGE_COUNT], [-60.0; RANGE_COUNT]] {
+                units.push(Mixer::new(
+                    Some(Colour::Monochrome(Monochrome::new(mix))),
+                    Some(Grade::new(grading)),
+                ));
+            }
             units.push(Mixer::new(None, Some(Grade::new(grading))));
             let [hue, saturation, luminance] = sets[1];
             units.push(Mixer::new(
-                Some(Hsl::new(hue, saturation, luminance)),
+                Some(Colour::Hsl(Hsl::new(hue, saturation, luminance))),
                 Some(Grade::new(grading)),
             ));
             units
@@ -1073,8 +1195,12 @@ mod tests {
             let words = mixer.gpu().expect("the mixer has a program").words;
             assert_eq!(words[0], mixer.stages());
             let (hsl, grading) = words[1..].split_at(HSL_WORDS);
-            match &mixer.hsl {
-                Some(stage) => {
+            match &mixer.colour {
+                Some(Colour::Monochrome(stage)) => {
+                    assert!(hsl[..40].iter().all(|word| *word == 0));
+                    assert_eq!(f32::from_bits(hsl[40 + 5]), stage.amount[5]);
+                }
+                Some(Colour::Hsl(stage)) => {
                     assert_eq!(f32::from_bits(hsl[4 * 3 + 2]), stage.hue_warp[3][2]);
                     assert_eq!(f32::from_bits(hsl[32 + 5]), stage.chroma_gain[5]);
                     assert_eq!(f32::from_bits(hsl[40 + 7]), stage.luminance_amount[7]);
@@ -1093,6 +1219,10 @@ mod tests {
         assert_eq!(
             bits(&constant("lf_mixer_mixer_chroma_ramp_edge")),
             bits(&[CHROMA_RAMP_EDGE])
+        );
+        assert_eq!(
+            bits(&constant("lf_mixer_mixer_grey_ramp_edge")),
+            bits(&[GREY_RAMP_EDGE])
         );
         for (name, matrix) in crate::colour::oklab::MATRICES {
             for (row, values) in matrix.iter().enumerate() {
