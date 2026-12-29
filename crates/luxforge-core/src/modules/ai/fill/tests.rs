@@ -869,7 +869,9 @@ fn what_the_finder_changed_past_the_region_joins_it() {
     for (i, value) in changed.iter_mut().enumerate() {
         let at = |i: usize, origin: i64| origin as f64 + (i as f64 + 0.5) * context.plan.scale;
         let (x, y) = (at(i % n, crop.origin.0), at(i / n, crop.origin.1));
-        if (360.0..420.0).contains(&x) && (230.0..260.0).contains(&y) {
+        // With a speck inside it the finder passed over.
+        let speck = (386.0..394.0).contains(&x) && (241.0..249.0).contains(&y);
+        if (360.0..420.0).contains(&x) && (230.0..260.0).contains(&y) && !speck {
             *value = 0.2;
         }
     }
@@ -877,7 +879,7 @@ fn what_the_finder_changed_past_the_region_joins_it() {
     assert!(context.found(&changed[1..]).is_err());
     let whole = context.found(&changed).unwrap().expect("the shadow");
     assert!(whole.bounds().x0 <= region.x0 && whole.bounds().x1() > shadow.x1());
-    assert_eq!(whole.at(390, 245), 1.0);
+    assert_eq!(whole.at(390, 245), 1.0, "the speck closed");
     assert_eq!(whole.at(420, 245), 1.0, "the margin past its edge");
     assert_eq!(whole.at(300, 225), coverage.at(300, 225));
     assert_eq!(whole.at(400, 190), 0.0, "clear of both");

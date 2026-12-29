@@ -247,7 +247,7 @@ klein Q8_0 scored the same as Q4_0 (mean +0.08 dB) for 1.8 GB more download and 
 
 **The finder, and starting from its picture.** Shown an object outlined in red, as its LoRA was trained, klein sometimes draws it back: on four hard photographs in 5 of 8 fills at 1024 px, 3 of 8 at 768 and 3 of 8 at 512, and it leaves the object's shadow behind when the brush missed it. OSOR-SDXL, a single-step SDXL inpainting remover with an alpha head, takes the object with its shadow and reflection but smears fine texture. A removal therefore uses both, and klein never sees the object:
 
-1. OSOR runs one step over the region with 1.75 region-lengths of context (less leaves hard shadows behind), given to it as far as the photo holds it without padding, and answers, beside its picture, how much it changed each pixel. Where that is over 40 of 255, grown by 1/128 of its square, it joins the region.
+1. OSOR runs one step over the region with 1.75 region-lengths of context (less leaves hard shadows behind), given to it as far as the photo holds it without padding, and answers, beside its picture, how much it changed each pixel. Where that is over 40 of 255, grown by 1/128 of its square and with gaps up to 1/32 closed, it joins the region.
 2. Where that square saw the photo reduced, OSOR runs again over the whole of it in the square klein gets, for a closer picture.
 3. klein starts from OSOR's picture instead of a grey hole and is shown the same picture as its reference, with no outline. It runs the last two of its four steps, which keep the picture's layout and tone and give it the photo's texture, in half the time.
 

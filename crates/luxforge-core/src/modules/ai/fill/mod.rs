@@ -243,6 +243,10 @@ const CHANGED: f32 = 40.0 / 255.0;
 /// shadow lies past where the answer ends, and a fill that sees one draws the shadow back.
 const CHANGED_MARGIN: usize = 128;
 
+/// Gaps in a finder's answer up to twice this share of its square across are closed: a speck of
+/// shadow it passed over would stay behind as a dark fleck on the cleared ground.
+const CHANGED_GAP: usize = 64;
+
 /// The grid two answers are compared on, and the Gaussian that keeps their texture out of it.
 const COMPARED_SIDE: usize = 256;
 const COMPARED_SIGMA: f64 = 4.0;
@@ -440,7 +444,15 @@ impl Context {
             .iter()
             .map(|&value| f32::from(u8::from(value > CHANGED)))
             .collect();
-        let marked = dilate(&marked, n, n.div_ceil(CHANGED_MARGIN));
+        let gap = n.div_ceil(CHANGED_GAP);
+        let unmarked: Vec<f32> = dilate(&marked, n, n.div_ceil(CHANGED_MARGIN) + gap)
+            .iter()
+            .map(|value| 1.0 - value)
+            .collect();
+        let marked: Vec<f32> = dilate(&unmarked, n, gap)
+            .iter()
+            .map(|value| 1.0 - value)
+            .collect();
         let (mut x0, mut y0, mut x1, mut y1) = (n, n, 0, 0);
         for (i, _) in marked.iter().enumerate().filter(|(_, v)| **v > 0.0) {
             x0 = x0.min(i % n);
