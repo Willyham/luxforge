@@ -321,6 +321,9 @@ pub(crate) struct ModuleCapabilities {
     pub(crate) jobs: Vec<JobRecord>,
     /// The newest run of each task, by task id.
     pub(crate) tasks: BTreeMap<String, TaskRun>,
+    /// The task last chosen among one-step controls that offer a choice, and the photo whose own
+    /// version it stands over until it is made there.
+    pub(crate) chosen: Option<(Option<AssetId>, String)>,
     /// Owner requests in flight for this module.
     pub(crate) pending: u32,
     /// The jobs this desktop's last install of each setup queued, by setup, as `(resource, job)`:
@@ -336,6 +339,7 @@ static UNREAD: ModuleCapabilities = ModuleCapabilities {
     message: None,
     jobs: Vec::new(),
     tasks: BTreeMap::new(),
+    chosen: None,
     pending: 0,
     installs: BTreeMap::new(),
 };
@@ -602,11 +606,11 @@ pub(crate) fn section(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> Option<
     }
     let state = inputs.capabilities.module(&module.id);
     // What a one-step control needs it downloads itself, and Settings › Models removes.
-    let one_step = one_step(module);
-    let held = one_step
-        .and_then(|control| module.task(&control.task))
-        .map(|task| task_resources(module, task).collect::<Vec<_>>())
-        .unwrap_or_default();
+    let one_step = one_steps(module).next();
+    let held: Vec<&str> = one_steps(module)
+        .filter_map(|control| module.task(&control.task))
+        .flat_map(|task| task_resources(module, task))
+        .collect();
     // The fill module's setup is the Corrections band's: the resources it covers have no row.
     let setup = fill_setup::derive(module, state, flags);
     let covered = |id: &str| {
@@ -636,12 +640,85 @@ pub(crate) fn section(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> Option<
     (!bare).then_some(model)
 }
 
-/// The one-step task control a module declares, if it does.
-fn one_step(module: &ModuleDescriptor) -> Option<&luxforge_core::TaskControl> {
-    module.controls.iter().find_map(|control| match control {
+/// The one-step task controls a module declares: one, or one for each version it offers.
+fn one_steps(module: &ModuleDescriptor) -> impl Iterator<Item = &luxforge_core::TaskControl> {
+    module.controls.iter().filter_map(|control| match control {
         Control::Task(task) if task.one_step => Some(task),
         _ => None,
     })
+}
+
+/// The switch between the versions a module's one-step tasks make, and the control of the one
+/// chosen.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TaskChoiceModel {
+    /// Each version's task and label.
+    pub(crate) options: Vec<(String, String)>,
+    pub(crate) selected: usize,
+    /// Nothing is being made, so another version can be chosen.
+    pub(crate) enabled: bool,
+    pub(crate) control: TaskControl,
+}
+
+/// The one-step controls of a module that offer a choice, drawn as one; `None` for a module whose
+/// controls offer none.
+pub(crate) fn task_choice(
+    module: &ModuleDescriptor,
+    inputs: &Inputs<'_>,
+    enabled: bool,
+) -> Option<TaskChoiceModel> {
+    let controls: Vec<_> = one_steps(module)
+        .filter(|control| control.choice.is_some())
+        .collect();
+    let models: Vec<_> = controls
+        .iter()
+        .map(|control| task_control(module, control, inputs, enabled))
+        .collect();
+    let busy = models.iter().position(|model| {
+        !matches!(
+            model.state,
+            TaskControlState::Idle
+                | TaskControlState::Succeeded { .. }
+                | TaskControlState::Failed(_)
+        )
+    });
+    let asset = inputs.document.state.as_ref().map(|state| &state.asset.id);
+    let used = used_choice(module, inputs);
+    let chosen = inputs
+        .capabilities
+        .module(&module.id)
+        .chosen
+        .as_ref()
+        .filter(|(on, _)| used.is_none() || on.as_ref() == asset)
+        .and_then(|(_, task)| controls.iter().position(|control| control.task == *task));
+    let selected = busy.or(chosen).or(used).unwrap_or(0);
+    let control = models.into_iter().nth(selected)?;
+    Some(TaskChoiceModel {
+        options: controls
+            .iter()
+            .filter_map(|control| {
+                let choice = control.choice.as_ref()?;
+                Some((control.task.clone(), choice.label.clone()))
+            })
+            .collect(),
+        selected,
+        enabled: enabled && busy.is_none(),
+        control,
+    })
+}
+
+/// Which of the versions a module offers the photo uses, when it holds one.
+fn used_choice(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> Option<usize> {
+    one_steps(module)
+        .filter_map(|control| Some((control, control.choice.as_ref()?)))
+        .position(|(control, choice)| {
+            holds_result(module, &control.task, inputs)
+                && module
+                    .task(&control.task)
+                    .and_then(|task| task.apply.as_ref())
+                    .and_then(|apply| inputs.fields.get(&apply.action, &choice.parameter))
+                    .is_some_and(|held| held == choice.option)
+        })
 }
 
 /// Whether this control stays out of a section whose one-step task the photo holds no result of
@@ -652,7 +729,8 @@ pub(crate) fn waits_for_task(
     inputs: &Inputs<'_>,
 ) -> bool {
     !matches!(control, Control::Task(_))
-        && one_step(module).is_some_and(|control| !holds_result(module, &control.task, inputs))
+        && one_steps(module).next().is_some()
+        && !one_steps(module).any(|control| holds_result(module, &control.task, inputs))
 }
 
 /// The photo's stored values name a result of `task`.
@@ -897,10 +975,14 @@ fn task_resources<'a>(
 /// press starts with.
 fn one_step_note(
     module: &ModuleDescriptor,
-    task: Option<&TaskDescriptor>,
+    control: &luxforge_core::TaskControl,
     state: &ModuleCapabilities,
 ) -> String {
-    let mut note = module.hint.as_deref().map(sentence).unwrap_or_default();
+    let task = module.task(&control.task);
+    let mut note = match &control.choice {
+        Some(choice) => choice.note.clone(),
+        None => module.hint.as_deref().map(sentence).unwrap_or_default(),
+    };
     let size = task
         .and_then(|task| missing_resource(module, task, state))
         .and_then(|row| module.resources.iter().find(|held| held.id == row.id))
@@ -1062,7 +1144,7 @@ pub(crate) fn task_control(
         state: state_model,
         one_step: control.one_step.then(|| OneStep {
             applied: holds_result(module, task, inputs),
-            note: one_step_note(module, declared, state),
+            note: one_step_note(module, control, state),
         }),
     }
 }

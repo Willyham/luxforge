@@ -839,6 +839,8 @@ pub(crate) enum ControlModel {
     /// A button that runs one of the module's worker tasks through consent and progress, and
     /// offers Apply with its result when the task declares one.
     Task(TaskControl),
+    /// The module's one-step tasks that each make another version of its edit.
+    TaskChoice(Box<capabilities::TaskChoiceModel>),
     /// A control this build cannot draw keeps its name on screen rather than disappearing.
     Unsupported(String),
     /// The host's crop-frame editor, after the declaring module's own controls.
@@ -1334,10 +1336,20 @@ fn module_controls(
             }
         }
         None => {
+            // Tasks that offer a choice are drawn as one control, where the first is declared.
+            let mut choice = capabilities::task_choice(module, inputs, enabled);
             for (index, control) in module.controls.iter().enumerate() {
                 if !offered(inputs.modules, control, inputs.target)
                     || capabilities::waits_for_task(module, control, inputs)
                 {
+                    continue;
+                }
+                if matches!(control, Control::Task(task) if task.choice.is_some()) {
+                    controls.extend(
+                        choice
+                            .take()
+                            .map(|choice| ControlModel::TaskChoice(Box::new(choice))),
+                    );
                     continue;
                 }
                 controls.push(control_model(

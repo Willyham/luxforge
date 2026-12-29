@@ -1131,6 +1131,7 @@ impl ModuleDescriptor {
                 task,
                 label,
                 one_step,
+                choice,
             }) => {
                 if label.trim().is_empty() {
                     return Err(Error::validation(format!(
@@ -1149,6 +1150,28 @@ impl ModuleDescriptor {
                         "one-step task control for {task} of module {} has nothing to apply",
                         self.id
                     )));
+                }
+                if let Some(choice) = choice {
+                    let offered = declared
+                        .apply
+                        .as_ref()
+                        .and_then(|apply| self.action(&apply.action))
+                        .and_then(|action| {
+                            action
+                                .parameters
+                                .iter()
+                                .find(|held| held.name == choice.parameter)
+                        })
+                        .is_some_and(|held| {
+                            matches!(&held.kind, ParameterKind::Enum { options }
+                                if options.contains(&choice.option))
+                        });
+                    if !one_step || !offered || choice.label.trim().is_empty() {
+                        return Err(Error::validation(format!(
+                            "task control for {task} of module {} offers no option of its apply action",
+                            self.id
+                        )));
+                    }
                 }
             }
             Control::Stored(StoredControl {

@@ -36,8 +36,8 @@ pub use types::{
 pub use types::{
     BrushEdit, BrushSource, ChoiceControl, ColorControl, ControlCondition, ControlVariant,
     EffectOperations, IdentityKind, MAX_OPERATIONS, OPERATIONS_FIELD, RangeControl,
-    ResolvedControl, ResolvedReset, TaskControl, ToggleControl, ViewControl, WheelControl,
-    WheelStyle,
+    ResolvedControl, ResolvedReset, TaskChoice, TaskControl, ToggleControl, ViewControl,
+    WheelControl, WheelStyle,
 };
 pub use types::{MAX_LOCK_REASON, ModuleLock, Toolset};
 pub(crate) use types::{MAX_SECRET_LENGTH, PRESET_SETTINGS, SETTINGS_ORIGIN};

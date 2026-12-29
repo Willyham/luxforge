@@ -815,6 +815,23 @@ impl Editor {
                     }
                 };
             }
+            CapabilityMessage::ChooseTask { module_id, task } => {
+                let asset = self
+                    .document
+                    .state
+                    .as_ref()
+                    .map(|state| state.asset.id.clone());
+                let held = self.held_choice(&module_id, &task);
+                let state = self.capabilities.module_mut(&module_id);
+                // What an earlier run had to say is about the other version.
+                state
+                    .tasks
+                    .retain(|_, run| !matches!(run.phase, TaskPhase::Failed { .. }));
+                state.chosen = Some((asset.filter(|_| held.is_none()), task));
+                if let Some((action, preset)) = held {
+                    return self.dispatch(Message::Action(ActionMessage::Run { action, preset }));
+                }
+            }
             CapabilityMessage::Apply { module_id, task } => {
                 return match self.apply_preset(&module_id, &task) {
                     Ok((action, preset)) => {
@@ -1000,7 +1017,12 @@ impl Editor {
             return Task::none();
         };
         let module_id = module_id.to_owned();
-        let tasks = &mut self.capabilities.module_mut(&module_id).tasks;
+        let state = self.capabilities.module_mut(&module_id);
+        if let (Step::Apply, Some((on, _))) = (&step, &mut state.chosen) {
+            // The photo is about to use it; the next one starts from the same choice.
+            *on = None;
+        }
+        let tasks = &mut state.tasks;
         match step {
             Step::Run => self.capability_update(CapabilityMessage::RunTask { module_id, task }),
             Step::Apply => {
@@ -1054,6 +1076,23 @@ impl Editor {
                 .into_iter()
                 .collect(),
         ))
+    }
+
+    /// The action that uses `task`'s version of a one-step edit, when the photo holds its result.
+    fn held_choice(&self, module_id: &str, task: &str) -> Option<(String, Map<String, Value>)> {
+        let module = self.capability_module(module_id)?;
+        let choice = module.controls.iter().find_map(|control| match control {
+            Control::Task(held) if held.task == task => held.choice.as_ref(),
+            _ => None,
+        })?;
+        let apply = module.task(task)?.apply.as_ref()?;
+        let held = self.controls.fields.get(&apply.action, &apply.parameter)?;
+        (!held.is_empty()).then(|| {
+            (
+                apply.action.clone(),
+                Map::from_iter([(choice.parameter.clone(), Value::from(choice.option.clone()))]),
+            )
+        })
     }
 
     fn capability_answered(&mut self, answer: Answer) {

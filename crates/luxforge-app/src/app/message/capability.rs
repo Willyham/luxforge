@@ -67,6 +67,12 @@ pub(crate) enum CapabilityMessage {
         module_id: String,
         task: String,
     },
+    /// Another version of a one-step edit chosen: used at once when the photo holds it, and
+    /// otherwise what the button makes.
+    ChooseTask {
+        module_id: String,
+        task: String,
+    },
     /// Commit a successful task's artifact through the task's declared apply action.
     Apply {
         module_id: String,

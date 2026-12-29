@@ -254,9 +254,24 @@ impl DenoiseModule {
                 }],
                 actions: vec![set, reset],
                 controls: vec![
-                    Control::task(QUALITIES[0].1, "Fast").one_step().into(),
-                    Control::task(QUALITIES[1].1, "Best quality")
+                    Control::task(QUALITIES[0].1, "Reduce noise")
                         .one_step()
+                        .choice(
+                            QUALITY,
+                            FAST_NAME,
+                            "Fast",
+                            "Quick, and good for most photos.",
+                        )
+                        .into(),
+                    Control::task(QUALITIES[1].1, "Reduce noise")
+                        .one_step()
+                        .choice(
+                            QUALITY,
+                            BEST_NAME,
+                            "Best quality",
+                            "Keeps more detail, most of all on Fujifilm photos, and takes \
+                             several times longer.",
+                        )
                         .into(),
                     Control::number(SET, AMOUNT, "Amount").into(),
                 ],

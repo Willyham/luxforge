@@ -1482,9 +1482,39 @@ pub struct TaskControl {
     /// Only for a task that declares `apply`. Listed only when declared.
     #[serde(default, skip_serializing_if = "is_default")]
     pub one_step: bool,
+    /// This task makes one of several versions of the edit. The module's one-step controls that
+    /// declare a choice are drawn as one: a switch between their options, and one button that
+    /// makes the option chosen while the photo does not hold it. Listed only when declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<TaskChoice>,
+}
+
+/// Which version of an edit a one-step task control makes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TaskChoice {
+    /// The enumeration parameter of the task's `apply` action that says which version is used.
+    pub parameter: String,
+    /// The option of it this task's result is.
+    pub option: String,
+    pub label: String,
+    /// What the option is for, in a sentence.
+    pub note: String,
 }
 
 impl TaskControl {
+    pub(crate) fn choice(self, parameter: &str, option: &str, label: &str, note: &str) -> Self {
+        Self {
+            choice: Some(TaskChoice {
+                parameter: parameter.into(),
+                option: option.into(),
+                label: label.into(),
+                note: note.into(),
+            }),
+            ..self
+        }
+    }
+
     pub(crate) fn one_step(self) -> Self {
         Self {
             one_step: true,
@@ -1745,6 +1775,7 @@ impl Control {
             task: task.into(),
             label: label.into(),
             one_step: false,
+            choice: None,
         }
     }
 

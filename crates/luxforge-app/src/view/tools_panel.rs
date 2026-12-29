@@ -965,6 +965,9 @@ pub(crate) fn control_view<'a>(
         ControlModel::Action(action) => action_view(action, ButtonSize::Regular, menu),
         ControlModel::Picker(picker) => picker_view(picker, ButtonSize::Compact, menu),
         ControlModel::Task(task) => super::capabilities::task_view(task, enabled, menu),
+        ControlModel::TaskChoice(choice) => {
+            super::capabilities::task_choice_view(choice, enabled, menu)
+        }
         ControlModel::Stored { label, value } => match value {
             Ok(value) => caption(format!("{label}: {value}")),
             Err(empty) => caption(empty.clone()),

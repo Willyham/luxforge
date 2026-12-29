@@ -6,8 +6,8 @@ use crate::state::MenuTarget;
 use crate::{
     app::message::{Message, capability::CapabilityMessage, view::ViewMessage},
     state::capabilities::{
-        CapabilityModel, FieldKindModel, FieldModel, ResourceAction, ResourceRowModel, TaskControl,
-        TaskControlState,
+        CapabilityModel, FieldKindModel, FieldModel, ResourceAction, ResourceRowModel,
+        TaskChoiceModel, TaskControl, TaskControlState,
     },
 };
 use iced::{
@@ -17,8 +17,8 @@ use iced::{
 use luxforge_ui::Element;
 use luxforge_ui::{
     ButtonSize, ButtonTone, NumberFieldModel, SegmentedModel, ToggleModel, ValueEdit, WorkProgress,
-    WorkRowModel, caption, error_caption, inline_menu, label, number_field, segmented, text_button,
-    theme, toggle, value_input, work_row,
+    WorkRowModel, caption, error_caption, inline_menu, label, number_field, segmented,
+    segmented_fill, text_button, theme, toggle, value_input, work_row,
 };
 use serde_json::Value;
 
@@ -189,6 +189,43 @@ fn field_view<'a>(module_id: &str, field: &'a FieldModel, enabled: bool) -> Elem
             )
             .into(),
     }
+}
+
+/// The switch between the versions a module's tasks make, over the control of the one chosen
+/// while the photo does not hold it.
+pub(crate) fn task_choice_view<'a>(
+    choice: &'a TaskChoiceModel,
+    enabled: bool,
+    menu: Option<&MenuTarget>,
+) -> Element<'a, Message> {
+    let module_id = choice.control.module_id.clone();
+    let tasks: Vec<String> = choice
+        .options
+        .iter()
+        .map(|(task, _)| task.clone())
+        .collect();
+    let switch = segmented_fill(
+        &SegmentedModel {
+            options: choice
+                .options
+                .iter()
+                .map(|(_, label)| label.clone())
+                .collect(),
+            selected: choice.selected,
+            enabled: enabled && choice.enabled,
+        },
+        move |index| {
+            capability(CapabilityMessage::ChooseTask {
+                module_id: module_id.clone(),
+                task: tasks[index].clone(),
+            })
+        },
+    );
+    let mut body = Column::new().spacing(theme::SPACING).push(switch);
+    if !choice.control.settled() {
+        body = body.push(task_view(&choice.control, enabled, menu));
+    }
+    body.into()
 }
 
 /// A task control: the button, and the newest run's state with Cancel while it runs and Apply once

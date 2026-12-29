@@ -168,8 +168,8 @@ pub use descriptor::{
 pub use descriptor::{
     BrushEdit, BrushSource, ChoiceControl, ColorControl, ControlCondition, ControlVariant,
     EffectOperations, IdentityKind, MAX_OPERATIONS, OPERATIONS_FIELD, RangeControl,
-    ResolvedControl, ResolvedReset, TaskControl, ToggleControl, ViewControl, WheelControl,
-    WheelStyle,
+    ResolvedControl, ResolvedReset, TaskChoice, TaskControl, ToggleControl, ViewControl,
+    WheelControl, WheelStyle,
 };
 pub use descriptor::{Chord, HOST_CHORDS, host_chord};
 pub use descriptor::{MAX_LOCK_REASON, ModuleLock, Toolset};
