@@ -273,7 +273,7 @@ fn malformed_brush_bindings_are_refused_by_name() {
     picker.controls.push(Control::picker("Repair").into());
     let detail = refused(&picker);
     assert!(
-        detail.contains("picker control without a point-pick or sample-apply canvas"),
+        detail.contains("picker control without a point-pick, sample-apply or draw-lines canvas"),
         "{detail}"
     );
 }

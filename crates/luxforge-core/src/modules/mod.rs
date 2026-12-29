@@ -436,6 +436,17 @@ pub trait StageQuestions {
     /// The stage the layer at index `index` receives, which is the output stage of the layers
     /// before it. The host compiles that prefix, so this costs `O(layers)` and rasterizes nothing.
     fn stage_before(&self, index: usize) -> Result<Stage, Error>;
+    /// The map between the content stage and the stage the layer at `index` receives, which places
+    /// a drawn position where that layer sees it. The host compiles the prefix, as
+    /// [`Self::stage_before`] does, and reads no pixel.
+    fn map_before(&self, _index: usize) -> Result<crate::GeometryMap, Error> {
+        Err(Error::internal("this stage cannot place content"))
+    }
+    /// How far the layers from `index` on turn the picture, clockwise in radians: a straightened
+    /// crop's angle. Reads no pixel.
+    fn turn_after(&self, _index: usize) -> Result<f64, Error> {
+        Err(Error::internal("this stage cannot place content"))
+    }
     /// One pixel of the stage the first `index` layers produce, or `None` outside that stage.
     /// The host evaluates that one point segment by segment, so it allocates no frame.
     fn sample_before(&self, index: usize, x: u32, y: u32) -> Result<Option<[u8; 4]>, Error>;

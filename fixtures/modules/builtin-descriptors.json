@@ -8243,6 +8243,19 @@
                 "required": false,
                 "step": 1.0,
                 "unit": null
+              },
+              {
+                "default": 0.0,
+                "fine_step": 0.05,
+                "kind": "number",
+                "max": 10.0,
+                "min": -10.0,
+                "name": "rotate",
+                "notes": "turn after the keystone, about the centre; positive turns the image clockwise on screen, and the photograph is zoomed to keep covering the frame",
+                "precision": 2,
+                "required": false,
+                "step": 0.1,
+                "unit": "deg"
               }
             ],
             "patch": true,
@@ -8271,12 +8284,39 @@
             "patch": false,
             "preset": false,
             "title": "Auto upright"
+          },
+          {
+            "id": "guided-upright",
+            "notes": "Sets Horizontal, Vertical and Rotate absolutely to the least correction that makes the given lines upright or level, in one undoable entry. The lines lie on the content, so the answer does not depend on the values already set. Three or more lines that no correction meets together are met as nearly as one can. Refuses an odd number of positions, a line too short to have a direction, and lines that need a stronger correction than Perspective makes.",
+            "parameters": [
+              {
+                "default": null,
+                "kind": "points",
+                "name": "lines",
+                "notes": "two to four lines as their ends in turn, so positions 0 and 1 are the first line; each position is [x, y] as fractions of the content stage's width and height, the source after EXIF orientation. A line nearer vertical is made upright and one nearer level is made level",
+                "points_max": 8,
+                "points_min": 4,
+                "precision": null,
+                "required": true,
+                "step": null,
+                "unit": null
+              }
+            ],
+            "patch": false,
+            "preset": false,
+            "title": "Guided upright"
           }
         ],
         "availability": {
           "kind": "available"
         },
-        "canvas": null,
+        "canvas": {
+          "action": "guided-upright",
+          "kind": "draw-lines",
+          "lines": "lines",
+          "shortcut": null,
+          "title": "Guided upright"
+        },
         "collapsed": true,
         "controls": [
           {
@@ -8294,10 +8334,20 @@
                 "parameter": "vertical"
               },
               {
+                "action": "set-perspective",
+                "kind": "number",
+                "label": "Rotate",
+                "parameter": "rotate"
+              },
+              {
                 "action": "auto-upright",
                 "kind": "action",
                 "label": "Auto upright",
                 "preset": {}
+              },
+              {
+                "kind": "picker",
+                "label": "Guided upright"
               }
             ],
             "kind": "group",
@@ -8306,6 +8356,7 @@
               "action": "set-perspective",
               "preset": {
                 "horizontal": 0,
+                "rotate": 0.0,
                 "vertical": 0
               }
             }
@@ -9851,6 +9902,35 @@
           "asset_id",
           "mutation",
           "operation"
+        ],
+        "reversible": true,
+        "revision_of": "asset"
+      },
+      "edit.guided-upright": {
+        "mutates": true,
+        "mutation": "revision",
+        "notes": "Sets Horizontal, Vertical and Rotate absolutely to the least correction that makes the given lines upright or level, in one undoable entry. The lines lie on the content, so the answer does not depend on the values already set. Three or more lines that no correction meets together are met as nearly as one can. Refuses an odd number of positions, a line too short to have a direction, and lines that need a stronger correction than Perspective makes.",
+        "optional": {},
+        "parameters": [
+          {
+            "default": null,
+            "kind": "points",
+            "name": "lines",
+            "notes": "two to four lines as their ends in turn, so positions 0 and 1 are the first line; each position is [x, y] as fractions of the content stage's width and height, the source after EXIF orientation. A line nearer vertical is made upright and one nearer level is made level",
+            "points_max": 8,
+            "points_min": 4,
+            "precision": null,
+            "required": true,
+            "step": null,
+            "unit": null
+          }
+        ],
+        "patch": false,
+        "read_only": false,
+        "required": [
+          "asset_id",
+          "mutation",
+          "lines"
         ],
         "reversible": true,
         "revision_of": "asset"
@@ -11781,6 +11861,7 @@
         "notes": "merges the named perspective fields into the stack's one Perspective layer, which the host places by its effect's declared stage and order on the first non-neutral value and updates in place afterwards; omitted fields keep their stored values and a patch that changes nothing is a reported no-op",
         "optional": {
           "horizontal": "manual keystone amount; positive values compress the right or bottom side",
+          "rotate": "turn after the keystone, about the centre; positive turns the image clockwise on screen, and the photograph is zoomed to keep covering the frame",
           "vertical": "manual keystone amount; positive values compress the right or bottom side"
         },
         "parameters": [
@@ -11807,6 +11888,19 @@
             "required": false,
             "step": 1.0,
             "unit": null
+          },
+          {
+            "default": 0.0,
+            "fine_step": 0.05,
+            "kind": "number",
+            "max": 10.0,
+            "min": -10.0,
+            "name": "rotate",
+            "notes": "turn after the keystone, about the centre; positive turns the image clockwise on screen, and the photograph is zoomed to keep covering the frame",
+            "precision": 2,
+            "required": false,
+            "step": 0.1,
+            "unit": "deg"
           }
         ],
         "patch": true,

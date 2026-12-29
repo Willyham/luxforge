@@ -1229,6 +1229,19 @@ impl HostStage<'_> {
             .insert(index, compiled.clone());
         Ok(compiled)
     }
+
+    /// The prefix before `index` compiled for its geometry alone, which reads no source.
+    fn prefix_geometry(&self, index: usize) -> Result<Compiled, Error> {
+        let recipe = self.recipe;
+        self.service.registry.compile_layers(
+            self.asset.width,
+            self.asset.height,
+            prefix(&recipe.layers, index)?,
+            &recipe.masks,
+            &recipe.strokes,
+            &recipe.artifacts,
+        )
+    }
 }
 
 // The number of times `HostStage::compiled_prefix` has actually compiled a prefix (a cache miss)
@@ -1370,19 +1383,31 @@ impl StageQuestions for HostStage<'_> {
     /// Compile the prefix before `index`. Compiling folds declared output stages and allocates only
     /// the operation lists, so this copies no part of the stack and rasterizes nothing.
     fn stage_before(&self, index: usize) -> Result<Stage, Error> {
-        let recipe = self.recipe;
-        Ok(self
-            .service
-            .registry
-            .compile_layers(
-                self.asset.width,
-                self.asset.height,
-                prefix(&recipe.layers, index)?,
-                &recipe.masks,
-                &recipe.strokes,
-                &recipe.artifacts,
-            )?
-            .stage())
+        Ok(self.prefix_geometry(index)?.stage())
+    }
+
+    fn map_before(&self, index: usize) -> Result<crate::GeometryMap, Error> {
+        crate::render::transform_of(
+            &self.prefix_geometry(index)?,
+            self.asset.width,
+            self.asset.height,
+        )
+    }
+
+    fn turn_after(&self, index: usize) -> Result<f64, Error> {
+        let (width, height) = (self.asset.width, self.asset.height);
+        let (x, y) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+        let direction = |layers: usize| -> Result<(f64, f64), Error> {
+            let map = crate::render::transform_of(&self.prefix_geometry(layers)?, width, height)?;
+            let place = |x, y| map.to_output_unbounded(x, y).map_err(|error| error.error());
+            let (from, to) = (place(x, y)?, place(1.5 * x, y)?);
+            Ok((to.0 - from.0, to.1 - from.1))
+        };
+        let (before, after) = (direction(index)?, direction(self.recipe.layers.len())?);
+        Ok(
+            (before.0 * after.1 - before.1 * after.0)
+                .atan2(before.0 * after.0 + before.1 * after.1),
+        )
     }
 
     /// One pixel of the stage a prefix produces. The prefix is compiled once per index and reused
@@ -3592,6 +3617,11 @@ mod tests {
             ("reset-basic", json!({}), "Reset Basic"),
             ("auto-tone", json!({}), "Auto tone"),
             ("auto-upright", json!({}), "Auto upright"),
+            (
+                "guided-upright",
+                json!({"lines":[[0.2,0.1],[0.22,0.9],[0.8,0.1],[0.78,0.9]]}),
+                "Guided upright",
+            ),
             ("auto-black-and-white", json!({}), "Auto black & white"),
             ("auto-colour-fringes", json!({}), "Auto colour fringes"),
             ("set-detail", json!({"sharpening":150.0}), "Sharpening 150"),
@@ -3678,11 +3708,11 @@ mod tests {
             (
                 "set-perspective",
                 json!({"horizontal":40,"vertical":-25}),
-                "Perspective",
+                "Perspective (2 fields)",
             ),
             (
                 "set-perspective",
-                json!({"horizontal":0,"vertical":0}),
+                json!({"horizontal":0,"vertical":0,"rotate":0}),
                 "Reset Perspective",
             ),
             ("set-perspective", json!({}), "Set Perspective"),
@@ -3915,7 +3945,7 @@ mod tests {
             (
                 "set-perspective",
                 json!({"horizontal":40,"vertical":-25}),
-                "Perspective",
+                "Perspective (2 fields)",
             ),
             ("reset-perspective", json!({}), "Reset Perspective"),
             (
