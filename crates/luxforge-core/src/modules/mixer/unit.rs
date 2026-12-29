@@ -505,8 +505,10 @@ impl Monochrome {
     }
 }
 
-/// The unit's first stage: the HSL sliders, or black and white in their place.
+/// The unit's first stage: the HSL sliders, or black and white in their place. A unit
+/// holds one, shared for the render, so boxing the larger would buy nothing.
 #[derive(Debug)]
+#[allow(clippy::large_enum_variant)]
 pub(super) enum Colour {
     Hsl(Hsl),
     Monochrome(Monochrome),

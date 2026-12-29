@@ -4,7 +4,6 @@
 use super::filters::{self, Geometry};
 use crate::{
     Cancel, Error,
-    colour::oklab,
     modules::{Global, Parallelism, Planes, PlanesMut, SamplingScale, SpatialUnit, Stage},
     render::gpu::GpuSpatialUnit,
 };
