@@ -41,7 +41,16 @@ use luxforge_raw::{
     EmbeddedImage, EmbeddedPreview, EmbeddedPreviews, MAX_EMBEDDED_IMAGE_BYTES,
     MAX_EMBEDDED_READ_BUDGET, PreviewFormat, RandomAccess, RawError,
 };
-use std::{borrow::Cow, fs::File, io, path::Path, sync::Arc};
+use std::{
+    borrow::Cow,
+    fs::File,
+    io,
+    path::Path,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 
 /// The quality every preview is encoded at.
 const QUALITY: u8 = 85;
@@ -549,6 +558,8 @@ struct Pixels {
     height: u32,
     rgba: Arc<Vec<u8>>,
     icc: Option<Vec<u8>>,
+    /// A picture decoded whole counts against [`WHOLE_DECODES`] until its tier is made.
+    whole: Option<WholeDecode>,
 }
 
 /// `frame` fitted within `side` on its long edge, never enlarged: the proxy's fit rule, so the
@@ -564,12 +575,30 @@ fn bounds(side: u32) -> ProxyBounds {
     }
 }
 
+/// The PNGs and TIFFs decoded whole at once, each up to the 512 MiB frame limit however many workers
+/// the lane has; a JPEG's frame is a fraction of that.
+const WHOLE_DECODES: usize = 2;
+
+/// A turn at one of the [`WHOLE_DECODES`], waited for while another decode holds it and given back
+/// when dropped.
+struct WholeDecode(#[allow(dead_code, reason = "held for its drop")] MutexGuard<'static, ()>);
+
+impl WholeDecode {
+    fn begin() -> Self {
+        static PLACES: [Mutex<()>; WHOLE_DECODES] = [const { Mutex::new(()) }; WHOLE_DECODES];
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let place = NEXT.fetch_add(1, Ordering::Relaxed) % WHOLE_DECODES;
+        Self(PLACES[place].lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
 /// Decode a JPEG at the DCT scale that covers its frame fitted within `side`, in strips, checking
 /// the task's cancellation between them. Within the JPEG original's limits, checked at the frame's
 /// full size before anything scales with it.
 fn decode_jpeg(bytes: &[u8], side: u32, control: &JobControl) -> Result<Pixels, Error> {
     // A PNG or TIFF has no smaller scale to decode at: whole, and `finish` fits it.
     if let Some(format) = crate::picture::format(bytes) {
+        let whole = WholeDecode::begin();
         control.checkpoint()?;
         let (header, mut rgba) = crate::picture::decode(bytes, format)?;
         control.checkpoint()?;
@@ -585,6 +614,7 @@ fn decode_jpeg(bytes: &[u8], side: u32, control: &JobControl) -> Result<Pixels, 
             height: header.height,
             rgba: Arc::new(rgba),
             icc,
+            whole: Some(whole),
         });
     }
     let bytes = through_last_eoi(bytes);
@@ -615,6 +645,7 @@ fn decode_jpeg(bytes: &[u8], side: u32, control: &JobControl) -> Result<Pixels, 
         height,
         rgba: Arc::new(rgba),
         icc,
+        whole: None,
     })
 }
 
@@ -635,6 +666,7 @@ fn rgb_pixels(width: u32, height: u32, rgb: &[u8]) -> Result<Pixels, Error> {
         height,
         rgba: Arc::new(rgba),
         icc: None,
+        whole: None,
     })
 }
 
@@ -665,6 +697,7 @@ fn finish(
         height,
         rgba,
         icc,
+        whole: _whole,
     } = pixels;
     let frame = (width, height);
     let stored = match ProxyPlan::fit(frame, frame, bounds(side)) {

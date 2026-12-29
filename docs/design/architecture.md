@@ -439,6 +439,7 @@ RAW has its own approved admission contract, the RAW rows of the first table; JP
 | --- | --- | --- |
 | Preview tasks waiting, each one file's tier or a developed photograph's camera preview | 20,000: the design's 10,000 files in view, two tiers each; a view's camera previews take the room its files leave | `PREVIEW_QUEUE_CAPACITY`, `crates/luxforge-core/src/previews/lane.rs` |
 | Preview worker threads | Half the host's logical CPUs, from 2 to 6, started on the first task, each blocked on its own channel while idle | `preview_workers` and `MAX_PREVIEW_WORKERS`, `crates/luxforge-core/src/previews/lane.rs` |
+| PNGs and TIFFs decoded whole for a preview at once | 2, each within the 512 MiB frame limit | `WHOLE_DECODES`, `crates/luxforge-core/src/previews/extract.rs` |
 | Failures remembered, in memory, per file's tier and signature | 20,000, the oldest forgotten first | `REMEMBERED_FAILURES`, `crates/luxforge-core/src/previews/lane.rs` |
 | Deferred developments remembered, in memory, per file's tier and signature | 20,000, the oldest forgotten first | `REMEMBERED_FAILURES`, a second instance, as above |
 | Facts of browsed sources held on the owner | One table of photographs and one of files, each of a source of 1,000 to 250,000 items, about 80 bytes an item with its name and, for a file, its path; dropped once the catalog (photographs) or the index (files) has been written since | `WORTH_KEEPING` and `MOST_KEPT`, `crates/luxforge-core/src/browse/facts.rs` |
