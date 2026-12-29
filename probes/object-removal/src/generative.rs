@@ -365,6 +365,9 @@ pub struct Klein {
     /// reference tokens, so each step is cheaper.
     pub reference_size: Option<usize>,
     pub steps: i32,
+    /// After a whole first step, denoise only the 16-pixel tokens within this many of the hole and
+    /// reuse the reference's keys and values; `None` runs every step whole.
+    pub shortcut_margin: Option<u32>,
     pub seed: u64,
     pub step_ms: Vec<f64>,
     /// Where to write the next fill's model input: the crop's RGB codes with the object (as PNG)
@@ -414,6 +417,7 @@ impl Klein {
                 reference: Reference::None,
                 reference_size: None,
                 steps: 4,
+                shortcut_margin: None,
                 seed: 0,
                 step_ms: Vec::new(),
                 dump: None,
@@ -546,8 +550,8 @@ impl Inpaint for Klein {
             strength: 1.0,
             seed: self.seed as i64,
             sample_method: None,
-            token_margin: None,
-            reuse_reference: false,
+            token_margin: self.shortcut_margin,
+            reuse_reference: self.shortcut_margin.is_some(),
         });
         sd::set_progress(None);
         self.step_ms = steps.lock().unwrap().clone();
