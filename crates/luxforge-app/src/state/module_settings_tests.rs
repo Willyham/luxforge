@@ -115,6 +115,7 @@ fn settings_modules_groups_every_module_at_home_in_the_persons_order() {
             "luxforge.presence",
             "luxforge.curve",
             "luxforge.detail",
+            "luxforge.lensblur",
             "luxforge.mixer",
             "luxforge.point",
             "luxforge.lens",
@@ -378,7 +379,7 @@ fn settings_modules_detail_says_where_it_lives_renders_and_its_api() {
         ("Vignette", "Built in")
     );
     assert!(detail.hint.is_some() && detail.shown.is_none());
-    assert_eq!(detail.lives, ["Adjustments \u{b7} tools panel, 13th"]);
+    assert_eq!(detail.lives, ["Adjustments \u{b7} tools panel, 14th"]);
     assert_eq!(
         detail
             .stages

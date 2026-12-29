@@ -213,6 +213,7 @@ pub(super) fn texture(unit: &texture::Texture) -> GpuSpatialUnit {
             // A zero gain returns the input before the residual is read.
             identity: unit.gain() == 0.0,
         },
+        block: None,
     }
 }
 
@@ -258,6 +259,7 @@ pub(super) fn clarity(unit: &clarity::Clarity) -> GpuSpatialUnit {
             // A zero gain returns the input before the coefficients are read.
             identity: unit.gain() == 0.0,
         },
+        block: None,
     }
 }
 
@@ -412,6 +414,7 @@ pub(super) fn dehaze(unit: &dehaze::Dehaze) -> GpuSpatialUnit {
         planes: dehaze_planes(),
         passes,
         apply,
+        block: None,
     }
 }
 

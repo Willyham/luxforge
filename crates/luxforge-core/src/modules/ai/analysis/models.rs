@@ -111,9 +111,10 @@ const SCENE_PURPOSE: &str = "Set up Select: this downloads a model that finds th
     and people in a photo. It runs on this computer, so your photos stay on it";
 
 /// Where Hugging Face redirects a pinned download.
-const HUGGING_FACE_REDIRECTS: &[&str] = &[
+pub(crate) const HUGGING_FACE_REDIRECTS: &[&str] = &[
     "https://us.aws.cdn.hf.co",
     "https://eu.aws.cdn.hf.co",
+    "https://us.gcp.cdn.hf.co",
     "https://cas-bridge.xethub.hf.co",
     "https://cdn-lfs.hf.co",
 ];

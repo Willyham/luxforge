@@ -110,7 +110,13 @@ fn seed_controls(owner: ControlOwner<'_>, controls: &[Control], fields: &mut Fie
             }
         };
         match control {
-            Control::Number(number) => seed(&number.action, &number.parameter),
+            // The field that enables it is read as any field is, whether or not a control shows it.
+            Control::Number(number) => {
+                if let Some(condition) = &number.enabled_when {
+                    seed(&number.action, &condition.parameter);
+                }
+                seed(&number.action, &number.parameter);
+            }
             Control::Color(color) => seed(&color.action, &color.parameter),
             Control::Toggle(toggle) => seed(&toggle.action, &toggle.parameter),
             Control::Choice(choice) => seed(&choice.action, &choice.parameter),
@@ -857,6 +863,10 @@ mod tests {
                 "set-grain.amount",
                 "set-grain.roughness",
                 "set-grain.size",
+                "set-lens-blur.amount",
+                "set-lens-blur.depth",
+                "set-lens-blur.focus",
+                "set-lens-blur.range",
                 "set-look.amount",
                 "set-look.look",
                 "set-mixer.aqua-grey",

@@ -19,6 +19,7 @@ mod detail;
 mod field_patch;
 mod grain;
 pub(crate) mod lens;
+mod lens_blur;
 mod look;
 mod mixer;
 mod models_proof;
@@ -44,6 +45,7 @@ pub use crate::render::map::{Mapping, RadialModel, WarpStep};
 /// the desktop's tests check each against the surface's own prelude and qualify each on a device.
 pub static GPU_PROGRAMS: &[&crate::GpuProgram] = &[
     &detail::DETAIL_PROGRAM,
+    &lens_blur::LENS_BLUR_PROGRAM,
     &basic::WHITE_BALANCE_PROGRAM,
     &basic::SCENE_PROGRAM,
     &basic::TONE_PROGRAM,
@@ -186,6 +188,10 @@ pub use grain::GRAIN_EFFECT;
 pub(crate) use grain::GrainModule;
 pub use lens::LENS_EFFECT;
 pub(crate) use lens::{LENS_MODULE, LensModule};
+pub use lens_blur::LENS_BLUR_EFFECT;
+pub(crate) use lens_blur::LensBlurModule;
+#[cfg(test)]
+pub(crate) use lens_blur::gpu_functions as lens_blur_gpu_functions;
 pub use look::LOOK_EFFECT;
 pub(crate) use look::{LookModule, renders_scene};
 pub use mixer::MIXER_EFFECT;

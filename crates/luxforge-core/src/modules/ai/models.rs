@@ -434,12 +434,14 @@ pub(crate) const PAIRED_MODELS: &[GenerativeModel] = &[GenerativeModel {
 const HUGGING_FACE_REDIRECTS: &[&str] = &[
     "https://us.aws.cdn.hf.co",
     "https://eu.aws.cdn.hf.co",
+    "https://us.gcp.cdn.hf.co",
     "https://cas-bridge.xethub.hf.co",
     "https://cdn-lfs.hf.co",
 ];
 const KLEIN_REDIRECTS: &[&str] = &[
     "https://us.aws.cdn.hf.co",
     "https://eu.aws.cdn.hf.co",
+    "https://us.gcp.cdn.hf.co",
     "https://cas-bridge.xethub.hf.co",
     "https://cdn-lfs.hf.co",
     "https://release-assets.githubusercontent.com",

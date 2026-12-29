@@ -5389,6 +5389,202 @@
       {
         "actions": [
           {
+            "id": "set-lens-blur",
+            "notes": "blurs what is away from the focus by its distance, in the photo's one lens blur layer. Needs a depth map: run task.find-depth and send its artifact as depth once. A field not sent keeps its stored value; a set that changes nothing is a reported no-op",
+            "parameters": [
+              {
+                "default": null,
+                "kind": "artifact",
+                "name": "depth",
+                "notes": "the depth map task.find-depth published of this photograph",
+                "precision": null,
+                "required": false,
+                "step": null,
+                "unit": null
+              },
+              {
+                "default": 0.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "amount",
+                "notes": "how much blur what is farthest from the focus takes: at 100 a disc of 1.5% of the photo's diagonal in radius. A depth applied without an amount is at 50",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
+              },
+              {
+                "default": 50.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "focus",
+                "notes": "the nearness that is sharp, from 0 the farthest to 100 the nearest; 50 is the subject found in the middle of the frame",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
+              },
+              {
+                "default": 10.0,
+                "kind": "number",
+                "max": 100.0,
+                "min": 0.0,
+                "name": "range",
+                "notes": "how much of the depth around the focus stays sharp",
+                "precision": 0,
+                "required": false,
+                "step": 1.0,
+                "unit": null
+              }
+            ],
+            "patch": true,
+            "preset": false,
+            "title": "Set lens blur"
+          },
+          {
+            "id": "reset-lens-blur",
+            "notes": "takes the lens blur and its depth map off, keeping its layer's identity; a no-op without one",
+            "parameters": [],
+            "patch": false,
+            "preset": false,
+            "title": "Reset lens blur"
+          }
+        ],
+        "availability": {
+          "kind": "available"
+        },
+        "canvas": null,
+        "capabilities": [
+          {
+            "id": "download-depth-anything-v2-small",
+            "kind": "download-artifact",
+            "purpose": "Set up Lens blur: this downloads the model that finds how far away each part of a photo is. It runs on this computer, so your photos stay on it",
+            "resource": "depth-anything-v2-small"
+          },
+          {
+            "backends": [
+              "cpu"
+            ],
+            "id": "run-depth-anything-v2-small",
+            "kind": "local-runtime",
+            "model": "session",
+            "precision": "fp32",
+            "purpose": "Find the depth of a photo for Lens blur",
+            "resident_bytes": 536870912,
+            "resource": "depth-anything-v2-small"
+          }
+        ],
+        "collapsed": true,
+        "controls": [
+          {
+            "kind": "task",
+            "label": "Find depth",
+            "task": "find-depth"
+          },
+          {
+            "action": "set-lens-blur",
+            "enabled_when": {
+              "parameter": "depth",
+              "values": []
+            },
+            "kind": "number",
+            "label": "Amount",
+            "parameter": "amount"
+          },
+          {
+            "action": "set-lens-blur",
+            "enabled_when": {
+              "parameter": "depth",
+              "values": []
+            },
+            "kind": "number",
+            "label": "Focus",
+            "parameter": "focus"
+          },
+          {
+            "action": "set-lens-blur",
+            "enabled_when": {
+              "parameter": "depth",
+              "values": []
+            },
+            "kind": "number",
+            "label": "Focus range",
+            "parameter": "range"
+          }
+        ],
+        "developer": false,
+        "effects": [
+          {
+            "artifacts": true,
+            "format": 1,
+            "id": "luxforge.lensblur.depth",
+            "order": 10,
+            "single": true,
+            "stage": "restoration"
+          }
+        ],
+        "enabled": true,
+        "hint": "Blur what is in front of and behind the subject",
+        "id": "luxforge.lensblur",
+        "layout": "stacked",
+        "origin": "built-in",
+        "placements": [
+          {
+            "toolset": "adjustments"
+          }
+        ],
+        "queries": [],
+        "reset": {
+          "action": "reset-lens-blur",
+          "preset": {}
+        },
+        "resources": [
+          {
+            "bytes": 99060839,
+            "format": "onnx",
+            "id": "depth-anything-v2-small",
+            "license": "Apache-2.0",
+            "provenance": "Depth Anything V2 Small, ONNX export as published in onnx-community/depth-anything-v2-small@4472b736 (onnx/model.onnx)",
+            "redirect_origins": [
+              "https://us.aws.cdn.hf.co",
+              "https://eu.aws.cdn.hf.co",
+              "https://us.gcp.cdn.hf.co",
+              "https://cas-bridge.xethub.hf.co",
+              "https://cdn-lfs.hf.co"
+            ],
+            "sha256": "afb6a5c28f3b6bf1618c6e43f02073ef9dfdc70e937502d51603e57b0a1df10c",
+            "title": "Lens blur: depth (Depth Anything V2 Small)",
+            "tradeoff": "Finds how far away each part of a photo is; about 99 MB",
+            "url": "https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/4472b7362082ad9968fee890ca0f1e5aca36b93d/onnx/model.onnx",
+            "version": "depth-anything-v2-small-4472b736"
+          }
+        ],
+        "tasks": [
+          {
+            "apply": {
+              "action": "set-lens-blur",
+              "parameter": "depth"
+            },
+            "asset": true,
+            "id": "find-depth",
+            "notes": "Finds how far away each part of this photograph is with a depth model that runs on this computer, over the repair stage's output reduced to at most 1024 px on its long side, and publishes it as a depth-map artifact: 16-bit nearness, row-major, the subject in the middle of the frame at one half. Apply it with edit.set-lens-blur as depth. The photograph is not locked. Result: {artifact, width, height}.",
+            "parameters": [],
+            "profile": false,
+            "reads": "repair-output",
+            "title": "Find depth",
+            "uses": [
+              "run-depth-anything-v2-small"
+            ]
+          }
+        ],
+        "title": "Lens blur",
+        "toolset": "adjustments"
+      },
+      {
+        "actions": [
+          {
             "id": "set-mixer",
             "notes": "merges the named mixer fields into the stack's one Colour mixer layer, which the host places after Basic by declared order on the first value away from its default and updates in place afterwards; omitted fields keep their stored values and a patch that changes nothing is a reported no-op. A grading hue, Blending or Balance with every grading saturation and luminance at 0 is kept as a setting but changes no pixel, and so are the black and white mix while black-and-white is off and the HSL fields while it is on",
             "parameters": [
@@ -9268,6 +9464,7 @@
             "redirect_origins": [
               "https://us.aws.cdn.hf.co",
               "https://eu.aws.cdn.hf.co",
+              "https://us.gcp.cdn.hf.co",
               "https://cas-bridge.xethub.hf.co",
               "https://cdn-lfs.hf.co",
               "https://release-assets.githubusercontent.com",
@@ -9333,6 +9530,7 @@
             "redirect_origins": [
               "https://us.aws.cdn.hf.co",
               "https://eu.aws.cdn.hf.co",
+              "https://us.gcp.cdn.hf.co",
               "https://cas-bridge.xethub.hf.co",
               "https://cdn-lfs.hf.co"
             ],
@@ -9352,6 +9550,7 @@
             "redirect_origins": [
               "https://us.aws.cdn.hf.co",
               "https://eu.aws.cdn.hf.co",
+              "https://us.gcp.cdn.hf.co",
               "https://cas-bridge.xethub.hf.co",
               "https://cdn-lfs.hf.co"
             ],
@@ -9371,6 +9570,7 @@
             "redirect_origins": [
               "https://us.aws.cdn.hf.co",
               "https://eu.aws.cdn.hf.co",
+              "https://us.gcp.cdn.hf.co",
               "https://cas-bridge.xethub.hf.co",
               "https://cdn-lfs.hf.co"
             ],
@@ -10571,6 +10771,21 @@
         "reversible": true,
         "revision_of": "asset"
       },
+      "edit.reset-lens-blur": {
+        "mutates": true,
+        "mutation": "revision",
+        "notes": "takes the lens blur and its depth map off, keeping its layer's identity; a no-op without one",
+        "optional": {},
+        "parameters": [],
+        "patch": false,
+        "read_only": false,
+        "required": [
+          "asset_id",
+          "mutation"
+        ],
+        "reversible": true,
+        "revision_of": "asset"
+      },
       "edit.reset-lens-profile": {
         "mutates": true,
         "mutation": "revision",
@@ -11561,6 +11776,73 @@
             "min": 0.0,
             "name": "roughness",
             "notes": "the grain's regularity at fixed strength: fine and even at 0, uneven and clumped at 100; a missing key defaults to 50.",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          }
+        ],
+        "patch": true,
+        "read_only": false,
+        "required": [
+          "asset_id",
+          "mutation"
+        ],
+        "reversible": true,
+        "revision_of": "asset"
+      },
+      "edit.set-lens-blur": {
+        "mutates": true,
+        "mutation": "revision",
+        "notes": "blurs what is away from the focus by its distance, in the photo's one lens blur layer. Needs a depth map: run task.find-depth and send its artifact as depth once. A field not sent keeps its stored value; a set that changes nothing is a reported no-op",
+        "optional": {
+          "amount": "how much blur what is farthest from the focus takes: at 100 a disc of 1.5% of the photo's diagonal in radius. A depth applied without an amount is at 50",
+          "depth": "the depth map task.find-depth published of this photograph",
+          "focus": "the nearness that is sharp, from 0 the farthest to 100 the nearest; 50 is the subject found in the middle of the frame",
+          "range": "how much of the depth around the focus stays sharp"
+        },
+        "parameters": [
+          {
+            "default": null,
+            "kind": "artifact",
+            "name": "depth",
+            "notes": "the depth map task.find-depth published of this photograph",
+            "precision": null,
+            "required": false,
+            "step": null,
+            "unit": null
+          },
+          {
+            "default": 0.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "amount",
+            "notes": "how much blur what is farthest from the focus takes: at 100 a disc of 1.5% of the photo's diagonal in radius. A depth applied without an amount is at 50",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default": 50.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "focus",
+            "notes": "the nearness that is sharp, from 0 the farthest to 100 the nearest; 50 is the subject found in the middle of the frame",
+            "precision": 0,
+            "required": false,
+            "step": 1.0,
+            "unit": null
+          },
+          {
+            "default": 10.0,
+            "kind": "number",
+            "max": 100.0,
+            "min": 0.0,
+            "name": "range",
+            "notes": "how much of the depth around the focus stays sharp",
             "precision": 0,
             "required": false,
             "step": 1.0,
@@ -16815,6 +17097,19 @@
           "mutation",
           "asset_id",
           "model"
+        ],
+        "reversible": true
+      },
+      "task.find-depth": {
+        "mutates": true,
+        "mutation": "request",
+        "notes": "Finds how far away each part of this photograph is with a depth model that runs on this computer, over the repair stage's output reduced to at most 1024 px on its long side, and publishes it as a depth-map artifact: 16-bit nearness, row-major, the subject in the middle of the frame at one half. Apply it with edit.set-lens-blur as depth. The photograph is not locked. Result: {artifact, width, height}. Checks the task's requirements (not-ready with data.requirements) and a live grant for each capability it uses (consent-required naming the first missing one) before anything is queued, then queues a task job on the module lane; returns {job_id, status, deduplicated}, and a retry with the same request_id returns the first job and starts none; the job's result, read with job.read, is {result, artifacts} when it succeeds",
+        "optional": {},
+        "parameters": [],
+        "read_only": false,
+        "required": [
+          "mutation",
+          "asset_id"
         ],
         "reversible": true
       },

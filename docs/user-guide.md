@@ -513,6 +513,12 @@ Detail can be bound to an existing mask. A masked layer follows the global Detai
 
 The API uses `edit.set-detail {asset_id, sharpening?, radius?, sharpen-detail?, sharpen-masking?, luminance?, luminance-detail?, colour?, colour-detail?, purple-fringe?, green-fringe?, mask?}`. A patch retains omitted values; `edit.reset-detail {asset_id, mask?}` restores defaults. The generated controls use the same actions and draft lifecycle.
 
+### Lens blur
+
+Lens blur makes a photograph look as if it were taken with a wide aperture: the subject stays sharp and what is in front of and behind it blurs with its distance. Press **Find depth** first. The first time, Luxforge asks to download the model that judges distance (99 MB); it runs on this computer, so the photograph stays on it. Then press **Apply**.
+
+**Amount** sets how strong the blur is. **Focus** moves the sharp distance, from 0 for the farthest thing in the photograph to 100 for the nearest; 50 is what is in the middle of the frame. **Focus range** sets how deep the sharp part is. If a part of the subject blurs, raise Focus range or move Focus a little towards it. Hair, wires and glass can be judged at the wrong distance. The section's reset takes the blur off, and presets and copied settings leave it out, because the depth belongs to one photograph.
+
 ### Presence
 
 Presence is the section under Basic, collapsed until you open it, with three sliders that each run −100 to +100 in whole steps. They act on a neighbourhood of every pixel rather than on the pixel alone, which is what separates them from Basic's Contrast.

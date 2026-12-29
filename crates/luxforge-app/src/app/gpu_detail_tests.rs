@@ -967,7 +967,7 @@ fn gpu_detail_tanh_precision_is_measured() {
 /// A synthetic photograph for the units, in linear light: flat patches at four levels under
 /// signal-dependent noise, a slanted edge, a fine grating, correlated chroma blotches and a
 /// neutral ramp.
-fn photograph(width: u32, height: u32, seed: u64) -> Vec<[f32; 3]> {
+pub(super) fn photograph(width: u32, height: u32, seed: u64) -> Vec<[f32; 3]> {
     let mut stream = Stream(seed);
     let mut gaussian = move || {
         let (u, v) = (stream.unit().max(f64::MIN_POSITIVE), stream.unit());
@@ -1010,18 +1010,18 @@ fn photograph(width: u32, height: u32, seed: u64) -> Vec<[f32; 3]> {
 }
 
 /// What one unit case measured.
-struct Measured {
-    program: Statistics,
+pub(super) struct Measured {
+    pub(super) program: Statistics,
     drawn: Statistics,
-    linear: f64,
+    pub(super) linear: f64,
     non_finite: usize,
-    passed: bool,
+    pub(super) passed: bool,
 }
 
 /// `stack` over `pixels` on the linear path, against the CPU's frame: at full resolution, the
 /// render's exact frame (masks included); at a proxy's scale (`full` larger than the stage), the
 /// CPU's units compiled at that scale over the whole frame.
-fn measure_unit(
+pub(super) fn measure_unit(
     qualifier: &Qualifier,
     registry: &ModuleRegistry,
     stack: &Recipe,

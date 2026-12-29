@@ -3896,6 +3896,8 @@ mod tests {
                 "Profile amount 80",
             ),
             ("reset-creative-profile", json!({}), "Reset profile"),
+            ("set-lens-blur", json!({"focus":30}), "Lens blur focus 30"),
+            ("reset-lens-blur", json!({}), "Reset lens blur"),
         ];
         for (action, parameters, label) in &table {
             let prepared = Prepared::new(&registry, action, parameters.clone())

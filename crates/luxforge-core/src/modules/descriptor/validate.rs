@@ -873,7 +873,8 @@ impl ModuleDescriptor {
                 let declared_action = self.declared_action(action)?;
                 let declared = self.declared_parameter(declared_action, parameter)?;
                 // A condition names another parameter of the same action: an enum and only its
-                // options, or a string and no values, which holds while it is not empty.
+                // options, or a string or an artifact and no values, which holds while it is not
+                // empty.
                 if let Some(condition) = enabled_when {
                     let other = (condition.parameter != *parameter)
                         .then(|| declared_action.parameter(&condition.parameter))
@@ -883,7 +884,7 @@ impl ModuleDescriptor {
                         ParameterKind::Enum { options } => {
                             !values.is_empty() && values.iter().all(|value| options.contains(value))
                         }
-                        ParameterKind::String { .. } => values.is_empty(),
+                        ParameterKind::String { .. } | ParameterKind::Artifact => values.is_empty(),
                         _ => false,
                     }) {
                         return Err(Error::validation(format!(
