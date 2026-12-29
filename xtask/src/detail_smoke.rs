@@ -586,8 +586,8 @@ pub fn verify(_: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         stroke["summary"]
             .as_str()
-            .is_some_and(|text| text.contains("colour-held")),
-        "the stored stroke row is not colour-held",
+            .is_some_and(|text| text.contains("one colour")),
+        "the stored stroke row does not say it keeps to one colour",
     )?;
     let listed = &launch.at("brush-list")?["step"]["result"]["masks"][0]["components"][1]["strokes"]
         [1]["settings"]["colour"];

@@ -166,8 +166,9 @@ impl FolderReport {
                     already(*built_in)
                 ),
                 FolderOutcome::Failed(reason) => format!(
-                    "Could not import the Omarchy theme {}: {reason}",
-                    theme.folder
+                    "Could not import the Omarchy theme {}: {}",
+                    theme.folder,
+                    plain(reason)
                 ),
             };
         }
@@ -236,13 +237,18 @@ impl FolderReport {
         .collect();
         lines.extend(self.themes.iter().filter_map(|theme| match &theme.outcome {
             FolderOutcome::Failed(reason) => Some(FolderLine {
-                text: format!("{}: {reason}", theme.folder),
+                text: format!("{}: {}", theme.folder, plain(reason)),
                 failed: true,
             }),
             _ => None,
         }));
         lines
     }
+}
+
+/// A failure's own words, without the code the API puts before them.
+fn plain(reason: &str) -> &str {
+    reason.split_once(": ").map_or(reason, |(_, words)| words)
 }
 
 fn already(built_in: bool) -> &'static str {
@@ -696,8 +702,7 @@ mod tests {
                 "Imported the Omarchy theme \u{201c}Nord\u{201d}",
                 "\u{201c}Nord\u{201d} is already built in, so it was not imported",
                 "\u{201c}Nord\u{201d} is already imported, so it was not imported",
-                "Could not import the Omarchy theme nord: unsupported-input: colors.toml has no \
-                 accent",
+                "Could not import the Omarchy theme nord: colors.toml has no accent",
             ]
         );
         let set = FolderReport {
