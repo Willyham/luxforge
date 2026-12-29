@@ -168,17 +168,30 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
             indent = if headed { GROUP_INDENT } else { 0.0 };
             if headed {
                 let module = group.group.module.clone();
+                // Some of its groups show a dash, and a press checks the rest.
+                let some = members.iter().any(|row| model.form.is_checked(&row.group));
+                let mark = checkbox::Icon {
+                    font: theme::FONT_SEMIBOLD,
+                    code_point: '\u{2212}',
+                    size: None,
+                    line_height: text::LineHeight::default(),
+                    shaping: text::Shaping::Advanced,
+                };
+                let mut check = checkbox(some);
+                if !all {
+                    check = check.icon(mark);
+                }
                 rows = rows.push(
-                    checkbox(all)
+                    check
                         .label(heading.clone())
                         .text_size(theme::SIZE_CONTROL)
                         .font(theme::FONT_SEMIBOLD)
                         .size(14)
-                        .on_toggle(move |checked| {
+                        .on_toggle(move |_| {
                             msg(C::CheckMany {
                                 module: Some(module.clone()),
                                 edited: false,
-                                checked,
+                                checked: !all,
                             })
                         }),
                 );

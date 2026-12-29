@@ -484,7 +484,7 @@ fn every_draft_change_is_reachable_as_a_message() {
         let angle = editor.crop().expect("a draft").stage.angle;
         assert!((angle - expected).abs() < 1e-9, "{angle} is not {expected}");
     }
-    assert_eq!(section_angle(&editor), json!("5.95"));
+    assert_eq!(section_angle(&editor), json!("+5.95"));
     submit_angle(&mut editor, "sideways");
     assert!((editor.crop().expect("a draft").stage.angle - 5.95).abs() < 1e-9);
     assert!(

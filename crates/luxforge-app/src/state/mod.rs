@@ -1648,7 +1648,7 @@ mod tests {
         let model = idle(vec![crop_layer(free)]);
         assert_eq!(chosen(&model), ["Free"]);
         assert!(!model.locked);
-        assert_eq!(model.angle.expect("the angle's stepper").display, "7.0");
+        assert_eq!(model.angle.expect("the angle's stepper").display, "+7.0");
 
         // Behind a quarter turn the crop's input stage is portrait. A 16:9 fitted there reads as
         // 16:9 only because the turn is read: on the unturned stage the same payload is 480 × 120.
