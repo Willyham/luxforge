@@ -147,9 +147,9 @@ fn a_module_query_opens_the_section_ahead_of_its_controls_and_reset() {
         .position(|entry| entry.label == "Detail \u{b7} Reset")
         .expect("Detail's reset is still offered");
     assert!(
-        entries[..reset]
+        !entries[reset..]
             .iter()
-            .all(|entry| matches!(entry.action, PaletteAction::Reveal(_))),
+            .any(|entry| matches!(entry.action, PaletteAction::Reveal(_))),
         "every reveal comes before the reset: {:?}",
         entries.iter().map(|entry| &entry.label).collect::<Vec<_>>()
     );

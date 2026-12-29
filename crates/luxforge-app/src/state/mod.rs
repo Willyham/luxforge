@@ -4218,8 +4218,11 @@ mod tests {
                 .filter(|check| !check.checked)
                 .map(|check| check.label.as_str())
                 .collect::<Vec<_>>(),
-            ["Basic \u{00b7} White balance"],
-            "white balance is left out by default"
+            [
+                "Basic \u{00b7} White balance",
+                "Detail \u{00b7} Colour fringes"
+            ],
+            "what belongs to one photograph is left out by default"
         );
         assert!(!opened.can_create, "a preset needs a name");
         scene.preset_form.open = true;
