@@ -17,6 +17,7 @@
 //! (`docs/design/calibration.md`) is a unit of its own ahead of it, [`calibration::Calibration`],
 //! compiled only while one of its fields is moved. This file owns only the field table, the
 //! controls' rails and the compilation into those units.
+mod auto_grey;
 mod calibration;
 mod grade;
 mod unit;
@@ -29,14 +30,15 @@ pub(crate) use calibration::PROGRAM as MIXER_CALIBRATION_PROGRAM;
 pub(crate) use unit::PROGRAM as MIXER_PROGRAM;
 
 use super::{
-    ColorOperation, EffectStage, NumberStyle, ParameterDescriptor, PointwiseColor, Processing,
-    RailDecoration, WheelStyle,
+    ActionInput, ActionPlan, ColorOperation, Control, EffectStage, NumberStyle,
+    ParameterDescriptor, PointwiseColor, Processing, RailDecoration, StageContext, WheelStyle,
     descriptor::title_case,
     field_patch::{
         Field, FieldControl, FieldPatch, FieldPatchModule, Group, Spec, Values, View, Wheel,
     },
 };
 use crate::Error;
+use serde_json::{Map, Value};
 use std::sync::Arc;
 
 /// The colour mixer's one effect: hue, saturation and luminance for the eight colour ranges and the
@@ -141,6 +143,8 @@ const SATURATION_GROUP: &str = "Saturation";
 const LUMINANCE_GROUP: &str = "Luminance";
 const GRADING_GROUP: &str = "Grading";
 const HSL_GROUP: &str = "HSL";
+
+const SET_MIXER: &str = "set-mixer";
 
 /// The switch that renders the photograph in black and white: the mix below takes the HSL sliders'
 /// place, and grading then tones the greys.
@@ -412,11 +416,31 @@ impl FieldPatch for Mixer {
                 MONOCHROME_GROUP,
                 std::iter::once(MONOCHROME).chain(GREY_FIELDS),
             )
-            .id("black-and-white"),
+            .id("black-and-white")
+            .extra(Control::action(auto_grey::ID, "Auto mix")),
         )
         .group(Group::new(CALIBRATION_GROUP, CALIBRATION_FIELDS).id("calibration"))
+        .action(auto_grey::descriptor())
+        .query(auto_grey::query_descriptor())
         .collapsed()
         .layout(crate::ModuleLayout::Tabs)
+    }
+
+    fn plan_extra(
+        &self,
+        input: &ActionInput,
+        context: &StageContext<'_>,
+    ) -> Result<ActionPlan, Error> {
+        auto_grey::plan(input, context)
+    }
+
+    fn query(
+        &self,
+        _: &str,
+        _: &Map<String, Value>,
+        context: &StageContext<'_>,
+    ) -> Result<Value, Error> {
+        auto_grey::query(context)
     }
 
     /// Only a layer with a field away from its default reaches here, unless the GPU shape asks for
@@ -635,7 +659,6 @@ mod tests {
     use crate::modules::{ActionInput, ToolModule};
     use serde_json::json;
 
-    const SET_MIXER: &str = "set-mixer";
     const STAGE: Stage = Stage {
         width: 4,
         height: 4,

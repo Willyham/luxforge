@@ -78,9 +78,11 @@ fn the_builtin_groups_have_stable_ids_in_registry_order_and_white_balance_is_per
             .iter()
             .all(|group| group.unavailable.is_none())
     );
-    let [auto, fringes] = groups.analysis.as_slice() else {
-        panic!("two analysis steps: {:?}", groups.analysis);
+    let [auto, fringes, mix] = groups.analysis.as_slice() else {
+        panic!("three analysis steps: {:?}", groups.analysis);
     };
+    assert_eq!(mix.id, "auto-black-and-white");
+    assert_eq!(mix.overwrites, ["luxforge.mixer/black-white"]);
     assert_eq!(fringes.id, "auto-colour-fringes");
     assert_eq!(fringes.overwrites, ["luxforge.detail/colour-fringes"]);
     assert_eq!(auto.id, "auto-tone");

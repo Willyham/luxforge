@@ -2977,12 +2977,12 @@ fn removing_chromatic_aberration_imports_as_the_per_photo_measurement() {
 }
 
 /// A black-and-white preset carries its conversion, its mix and its toning; Lightroom's default
-/// monochrome profile is neutral beside them, and the automatic mix is reported.
+/// monochrome profile is neutral beside them.
 #[test]
 fn a_black_and_white_preset_carries_the_conversion_and_the_mix() {
     let preset = parse_preset(
         &settings_template(
-            "ConvertToGrayscale = true, AutoGrayscaleMix = true, GrayMixerRed = 30, \
+            "ConvertToGrayscale = true, GrayMixerRed = 30, \
              GrayMixerBlue = -55, CameraProfile = \"Adobe Monochrome\"",
         ),
         None,
@@ -2999,12 +2999,40 @@ fn a_black_and_white_preset_carries_the_conversion_and_the_mix() {
         preset.report.neutral,
         vec![neutral("CameraProfile", "Adobe Monochrome")]
     );
+    assert!(preset.report.unsupported.is_empty());
+}
+
+/// An automatic mix is found again for each photo, so the mix the preset was saved with is not
+/// imported; in a colour preset it does nothing.
+#[test]
+fn an_automatic_black_and_white_mix_imports_as_the_per_photo_analysis() {
+    let read = |converted: bool| {
+        let template = settings_template(&format!(
+            "ConvertToGrayscale = {converted}, AutoGrayscaleMix = true, GrayMixerRed = 30, \
+             Contrast2012 = 5, ProcessVersion = \"15.4\""
+        ));
+        parse_preset(&template, None, &registry()).unwrap()
+    };
+    let preset = read(true);
     assert_eq!(
-        preset.report.unsupported,
-        vec![because(
-            "AutoGrayscaleMix",
-            "true",
-            "Luxforge has no automatic black-and-white mix"
-        )]
+        preset.settings,
+        object(json!({"auto-black-and-white":{},"set-basic":{"contrast":5}}))
+    );
+    let reason = "overridden by the automatic mix, recomputed for each photo";
+    for setting in ["ConvertToGrayscale", "GrayMixerRed"] {
+        let row = preset
+            .report
+            .neutral
+            .iter()
+            .find(|row| row.setting == setting)
+            .unwrap();
+        assert_eq!(row.reason.as_deref(), Some(reason));
+    }
+    assert!(
+        read(false)
+            .report
+            .neutral
+            .iter()
+            .any(|row| row.setting == "AutoGrayscaleMix")
     );
 }

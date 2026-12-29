@@ -228,7 +228,7 @@ A value transfer the [Lightroom alignment](lightroom-alignment.md#fitting-the-tr
 | `ToneCurvePV2012Red`, `ToneCurvePV2012Green`, `ToneCurvePV2012Blue` | `set-curve.red`, `green`, `blue` | The composite curve's transfer, an identity included, which resets the channel |
 | `ConvertToGrayscale` | `set-mixer.black-and-white` | Transferred as a switch, `false` included, which turns black and white off |
 | `GrayMixerRed` … `GrayMixerMagenta` | `set-mixer.red-grey` … `magenta-grey` | Value transfer. Neutral when `ConvertToGrayscale` is false |
-| `AutoGrayscaleMix` | none | **Unsupported**: `Luxforge has no automatic black-and-white mix`. Neutral when it, or `ConvertToGrayscale`, is false |
+| `AutoGrayscaleMix` | `auto-black-and-white: {}` | True finds the mix again for each photo ([Auto](black-and-white.md#auto)); the preset's own switch and `GrayMixer*` values are reported as overridden. Neutral when it, or `ConvertToGrayscale`, is false |
 | `ParametricShadows`, `ParametricDarks`, `ParametricLights`, `ParametricHighlights` | `set-curve.region-…` | Value transfer |
 | `ParametricShadowSplit`, `ParametricMidtoneSplit`, `ParametricHighlightSplit` | `set-curve.region-…-split` | Value transfer, neutral while all four regions are 0 |
 | `CurveRefineSaturation` | none | **Unsupported**: `Luxforge's tone curve changes no saturation`. Neutral at 100 |

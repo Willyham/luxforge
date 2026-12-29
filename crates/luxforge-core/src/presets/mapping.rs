@@ -268,8 +268,9 @@ const GRAIN_PATTERN: &str =
     "Luxforge's grain has one fixed pattern, a property of the output position";
 const NO_CURVE_SATURATION: &str = "Luxforge's tone curve changes no saturation";
 const CURVE_NAME: &str = "names a curve whose points are not in the preset";
-const NO_AUTO_MIX: &str = "Luxforge has no automatic black-and-white mix";
 const NO_LENS: &str = "Lightroom lens corrections are not mapped to Luxforge Lens";
+/// The analysis step `AutoGrayscaleMix` carries.
+const AUTO_MIX: &str = "auto-black-and-white";
 const NO_CA: &str = "Luxforge has no earlier-process chromatic-aberration correction";
 const NO_LENS_VIGNETTE: &str = "Luxforge has no lens vignetting correction";
 const NO_DEFRINGE: &str = "Luxforge has no earlier-process defringe";
@@ -878,11 +879,9 @@ pub(super) const ROWS: &[Row] = &[
         },
         None,
     ),
-    unsupported_row(
+    row(
         "AutoGrayscaleMix",
-        NO_AUTO_MIX,
-        Off,
-        Unless::Off("ConvertToGrayscale"),
+        Rule::Analysis(AUTO_MIX),
         Some(Panel::GrayscaleMix),
     ),
     gray_mix("GrayMixerRed", "red-grey"),
@@ -1640,13 +1639,29 @@ pub(super) fn map(
     // Whether a legacy split-toning document transferred a split-toning setting, so that it also
     // carries the later controls' values (`legacy_split_toning`).
     let mut split_toning = false;
-    let auto_tone = by_name.get("AutoTone").and_then(|value| boolean(value)) == Some(true);
-    // What the Auto tone step overwrites, as its descriptor declares: the fields a preset
-    // carrying Auto does not import.
-    let auto_writes = registry
-        .action("auto-tone")
-        .and_then(|(_, action)| action.analysis.as_ref())
-        .map(|analysis| &analysis.writes);
+    // The analysis steps the preset carries, and what each overwrites as its descriptor declares:
+    // the fields a preset carrying it does not import.
+    let on = |name: &str| by_name.get(name).and_then(|value| boolean(value)) == Some(true);
+    let monochrome = on("ConvertToGrayscale");
+    let overwriting: Vec<_> = [
+        (
+            on("AutoTone"),
+            "auto-tone",
+            "overridden by Auto tone, recomputed for each photo",
+        ),
+        (
+            monochrome && on("AutoGrayscaleMix"),
+            AUTO_MIX,
+            "overridden by the automatic mix, recomputed for each photo",
+        ),
+    ]
+    .into_iter()
+    .filter(|(carried, ..)| *carried)
+    .filter_map(|(_, id, reason)| {
+        let (_, action) = registry.action(id)?;
+        Some((&action.analysis.as_ref()?.writes, reason))
+    })
+    .collect();
     let switches: HashMap<Panel, Switch> = PANELS
         .iter()
         .map(|panel| {
@@ -1726,6 +1741,10 @@ pub(super) fn map(
                     _ => "auto-tone",
                 };
                 match boolean(value) {
+                    // An automatic mix kept in a colour preset does nothing.
+                    Some(true) if id == AUTO_MIX && !monochrome => {
+                        neutral.push(reported(setting, None));
+                    }
                     Some(false) => neutral.push(reported(setting, None)),
                     Some(true) => match registry.analysis_action(id) {
                         Ok(_) => {
@@ -1750,15 +1769,12 @@ pub(super) fn map(
             Rule::Transfer { action, field, .. }
             | Rule::SwitchTransfer { action, field }
             | Rule::CurveTransfer { action, field } => {
-                if auto_tone
-                    && auto_writes
-                        .and_then(|writes| writes.get(action))
+                if let Some((_, reason)) = overwriting.iter().find(|(writes, _)| {
+                    writes
+                        .get(action)
                         .is_some_and(|written| written.iter().any(|name| name == field))
-                {
-                    neutral.push(reported(
-                        setting,
-                        Some("overridden by Auto tone, recomputed for each photo"),
-                    ));
+                }) {
+                    neutral.push(reported(setting, Some(reason)));
                     continue;
                 }
                 if let Era::Legacy(reason) = &era {

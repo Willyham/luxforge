@@ -446,7 +446,20 @@ const GREY_RAMP_EDGE: f32 = 0.08;
 
 /// The mix's gain: a slider at `±100` is a weighted amount of `±1.5`, so its colour's `L` takes the
 /// exponent `2^(-1.5)` or `2^1.5`. A blue sky then reaches the near-black a red filter gives.
-const GREY_GAIN: f64 = 1.5;
+pub(super) const GREY_GAIN: f64 = 1.5;
+
+/// The share of each of the mix's sliders in a pixel's grey: the hue weights, ramped by its chroma.
+pub(super) fn grey_shares(lab: Oklab) -> [f32; RANGE_COUNT] {
+    let mut shares = [0.0; RANGE_COUNT];
+    if lab.a != 0.0 || lab.b != 0.0 {
+        let ramp = smoothstep(oklab::chroma(lab) / GREY_RAMP_EDGE);
+        let (lower, t) = segment(normalize_hue_deg(oklab::hue_degrees(lab)));
+        let weight = 0.5 * (1.0 + (std::f32::consts::PI * t).cos());
+        shares[lower] = ramp * weight;
+        shares[(lower + 1) % RANGE_COUNT] = ramp * (1.0 - weight);
+    }
+    shares
+}
 
 /// The monochrome stage: every pixel becomes a grey of its own Oklab lightness, which the mix's
 /// eight sliders move by the pixel's hue. The hue weights are the HSL stage's.

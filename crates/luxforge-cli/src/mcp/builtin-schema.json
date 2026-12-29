@@ -4087,6 +4087,34 @@
       "reversible": true,
       "revision_of": "asset"
     },
+    "edit.auto-black-and-white": {
+      "mutates": true,
+      "mutation": "revision",
+      "notes": "Converts the photograph to black and white and sets the eight mix sliders absolutely on the global Colour mixer layer, so that colours that differ stay apart as greys, in one undoable entry. Leaves the HSL, grading and calibration fields unchanged; repeats are no-ops. Analysis runs off the catalog owner. Refuses mask targets, drafts and historical selection. Returns the mutation result with analysis.auto-black-and-white: the report query.auto-black-and-white answers for the stack this call analysed, the one its values came from, also on a no-op; a deduplicated retry analyses nothing and carries none.",
+      "optional": {
+        "mask": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target"
+      },
+      "parameters": [],
+      "patch": false,
+      "read_only": false,
+      "required": [
+        "asset_id",
+        "mutation"
+      ],
+      "reversible": true,
+      "revision_of": "asset",
+      "target": {
+        "default": null,
+        "kind": "identity",
+        "name": "mask",
+        "notes": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+        "of": "mask",
+        "precision": null,
+        "required": false,
+        "step": null,
+        "unit": null
+      }
+    },
     "edit.auto-colour-fringes": {
       "mutates": true,
       "mutation": "revision",
@@ -13090,6 +13118,30 @@
       "reversible": true,
       "session_scoped": true
     },
+    "query.auto-black-and-white": {
+      "mutates": false,
+      "notes": "Finds the black and white mix that keeps the photograph's different colours apart as greys, without committing: returns the eight mix fields. It reads the stage the Colour mixer layer receives, so the answer does not depend on the values already set. A photograph without colour gives zeros.",
+      "optional": {
+        "entry_id": "entry to ask about; default the session's selection",
+        "mask": "the mask whose stack to ask about, as this module's actions take it; omit it to ask about the layer that applies everywhere"
+      },
+      "parameters": [],
+      "read_only": true,
+      "required": [
+        "asset_id"
+      ],
+      "target": {
+        "default": null,
+        "kind": "identity",
+        "name": "mask",
+        "notes": "the mask this edit applies through; omit it to edit the layer that applies everywhere. The global layer and each mask are distinct targets, so this action commits or updates one layer per target",
+        "of": "mask",
+        "precision": null,
+        "required": false,
+        "step": null,
+        "unit": null
+      }
+    },
     "query.auto-colour-fringes": {
       "mutates": false,
       "notes": "Measures the lens's lateral colour fringing from the photograph, without committing: returns red-shift, red-shift-curve, blue-shift and blue-shift-curve. It reads the stage the Detail layer receives, so the answer does not depend on the values already set. Refuses a photograph with too little fine detail to measure.",
@@ -18252,6 +18304,29 @@
           "parameters": [],
           "patch": false,
           "title": "Reset Colour mixer"
+        },
+        {
+          "analysis": {
+            "query": "auto-black-and-white",
+            "writes": {
+              "set-mixer": [
+                "black-and-white",
+                "red-grey",
+                "orange-grey",
+                "yellow-grey",
+                "green-grey",
+                "aqua-grey",
+                "blue-grey",
+                "purple-grey",
+                "magenta-grey"
+              ]
+            }
+          },
+          "id": "auto-black-and-white",
+          "notes": "Converts the photograph to black and white and sets the eight mix sliders absolutely on the global Colour mixer layer, so that colours that differ stay apart as greys, in one undoable entry. Leaves the HSL, grading and calibration fields unchanged; repeats are no-ops. Analysis runs off the catalog owner. Refuses mask targets, drafts and historical selection.",
+          "parameters": [],
+          "patch": false,
+          "title": "Auto black & white"
         }
       ],
       "availability": {
@@ -19414,6 +19489,12 @@
                   ]
                 }
               }
+            },
+            {
+              "action": "auto-black-and-white",
+              "kind": "action",
+              "label": "Auto mix",
+              "preset": {}
             }
           ],
           "id": "black-and-white",
@@ -19642,7 +19723,15 @@
       "hint": "Hue, saturation and luminance by range, black and white, colour grading and calibration",
       "id": "luxforge.mixer",
       "layout": "tabs",
-      "queries": [],
+      "queries": [
+        {
+          "id": "auto-black-and-white",
+          "notes": "Finds the black and white mix that keeps the photograph's different colours apart as greys, without committing: returns the eight mix fields. It reads the stage the Colour mixer layer receives, so the answer does not depend on the values already set. A photograph without colour gives zeros.",
+          "parameters": [],
+          "patch": false,
+          "title": "Auto black & white"
+        }
+      ],
       "reset": {
         "action": "reset-mixer",
         "preset": {}
