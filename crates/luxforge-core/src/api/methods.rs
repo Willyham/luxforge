@@ -3625,6 +3625,7 @@ fn set_draft(
                     false => Ok(()),
                 },
             )
+            .and_then(|()| service.draft_profile_ready(&next))
     } else {
         Ok(())
     };

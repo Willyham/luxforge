@@ -106,14 +106,15 @@ fn settings_groups_and_capture_by_groups_over_the_pipe() {
         .map(|group| group["id"].as_str().unwrap())
         .collect();
     assert_eq!(
-        ids[..3],
+        ids[..4],
         [
+            "luxforge.creative",
             "luxforge.basic/white-balance",
             "luxforge.basic/tone",
             "luxforge.basic/colour"
         ]
     );
-    let white = &listed["groups"][0];
+    let white = &listed["groups"][1];
     assert_eq!(white["title"], json!("Basic \u{00b7} White balance"));
     assert_eq!(white["default_checked"], json!(false));
     assert_eq!(white["per_photo"], json!(true));

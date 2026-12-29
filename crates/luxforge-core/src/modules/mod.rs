@@ -137,7 +137,7 @@ pub(crate) use corrections::{
 };
 pub use creative::CREATIVE_EFFECT;
 pub(crate) use creative::{
-    CREATIVE_MODULE, CreativeModule,
+    CREATIVE_MODULE, CreativeModule, SET as SET_CREATIVE_PROFILE,
     cube::{Cube, MAX_CUBE_BYTES, PROFILE_KIND},
     holds_profile, settings as creative_settings,
 };

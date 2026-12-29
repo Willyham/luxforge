@@ -611,6 +611,7 @@ mod tests {
         assert_eq!(
             titles,
             [
+                "Profile",
                 "Basic \u{00b7} White balance",
                 "Basic \u{00b7} Tone",
                 "Basic \u{00b7} Colour",
@@ -632,7 +633,7 @@ mod tests {
             ],
             "RAW, transforms and crop declare no field patch; Perspective's patch is not presettable"
         );
-        assert_eq!(ordinary.groups[1].id, "luxforge.basic/tone");
+        assert_eq!(ordinary.groups[2].id, "luxforge.basic/tone");
         let off = settings_groups(&modules, false, None);
         assert_eq!(
             off.groups.last().map(|group| group.title.as_str()),

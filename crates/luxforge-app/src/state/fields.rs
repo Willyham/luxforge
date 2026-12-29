@@ -817,6 +817,9 @@ mod tests {
                 "set-controls.wheel-hue",
                 "set-controls.wheel-luminance",
                 "set-controls.wheel-saturation",
+                "set-creative-profile.amount",
+                "set-creative-profile.name",
+                "set-creative-profile.profile",
                 "set-curve.blue",
                 "set-curve.green",
                 "set-curve.luminance",
@@ -1223,7 +1226,13 @@ mod tests {
             // A section's slider: Corrections' operation edit is a patch with no control.
             .filter(|module| !module.controls.is_empty())
             .flat_map(|module| module.actions.iter())
-            .find(|action| action.patch)
+            .find(|action| {
+                action.patch
+                    && matches!(
+                        action.parameters.first().map(|field| &field.kind),
+                        Some(luxforge_core::ParameterKind::Number { .. })
+                    )
+            })
             .expect("a built-in declares a field patch");
         let parameter = patch.parameters.first().expect("a declared field");
         fields.set(&patch.id, &parameter.name, "1.25".into());
@@ -1291,7 +1300,13 @@ mod tests {
             // A section's slider: Corrections' operation edit is a patch with no control.
             .filter(|module| !module.controls.is_empty())
             .flat_map(|module| module.actions.iter())
-            .find(|action| action.patch)
+            .find(|action| {
+                action.patch
+                    && matches!(
+                        action.parameters.first().map(|field| &field.kind),
+                        Some(luxforge_core::ParameterKind::Number { .. })
+                    )
+            })
             .expect("a built-in declares a field patch");
         let parameter = patch.parameters.first().expect("a declared field");
         let (action, preset) = field_reset(&modules, &patch.id, &parameter.name)

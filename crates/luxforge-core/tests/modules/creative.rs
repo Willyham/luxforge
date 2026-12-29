@@ -1,6 +1,6 @@
 //! Creative profiles end to end over the JSON method table: `preset.import-lut` stores a table and
 //! its preset, the preset applies it, and the catalog keeps the table for both.
-use luxforge_core::{CREATIVE_EFFECT, ModuleRegistry};
+use luxforge_core::{CREATIVE_EFFECT, ModuleRegistry, PreviewRequest};
 use luxforge_testbase::paths::{self, jpeg};
 use luxforge_testkit::client::{self, Owner};
 use serde_json::{Value, json};
@@ -73,6 +73,24 @@ fn an_imported_cube_applies_as_a_preset_and_outlives_its_file() {
         )
     };
     let plain = sample();
+    // The first hover after a restart: the set waits for the table, so the preview has it.
+    let draft = owner
+        .call(
+            editor,
+            "draft.begin",
+            json!({"asset_id": asset, "action": "apply-settings"}),
+        )
+        .unwrap()["draft_id"]
+        .clone();
+    let set = json!({"draft_id": draft, "fields": {"settings": preset["settings"], "amount": 100.0,
+            "origin": {"kind": "preset", "name": "Negative", "preset_id": preset["id"]}}});
+    owner.call(editor, "draft.set", set).unwrap();
+    let request = PreviewRequest::new(editor, serde_json::from_value(asset.clone()).unwrap())
+        .draft(serde_json::from_value(draft.clone()).unwrap());
+    owner.preview_job(request).unwrap();
+    owner
+        .call(editor, "draft.cancel", json!({"draft_id": draft}))
+        .unwrap();
     apply(100.0);
     let negative = sample();
     for channel in 0..3 {

@@ -835,7 +835,14 @@ pub(crate) fn patch_control(editor: &Editor) -> (String, String) {
         // A section's slider: Corrections' operation edit is a patch with no control.
         .filter(|module| !module.controls.is_empty())
         .flat_map(|module| module.actions.iter())
-        .find(|action| action.patch)
+        // The Profile section's patch leads with the profile it names, which no slider sends.
+        .find(|action| {
+            action.patch
+                && matches!(
+                    action.parameters.first().map(|field| &field.kind),
+                    Some(luxforge_core::ParameterKind::Number { .. })
+                )
+        })
         .expect("a built-in declares a field patch");
     (
         action.id.clone(),

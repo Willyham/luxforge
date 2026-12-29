@@ -22,7 +22,8 @@ use super::{
     source::RawSettingsMode,
 };
 use crate::{
-    AssetId, Cancel, DraftId, EntryId, Error, MaskId, PreviewSource, Recipe, Region,
+    AssetId, Cancel, DraftId, EntryId, Error, MaskId, Preparation, PreparationNeeds, PreviewSource,
+    Recipe, Region,
     modules::{QueryRef, Stage, StageContext, StageQuestions, check_parameters},
     tiles::{Answered, InputSite, ReadAnswer, ReadValues, Step, TileReads, TileSession},
 };
@@ -383,6 +384,47 @@ impl EditorService {
         crate::mask::commands::asks_colour_limit(&draft.fields)
             || crate::mask::commands::find(&draft.action)
                 .is_some_and(|command| matches!(command.op, crate::mask::commands::MaskOp::Pick(_)))
+    }
+
+    /// Refuse a draft that applies a creative profile whose table is not kept ready, naming the
+    /// table to read, so `draft.set` waits for it and every preview of the draft finds it. A draft
+    /// that sets no profile plans nothing here, and one that cannot be planned is refused by its
+    /// preview or commit.
+    pub(crate) fn draft_profile_ready(&self, draft: &crate::Draft) -> Result<(), Error> {
+        let set = crate::modules::SET_CREATIVE_PROFILE;
+        let sets = draft.action == set
+            || draft
+                .fields
+                .get("settings")
+                .is_some_and(|settings| settings.get(set).is_some());
+        if !sets {
+            return Ok(());
+        }
+        let Ok((recipe, _, entry)) = self.planned_draft(&draft.asset_id, draft) else {
+            return Ok(());
+        };
+        let mut artifacts = self.unprepared_artifacts(&recipe)?;
+        artifacts.retain(|id| {
+            self.artifact_reads(std::slice::from_ref(id))
+                .is_ok_and(|reads| {
+                    reads
+                        .iter()
+                        .any(|read| read.meta.kind == crate::modules::PROFILE_KIND)
+                })
+        });
+        if artifacts.is_empty() {
+            return Ok(());
+        }
+        Err(
+            Error::preparation_required("the profile's table is not read yet").with_preparation(
+                Preparation::Needs(PreparationNeeds {
+                    asset_id: draft.asset_id.clone(),
+                    entry_id: entry.id.clone(),
+                    gains: None,
+                    artifacts,
+                }),
+            ),
+        )
     }
 
     /// Whether the current stack of `asset` holds a spatial layer, whose drafts `draft.set` plans
