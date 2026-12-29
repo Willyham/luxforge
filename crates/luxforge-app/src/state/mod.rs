@@ -3203,6 +3203,10 @@ mod tests {
         assert_eq!(status.clients, "1 agent connected");
         assert!(status.agents_connected, "the dot is lit");
         assert_eq!(status.render, "Exact render \u{b7} 41 ms");
+        assert!(
+            !status.render_shown && !status.view_shown,
+            "a finished picture's figures wait for the Performance section"
+        );
         // The session's zoom, not the field, and what Fit comes to on this window: a 480 px
         // photograph fitted larger than it is.
         let effective = title::effective_percent(&scene.inputs()).expect("a fitted size");
@@ -3226,6 +3230,7 @@ mod tests {
         workspace.derive(&inputs);
         assert_eq!(workspace.status.clients, "3 agents connected");
         assert_eq!(workspace.status.render, "Rendering…");
+        assert!(workspace.status.render_shown, "a wait is always said");
         assert_eq!(workspace.canvas.render_bar, None, "no long render");
 
         // A long render shows its finished share in the status bar, floored to whole percent, and
