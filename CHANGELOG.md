@@ -4,30 +4,30 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 ## Unreleased
 
-- **Arranging your modules** is on by default: hide, reorder and install tools in Settings › Modules, or from a section's right-click menu.
-- **Object** is on by default in Corrections and in New mask: point at something to remove it or mask it. The first use offers to download the model it needs.
-- **Object** outlines small things more closely: a small object you click on a large photograph is looked at again close up before it is selected.
+Photographs you have already edited look the same in this version.
+
+### New tools
+
 - **Black and white** joins the Colour mixer as a tab of its own: convert with one switch, then set how light each of eight colours turns. Works inside masks, and black-and-white Lightroom presets now import.
 - **Red, green and blue curves** join the Tone curve beside Luminance, and presets that use them import whole.
-- **Calibration** joins the Colour mixer: a hue and saturation for each of the red, green and blue primaries, and a shadow tint. Lightroom presets that use Camera Calibration bring it with them.
-- **PNG and TIFF files open** beside JPEG and RAW, 16-bit ones included. They are edited at 8 bits, and your original is not changed.
 - **Region sliders** in the Tone curve lighten or darken Highlights, Lights, Darks and Shadows, with movable splits, and import from Lightroom presets.
+- **Calibration** joins the Colour mixer: a hue and saturation for each of the red, green and blue primaries, and a shadow tint. Lightroom presets that use Camera Calibration bring it with them.
+- **Defringe** in Detail fades purple and green edges, such as branches against a bright sky.
 - **Auto** beside Straighten levels a photograph by its horizon or longest straight line.
 - **Auto upright** in Perspective stands up buildings that lean together when the camera was tilted.
-- **Defringe** in Detail fades purple and green edges, such as branches against a bright sky.
 
-## 0.3.1
+### Files that now open
 
-- Switching to Fit and quickly back to 100% keeps the photograph on the GPU, where it could hand that picture to the processor and take several seconds to turn sharp.
-- **Auto** no longer pulls every photograph to the same brightness, so a bright beach stays bright and a night scene dark. Photographs you already ran Auto on keep their values.
-- Photographs with several edits or masks reach full quality sooner and export faster, most of all with small masks.
-- **Heal and Clone** line their automatic source up with an edge that runs through the brush, such as a shoreline or a roof. Repairs you already made are unchanged.
-- **Remove** is up to four times faster on small areas: about half a minute rather than 2 minutes on an M4 Pro for one up to 170 pixels across.
-- **Crop** offers 5:4. Trying one ratio after another, or pressing Swap repeatedly, no longer shrinks the frame, and a new 1:1 crop is exactly square, where it could be a pixel off.
-- **Lightroom presets** bring their sharpening and noise reduction, which imports used to leave out. Import a preset again to get them.
+- **PNG and TIFF files open** beside JPEG and RAW, 16-bit ones included. They are edited at 8 bits, and your original is not changed.
 - **Display P3 and Adobe RGB JPEGs open**, iPhone photographs among them. They are converted to sRGB as they open, and your original is not changed. The grid and loupe show the same colours.
 - **JPEGs with extra data after the picture open**, as some phones write them.
-- **Grain** is on by default, after Vignette. Turn it off in Settings › Experiments.
+
+### Removing and repairing
+
+- **Object** is on by default in Corrections and in New mask: point at something to remove it or mask it. The first use offers to download the model it needs.
+- **Object** outlines small things more closely: a small object you click on a large photograph is looked at again close up before it is selected.
+- **Remove** is up to four times faster on small areas: about half a minute rather than 2 minutes on an M4 Pro for one up to 170 pixels across.
+- **Heal and Clone** line their automatic source up with an edge that runs through the brush, such as a shoreline or a roof. Repairs you already made are unchanged.
 
 ### Masks
 
@@ -40,6 +40,31 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 - **New mask** works whatever Add component is set to. The Add, Subtract or Intersect beside Add component now says its name and applies to the next component only.
 - The pointer no longer sits on top of the brush circle, and a gradient's handles take the one nearest the pointer.
 - Messages about mask limits say plainly what is full and what to do.
+
+### Adjustments and presets
+
+- **Auto** no longer pulls every photograph to the same brightness, so a bright beach stays bright and a night scene dark. Photographs you already ran Auto on keep their values.
+- **Crop** offers 5:4. Trying one ratio after another, or pressing Swap repeatedly, no longer shrinks the frame, and a new 1:1 crop is exactly square, where it could be a pixel off.
+- **Lightroom presets** bring their sharpening and noise reduction, which imports used to leave out. Import a preset again to get them.
+
+### On by default
+
+- **Arranging your modules** is on by default: hide, reorder and install tools in Settings › Modules, or from a section's right-click menu.
+- **Grain** is on by default, after Vignette. Turn it off in Settings › Experiments.
+
+### Interface
+
+- With several photographs selected in a folder or on a card, the Info panel picks or unpicks them all. Its preview of one photograph is sharp.
+- An empty Select view offers **Add a folder**.
+- Copy settings lists its tools in the tools panel's groups, and shows a tool copied only in part with a dash.
+- The title bar keeps **Open** and **Export** in a small window.
+- A filmstrip photograph no longer stays blank after you open a file.
+
+### Performance
+
+- Photographs with several edits or masks reach full quality sooner and export faster, most of all with small masks.
+- Switching to Fit and quickly back to 100% keeps the photograph on the GPU, where it could hand that picture to the processor and take several seconds to turn sharp.
+- **Select** opens, filters and sorts large folders and catalogs faster, and its grid fills on more processor cores.
 
 ## 0.3.0
 
