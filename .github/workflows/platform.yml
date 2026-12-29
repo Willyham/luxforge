@@ -6,7 +6,8 @@ on:
   workflow_call:
     inputs:
       os: { type: string, required: true }
-      # The machines that share the tests, as a JSON list of I/N.
+      # The machines that share the tests, as a JSON list of I/N; empty runs them where they were
+      # built.
       shards: { type: string, required: true }
       lint: { type: boolean, default: false }
       # Release acceptance, the package and Linux's rendered journeys.
@@ -53,9 +54,12 @@ jobs:
               git hash-object "$sdk_path/SDKSettings.json"
             fi
           } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
-          # The month bounds what a restored build can accumulate.
+          # The month bounds what a restored build can accumulate. main saves one build in four
+          # hours: the repository's caches share 10 GB, and each save pushes the oldest out.
           echo "key=warm-lint-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
+          echo "span=$(date -u +%d)-$(( 10#$(date -u +%H) / 4 ))" >> "$GITHUB_OUTPUT"
       - name: Restore main's last build
+        id: warm
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -65,7 +69,7 @@ jobs:
             ~/.cache/ort.pyke.io
             ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
-          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+          key: ${{ steps.native.outputs.key }}-${{ steps.native.outputs.span }}
           restore-keys: ${{ steps.native.outputs.key }}-
       - name: Date the checkout against it
         run: python3 tools/warm_target.py apply
@@ -74,12 +78,12 @@ jobs:
       - name: Clippy
         run: cargo xtask lint
       - name: Record what this build was made from
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         run: |
           python3 tools/warm_target.py record
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -89,7 +93,7 @@ jobs:
             ~/.cache/ort.pyke.io
             ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
-          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+          key: ${{ steps.native.outputs.key }}-${{ steps.native.outputs.span }}
 
   # Builds every test once; the shards run them. The doctests and the native watcher gate need the
   # build itself, so they run here, once the shards have what they wait for.
@@ -121,9 +125,12 @@ jobs:
               git hash-object "$sdk_path/SDKSettings.json"
             fi
           } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
-          # The month bounds what a restored build can accumulate.
+          # The month bounds what a restored build can accumulate. main saves one build in four
+          # hours: the repository's caches share 10 GB, and each save pushes the oldest out.
           echo "key=warm-test-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
+          echo "span=$(date -u +%d)-$(( 10#$(date -u +%H) / 4 ))" >> "$GITHUB_OUTPUT"
       - name: Restore main's last build
+        id: warm
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -133,15 +140,17 @@ jobs:
             ~/.cache/ort.pyke.io
             ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
-          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+          key: ${{ steps.native.outputs.key }}-${{ steps.native.outputs.span }}
           restore-keys: ${{ steps.native.outputs.key }}-
       - name: Date the checkout against it
         run: python3 tools/warm_target.py apply
       - name: Build the tests
         run: cargo xtask test --build-only
       - name: Pack the tests
+        if: inputs.shards != '[]'
         run: tar -cf - -T target/test-files.txt | zstd -T0 -3 -o "$RUNNER_TEMP/tests.tar.zst" && ls -lh "$RUNNER_TEMP/tests.tar.zst"
       - name: Hand the tests to the shards
+        if: inputs.shards != '[]'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tests-${{ inputs.os }}
@@ -149,12 +158,12 @@ jobs:
           compression-level: 0
           retention-days: 1
       - name: Record what this build was made from
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         run: |
           python3 tools/warm_target.py record
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -164,7 +173,7 @@ jobs:
             ~/.cache/ort.pyke.io
             ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
-          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+          key: ${{ steps.native.outputs.key }}-${{ steps.native.outputs.span }}
       - name: Native watcher delivery and recovery gate
         run: cargo xtask test --native-watchers
       - name: Doctests
@@ -176,9 +185,20 @@ jobs:
           VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
           VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
           __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
+      - name: Tests, where they were built
+        if: inputs.shards == '[]'
+        run: target/debug/xtask-cli test --shard 1/1 ${{ inputs.nightly && '--nightly' || '' }}
+        env:
+          # Linux has no graphics adapter here: every Vulkan and EGL driver is hidden from the
+          # loaders, so the reference renderer's tests run without one and the GPU tests skip,
+          # saying so. The variables mean nothing on macOS, which uses the hosted VM's own adapter.
+          VK_DRIVER_FILES: /nonexistent/vulkan-icd.json
+          VK_ICD_FILENAMES: /nonexistent/vulkan-icd.json
+          __EGL_VENDOR_LIBRARY_FILENAMES: /nonexistent/egl-vendor.json
 
   tests:
     needs: build
+    if: inputs.shards != '[]'
     strategy:
       fail-fast: false
       matrix:
@@ -237,9 +257,12 @@ jobs:
               git hash-object "$sdk_path/SDKSettings.json"
             fi
           } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
-          # The month bounds what a restored build can accumulate.
+          # The month bounds what a restored build can accumulate. main saves one build in four
+          # hours: the repository's caches share 10 GB, and each save pushes the oldest out.
           echo "key=warm-release-${{ inputs.os }}-$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt" | cut -c1-12)-$(date -u +%Y%m)" >> "$GITHUB_OUTPUT"
+          echo "span=$(date -u +%d)-$(( 10#$(date -u +%H) / 4 ))" >> "$GITHUB_OUTPUT"
       - name: Restore main's last build
+        id: warm
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -249,7 +272,7 @@ jobs:
             ~/.cache/ort.pyke.io
             ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
-          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+          key: ${{ steps.native.outputs.key }}-${{ steps.native.outputs.span }}
           restore-keys: ${{ steps.native.outputs.key }}-
       - name: Date the checkout against it
         run: python3 tools/warm_target.py apply
@@ -270,12 +293,12 @@ jobs:
       - name: Optimized native build, local development artifact and notices
         run: cargo run --release --locked --package xtask -- package --output artifacts/package
       - name: Record what this build was made from
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         run: |
           python3 tools/warm_target.py record
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
@@ -285,7 +308,7 @@ jobs:
             ~/.cache/ort.pyke.io
             ~/.cache/luxforge/native
             ~/Library/Caches/ort.pyke.io
-          key: ${{ steps.native.outputs.key }}-${{ github.sha }}
+          key: ${{ steps.native.outputs.key }}-${{ steps.native.outputs.span }}
       - name: Linux runtime imports
         if: runner.os == 'Linux'
         run: ldd artifacts/package/Luxforge/luxforge | tee artifacts/package/runtime-imports.txt

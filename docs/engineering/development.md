@@ -1948,7 +1948,8 @@ Initial public [v0.1 preparation](../design/release-v0.1.md) is planned, with a 
   machine needs to run them; the job hands those files to the test jobs, then runs the native watcher
   gate and the doctests (`cargo xtask test --doc`), which need the build itself.
 - **tests**: `cargo xtask test --shard I/N`, one job per shard. Each shard runs every Nth test of each
-  binary, slow tests included; the shards together are the whole ordinary run. Two photo-sized
+  binary, slow tests included; the shards together are the whole ordinary run. macOS runs
+  its tests in the build job, since a second wait for a runner costs more than sharing them saves. Two photo-sized
   tests that hold every core for minutes (`NIGHTLY` in `xtask/src/check.rs`) run in the nightly and
   hand-started runs only (`--nightly`); each shard says what it left out and names its tests of 5 s
   or more.
@@ -1968,7 +1969,8 @@ where each platform finishes its running check and then takes only the newest qu
 never waits for a macOS runner.
 
 **Warm builds.** Each job of `main` saves its whole `target/`, workspace outputs and incremental state
-included, and later runs of any branch start from it. Cargo judges a workspace file by its
+included, once in four hours (the repository's caches share 10 GB), and later runs of any branch start
+from it. Cargo judges a workspace file by its
 modification time, and a checkout dates every file now, so `tools/warm_target.py` records each tracked
 file's hash beside the build and, after a restore, gives unchanged files an old time and changed files,
 and directories whose listing changed, the current one. Cargo then rebuilds what changed and what
