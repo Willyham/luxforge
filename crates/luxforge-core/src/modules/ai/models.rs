@@ -529,7 +529,7 @@ pub(crate) const KLEIN_TEXT_ENCODER: ModelFile = ModelFile {
     }],
     tradeoff: Some("Reads what you ask Replace to put in the photo"),
     use_restriction: None,
-    min_memory_bytes: Some(24 * GIB),
+    min_memory_bytes: Some(16 * GIB),
     redirect_origins: HUGGING_FACE_REDIRECTS,
 };
 

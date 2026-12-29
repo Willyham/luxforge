@@ -9586,7 +9586,7 @@
             "format": "gguf",
             "id": "generative-klein-text-encoder",
             "license": "Apache-2.0",
-            "min_memory_bytes": 25769803776,
+            "min_memory_bytes": 17179869184,
             "provenance": "Alibaba Qwen3-4B, quantised to GGUF Q4_K_M by Unsloth (unsloth/Qwen3-4B-GGUF@22c9fc8a); tokenizer from black-forest-labs/FLUX.2-klein-4B@e7b7dc27",
             "redirect_origins": [
               "https://us.aws.cdn.hf.co",

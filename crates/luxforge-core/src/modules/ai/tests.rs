@@ -1097,7 +1097,7 @@ fn an_ordinary_run_offers_klein_pinned_and_held_against_the_machine_floor() {
         assert!(min >= machine_floor(resident), "{}", file.resource);
     }
     assert_eq!(KLEIN_GENERATOR.min_memory_bytes, Some(16 * GIB));
-    assert_eq!(KLEIN_TEXT_ENCODER.min_memory_bytes, Some(24 * GIB));
+    assert_eq!(KLEIN_TEXT_ENCODER.min_memory_bytes, Some(16 * GIB));
     // No developer fixture reaches an ordinary run.
     assert!(
         descriptor
