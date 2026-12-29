@@ -838,6 +838,11 @@ pub(crate) enum ControlModel {
     CropFrame(Box<CropSectionModel>),
     /// The host's preset library, where the module declares its `presets` control.
     Presets(Box<PresetsModel>),
+    /// What the layer holds by name, or what to do while it holds nothing.
+    Stored {
+        label: String,
+        value: Result<String, String>,
+    },
 }
 
 /// What a palette reveal marks a control by: a group by its declared path, a value control by the
@@ -1967,6 +1972,16 @@ fn resolved_model(
                 enabled,
             ))
         }
+        Control::Stored(stored) => {
+            let held = inputs.fields.get(&stored.action, &stored.parameter);
+            ControlModel::Stored {
+                label: stored.label.clone(),
+                value: match held.filter(|text| !text.is_empty()) {
+                    Some(text) => Ok(text.to_owned()),
+                    None => Err(stored.empty.clone()),
+                },
+            }
+        }
         // The library is host data beside the recipe; the module declares only where it goes and
         // which of its actions a row submits.
         Control::Presets(presets) => {
@@ -2789,6 +2804,7 @@ pub(crate) fn labelled_control<'a>(
                 .iter()
                 .any(|channel| channel.parameter == parameter))
         .then_some(curve.label.as_str()),
+        Control::Stored(stored) => field(&stored.action, &stored.parameter, &stored.label),
         // A wheel names the two fields its gesture moves; its luminance rail is a field of its
         // own.
         Control::Wheel(wheel) => (wheel.action == action

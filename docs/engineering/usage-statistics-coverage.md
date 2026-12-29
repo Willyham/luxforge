@@ -123,6 +123,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.reorder-correction` | `tool.commit` corrections | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-basic` | `tool.commit` basic | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-corrections` | `tool.commit` corrections | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.reset-creative-profile` | `tool.commit` look | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-curve` | `tool.commit` curve | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-detail` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.reset-grain` | `tool.commit` grain | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
@@ -135,6 +136,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `edit.reset-vignette` | `tool.commit` vignette | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.select-lens-profile` | `tool.commit` lens | One commit when the lens group changed. |
 | `edit.set-basic` | `tool.commit` basic | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
+| `edit.set-creative-profile` | `tool.commit` look | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-curve` | `tool.commit` curve | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-detail` | `tool.commit` detail | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
 | `edit.set-grain` | `tool.commit` grain | One commit per built-in group the committed transaction changed, with the image; a no-op, a retry or an automatic first-open entry records nothing. |
@@ -270,6 +272,7 @@ A job records its terminal outcome once, through the job table's one finishing p
 | `preset.export` | `interaction` `preset-export` | When it answers: the desktop writes the file it returns. |
 | `preset.groups` | Exempt (read) | Lists preset groups. |
 | `preset.import` | `interaction` preset-import | When it changed something (announced in the event log): never for a no-op, a refusal or a retry. |
+| `preset.import-lut` | `interaction` preset-import | When it changed something (announced in the event log): never for a no-op, a refusal or a retry. |
 | `preset.inspect` | Exempt (read) | Reads a preset file before import. |
 | `preset.list` | Exempt (read) | Lists presets. |
 | `preset.read` | Exempt (read) | Reads a preset. |

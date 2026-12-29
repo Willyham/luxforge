@@ -200,7 +200,7 @@ impl Editor {
                 return Task::perform(
                     async {
                         rfd::AsyncFileDialog::new()
-                            .add_filter("Presets", &["xmp", "lrtemplate", "lfpreset"])
+                            .add_filter("Presets", &["xmp", "lrtemplate", "lfpreset", "cube"])
                             .pick_file()
                             .await
                             .map(|file| file.path().to_path_buf())

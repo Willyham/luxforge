@@ -20,6 +20,7 @@
 //! most one output code of difference at a quantization boundary.
 
 pub mod colour;
+pub mod creative;
 pub mod curve;
 pub mod detail;
 pub mod dng;

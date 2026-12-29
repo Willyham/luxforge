@@ -419,6 +419,12 @@ impl EditorService {
     /// back to the same name, group and settings.
     pub(crate) fn export_preset(&self, preset_id: &PresetId) -> Result<PresetExport, Error> {
         let preset = load(&self.connection, self.registry(), preset_id)?;
+        if crate::modules::holds_profile(&preset.settings) {
+            return Err(Error::unsupported_input(
+                "this preset applies a creative profile, whose table only this catalog holds; \
+                 import its .cube file where it is needed",
+            ));
+        }
         Ok(export_document(
             &preset.name,
             Some(&preset.group),

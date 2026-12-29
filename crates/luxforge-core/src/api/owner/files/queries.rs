@@ -32,7 +32,9 @@ use crate::{
     api::{
         ApiResponse,
         owner::{ClientId, Owner, OwnerCall, catalog::CatalogMessage},
+        response::ResponseSender,
     },
+    artifacts::{ArtifactRead, read_verified},
     editor::now_ms,
     index::{
         IndexDb,
@@ -50,6 +52,7 @@ use std::{
     cell::RefMut,
     collections::VecDeque,
     panic::{AssertUnwindSafe, catch_unwind},
+    sync::{atomic::AtomicBool, mpsc::sync_channel},
 };
 
 /// Calls that may wait on the index lane's threads at once, behind the question being answered;
@@ -74,6 +77,9 @@ pub(in crate::api::owner) enum Deferred {
     Query { ask: Ask, key: Option<RequestKey> },
     /// Answer the call again, as if just asked, once the first survey has posted.
     Survey,
+    /// Answer the call again once the query thread has read these artifacts, which the owner then
+    /// keeps ready.
+    Tables(Vec<ArtifactRead>),
 }
 
 /// Hand `ask` to the query thread and answer the call when it has run: the handler's answer. Also
@@ -284,6 +290,34 @@ pub(in crate::api::owner) fn defer(owner: &mut Owner, call: OwnerCall, deferred:
     }
     match deferred {
         Deferred::Survey => files.surveys.waiting.push(call),
+        Deferred::Tables(reads) => {
+            // The call goes with the question and answers itself, so what is parked in its place
+            // answers nobody; its client's leaving still drops it.
+            let (unheard, _) = sync_channel(1);
+            let parked = Parked {
+                client: call.client,
+                id: String::new(),
+                key: None,
+                response: ResponseSender::Blocking(unheard),
+            };
+            let ask: Ask = Box::new(move || {
+                let never = AtomicBool::new(false);
+                let read = reads.iter().map(|read| read_verified(read, &never));
+                let read = read.collect::<Result<Vec<_>, Error>>();
+                Box::new(move |owner: &mut Owner| {
+                    match read {
+                        Ok(tables) => {
+                            owner.service.adopt_artifacts(tables);
+                            again(owner, call);
+                        }
+                        Err(error) => refuse(owner.log.sequence, call, error),
+                    }
+                    Ok(Value::Null)
+                })
+            });
+            files.queries.waiting.push_back(Queued { parked, ask });
+            dispatch(owner);
+        }
         Deferred::Query { ask, key } => {
             files.queries.waiting.push_back(Queued {
                 parked: Parked {
@@ -357,7 +391,7 @@ pub(super) fn answered(owner: &mut Owner, resume: Resume) {
             .filter(|key| {
                 matches!(
                     key.method.as_str(),
-                    "index.add-folder" | "index.remove-folder"
+                    "index.add-folder" | "index.remove-folder" | "preset.import-lut"
                 )
             })
             .map(RequestKey::durable);

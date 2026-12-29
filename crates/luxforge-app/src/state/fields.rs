@@ -154,6 +154,7 @@ fn seed_controls(owner: ControlOwner<'_>, controls: &[Control], fields: &mut Fie
                     seed(&wheel.action, parameter);
                 }
             }
+            Control::Stored(stored) => seed(&stored.action, &stored.parameter),
             // None carries a field of its own: a group's fields are its children's, an action
             // button submits the fields already seeded, a picker only enters its module's canvas
             // mode, a preset row submits a library preset's own settings, name and identity, and a

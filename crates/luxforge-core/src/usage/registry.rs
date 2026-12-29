@@ -87,7 +87,7 @@ wire_enum! {
         Grain => "grain",
         /// Lens correction.
         Lens => "lens",
-        /// A RAW photo's Look.
+        /// A RAW photo's Look, and creative profiles.
         Look => "look",
         /// The colour mixer, grading and point colour.
         Mixer => "mixer",
@@ -114,7 +114,7 @@ impl Tool {
             "luxforge.detail" => Self::Detail,
             "luxforge.grain" => Self::Grain,
             "luxforge.lens" => Self::Lens,
-            "luxforge.look" => Self::Look,
+            "luxforge.look" | "luxforge.creative" => Self::Look,
             "luxforge.mixer" | "luxforge.point" => Self::Mixer,
             "luxforge.perspective" => Self::Perspective,
             "luxforge.presence" => Self::Presence,

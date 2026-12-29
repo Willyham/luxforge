@@ -964,6 +964,7 @@ pub enum Control {
     Picker(PickerControl),
     Task(TaskControl),
     Presets(PresetsControl),
+    Stored(StoredControl),
 }
 
 /// A titled group of controls, with the reset that returns its fields to neutral.
@@ -1094,6 +1095,9 @@ pub struct ControlCondition {
 impl ControlCondition {
     /// Whether `value`, the condition's parameter as the client shows it, enables the control.
     pub fn holds(&self, value: &str) -> bool {
+        if self.values.is_empty() {
+            return !value.is_empty();
+        }
         self.values.iter().any(|allowed| allowed == value)
     }
 }
@@ -1433,6 +1437,39 @@ pub struct PresetsControl {
     pub action: String,
 }
 
+/// A row that names what a layer holds and edits nothing: the text of one `string` parameter of a
+/// field-patch action, such as the name of the creative profile in force. Copying settings carries
+/// that field and the ones in `carries`, which no other control shows.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoredControl {
+    pub action: String,
+    /// The parameter whose text the row shows.
+    pub parameter: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub carries: Vec<String>,
+    /// What the row says while the text is empty.
+    #[serde(default)]
+    pub empty: String,
+}
+
+impl StoredControl {
+    pub(crate) fn carries<const N: usize>(self, carries: [&str; N]) -> Self {
+        Self {
+            carries: carries.map(Into::into).into(),
+            ..self
+        }
+    }
+
+    pub(crate) fn empty(self, empty: impl Into<String>) -> Self {
+        Self {
+            empty: empty.into(),
+            ..self
+        }
+    }
+}
+
 /// Search and paging supplied by this module's query; an eligible row submits its key to this
 /// module's non-patch action. Shared inputs have equal kinds in both declarations.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1475,6 +1512,7 @@ control_kinds!(
     Picker(PickerControl),
     Task(TaskControl),
     Presets(PresetsControl),
+    Stored(StoredControl),
 );
 
 impl Control {
@@ -1642,6 +1680,20 @@ impl Control {
         }
     }
 
+    pub(crate) fn stored(
+        action: impl Into<String>,
+        parameter: impl Into<String>,
+        label: impl Into<String>,
+    ) -> StoredControl {
+        StoredControl {
+            action: action.into(),
+            parameter: parameter.into(),
+            label: label.into(),
+            carries: Vec::new(),
+            empty: String::new(),
+        }
+    }
+
     pub(crate) fn presets(action: impl Into<String>) -> PresetsControl {
         PresetsControl {
             action: action.into(),
@@ -1694,6 +1746,7 @@ impl Control {
             Self::Picker(_) => "picker",
             Self::Task(_) => "task",
             Self::Presets(_) => "presets",
+            Self::Stored(_) => "stored",
         }
     }
 }

@@ -11,6 +11,7 @@ mod capability;
 mod colour_patch;
 mod controls;
 mod corrections;
+mod creative;
 mod crop;
 mod curve;
 mod descriptor;
@@ -53,6 +54,7 @@ pub static GPU_PROGRAMS: &[&crate::GpuProgram] = &[
     &mixer::MIXER_CALIBRATION_PROGRAM,
     &mixer::MIXER_PROGRAM,
     &point_colour::POINT_COLOUR_PROGRAM,
+    &creative::CREATIVE_PROGRAM,
     &vignette::VIGNETTE_PROGRAM,
     &grain::GRAIN_PROGRAM,
     &presence::PRESENCE_PROGRAM,
@@ -133,6 +135,12 @@ pub(crate) use corrections::{
     new_top_input as corrections_top_input, repair_output_stage as corrections_repair_output_stage,
     repair_stage as corrections_repair_stage, stale_corrections,
 };
+pub use creative::CREATIVE_EFFECT;
+pub(crate) use creative::{
+    CREATIVE_MODULE, CreativeModule,
+    cube::{Cube, MAX_CUBE_BYTES, PROFILE_KIND},
+    holds_profile, settings as creative_settings,
+};
 pub(crate) use crop::CropModule;
 pub use crop::ORIENTATION_EFFECT;
 pub use crop::geometry::{
@@ -148,7 +156,7 @@ pub use descriptor::{
     ChoiceStyle, ColorStyle, Control, CurveBackground, CurveChannel, CurveControl,
     EffectDescriptor, EffectStage, GroupControl, ModuleDescriptor, ModuleLayout, NumberControl,
     NumberStyle, ParameterDescriptor, ParameterKind, PickerControl, PresetsControl,
-    QueryChoiceControl, RailDecoration, ResetAction, check_parameters, check_value,
+    QueryChoiceControl, RailDecoration, ResetAction, StoredControl, check_parameters, check_value,
     resolve_control, resolve_group_reset,
 };
 pub use descriptor::{

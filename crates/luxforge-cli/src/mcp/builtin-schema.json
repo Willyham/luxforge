@@ -4601,6 +4601,21 @@
       "reversible": true,
       "revision_of": "asset"
     },
+    "edit.reset-creative-profile": {
+      "mutates": true,
+      "mutation": "revision",
+      "notes": "takes the creative profile off, keeping its layer's identity; a no-op without one",
+      "optional": {},
+      "parameters": [],
+      "patch": false,
+      "read_only": false,
+      "required": [
+        "asset_id",
+        "mutation"
+      ],
+      "reversible": true,
+      "revision_of": "asset"
+    },
     "edit.reset-curve": {
       "mutates": true,
       "mutation": "revision",
@@ -5042,6 +5057,60 @@
         "step": null,
         "unit": null
       }
+    },
+    "edit.set-creative-profile": {
+      "mutates": true,
+      "mutation": "revision",
+      "notes": "sets the photo's creative profile, a colour table applied after every other colour adjustment, in its one layer. A field not sent keeps its stored value; an empty profile takes the profile off; a set that changes nothing is a reported no-op",
+      "optional": {
+        "amount": "how much of the profile applies: 0 none, 100 the profile as it was made, past 100 extrapolated. A profile set without an amount is at 100, and an amount without a profile is refused",
+        "name": "what the profile is called, shown in the section and in history",
+        "profile": "the artifact of an imported table, as the preset that preset.import-lut stores names it; empty for none"
+      },
+      "parameters": [
+        {
+          "default": "",
+          "kind": "string",
+          "max_length": 80,
+          "name": "profile",
+          "notes": "the artifact of an imported table, as the preset that preset.import-lut stores names it; empty for none",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": "",
+          "kind": "string",
+          "max_length": 128,
+          "name": "name",
+          "notes": "what the profile is called, shown in the section and in history",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": 0.0,
+          "kind": "number",
+          "max": 200.0,
+          "min": 0.0,
+          "name": "amount",
+          "notes": "how much of the profile applies: 0 none, 100 the profile as it was made, past 100 extrapolated. A profile set without an amount is at 100, and an amount without a profile is refused",
+          "precision": 0,
+          "required": false,
+          "step": 1.0,
+          "unit": null
+        }
+      ],
+      "patch": true,
+      "read_only": false,
+      "required": [
+        "asset_id",
+        "mutation"
+      ],
+      "reversible": true,
+      "revision_of": "asset"
     },
     "edit.set-curve": {
       "mutates": true,
@@ -13314,6 +13383,56 @@
       ],
       "reversible": true
     },
+    "preset.import-lut": {
+      "mutates": true,
+      "mutation": "request",
+      "notes": "{preset, deduplicated}: reads a .cube file holding a 3D LUT of 2 to 65 points a side, keeps its table in the catalog as a derived artifact and stores a preset whose set-creative-profile names it, in group Profiles unless group says otherwise; apply it as any preset, with amount for its strength. The table is applied to sRGB-encoded colours; a one-dimensional table, a file that is not a .cube and one past 32 MiB are refused and store nothing; the library's name, uniqueness and size rules apply as for preset.create. The original file is not needed afterwards; reads the file off the catalog owner",
+      "optional": {
+        "group": "default Profiles",
+        "name": "the preset's and the profile's name; default the file's name without .cube"
+      },
+      "parameters": [
+        {
+          "default": null,
+          "kind": "text",
+          "max_bytes": 4096,
+          "name": "path",
+          "notes": "an absolute path to a .cube file holding a 3D LUT",
+          "precision": null,
+          "required": true,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "max_length": 128,
+          "name": "name",
+          "notes": "the preset's and the profile's name; default the file's name without .cube",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "string",
+          "max_length": 64,
+          "name": "group",
+          "notes": "default Profiles",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        }
+      ],
+      "read_only": false,
+      "required": [
+        "mutation",
+        "path"
+      ],
+      "reversible": true
+    },
     "preset.inspect": {
       "mutates": false,
       "notes": "dry run of preset.import that stores nothing: {preset, report}, where preset has the record's shape with id, actor, created_ms and updated_ms null, the file's name and the file's group or Imported, and report is the full per-setting import report; a file that maps nothing still returns its report with empty settings",
@@ -16798,6 +16917,108 @@
       "reset": null,
       "title": "RAW",
       "toolset": "processing"
+    },
+    {
+      "actions": [
+        {
+          "id": "set-creative-profile",
+          "notes": "sets the photo's creative profile, a colour table applied after every other colour adjustment, in its one layer. A field not sent keeps its stored value; an empty profile takes the profile off; a set that changes nothing is a reported no-op",
+          "parameters": [
+            {
+              "default": "",
+              "kind": "string",
+              "max_length": 80,
+              "name": "profile",
+              "notes": "the artifact of an imported table, as the preset that preset.import-lut stores names it; empty for none",
+              "precision": null,
+              "required": false,
+              "step": null,
+              "unit": null
+            },
+            {
+              "default": "",
+              "kind": "string",
+              "max_length": 128,
+              "name": "name",
+              "notes": "what the profile is called, shown in the section and in history",
+              "precision": null,
+              "required": false,
+              "step": null,
+              "unit": null
+            },
+            {
+              "default": 0.0,
+              "kind": "number",
+              "max": 200.0,
+              "min": 0.0,
+              "name": "amount",
+              "notes": "how much of the profile applies: 0 none, 100 the profile as it was made, past 100 extrapolated. A profile set without an amount is at 100, and an amount without a profile is refused",
+              "precision": 0,
+              "required": false,
+              "step": 1.0,
+              "unit": null
+            }
+          ],
+          "patch": true,
+          "title": "Set profile"
+        },
+        {
+          "id": "reset-creative-profile",
+          "notes": "takes the creative profile off, keeping its layer's identity; a no-op without one",
+          "parameters": [],
+          "patch": false,
+          "preset": false,
+          "title": "Reset profile"
+        }
+      ],
+      "availability": {
+        "kind": "available"
+      },
+      "canvas": null,
+      "collapsed": true,
+      "controls": [
+        {
+          "action": "set-creative-profile",
+          "carries": [
+            "profile"
+          ],
+          "empty": "None. Import a .cube file in Presets",
+          "kind": "stored",
+          "label": "Profile",
+          "parameter": "name"
+        },
+        {
+          "action": "set-creative-profile",
+          "enabled_when": {
+            "parameter": "name",
+            "values": []
+          },
+          "kind": "number",
+          "label": "Amount",
+          "parameter": "amount"
+        }
+      ],
+      "developer": false,
+      "effects": [
+        {
+          "artifacts": true,
+          "format": 1,
+          "id": "luxforge.creative.profile",
+          "order": 30,
+          "single": true,
+          "stage": "color"
+        }
+      ],
+      "hint": "A creative look from a .cube file, imported in Presets",
+      "id": "luxforge.creative",
+      "layout": "stacked",
+      "queries": [],
+      "reset": {
+        "action": "reset-creative-profile",
+        "preset": {}
+      },
+      "title": "Profile",
+      "toolset": "adjustments"
     },
     {
       "actions": [
