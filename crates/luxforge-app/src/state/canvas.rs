@@ -9,8 +9,8 @@ use crate::{
     },
 };
 use luxforge_core::{
-    Availability, CanvasInteraction, ComponentMode, ErrorKind, MASK_MODE, ModuleDescriptor,
-    POINTER_MODE, PREVIEW_PROGRESS_QUIET, PreviewProgress, Toolset, Zoom,
+    Availability, CanvasInteraction, ComponentMode, CropGuides, ErrorKind, MASK_MODE,
+    ModuleDescriptor, POINTER_MODE, PREVIEW_PROGRESS_QUIET, PreviewProgress, Toolset, Zoom,
     mask::commands::MaskListing, preferences::CanvasBackground,
 };
 use std::time::{Duration, Instant};
@@ -153,6 +153,8 @@ pub(crate) struct ModeEntry {
 pub(crate) struct DraftBar {
     /// The crop draft's declared ratio shortcuts, empty for every other gesture.
     pub(crate) crop_ratios: Vec<PresetChip>,
+    /// The crop frame's guides, on the crop's own bar.
+    pub(crate) guides: Option<CropGuides>,
     pub(crate) crop_enabled: bool,
     /// The lead, in the accent: the crop mode's title, or the name of the mask a gesture edits.
     pub(crate) title: String,
@@ -316,6 +318,8 @@ pub(crate) struct CanvasModel {
     /// The ⋯ menu at the strip's end: every strip tool, on or off, and Customize tools….
     pub(crate) strip_menu: StripMenu,
     pub(crate) thirds: bool,
+    /// The guides inside the crop frame, and which way round they are drawn.
+    pub(crate) crop_guides: (CropGuides, u8),
     pub(crate) information: Option<super::information::Information>,
     pub(crate) draft_bar: Option<DraftBar>,
     pub(crate) notices: Vec<Notice>,
@@ -455,6 +459,10 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> CanvasModel {
         modes,
         strip_menu,
         thirds: inputs.session.workspace.thirds,
+        crop_guides: (
+            inputs.session.workspace.crop_guides,
+            inputs.session.workspace.crop_guides_turn,
+        ),
         information: super::information::derive(inputs),
         draft_bar: draft_bar(inputs),
         notices: notices(inputs),
@@ -581,6 +589,7 @@ fn object_draft_bar(inputs: &Inputs<'_>) -> Option<DraftBar> {
         .map_or_else(|| "New mask".to_owned(), |report| report.name.clone());
     Some(DraftBar {
         crop_ratios: Vec::new(),
+        guides: None,
         crop_enabled: false,
         title,
         subject: Some("Object".into()),
@@ -614,6 +623,7 @@ fn draft_bar(inputs: &Inputs<'_>) -> Option<DraftBar> {
             .join(" \u{b7} ");
         return Some(DraftBar {
             crop_ratios: Vec::new(),
+            guides: None,
             crop_enabled: false,
             title: draft.name.clone(),
             subject: Some(subject),
@@ -650,6 +660,7 @@ fn draft_bar(inputs: &Inputs<'_>) -> Option<DraftBar> {
         None => return None,
     };
     Some(DraftBar {
+        guides: Some(inputs.session.workspace.crop_guides),
         crop_ratios: crop_frame(inputs.modules)
             .zip(inputs.draft)
             .map(|(frame, draft)| preset_chips(&frame.presets(), &draft.preset))
@@ -677,6 +688,7 @@ fn mask_draft_bar(inputs: &Inputs<'_>, draft: &MaskDraft) -> DraftBar {
     let done = true;
     DraftBar {
         crop_ratios: Vec::new(),
+        guides: None,
         crop_enabled: false,
         title: names.mask,
         subject: Some(format!("{} \u{b7} {}", names.component, names.mode)),

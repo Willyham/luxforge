@@ -148,6 +148,7 @@ impl Message {
                     | V::ToggleInformation
                     | V::Reference(_)
                     | V::ToggleReference
+                    | V::CropGuides { .. }
                     | V::SetMode(_)
                     | V::Gallery(_)
                     | V::OpenMenu(_)

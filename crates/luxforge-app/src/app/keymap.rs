@@ -911,6 +911,13 @@ fn route(event: &Event, status: Status, context: &KeyContext) -> Option<Message>
     }
     // O is the mask overlay in Mask mode and the thirds guide elsewhere; modified, it is neither.
     if character(key, "o") {
+        // While a crop is open they are its frame's guides, as in Lightroom.
+        if context.crop && (modifiers.is_empty() || *modifiers == iced::keyboard::Modifiers::SHIFT)
+        {
+            return Some(Message::View(ViewMessage::CropGuides {
+                turn: modifiers.shift(),
+            }));
+        }
         if modifiers.alt() || modifiers.control() || modifiers.shift() || modifiers.logo() {
             return None;
         }

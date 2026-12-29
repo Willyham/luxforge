@@ -10,7 +10,7 @@
 //! mutating service handler reports beside its answer ([`Mutated`]); nothing is routed any other
 //! way.
 use super::{
-    ClientAuthority, ClientSession, MASK_MODE, MAX_VIEW_SELECTIONS, MaskOverlayColour,
+    ClientAuthority, ClientSession, CropGuides, MASK_MODE, MAX_VIEW_SELECTIONS, MaskOverlayColour,
     MaskOverlayMode, POINTER_MODE, PROTOCOL, ReferencePhoto, ViewSelection,
     owner::{self, Call, Owner},
     params::{self, Envelope, HostParams, NoParams, ParamSchema, RevisionOf, host_params, parse},
@@ -1241,7 +1241,7 @@ pub(super) const METHODS: &[MethodSpec] = &[
         "workspace.set",
         WorkspaceSet,
         workspace_set,
-        "per-client screen preference: panels, canvas mode, the thirds guide, overlays, the photograph shown for reference and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session"
+        "per-client screen preference: panels, canvas mode, the thirds guide, the crop frame's guides, overlays, the photograph shown for reference and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session"
     )
     .reversible(),
     owner!(
@@ -2845,6 +2845,8 @@ host_params! {
         mask_overlay_colour: Option<String> = enumeration(MaskOverlayColour::ALL.map(MaskOverlayColour::as_str)).notes("the tint the mask overlay is drawn in"),
         views: Option<Vec<ViewSelection>> = json(&format!("[{{module, group?, view}}]: the view each named tab row shows, by id; module is a registered module id, group the id of its group that declares layout: tabs (omitted for the module's own tabs, as module.list's layout says), view the id of one of that row's tabs, a child group or a view; each entry replaces that row's choice, others keep theirs, a row with no choice shows its first view, and a session holds at most {MAX_VIEW_SELECTIONS} choices; an unknown module, group or view is refused by name and nothing is written; presentation state only: no recipe field, history entry or frame")),
         reference: Option<Option<AssetId>> = asset().notes("the photograph to show beside the one being edited, for comparison; null shows none; the session answers {asset_id, name}; a client that draws it reads its large preview with preview.read"),
+        crop_guides: Option<String> = enumeration(CropGuides::ALL.map(CropGuides::as_str)).notes("the composition guides drawn inside the crop frame"),
+        crop_guides_turn: Option<u8> = integer(0, i64::from(CropGuides::TURNS) - 1).notes("which way round the triangles and golden-spiral guides are drawn"),
     }
 }
 
@@ -3414,6 +3416,15 @@ fn workspace_set(
             chosen,
         )?),
     };
+    let crop_guides = match &p.crop_guides {
+        None => None,
+        Some(value) => Some(CropGuides::parse(value).ok_or_else(|| {
+            Error::validation(format!(
+                "crop_guides must be one of {}",
+                CropGuides::ALL.map(CropGuides::as_str).join(", ")
+            ))
+        })?),
+    };
     let reference = match p.reference {
         None => None,
         Some(None) => Some(None),
@@ -3426,6 +3437,12 @@ fn workspace_set(
             })))
         }
     };
+    if let Some(guides) = crop_guides {
+        session.workspace.crop_guides = guides;
+    }
+    if let Some(turn) = p.crop_guides_turn {
+        session.workspace.crop_guides_turn = turn;
+    }
     if let Some(reference) = reference {
         session.workspace.reference = reference;
     }
@@ -5755,6 +5772,8 @@ mod tests {
                 "mask_overlay_colour": "green",
                 "views": [],
                 "reference": null,
+                "crop_guides": "thirds",
+                "crop_guides_turn": 0,
             }),
             "a fresh session opens with both panels, the pointer and no overlay"
         );
@@ -5779,6 +5798,8 @@ mod tests {
                 "mask_overlay_colour": "green",
                 "views": [],
                 "reference": null,
+                "crop_guides": "thirds",
+                "crop_guides_turn": 0,
             })
         );
         assert_eq!(set["revision"], json!(1), "a session change is a revision");

@@ -18,6 +18,7 @@ use iced::{
     mouse::{self, Cursor},
     widget::canvas::{self, Action, Event, Frame, Geometry, Path, Stroke},
 };
+use luxforge_core::CropGuides;
 use luxforge_ui::Theme;
 
 /// The hit radius of a handle in logical pixels: a corner answers inside a 16 pt square, larger than
@@ -78,15 +79,24 @@ pub(crate) struct CropCanvas<'a> {
     mode: Mode,
     /// Option (Alt) is held, so a handle scales uniformly about the centre.
     option: bool,
+    /// The guides inside the frame, and which way round they are drawn.
+    guides: (CropGuides, u8),
 }
 
 impl<'a> CropCanvas<'a> {
-    pub(crate) fn new(draft: &'a CropDraft, view: CanvasView, mode: Mode, option: bool) -> Self {
+    pub(crate) fn new(
+        draft: &'a CropDraft,
+        view: CanvasView,
+        mode: Mode,
+        option: bool,
+        guides: (CropGuides, u8),
+    ) -> Self {
         Self {
             draft,
             view,
             mode,
             option,
+            guides,
         }
     }
 
@@ -189,18 +199,17 @@ impl canvas::Program<Message, Theme> for CropCanvas<'_> {
             rect.size(),
             Stroke::default().with_color(border).with_width(1.0),
         );
-        // Thirds: two lines each way, drawn inside the rectangle.
-        for step in [1.0f32, 2.0] {
-            let x = rect.x + rect.width * step / 3.0;
-            let y = rect.y + rect.height * step / 3.0;
-            frame.stroke(
-                &Path::line(Point::new(x, rect.y), Point::new(x, rect.y + rect.height)),
-                Stroke::default().with_color(guides).with_width(1.0),
-            );
-            frame.stroke(
-                &Path::line(Point::new(rect.x, y), Point::new(rect.x + rect.width, y)),
-                Stroke::default().with_color(guides).with_width(1.0),
-            );
+        for line in guide_lines(self.guides.0, self.guides.1, rect) {
+            let path = Path::new(|path| {
+                for (index, point) in line.iter().enumerate() {
+                    if index == 0 {
+                        path.move_to(*point);
+                    } else {
+                        path.line_to(*point);
+                    }
+                }
+            });
+            frame.stroke(&path, Stroke::default().with_color(guides).with_width(1.0));
         }
         // Eight handles, drawn at the same size whatever the zoom: a square on each corner and a bar
         // along each edge at its midpoint, as the crop board draws them.
@@ -250,6 +259,102 @@ impl canvas::Program<Message, Theme> for CropCanvas<'_> {
         cursor_for(self.handle_at(point))
     }
 }
+
+/// The guides inside `rect`, each a polyline. They are laid out in the unit square and stretched to
+/// the frame, but for the diagonals, which keep 45 degrees, and the grid, whose cells stay square.
+/// `turn` mirrors the triangles, and the spiral across (its low bit) and down (its high one).
+fn guide_lines(guides: CropGuides, turn: u8, rect: Rectangle) -> Vec<Vec<Point>> {
+    let at = |x: f32, y: f32| Point::new(rect.x + rect.width * x, rect.y + rect.height * y);
+    let crossed = |steps: [f32; 2]| -> Vec<Vec<Point>> {
+        steps
+            .into_iter()
+            .flat_map(|step| {
+                [
+                    vec![at(step, 0.0), at(step, 1.0)],
+                    vec![at(0.0, step), at(1.0, step)],
+                ]
+            })
+            .collect()
+    };
+    let (width, height) = (rect.width, rect.height);
+    let short = width.min(height);
+    if short <= 0.0 {
+        return Vec::new();
+    }
+    match guides {
+        CropGuides::None => Vec::new(),
+        CropGuides::Thirds => crossed([1.0 / 3.0, 2.0 / 3.0]),
+        CropGuides::GoldenRatio => crossed([1.0 - 1.0 / GOLDEN, 1.0 / GOLDEN]),
+        CropGuides::Diagonals => {
+            let (x, y) = (short / width, short / height);
+            vec![
+                vec![at(0.0, 0.0), at(x, y)],
+                vec![at(1.0, 0.0), at(1.0 - x, y)],
+                vec![at(0.0, 1.0), at(x, 1.0 - y)],
+                vec![at(1.0, 1.0), at(1.0 - x, 1.0 - y)],
+            ]
+        }
+        CropGuides::Triangles => {
+            // The foot, along the diagonal, of the perpendicular from each other corner.
+            let foot = width * width / (width * width + height * height);
+            let mirror = |x: f32, y: f32| at(if turn & 1 == 1 { 1.0 - x } else { x }, y);
+            vec![
+                vec![mirror(0.0, 0.0), mirror(1.0, 1.0)],
+                vec![mirror(1.0, 0.0), mirror(foot, foot)],
+                vec![mirror(0.0, 1.0), mirror(1.0 - foot, 1.0 - foot)],
+            ]
+        }
+        CropGuides::GoldenSpiral => {
+            const TURNS: usize = 9;
+            const STEPS: usize = 16;
+            // What is left of a golden rectangle, each turn taking a square off its left, top,
+            // right or bottom and a quarter circle through it.
+            let (mut x, mut y, mut w, mut h) = (0.0f32, 0.0f32, GOLDEN, 1.0f32);
+            let mut line = Vec::with_capacity(TURNS * STEPS + 1);
+            for turn_of in 0..TURNS {
+                let side = w.min(h);
+                let (centre, from) = match turn_of % 4 {
+                    0 => ((x + side, y + side), 180.0f32),
+                    1 => ((x, y + side), 270.0),
+                    2 => ((x + w - side, y), 0.0),
+                    _ => ((x + side, y + h - side), 90.0),
+                };
+                for step in usize::from(turn_of > 0)..=STEPS {
+                    let angle = (from + 90.0 * step as f32 / STEPS as f32).to_radians();
+                    let (px, py) = (
+                        (centre.0 + side * angle.cos()) / GOLDEN,
+                        centre.1 + side * angle.sin(),
+                    );
+                    line.push(at(
+                        if turn & 1 == 1 { 1.0 - px } else { px },
+                        if turn & 2 == 2 { 1.0 - py } else { py },
+                    ));
+                }
+                match turn_of % 4 {
+                    0 => (x, w) = (x + side, w - side),
+                    1 => (y, h) = (y + side, h - side),
+                    2 => w -= side,
+                    _ => h -= side,
+                }
+            }
+            vec![line]
+        }
+        CropGuides::Grid => {
+            const CELLS: f32 = 6.0;
+            let cell = short / CELLS;
+            let along = |length: f32| {
+                let half = (length / 2.0 / cell - 1e-3).floor() as i32;
+                (-half..=half).map(move |step| 0.5 + step as f32 * cell / length)
+            };
+            along(width)
+                .map(|x| vec![at(x, 0.0), at(x, 1.0)])
+                .chain(along(height).map(|y| vec![at(0.0, y), at(1.0, y)]))
+                .collect()
+        }
+    }
+}
+
+const GOLDEN: f32 = 1.618_034;
 
 /// The cursor one handle deserves.
 fn cursor_for(handle: Handle) -> mouse::Interaction {
@@ -341,6 +446,40 @@ mod tests {
         )
     }
 
+    /// Every guide stays inside the frame whatever its shape, the triangles' shorter lines meet the
+    /// diagonal squarely, and the spiral is one unbroken curve that starts in a corner.
+    #[test]
+    fn guides_stay_in_the_frame_and_keep_their_shape() {
+        for size in [Size::new(300.0, 200.0), Size::new(120.0, 480.0)] {
+            let rect = Rectangle::new(Point::new(40.0, 10.0), size);
+            let outer = rect.expand(0.01);
+            for guides in CropGuides::ALL {
+                for turn in 0..CropGuides::TURNS {
+                    let lines = guide_lines(guides, turn, rect);
+                    assert_eq!(lines.is_empty(), guides == CropGuides::None);
+                    assert!(
+                        lines.iter().flatten().all(|point| outer.contains(*point)),
+                        "{guides:?} {turn}: {lines:?}"
+                    );
+                }
+            }
+            let along = |line: &[Point]| (line[1].x - line[0].x, line[1].y - line[0].y);
+            let triangles = guide_lines(CropGuides::Triangles, 1, rect);
+            let diagonal = along(&triangles[0]);
+            for line in &triangles[1..] {
+                let side = along(line);
+                assert!((diagonal.0 * side.0 + diagonal.1 * side.1).abs() < 0.5);
+            }
+            let spiral = &guide_lines(CropGuides::GoldenSpiral, 0, rect)[0];
+            assert!(spiral[0].distance(Point::new(rect.x, rect.y + rect.height)) < 0.01);
+            assert!(
+                spiral
+                    .windows(2)
+                    .all(|pair| pair[0].distance(pair[1]) < size.height.max(size.width) / 8.0)
+            );
+        }
+    }
+
     #[test]
     fn the_frame_answers_pointers() {
         use canvas::Program;
@@ -349,7 +488,7 @@ mod tests {
         let bounds = Rectangle::new(Point::new(0.0, 0.0), Size::new(480.0, 320.0));
         let press = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
         let cursor = Cursor::Available(Point::new(10.0, 10.0));
-        let canvas = CropCanvas::new(&draft, view, Mode::Frame, false);
+        let canvas = CropCanvas::new(&draft, view, Mode::Frame, false, Default::default());
         let mut state = Interaction::default();
         assert!(canvas.update(&mut state, &press, bounds, cursor).is_some());
         assert_ne!(
