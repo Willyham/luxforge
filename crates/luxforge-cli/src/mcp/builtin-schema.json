@@ -4568,6 +4568,24 @@
       "reversible": true,
       "revision_of": "asset"
     },
+    "edit.reset-ai-denoise": {
+      "mutates": true,
+      "mutation": "revision",
+      "notes": "develops the photo from its own sensor data again and lets go of its cleaned frames, keeping the layer's identity; a no-op without one",
+      "optional": {},
+      "parameters": [],
+      "patch": false,
+      "read_only": false,
+      "required": [
+        "asset_id",
+        "mutation"
+      ],
+      "reversible": true,
+      "revision_of": "asset",
+      "sources": [
+        "raw"
+      ]
+    },
     "edit.reset-basic": {
       "mutates": true,
       "mutation": "revision",
@@ -4926,6 +4944,76 @@
       ],
       "reversible": true,
       "revision_of": "asset"
+    },
+    "edit.set-ai-denoise": {
+      "mutates": true,
+      "mutation": "revision",
+      "notes": "develops a RAW photo from a copy of its sensor data a model cleaned, before white balance and every other edit. Needs a cleaned frame: run task.clean-noise-fast or task.clean-noise-best and send its artifact once. A field not sent keeps its stored value; a set that changes nothing is a reported no-op",
+      "optional": {
+        "amount": "how much of the noise the cleaned frame takes away; 0 develops the photo as it was. A frame applied without an amount is at 80",
+        "best": "the cleaned frame task.clean-noise-best published of this photograph; sending it also selects its quality",
+        "fast": "the cleaned frame task.clean-noise-fast published of this photograph; sending it also selects its quality",
+        "quality": "which cleaned frame the photo is developed from, of those it holds"
+      },
+      "parameters": [
+        {
+          "default": null,
+          "kind": "artifact",
+          "name": "fast",
+          "notes": "the cleaned frame task.clean-noise-fast published of this photograph; sending it also selects its quality",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "artifact",
+          "name": "best",
+          "notes": "the cleaned frame task.clean-noise-best published of this photograph; sending it also selects its quality",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": "fast",
+          "kind": "enum",
+          "name": "quality",
+          "notes": "which cleaned frame the photo is developed from, of those it holds",
+          "options": [
+            "fast",
+            "best"
+          ],
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": 0,
+          "kind": "integer",
+          "max": 100,
+          "min": 0,
+          "name": "amount",
+          "notes": "how much of the noise the cleaned frame takes away; 0 develops the photo as it was. A frame applied without an amount is at 80",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        }
+      ],
+      "patch": true,
+      "read_only": false,
+      "required": [
+        "asset_id",
+        "mutation"
+      ],
+      "reversible": true,
+      "revision_of": "asset",
+      "sources": [
+        "raw"
+      ]
     },
     "edit.set-basic": {
       "mutates": true,
@@ -15405,6 +15493,32 @@
       ],
       "reversible": true
     },
+    "task.clean-noise-best": {
+      "mutates": true,
+      "mutation": "request",
+      "notes": "Cleans the noise out of this RAW photograph's sensor data with Okeinla, a larger model that takes several times longer and keeps more detail, most of all on Fujifilm's X-Trans, that runs on this computer, and publishes the result as a cleaned-frame artifact: camera RGB before white balance over the whole sensor. Apply it with edit.set-ai-denoise as best. The photograph is not locked, and no edit made later needs it run again. Refused for a photograph that is not a RAW from a Bayer or X-Trans sensor. Result: {artifact, width, height}. Checks the task's requirements (not-ready with data.requirements) and a live grant for each capability it uses (consent-required naming the first missing one) before anything is queued, then queues a task job on the module lane; returns {job_id, status, deduplicated}, and a retry with the same request_id returns the first job and starts none; the job's result, read with job.read, is {result, artifacts} when it succeeds",
+      "optional": {},
+      "parameters": [],
+      "read_only": false,
+      "required": [
+        "mutation",
+        "asset_id"
+      ],
+      "reversible": true
+    },
+    "task.clean-noise-fast": {
+      "mutates": true,
+      "mutation": "request",
+      "notes": "Cleans the noise out of this RAW photograph's sensor data with RawNIND, a quick model that suits most photos, that runs on this computer, and publishes the result as a cleaned-frame artifact: camera RGB before white balance over the whole sensor. Apply it with edit.set-ai-denoise as fast. The photograph is not locked, and no edit made later needs it run again. Refused for a photograph that is not a RAW from a Bayer or X-Trans sensor. Result: {artifact, width, height}. Checks the task's requirements (not-ready with data.requirements) and a live grant for each capability it uses (consent-required naming the first missing one) before anything is queued, then queues a task job on the module lane; returns {job_id, status, deduplicated}, and a retry with the same request_id returns the first job and starts none; the job's result, read with job.read, is {result, artifacts} when it succeeds",
+      "optional": {},
+      "parameters": [],
+      "read_only": false,
+      "required": [
+        "mutation",
+        "asset_id"
+      ],
+      "reversible": true
+    },
     "task.fill-generative": {
       "mutates": true,
       "mutation": "request",
@@ -22241,6 +22355,243 @@
         "preset": {}
       },
       "title": "Detail",
+      "toolset": "adjustments"
+    },
+    {
+      "actions": [
+        {
+          "id": "set-ai-denoise",
+          "notes": "develops a RAW photo from a copy of its sensor data a model cleaned, before white balance and every other edit. Needs a cleaned frame: run task.clean-noise-fast or task.clean-noise-best and send its artifact once. A field not sent keeps its stored value; a set that changes nothing is a reported no-op",
+          "parameters": [
+            {
+              "default": null,
+              "kind": "artifact",
+              "name": "fast",
+              "notes": "the cleaned frame task.clean-noise-fast published of this photograph; sending it also selects its quality",
+              "precision": null,
+              "required": false,
+              "step": null,
+              "unit": null
+            },
+            {
+              "default": null,
+              "kind": "artifact",
+              "name": "best",
+              "notes": "the cleaned frame task.clean-noise-best published of this photograph; sending it also selects its quality",
+              "precision": null,
+              "required": false,
+              "step": null,
+              "unit": null
+            },
+            {
+              "default": "fast",
+              "kind": "enum",
+              "name": "quality",
+              "notes": "which cleaned frame the photo is developed from, of those it holds",
+              "options": [
+                "fast",
+                "best"
+              ],
+              "precision": null,
+              "required": false,
+              "step": null,
+              "unit": null
+            },
+            {
+              "default": 0,
+              "kind": "integer",
+              "max": 100,
+              "min": 0,
+              "name": "amount",
+              "notes": "how much of the noise the cleaned frame takes away; 0 develops the photo as it was. A frame applied without an amount is at 80",
+              "precision": null,
+              "required": false,
+              "step": null,
+              "unit": null
+            }
+          ],
+          "patch": true,
+          "preset": false,
+          "title": "Set AI noise reduction"
+        },
+        {
+          "id": "reset-ai-denoise",
+          "notes": "develops the photo from its own sensor data again and lets go of its cleaned frames, keeping the layer's identity; a no-op without one",
+          "parameters": [],
+          "patch": false,
+          "preset": false,
+          "title": "Reset AI noise reduction"
+        }
+      ],
+      "availability": {
+        "kind": "available"
+      },
+      "canvas": null,
+      "capabilities": [
+        {
+          "id": "download-denoise-rawnind",
+          "kind": "download-artifact",
+          "purpose": "Set up AI noise reduction: this downloads the Fast model, which cleans the noise out of RAW photos. It runs on this computer, so your photos stay on it",
+          "resource": "denoise-rawnind"
+        },
+        {
+          "backends": [
+            "cpu"
+          ],
+          "id": "run-denoise-rawnind",
+          "kind": "local-runtime",
+          "model": "session",
+          "precision": "fp32",
+          "purpose": "Clean the noise out of a RAW photo",
+          "resident_bytes": 1610612736,
+          "resource": "denoise-rawnind"
+        },
+        {
+          "id": "download-denoise-okeinla",
+          "kind": "download-artifact",
+          "purpose": "Set up Best quality noise reduction: this downloads a larger, slower model that keeps more detail, most of all on Fujifilm photos. It runs on this computer, so your photos stay on it",
+          "resource": "denoise-okeinla"
+        },
+        {
+          "backends": [
+            "cpu"
+          ],
+          "id": "run-denoise-okeinla",
+          "kind": "local-runtime",
+          "model": "session",
+          "precision": "fp32",
+          "purpose": "Clean the noise out of a RAW photo",
+          "resident_bytes": 2147483648,
+          "resource": "denoise-okeinla"
+        }
+      ],
+      "collapsed": true,
+      "controls": [
+        {
+          "choice": {
+            "label": "Fast",
+            "note": "Quick, and good for most photos.",
+            "option": "fast",
+            "parameter": "quality"
+          },
+          "kind": "task",
+          "label": "Reduce noise",
+          "one_step": true,
+          "task": "clean-noise-fast"
+        },
+        {
+          "choice": {
+            "label": "Best quality",
+            "note": "Keeps more detail, most of all on Fujifilm photos, and takes several times longer.",
+            "option": "best",
+            "parameter": "quality"
+          },
+          "kind": "task",
+          "label": "Reduce noise",
+          "one_step": true,
+          "task": "clean-noise-best"
+        },
+        {
+          "action": "set-ai-denoise",
+          "kind": "number",
+          "label": "Amount",
+          "parameter": "amount"
+        }
+      ],
+      "developer": false,
+      "effects": [
+        {
+          "artifacts": true,
+          "format": 1,
+          "id": "luxforge.denoise.frame",
+          "order": 10,
+          "single": true,
+          "sources": [
+            "raw"
+          ],
+          "stage": "source"
+        }
+      ],
+      "hint": "Clean high ISO noise and keep the detail",
+      "id": "luxforge.denoise",
+      "layout": "stacked",
+      "queries": [],
+      "reset": {
+        "action": "reset-ai-denoise",
+        "preset": {}
+      },
+      "resources": [
+        {
+          "bytes": 57700134,
+          "format": "dtmodel",
+          "id": "denoise-rawnind",
+          "license": "GPL-3.0",
+          "provenance": "RawNIND UtNet2 raw denoisers by Benoit Brummer (UCLouvain), trained on the Raw Natural Image Noise Dataset; ONNX exports as packaged in darktable-org/darktable-ai release-5.6.0",
+          "redirect_origins": [
+            "https://release-assets.githubusercontent.com",
+            "https://objects.githubusercontent.com"
+          ],
+          "sha256": "d71b5f1e727c85a359e6f74dca9e2016c9d8fc3e2f7ac3e9b347d80ceca969af",
+          "title": "AI noise reduction: Fast (RawNIND)",
+          "tradeoff": "Quick and good for most RAW photos; about 58 MB",
+          "url": "https://github.com/darktable-org/darktable-ai/releases/download/release-5.6.0/rawdenoise-nind.dtmodel",
+          "version": "rawdenoise-nind-1.0-d71b5f1e"
+        },
+        {
+          "bytes": 217159232,
+          "format": "dtmodel",
+          "id": "denoise-okeinla",
+          "license": "GPL-3.0-only",
+          "provenance": "Okeinla 1.2 by Ayeda Okambawa, a NAFNet raw denoiser derived from RawNIND; AyedaOk/okeinla@58c5c5c7 (darktable/okeinla.dtmodel)",
+          "redirect_origins": [
+            "https://us.aws.cdn.hf.co",
+            "https://eu.aws.cdn.hf.co",
+            "https://us.gcp.cdn.hf.co",
+            "https://cas-bridge.xethub.hf.co",
+            "https://cdn-lfs.hf.co"
+          ],
+          "sha256": "9f27ccc29a3926e2940df33e300a276407af5cbdcde8d6f9ce776301e307419b",
+          "title": "AI noise reduction: Best quality (Okeinla)",
+          "tradeoff": "Keeps more detail and takes several times longer; about 217 MB",
+          "url": "https://huggingface.co/AyedaOk/okeinla/resolve/58c5c5c732d259ac55250bfb05df68e972e4bf1c/darktable/okeinla.dtmodel",
+          "version": "okeinla-1.2-58c5c5c7"
+        }
+      ],
+      "tasks": [
+        {
+          "apply": {
+            "action": "set-ai-denoise",
+            "parameter": "fast"
+          },
+          "asset": true,
+          "id": "clean-noise-fast",
+          "notes": "Cleans the noise out of this RAW photograph's sensor data with RawNIND, a quick model that suits most photos, that runs on this computer, and publishes the result as a cleaned-frame artifact: camera RGB before white balance over the whole sensor. Apply it with edit.set-ai-denoise as fast. The photograph is not locked, and no edit made later needs it run again. Refused for a photograph that is not a RAW from a Bayer or X-Trans sensor. Result: {artifact, width, height}.",
+          "parameters": [],
+          "profile": false,
+          "reads": "sensor",
+          "title": "Reduce noise, Fast",
+          "uses": [
+            "run-denoise-rawnind"
+          ]
+        },
+        {
+          "apply": {
+            "action": "set-ai-denoise",
+            "parameter": "best"
+          },
+          "asset": true,
+          "id": "clean-noise-best",
+          "notes": "Cleans the noise out of this RAW photograph's sensor data with Okeinla, a larger model that takes several times longer and keeps more detail, most of all on Fujifilm's X-Trans, that runs on this computer, and publishes the result as a cleaned-frame artifact: camera RGB before white balance over the whole sensor. Apply it with edit.set-ai-denoise as best. The photograph is not locked, and no edit made later needs it run again. Refused for a photograph that is not a RAW from a Bayer or X-Trans sensor. Result: {artifact, width, height}.",
+          "parameters": [],
+          "profile": false,
+          "reads": "sensor",
+          "title": "Reduce noise, Best quality",
+          "uses": [
+            "run-denoise-okeinla"
+          ]
+        }
+      ],
+      "title": "AI noise reduction",
       "toolset": "adjustments"
     },
     {
