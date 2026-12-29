@@ -411,10 +411,18 @@ fn a_setup_sheet_states_this_machine_against_the_model_and_a_past_decline() {
     );
     assert_eq!(
         sheet.notes,
-        [(
-            "You can remove it at any time in Settings \u{203a} Models.".to_owned(),
-            false
-        )]
+        [
+            (
+                "Not for the harmful uses its licence lists, such as deceiving, harassing or \
+                 exploiting people."
+                    .to_owned(),
+                true
+            ),
+            (
+                "You can remove it at any time in Settings \u{203a} Models.".to_owned(),
+                false
+            )
+        ]
     );
     assert!(
         sheet
