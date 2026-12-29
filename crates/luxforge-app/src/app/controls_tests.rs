@@ -2068,8 +2068,8 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     let (mut editor, catalog, asset, _) = opened(Vec::new(), 4);
     let _ = editor.update(Message::Sync(SyncMessage::ModulesLoaded(Ok(descriptors()))));
     let raw = RawPayload::for_as_shot(Z6_AS_SHOT, Z6_CAM_XYZ).unwrap();
-    let current = raw_entry(&asset, 4, None, &raw);
-    let show = |editor: &mut Editor, values: Value| {
+    let show = |editor: &mut Editor, sequence: u64, values: Value| {
+        let current = raw_entry(&asset, sequence, None, &raw);
         let mut read = raw_refresh(&asset, &current);
         if let Value::Object(values) = values {
             let mut row = read.recipe.layers[0].clone();
@@ -2094,7 +2094,7 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
         }));
     };
 
-    show(&mut editor, Value::Null);
+    show(&mut editor, 4, Value::Null);
     let _ = editor.update(Message::Control(ControlMessage::ToggleSection(
         DENOISE.into(),
     )));
@@ -2113,7 +2113,8 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     assert!(!editor.busy, "nothing is edited before the button");
 
     let held = |fast: &str, best: &str, quality: &str| json!({"fast": fast, "best": best, "quality": quality, "amount": 80});
-    show(&mut editor, held("artifact-a", "", "fast"));
+    choose(&mut editor, "clean-noise-fast");
+    show(&mut editor, 5, held("artifact-a", "", "fast"));
     let controls = section(&editor);
     let [
         ControlModel::TaskChoice(choice),
@@ -2126,7 +2127,7 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     choose(&mut editor, "clean-noise-best");
     assert!(!editor.busy, "the photo holds no such version");
 
-    show(&mut editor, held("artifact-a", "artifact-b", "fast"));
+    show(&mut editor, 6, held("artifact-a", "artifact-b", "fast"));
     choose(&mut editor, "clean-noise-best");
     assert!(editor.busy, "the held version is used at once");
     drop(editor);
