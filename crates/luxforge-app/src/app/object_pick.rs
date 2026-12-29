@@ -586,8 +586,29 @@ impl Editor {
             || json!({"method": SELECT, "params": params}),
         );
         let (owner, client) = (self.owner.clone(), self.client);
-        Task::perform(select(owner, client, params), move |result| {
-            Message::ObjectPick(ObjectPickMessage::Selected { purpose, result })
+        // Only a tool that holds what it selects draws the outline.
+        let holds = matches!(purpose, SelectFor::Object { .. });
+        let selected = async move {
+            let result = select(owner, client, params).await?;
+            if !holds {
+                return Ok((result, None));
+            }
+            tasks::off_loop(move || {
+                let closer = pick::closer(&result)?.map(Box::new);
+                Ok((result, closer))
+            })
+            .await
+        };
+        Task::perform(selected, move |answer: Result<_, String>| {
+            let (result, closer) = match answer {
+                Ok((selection, closer)) => (Ok(selection), closer),
+                Err(error) => (Err(error), None),
+            };
+            Message::ObjectPick(ObjectPickMessage::Selected {
+                purpose,
+                result,
+                closer,
+            })
         })
     }
 
@@ -782,7 +803,14 @@ impl Editor {
                 self.leave_object_pick("done");
                 Task::none()
             }
-            ObjectPickMessage::Selected { purpose, result } => {
+            ObjectPickMessage::Selected {
+                purpose,
+                result,
+                closer,
+            } => {
+                if let (SelectFor::Object { ticket }, Some(closer)) = (&purpose, closer) {
+                    self.object_tool_closer(*ticket, *closer);
+                }
                 self.object_selects.running = None;
                 self.object_selects.finished += 1;
                 match result {

@@ -255,7 +255,8 @@ fn every_refusal_is_named_and_runs_nothing() {
     let [asset, _] = fixture.assets.clone();
     let owner = fixture.start();
     let point = json!({"asset_id": asset, "point": [[0.5, 0.5]]});
-    // The flag off and nothing installed.
+    // The flag, on by default, turned off, and nothing installed.
+    owner.analysis_flag(false);
     let error = owner.pick(point.clone()).unwrap_err();
     assert_eq!(error.code, "not-ready");
     let kinds = requirement_kinds(&error);

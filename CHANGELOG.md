@@ -13,6 +13,9 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 - **Display P3 and Adobe RGB JPEGs open**, iPhone photographs among them. They are converted to sRGB as they open, and your original is not changed. The grid and loupe show the same colours.
 - **JPEGs with extra data after the picture open**, as some phones write them.
 - **Grain** is on by default, after Vignette. Turn it off in Settings › Experiments.
+- **Arranging your modules** is on by default: hide, reorder and install tools in Settings › Modules, or from a section's right-click menu.
+- **Object** is on by default in Corrections and in New mask: point at something to remove it or mask it. The first use offers to download the model it needs.
+- **Object** outlines small things more closely: a small object you click on a large photograph is looked at again close up before it is selected.
 
 ### Masks
 

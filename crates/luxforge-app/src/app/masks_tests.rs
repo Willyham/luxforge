@@ -6219,7 +6219,9 @@ fn a_kind_menus_letters_start_its_kinds_while_it_is_open() {
     assert_eq!(
         letters
             .iter()
-            .filter(|(_, letter)| letter.is_some())
+            .filter(|(_, trailing)| trailing
+                .as_ref()
+                .is_some_and(|text| text.chars().count() == 1))
             .count(),
         3,
         "{letters:?}"

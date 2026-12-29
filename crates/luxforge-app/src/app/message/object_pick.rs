@@ -3,7 +3,7 @@
 use crate::{
     app::{draft::GestureId, tasks::CallError},
     brush::Modifiers,
-    object_pick::{Found, Picked, SelectFor},
+    object_pick::{Closer, Found, Picked, SelectFor},
 };
 use luxforge_core::{AssetId, MappingDescriptor};
 use serde_json::Value;
@@ -68,9 +68,11 @@ pub(crate) enum ObjectPickMessage {
     /// Done or Return with no pins up: Masks › Object leaves picking; Corrections › Object hands a
     /// stroke that found nothing to Remove, or generates.
     Done,
-    /// A `task.select-object` this desktop sent ended: its result, or why it failed.
+    /// A `task.select-object` this desktop sent ended: its result, or why it failed, and the
+    /// outline of a small object it looked at closer, decoded off the update loop.
     Selected {
         purpose: SelectFor,
         result: Result<Value, String>,
+        closer: Option<Box<Closer>>,
     },
 }

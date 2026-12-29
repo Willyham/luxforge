@@ -357,6 +357,19 @@ impl Editor {
         })
     }
 
+    /// An object's `task.select-object` looked at it closer: its tint is the outline that found.
+    pub(crate) fn object_tool_closer(&mut self, ticket: u64, (bounds, tinted): pick::Closer) {
+        let held = super::object_pick::held(Some(bounds), Some(tinted));
+        if let Some(object) = self.remove.selection.as_mut().and_then(|selection| {
+            selection
+                .objects
+                .iter_mut()
+                .find(|object| object.ticket == ticket)
+        }) {
+            object.held = held;
+        }
+    }
+
     /// An object's `task.select-object` answered: its artifact is what Generate names. The same
     /// object picked twice is kept once.
     pub(crate) fn object_tool_selected(&mut self, ticket: u64, selection: Value) -> Task<Message> {
