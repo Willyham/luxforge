@@ -1968,7 +1968,7 @@ machines that answer it soonest. Superseded runs on the same ref are cancelled, 
 where each platform finishes its running check and then takes only the newest queued push, so Linux
 never waits for a macOS runner. A newer push replaces only a macOS check that is still waiting its turn, never
 one that has been handed to GitHub's runners. GitHub drops a job no runner takes within 15 minutes;
-main asks again, twice, while the commit is still its newest.
+main asks again for the jobs that were dropped, twice, while the commit is still its newest.
 
 **Warm builds.** Each job of `main`, except the Linux release, saves its whole `target/`, workspace outputs and incremental state
 included, once in four hours (the repository's caches share 10 GB), and later runs of any branch start

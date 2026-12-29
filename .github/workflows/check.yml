@@ -47,7 +47,8 @@ jobs:
       release: true
       nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   # GitHub drops a job no macOS runner takes within 15 minutes. While the commit is still main's
-  # newest it is asked for again, twice; otherwise the newer push's own run takes its place.
+  # newest, each job that was dropped is asked for again, twice; otherwise the newer push's own run
+  # takes its place.
   macos-dropped-1:
     needs: macos
     if: >-
@@ -57,6 +58,8 @@ jobs:
     timeout-minutes: 5
     outputs:
       again: ${{ steps.newest.outputs.again }}
+      build: ${{ needs.macos.outputs.build-taken != 'true' }}
+      release: ${{ needs.macos.outputs.release-taken != 'true' }}
     steps:
       - id: newest
         env:
@@ -74,16 +77,20 @@ jobs:
     with:
       os: macos-15
       shards: '[]'
-      release: true
+      build: ${{ needs.macos-dropped-1.outputs.build == 'true' }}
+      release: ${{ needs.macos-dropped-1.outputs.release == 'true' }}
   macos-dropped-2:
-    needs: macos-again-1
+    needs: [macos-dropped-1, macos-again-1]
     if: >-
       always() && github.ref == 'refs/heads/main' && needs.macos-again-1.result != 'success' && needs.macos-again-1.result != 'skipped' &&
-      (needs.macos-again-1.outputs.build-taken != 'true' || needs.macos-again-1.outputs.release-taken != 'true')
+      ((needs.macos-dropped-1.outputs.build == 'true' && needs.macos-again-1.outputs.build-taken != 'true') ||
+      (needs.macos-dropped-1.outputs.release == 'true' && needs.macos-again-1.outputs.release-taken != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       again: ${{ steps.newest.outputs.again }}
+      build: ${{ needs.macos-dropped-1.outputs.build == 'true' && needs.macos-again-1.outputs.build-taken != 'true' }}
+      release: ${{ needs.macos-dropped-1.outputs.release == 'true' && needs.macos-again-1.outputs.release-taken != 'true' }}
     steps:
       - id: newest
         env:
@@ -101,7 +108,8 @@ jobs:
     with:
       os: macos-15
       shards: '[]'
-      release: true
+      build: ${{ needs.macos-dropped-2.outputs.build == 'true' }}
+      release: ${{ needs.macos-dropped-2.outputs.release == 'true' }}
   linux-arm:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # A run on main finishes even when a later push queues behind it, so main's build has a result.
