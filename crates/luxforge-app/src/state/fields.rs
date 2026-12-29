@@ -903,6 +903,7 @@ mod tests {
                 "set-mixer.yellow-luminance",
                 "set-mixer.yellow-saturation",
                 "set-perspective.horizontal",
+                "set-perspective.rotate",
                 "set-perspective.vertical",
                 "set-point-colour.point-1-colour-chroma",
                 "set-point-colour.point-1-colour-hue",

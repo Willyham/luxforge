@@ -23,6 +23,7 @@ pub(crate) mod drag_pick_canvas;
 pub(crate) mod export_sheet;
 pub(crate) mod fill_setup;
 mod gallery;
+pub(crate) mod lines_canvas;
 pub(crate) mod long_work;
 pub(crate) mod loupe;
 pub(crate) mod mask_canvas;
@@ -112,6 +113,8 @@ pub(crate) struct Surfaces<'a> {
     /// The armed range picker's content map and the drag rectangle it draws, in Mask mode with no
     /// mask gesture held.
     pub(crate) range_pick: Option<RangePickData<'a>>,
+    /// The lines drawn on the photograph, while a mode takes them.
+    pub(crate) lines: Option<crate::app::draw_lines::LinesData<'a>>,
     /// The object picker's session while a tool picks objects, with no mask gesture held.
     pub(crate) object_pick: Option<ObjectPickData<'a>>,
     /// The Corrections workspace's pins, outlines, handles and gesture, while its mode is active.

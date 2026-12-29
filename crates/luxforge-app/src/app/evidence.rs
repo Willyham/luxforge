@@ -4423,6 +4423,21 @@ impl Editor {
             ))));
             return Task::batch(tasks);
         }
+        if self.draws_lines() {
+            let Some(ends) = step
+                .to
+                .and_then(|to| self.scripted_line([step.x, step.y], to))
+            else {
+                return self.fail_step(
+                    "a drawn line needs where it ends, both on the photograph once it is placed",
+                );
+            };
+            self.await_step(Settle::Pick);
+            return self.update(Message::Pointer(PointerMessage::LineDrawn {
+                replaces: None,
+                ends,
+            }));
+        }
         // A dragged pick's `to` is where the button comes up, its pixels standing for points.
         let drag = step.to.filter(|_| self.photo_drag_mode());
         if step.shift || step.to != drag {

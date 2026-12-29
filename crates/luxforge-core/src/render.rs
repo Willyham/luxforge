@@ -87,6 +87,7 @@ pub use input_grid::{INPUT_GRID_MAX_CELLS, InputGridCache};
 pub use linear::{LinearSettings, WhiteBalanceApproximation};
 pub use locate::{ContentPoint, Sample, stage_transform};
 pub(crate) use locate::{locate, transform_of};
+pub(crate) use map::MAX_PERSPECTIVE_TURN;
 pub use map::{GeometryMap, MapError, MappingDescriptor, MappingShape, StageSize};
 pub(crate) use pipeline::{Evaluation, PixelDomain, RowScratch, SpatialMode};
 use pipeline::{SegmentRows, SpatialEntry, Taps, segment_pass, spatial_entry};

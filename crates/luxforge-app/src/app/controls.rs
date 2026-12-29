@@ -57,6 +57,8 @@ pub(crate) struct Controls {
     pub(crate) expanded: BTreeMap<String, bool>,
     /// A press on the photograph dragging one of the sliders.
     pub(crate) photo_drag: Option<super::pointer::PhotoDrag>,
+    /// The lines drawn on the photograph for the mode on screen.
+    pub(crate) lines: Option<super::draw_lines::DrawnLines>,
     /// A field reset waiting for the gesture commit or request in flight to answer.
     pub(crate) pending_reset: Option<super::slider::PendingReset>,
 }
@@ -1318,7 +1320,7 @@ pub(super) fn after_message(editor: &mut Editor, before: &Before) -> Task<Messag
         editor.seed_values();
         editor.seed_mask_fields();
     }
-    Task::none()
+    editor.follow_lines()
 }
 
 /// After the screen is derived: a curve is sampled once it is on screen, which the derived tools

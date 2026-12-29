@@ -2796,6 +2796,7 @@ mod tests {
                     module.canvas,
                     Some(luxforge_core::CanvasInteraction::PointPick { .. })
                         | Some(luxforge_core::CanvasInteraction::SampleApply { .. })
+                        | Some(luxforge_core::CanvasInteraction::DrawLines { .. })
                 )
             })
             .map(|module| module.id.clone())
