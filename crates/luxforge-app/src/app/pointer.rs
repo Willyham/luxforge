@@ -333,7 +333,24 @@ impl Editor {
                 self.outcome(Outcome::PickCommitting);
                 // One command for the whole pick: one history entry, labelled by its own family.
                 let command = self.command(method, request);
-                return self.leave_pick(command);
+                let command = self.leave_pick(command);
+                // The controls the pick set may be on a tab that is not the one shown.
+                let views = fields
+                    .keys()
+                    .next()
+                    .map(|field| tools::tabs_holding(&self.modules, &action, field))
+                    .unwrap_or_default();
+                if views.is_empty() {
+                    return command;
+                }
+                return Task::batch([
+                    command,
+                    crate::app::tasks::workspace_task(
+                        self.owner.clone(),
+                        self.client,
+                        json!({ "views": views }),
+                    ),
+                ]);
             }
         }
         Task::none()

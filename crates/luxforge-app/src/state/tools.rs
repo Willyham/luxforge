@@ -3014,6 +3014,50 @@ pub(crate) fn module_of<'a>(
     modules.iter().find(|module| module.id == id)
 }
 
+/// The tab to choose in every tab row on the way to the control of this action's field, outermost
+/// first; none when no tab hides it.
+pub(crate) fn tabs_holding(
+    modules: &[ModuleDescriptor],
+    action: &str,
+    field: &str,
+) -> Vec<luxforge_core::ViewSelection> {
+    fn holds(control: &Control, action: &str, field: &str) -> bool {
+        match control {
+            Control::Number(number) => number.action == action && number.parameter == field,
+            _ => control
+                .children()
+                .iter()
+                .any(|child| holds(child, action, field)),
+        }
+    }
+    for module in modules {
+        let mut tabs = Vec::new();
+        let mut controls = &module.controls[..];
+        let mut layout = module.layout;
+        let mut row = None;
+        while let Some(control) = controls
+            .iter()
+            .find(|control| holds(control, action, field))
+        {
+            if layout == luxforge_core::ModuleLayout::Tabs
+                && let Some(tab) = control.tab_id()
+            {
+                tabs.push(luxforge_core::ViewSelection {
+                    module: module.id.clone(),
+                    group: row.clone(),
+                    view: tab.to_owned(),
+                });
+            }
+            let Control::Group(group) = control else {
+                return tabs;
+            };
+            (row, layout) = (group.id.clone(), group.layout);
+            controls = control.children();
+        }
+    }
+    Vec::new()
+}
+
 /// The first available module that declares a plain canvas point pick, one that only fills its
 /// coordinate parameters and commits nothing: its action and coordinate parameters. Dispatch goes
 /// through [`canvas_pick`], which answers for the mode that is actually on screen; this is the

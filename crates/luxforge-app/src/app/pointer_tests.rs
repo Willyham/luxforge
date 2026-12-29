@@ -511,3 +511,24 @@ fn a_point_pick_commits_only_when_its_module_declares_it() {
     assert_eq!(editor.controls.fields.get(&action, "y"), Some("42"));
     finish(editor, catalog);
 }
+
+/// A pick that fills a point on another tab shows that tab; a control outside any tab moves none.
+#[test]
+fn a_picks_fields_name_the_tab_that_holds_them() {
+    let modules = descriptors();
+    let tabs = |action, field| {
+        tools::tabs_holding(&modules, action, field)
+            .into_iter()
+            .map(|tab| (tab.module, tab.group, tab.view))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        tabs("set-point-colour", "point-3-colour-hue"),
+        [(
+            "luxforge.point".to_owned(),
+            Some("points".to_owned()),
+            "point-3".to_owned()
+        )]
+    );
+    assert!(tabs("set-basic", "temperature").is_empty());
+}

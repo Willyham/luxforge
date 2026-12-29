@@ -7,7 +7,7 @@ Pick a colour in the photograph and shift that colour alone: one red coat, one s
 ## Behaviour
 
 - **Point colour** (`luxforge.point`) is a collapsed section after the Colour mixer, with four points as tabs. Each has **Hue**, **Saturation** and **Luminance** (−100 to 100), **Range** (0 to 100, default 50) and the colour it holds, as Oklab hue, chroma and lightness.
-- **Pick colour** arms a pick on the photograph. A click reads the mean of 5 by 5 pixels as the section's layer receives them and fills the first point that shifts nothing, so a wrong pick is replaced by the next one. It refuses a place too grey to have a hue, and a pick while all four points shift a colour.
+- **Pick colour** arms a pick on the photograph. A click reads the mean of 5 by 5 pixels as the section's layer receives them and fills the first point that shifts nothing, so a wrong pick is replaced by the next one, and shows that point's tab. It refuses a place too grey to have a hue, and a pick while all four points shift a colour.
 - Until a pick, the points hold a common orange, green, blue and red, so their sliders already do something. A point's reset returns it there and clears its shifts.
 - The section works inside masks.
 
@@ -36,6 +36,6 @@ A pixel no point reaches keeps its exact value.
 ## Outstanding
 
 - Importing Lightroom's `PointColors`
-- Opening the filled point's tab after a pick, and a swatch of the colour each point holds
+- A swatch of the colour each point holds
 - Showing what a point reaches on the photograph
 - Fitting to Lightroom and M4 qualification
