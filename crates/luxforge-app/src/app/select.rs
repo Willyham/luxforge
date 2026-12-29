@@ -45,7 +45,7 @@
 //! anchor are this desktop's own view state, like the developer gallery page: no other client sees
 //! them.
 use crate::app::select_catalog::SelectCatalog;
-use crate::app::select_previews::{GridWindow, SelectPreviewMessage, SelectPreviews};
+use crate::app::select_previews::{GridWindow, Item, SelectPreviewMessage, SelectPreviews};
 use crate::app::{
     Before, Editor,
     gesture::Starting,
@@ -149,6 +149,8 @@ pub(crate) struct Select {
     pub(crate) library: Option<Value>,
     /// The grid's decoded previews: each cell's handle, made once and held under the byte budget.
     pub(crate) previews: SelectPreviews,
+    /// The Info panel's preview of the one photograph selected, at the panel's size.
+    pub(crate) focused: SelectPreviews,
     /// The loupe's decoded frames and focus check (`app/loupe.rs`).
     pub(crate) loupe: crate::app::loupe::Loupe,
     /// The catalog's reads in flight: its folders and collections, a total and a selection's rows.
@@ -251,6 +253,7 @@ impl Default for Select {
             label: None,
             library: None,
             previews: SelectPreviews::default(),
+            focused: SelectPreviews::with_budget(crate::app::select_previews::FOCUSED_BUDGET_BYTES),
             loupe: crate::app::loupe::Loupe::default(),
             catalog: SelectCatalog::default(),
             merge_plans: 0,
@@ -903,11 +906,32 @@ impl Editor {
             SelectMessage::Missing(message) => return self.missing_update(message),
             SelectMessage::Catalog(message) => return self.catalog_update(message),
             SelectMessage::Previews(message) => {
+                let select = &mut self.select;
+                let mut tasks = Vec::with_capacity(2);
+                // Both caches' decodes and the owner's one wake arrive as this signal.
+                if matches!(message, SelectPreviewMessage::Woken) {
+                    select.focused.woken_with(&select.previews);
+                    tasks.push(
+                        select
+                            .focused
+                            .update(&self.owner, self.client, SelectPreviewMessage::Woken)
+                            .map(focused_message),
+                    );
+                }
+                tasks.push(
+                    select
+                        .previews
+                        .update(&self.owner, self.client, message)
+                        .map(previews_message),
+                );
+                return Task::batch(tasks);
+            }
+            SelectMessage::Focused(message) => {
                 return self
                     .select
-                    .previews
+                    .focused
                     .update(&self.owner, self.client, message)
-                    .map(previews_message);
+                    .map(focused_message);
             }
         }
         Task::none()
@@ -916,7 +940,10 @@ impl Editor {
     /// Nothing Select asked the owner for is in flight or still wanted, and the cells on screen have
     /// their previews or nothing to wait for: what an evidence step settles on.
     pub(crate) fn select_quiet(&self) -> bool {
-        self.select_reads_quiet() && self.select.previews.settled() && self.loupe_settled()
+        self.select_reads_quiet()
+            && self.select.previews.settled()
+            && self.select.focused.settled()
+            && self.loupe_settled()
     }
 
     /// Nothing Select asked the owner for is in flight or still wanted: the view and its facets, a staleness check and the rows near the screen have all answered.
@@ -1023,6 +1050,7 @@ impl Editor {
         self.introduction_left();
         self.select.state.shown = Shown::Develop;
         self.select.previews.release();
+        self.select.focused.release();
         self.loupe_leave()
     }
 
@@ -2206,10 +2234,30 @@ impl Editor {
             height: self.select.viewport.height,
             scale_factor: self.view_state.scale_factor,
         };
-        self.select
+        let grid = self
+            .select
             .previews
             .want(&self.owner, self.client, window)
-            .map(previews_message)
+            .map(previews_message);
+        let selection = self.selection();
+        let rows = &self.select.state.rows;
+        let focused = (self.select.state.info_panel && selection.count == 1)
+            .then(|| rows.row(selection.focus()?))
+            .flatten()
+            .and_then(|row| Some((Item::of(&row.item)?, row.preview)));
+        let revision = rows.revision();
+        let focused = self
+            .select
+            .focused
+            .want_focused(
+                &self.owner,
+                self.client,
+                revision,
+                focused,
+                self.view_state.scale_factor,
+            )
+            .map(focused_message);
+        Task::batch([grid, focused])
     }
 
     fn start_check(&mut self) -> Task<Message> {
@@ -2515,6 +2563,10 @@ pub(super) fn after_message(editor: &mut Editor, _: &Before) -> Task<Message> {
         editor.outcome(Outcome::MergeShown);
     }
     Task::batch([rows, previews, check, inspect])
+}
+
+fn focused_message(message: SelectPreviewMessage) -> Message {
+    Message::Select(SelectMessage::Focused(message))
 }
 
 fn previews_message(message: SelectPreviewMessage) -> Message {

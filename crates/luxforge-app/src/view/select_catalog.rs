@@ -406,7 +406,7 @@ pub(crate) fn info<'a>(
             model
                 .previews
                 .first()
-                .and_then(|position| images.image(*position)),
+                .and_then(|position| images.large(*position)),
             model.aspect,
         );
         content = content.push(preview).push(

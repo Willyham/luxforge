@@ -1087,7 +1087,7 @@ fn info<'a>(model: &'a InfoModel, images: GridImages<'a>) -> Element<'a, Message
 }
 
 fn item_view<'a>(item: &'a ItemInfo, images: GridImages<'a>) -> Element<'a, Message> {
-    let mut content = column![info_preview(images.image(item.position), item.aspect)]
+    let mut content = column![info_preview(images.large(item.position), item.aspect)]
         .spacing(theme::PANEL_SECTION_SPACING);
     if let Some(pick) = &item.pick {
         content = content.push(pick_band(pick));
@@ -1110,8 +1110,7 @@ fn pick_band(band: &PickBand) -> Element<'_, Message> {
                 "Picked for Develop".to_owned()
             } else {
                 band.label.clone()
-            }
-            .into(),
+            },
             icon: band.picked.then_some(Icon::Check),
             key_hint: Some("P".into()),
             tone: if band.picked {
