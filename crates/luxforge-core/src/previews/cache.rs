@@ -411,13 +411,15 @@ impl CacheBytes {
 
 /// The preview cache's size by tier, in one query.
 pub(crate) fn cache_bytes(connection: &Connection) -> Result<CacheBytes, Error> {
+    // One pass over each table.
     let (grid, loupe, large, files): (i64, i64, i64, i64) = connection.query_row(
-        "SELECT
-             (SELECT COALESCE(SUM(bytes), 0) FROM previews WHERE tier = 'grid')
-               + (SELECT COALESCE(SUM(bytes), 0) FROM photo_previews WHERE tier = 'grid'),
-             (SELECT COALESCE(SUM(bytes), 0) FROM previews WHERE tier = 'loupe'),
-             (SELECT COALESCE(SUM(bytes), 0) FROM photo_previews WHERE tier = 'large'),
-             (SELECT COUNT(*) FROM previews) + (SELECT COUNT(*) FROM photo_previews)",
+        "SELECT f.grid + p.grid, f.loupe, p.large, f.files + p.files
+         FROM (SELECT COALESCE(SUM(bytes) FILTER (WHERE tier = 'grid'), 0) AS grid,
+                      COALESCE(SUM(bytes) FILTER (WHERE tier = 'loupe'), 0) AS loupe,
+                      COUNT(*) AS files FROM previews) f,
+              (SELECT COALESCE(SUM(bytes) FILTER (WHERE tier = 'grid'), 0) AS grid,
+                      COALESCE(SUM(bytes) FILTER (WHERE tier = 'large'), 0) AS large,
+                      COUNT(*) AS files FROM photo_previews) p",
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
     )?;

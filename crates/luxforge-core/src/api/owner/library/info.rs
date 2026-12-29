@@ -37,7 +37,8 @@ pub(in crate::api) fn catalog_info(
 fn counts(service: &EditorService) -> Result<CatalogCounts, Error> {
     let recent_since = now_ms() - i64::from(DEFAULT_RECENT_DAYS) * 24 * 60 * 60 * 1000;
     // `+removed_ms` keeps SQLite from walking every photograph that is not removed, nearly all of
-    // them, where the other condition's index finds the few it counts.
+    // them, where the other condition's index finds the few it counts; and the merges, which are
+    // few, drive their join (`CROSS JOIN` keeps the order written).
     Ok(service
         .connection
         .prepare_cached(
@@ -45,7 +46,7 @@ fn counts(service: &EditorService) -> Result<CatalogCounts, Error> {
              (SELECT count(*) FROM assets WHERE removed_ms IS NULL),
              (SELECT count(*) FROM assets WHERE +removed_ms IS NULL AND developed_ms >= ?1),
              (SELECT count(*) FROM assets WHERE removed_ms IS NOT NULL),
-             (SELECT count(*) FROM merges m JOIN assets a ON a.id = m.result_asset_id
+             (SELECT count(*) FROM merges m CROSS JOIN assets a ON a.id = m.result_asset_id
                  WHERE +a.removed_ms IS NOT NULL),
              (SELECT count(*) FROM assets
                  WHERE +removed_ms IS NULL
