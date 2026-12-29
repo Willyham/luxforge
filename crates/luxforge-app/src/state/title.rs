@@ -216,7 +216,7 @@ pub(crate) fn effective_percent(inputs: &Inputs<'_>) -> Option<f32> {
             let workspace = &inputs.session.workspace;
             let surface = layout::photo_surface(
                 inputs.view_state.window,
-                workspace.state_panel,
+                workspace,
                 workspace.tools_panel,
                 inputs.develop.strip_shown(),
             );

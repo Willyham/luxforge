@@ -1,6 +1,6 @@
 //! Per-client view state: zoom and pan, the panels, menus, modes and the window.
 use crate::state::{MenuTarget, palette::Panel};
-use luxforge_core::ClientSession;
+use luxforge_core::{AssetId, ClientSession};
 use serde_json::{Map, Value};
 
 /// Per-client view state: zoom and pan, the side panels, thirds, the canvas mode, the developer
@@ -64,6 +64,10 @@ pub(crate) enum ViewMessage {
     ToggleThirds,
     /// Show or hide the image-information overlay through the owner's workspace preference.
     ToggleInformation,
+    /// Show this photograph beside the one being edited, or none.
+    Reference(Option<AssetId>),
+    /// Keep the open photograph as the reference, or put the reference away.
+    ToggleReference,
     /// Enter the pointer mode or a module's canvas mode.
     SetMode(String),
     /// A workspace change returned the owner's session.

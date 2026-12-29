@@ -132,6 +132,17 @@ impl Editor {
                     json!({"information": !self.session.workspace.information}),
                 );
             }
+            ViewMessage::Reference(photo) => return self.set_reference(photo),
+            ViewMessage::ToggleReference => {
+                let photo = match &self.session.workspace.reference {
+                    Some(_) => None,
+                    None => match &self.document.state {
+                        Some(state) => Some(state.asset.id.clone()),
+                        None => return Task::none(),
+                    },
+                };
+                return self.set_reference(photo);
+            }
             ViewMessage::SetMode(mode) => {
                 // Leaving the Corrections mode with a correction held cancels it first, as the
                 // design says; nothing else a mode change displaces is discarded implicitly.

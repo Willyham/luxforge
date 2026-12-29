@@ -146,6 +146,8 @@ impl Message {
                 V::TogglePanel(_)
                     | V::ToggleThirds
                     | V::ToggleInformation
+                    | V::Reference(_)
+                    | V::ToggleReference
                     | V::SetMode(_)
                     | V::Gallery(_)
                     | V::OpenMenu(_)

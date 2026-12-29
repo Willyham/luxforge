@@ -190,7 +190,7 @@ impl Editor {
         let stage = NavStage::drawn(&self.workspace.canvas, surfaces)?;
         let [left, top, right, bottom] = layout::canvas_logical(
             self.view_state.window,
-            self.session.workspace.state_panel,
+            &self.session.workspace,
             self.session.workspace.tools_panel,
             self.filmstrip_shown(),
         );
@@ -329,7 +329,7 @@ impl Editor {
             self.crop_gesture().is_some() && self.workspace.canvas.photo == PhotoView::Draft;
         let [left, top, right, bottom] = layout::canvas_logical(
             self.view_state.window,
-            self.session.workspace.state_panel,
+            &self.session.workspace,
             self.session.workspace.tools_panel,
             self.filmstrip_shown(),
         );
@@ -743,7 +743,7 @@ mod tests {
         assert_eq!(editor.view_state.window, (1152.0, 720.0));
         let [_, _, right, bottom] = layout::canvas_logical(
             editor.view_state.window,
-            editor.session.workspace.state_panel,
+            &editor.session.workspace,
             editor.session.workspace.tools_panel,
             editor.filmstrip_shown(),
         );

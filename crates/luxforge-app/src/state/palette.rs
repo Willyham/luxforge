@@ -87,6 +87,7 @@ pub(crate) enum PaletteAction {
     TogglePerformance,
     ToggleThirds,
     ToggleInformation,
+    ToggleReference,
     Fit,
     HundredPercent,
     Undo,
@@ -246,6 +247,11 @@ fn host_entries(inputs: &Inputs<'_>) -> Vec<(String, String, PaletteAction)> {
             toggle_label(workspace.information, "information"),
             "workspace.set".to_owned(),
             PaletteAction::ToggleInformation,
+        ),
+        (
+            toggle_label(workspace.reference.is_some(), "reference photo"),
+            "workspace.set".to_owned(),
+            PaletteAction::ToggleReference,
         ),
         ("Fit".to_owned(), "view.set".to_owned(), PaletteAction::Fit),
         (

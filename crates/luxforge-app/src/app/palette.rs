@@ -70,6 +70,9 @@ impl Editor {
                     Some(PaletteAction::ToggleInformation) => {
                         self.dispatch(Message::View(ViewMessage::ToggleInformation))
                     }
+                    Some(PaletteAction::ToggleReference) => {
+                        self.dispatch(Message::View(ViewMessage::ToggleReference))
+                    }
                     Some(PaletteAction::ProofChoose) => self.dispatch(Message::Export(
                         ExportMessage::Proof(super::proof::ProofMessage::Choose),
                     )),

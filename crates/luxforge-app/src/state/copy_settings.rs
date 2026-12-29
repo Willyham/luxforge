@@ -349,6 +349,8 @@ pub(crate) struct CopyModel {
     pub previous_refusal: Option<String>,
     pub targets: usize,
     pub menu: Option<((f32, f32), Source, Targets)>,
+    /// The photograph shown beside the one being edited.
+    pub reference: Option<AssetId>,
     pub report: Option<super::select_catalog::CatalogSheet>,
     pub batch_report: bool,
 }

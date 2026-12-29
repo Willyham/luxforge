@@ -1361,18 +1361,9 @@ impl Editor {
     /// What Develop decodes ahead: the active photograph, on screen, then its neighbours in the
     /// strip, nearest first and the direction of travel before the other, at the canvas's pixels.
     fn frames_wanted(&self) -> Vec<Want> {
-        let Some((strip, active)) = self
-            .develop
-            .state
-            .strip
-            .as_ref()
-            .and_then(|strip| Some((strip, strip.active?)))
-        else {
-            return Vec::new();
-        };
         let [left, top, right, bottom] = layout::canvas_logical(
             self.view_state.window,
-            self.session.workspace.state_panel,
+            &self.session.workspace,
             self.session.workspace.tools_panel,
             self.filmstrip_shown(),
         );
@@ -1381,11 +1372,31 @@ impl Editor {
             ((right - left) * scale).ceil().max(1.0) as u32,
             ((bottom - top) * scale).ceil().max(1.0) as u32,
         );
-        let mut wants = Vec::with_capacity(1 + 2 * AHEAD);
+        let mut wants = Vec::with_capacity(2 + 2 * AHEAD);
+        // The reference's pane is the canvas's size, or a pixel off it.
+        let reference = self.reference_slot();
+        wants.extend(reference.clone().map(|slot| Want {
+            slot,
+            pixels,
+            shown: true,
+        }));
+        let Some((strip, active)) = self
+            .develop
+            .state
+            .strip
+            .as_ref()
+            .and_then(|strip| Some((strip, strip.active?)))
+        else {
+            return wants;
+        };
         let mut push = |index: usize, shown: bool| {
-            if let Some(photo) = strip.photo(index) {
+            let slot = strip
+                .photo(index)
+                .map(|photo| Slot::frame(item(&photo.asset_id)))
+                .filter(|slot| Some(slot) != reference.as_ref());
+            if let Some(slot) = slot {
                 wants.push(Want {
-                    slot: Slot::frame(item(&photo.asset_id)),
+                    slot,
                     pixels,
                     shown,
                 });
@@ -1399,6 +1410,55 @@ impl Editor {
             }
         }
         wants
+    }
+
+    /// The frame of the photograph shown beside the one being edited.
+    fn reference_slot(&self) -> Option<Slot> {
+        let reference = self.session.workspace.reference.as_ref()?;
+        Some(Slot::frame(item(&reference.asset_id)))
+    }
+
+    /// `workspace.set {reference}`, with the strip's menu closed when it came from there.
+    pub(crate) fn set_reference(&mut self, photo: Option<AssetId>) -> Task<Message> {
+        self.view_state.copy_settings.cell_menu = None;
+        self.usage_interaction(luxforge_core::usage::Feature::PanelToggle, false);
+        tasks::workspace_task(
+            self.owner.clone(),
+            self.client,
+            json!({ "reference": photo }),
+        )
+    }
+
+    /// What stands to the left of Develop's canvas.
+    pub(crate) fn left_side(&self) -> layout::LeftSide {
+        layout::LeftSide {
+            panel: self.workspace.title.state_panel_open,
+            reference: self.session.workspace.reference.is_some(),
+        }
+    }
+
+    /// What the reference pane draws, while there is a reference: the photograph's name and its
+    /// large preview, or why there is none yet.
+    pub(crate) fn reference_pane(&self) -> Option<crate::view::reference::Pane<'_>> {
+        let reference = self.session.workspace.reference.as_ref()?;
+        let slot = self.reference_slot()?;
+        Some(crate::view::reference::Pane {
+            name: &reference.name,
+            picture: match self.develop.frames.photo(&slot) {
+                Some(held) => Ok(held.handle),
+                None => Err(self
+                    .develop
+                    .frames
+                    .held(&slot)
+                    .unavailable
+                    .unwrap_or_else(|| "Reading the photo\u{2026}".into())),
+            },
+            width: layout::reference_width(
+                self.view_state.window.0,
+                self.workspace.title.state_panel_open,
+                self.workspace.title.tools_panel_open,
+            ),
+        })
     }
 
     /// The filmstrip's cells on screen and a window either side, at the pixels a cell's image needs.
@@ -1748,7 +1808,9 @@ pub(super) fn after_message(editor: &mut Editor, _: &Before) -> Task<Message> {
         strip.reveal(editor.develop.state.capacity);
     }
     let mut tasks = Vec::new();
-    if editor.select_shown() || editor.develop.state.strip.is_none() {
+    if editor.select_shown()
+        || (editor.develop.state.strip.is_none() && editor.reference_slot().is_none())
+    {
         if !editor.develop.released {
             editor.develop.released = true;
             let cancel = editor.develop.frames.release();

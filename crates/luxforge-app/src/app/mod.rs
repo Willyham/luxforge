@@ -1567,7 +1567,7 @@ impl Editor {
         let title = &self.workspace.title;
         let [left, top, right, bottom] = crate::layout::canvas_logical(
             self.view_state.window,
-            title.state_panel_open,
+            self.left_side(),
             title.tools_panel_open,
             self.filmstrip_shown(),
         );
@@ -1613,6 +1613,7 @@ impl Editor {
                 self.surfaces(),
                 self.develop.strip_images(),
                 self.remove_images(),
+                self.reference_pane(),
             ),
         };
         let mut timing = self.log.loop_timing.get();

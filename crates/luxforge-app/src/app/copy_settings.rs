@@ -235,6 +235,12 @@ impl Editor {
 
     pub(crate) fn copy_model(&self) -> CopyModel {
         CopyModel {
+            reference: self
+                .session
+                .workspace
+                .reference
+                .as_ref()
+                .map(|photo| photo.asset_id.clone()),
             menu: self
                 .view_state
                 .copy_settings

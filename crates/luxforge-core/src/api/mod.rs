@@ -315,6 +315,17 @@ pub struct WorkspaceState {
     /// no recipe field, makes no history entry and asks for no frame.
     #[serde(default)]
     pub views: Vec<ViewSelection>,
+    /// The photograph shown beside the one being edited. Presentation state only, as `views` is.
+    #[serde(default)]
+    pub reference: Option<ReferencePhoto>,
+}
+
+/// A catalog photograph a client shows for reference, and its original's file name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReferencePhoto {
+    pub asset_id: AssetId,
+    pub name: String,
 }
 
 /// The most view selections one session holds, and one `workspace.set` names.
@@ -369,6 +380,7 @@ impl Default for WorkspaceState {
             mask_handles: true,
             mask_overlay_colour: MaskOverlayColour::Green,
             views: Vec::new(),
+            reference: None,
         }
     }
 }

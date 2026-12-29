@@ -580,7 +580,15 @@ impl Editor {
             .workspace
             .tools
             .all()
-            .filter(|section| section.expanded && section.capability.is_some())
+            .filter(|section| {
+                // A one-step section shows no block, yet its button's note and first step read
+                // the status as a block would.
+                section.expanded
+                    && (section.capability.is_some()
+                        || section.controls.iter().any(|control| {
+                            matches!(control, tools::ControlModel::Task(task) if task.one_step.is_some())
+                        }))
+            })
             .map(|section| section.module_id.clone())
             .filter(|module| {
                 let state = self.capabilities.module(module);

@@ -36,6 +36,7 @@ pub(crate) mod object_pick_canvas;
 pub(crate) mod palette;
 pub(crate) mod query_choice;
 pub(crate) mod range_pick_canvas;
+pub(crate) mod reference;
 pub(crate) mod select;
 pub(crate) mod select_catalog;
 pub(crate) mod select_introduction;
@@ -191,6 +192,7 @@ pub(crate) fn workspace<'a>(
     surfaces: Surfaces<'a>,
     strip: crate::app::develop::StripImages<'a>,
     remove: crate::app::remove::RemoveImages<'a>,
+    reference: Option<reference::Pane<'a>>,
 ) -> Element<'a, Message> {
     let title = container(title_bar::title_bar(model))
         .width(Length::Fill)
@@ -201,13 +203,23 @@ pub(crate) fn workspace<'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .style(canvas::background_surface(model.canvas.background));
+    let canvas_area: Element<'a, Message> = match reference {
+        Some(pane) => row![
+            reference::pane(pane, model.canvas.background),
+            vertical_divider(),
+            canvas_area
+        ]
+        .height(Length::Fill)
+        .into(),
+        None => canvas_area.into(),
+    };
     // Develop's filmstrip under the canvas, between the side panels, while it holds a set.
     let canvas_area: Element<'a, Message> = match &model.develop.strip {
         Some(model) => column![canvas_area, develop::strip(model, strip)]
             .width(Length::Fill)
             .height(Length::Fill)
             .into(),
-        None => canvas_area.into(),
+        None => canvas_area,
     };
 
     let mut middle = row![].height(Length::Fill);

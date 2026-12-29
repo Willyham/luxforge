@@ -40,7 +40,7 @@ Recorded by the desktop when the gesture completes, because no command records t
 | Switch to Select or Develop | the workspace switcher; opening a photograph from Select | `workspace.enter` |
 | Fit, 100%, a zoom stop, a typed zoom | title bar, `F`, `1`, `⌘+`/`⌘−`, palette | `interaction` `zoom`, with the image |
 | Pinch zoom, scroll and Space pan | trackpad, scroll, Space drag | none: no completion signal exists, and a timer would wake an idle desktop (open) |
-| State or tools panel shown or hidden; Select's sources panel or both panels; the filmstrip collapsed | panel buttons, shortcuts, palette, Performance's open | `interaction` `panel-toggle` |
+| State or tools panel shown or hidden; Select's sources panel or both panels; the filmstrip collapsed; the reference photo shown or hidden | panel buttons, shortcuts, palette, Performance's open | `interaction` `panel-toggle` |
 | Develop's information overlay, Select's Info panel | title bar, `I`, palette, Select's panel button | `interaction` `information-panel` |
 | Clipping overlay or one clipping triangle | the Clipping button, `J`, a clipping triangle | `interaction` `clipping-overlay` |
 | Select's loupe opened or closed | opening or closing the loupe | `interaction` `loupe-toggle` |

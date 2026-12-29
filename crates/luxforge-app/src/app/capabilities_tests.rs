@@ -1375,7 +1375,8 @@ fn a_one_step_control_downloads_runs_and_applies_from_one_press() {
     };
     assert_eq!(section.capability, None);
     let step = task.one_step.as_ref().unwrap();
-    assert!(task.runnable && !step.applied && step.note.contains("downloads"));
+    assert!(!step.applied && step.note.contains("downloads"), "{task:?}");
+    assert!(task.runnable, "{task:?}");
 
     proof.send(CapabilityMessage::RunTask {
         module_id: LENS_BLUR.into(),

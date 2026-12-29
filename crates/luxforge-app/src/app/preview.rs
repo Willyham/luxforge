@@ -1017,7 +1017,7 @@ impl Editor {
             self.view_state.scale_factor,
             layout::photo_surface(
                 self.view_state.window,
-                self.session.workspace.state_panel,
+                &self.session.workspace,
                 self.session.workspace.tools_panel,
                 self.filmstrip_shown(),
             ),
@@ -1370,7 +1370,7 @@ impl Editor {
         let workspace = &self.session.workspace;
         let surface = layout::photo_surface(
             self.view_state.window,
-            workspace.state_panel,
+            workspace,
             workspace.tools_panel,
             self.filmstrip_shown(),
         );
@@ -1395,7 +1395,7 @@ impl Editor {
             stage,
             layout::photo_surface(
                 self.view_state.window,
-                workspace.state_panel,
+                workspace,
                 workspace.tools_panel,
                 self.filmstrip_shown(),
             ),
