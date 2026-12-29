@@ -3724,7 +3724,7 @@ mod tests {
                 point.controls
             );
         };
-        assert_eq!(curve.label, "Curve");
+        assert_eq!(curve.label, "Tone curve");
         assert!(!curve.label_shown, "the tab already names the curve");
         assert_eq!(curve.hint.as_deref(), Some(tools::CURVE_HINT));
         assert!(!curve.points_open, "the Points list starts closed");
