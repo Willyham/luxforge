@@ -94,6 +94,8 @@ pub(crate) const SETTINGS_TOOLTIP: &str = if cfg!(target_os = "macos") {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct TitleBarModel {
+    /// What of the file's identity the bar draws, and where its view controls sit.
+    pub(crate) fitted: FittedTitle,
     pub(crate) developer: bool,
     pub(crate) can_open_gallery: bool,
     pub(crate) file_name: Option<String>,
@@ -275,6 +277,78 @@ pub(crate) fn document_name(
         .map(|name| name.to_string_lossy().into_owned())
 }
 
+/// The room the bar's parts take, in logical pixels, for [`fit_title`]: the workspace switch, Open
+/// and Export with the gaps between them; the view controls with a gap either side; and Copy,
+/// Paste, Undo, Redo, the panel toggles and Settings with the bar's trailing inset.
+const LEADING_CONTROLS: f32 = 268.0;
+const VIEW_CONTROLS: f32 = 316.0;
+const TRAILING_CONTROLS: f32 = 236.0;
+/// The Developer button, in a developer launch.
+const DEVELOPER_CONTROL: f32 = 84.0;
+/// A character of the name and of the dimensions, at most on average.
+const NAME_CHARACTER: f32 = 8.4;
+const IDENTITY_CHARACTER: f32 = 6.8;
+/// The fewest characters a shortened name keeps.
+const SHORTEST_NAME: usize = 8;
+
+/// The file's identity as the bar has room to draw it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct FittedTitle {
+    pub(crate) name: Option<String>,
+    pub(crate) identity: Option<String>,
+    /// The view controls sit centred on the window. Otherwise the identity would run under them,
+    /// and they sit between it and the actions.
+    pub(crate) centred: bool,
+}
+
+/// Fit the file's name and dimensions into a bar `width` wide whose controls start at `leading`.
+/// The dimensions go before the name loses a character, and Open and Export are never covered.
+fn fit_title(
+    width: f32,
+    leading: f32,
+    developer: bool,
+    name: Option<&str>,
+    identity: Option<&str>,
+) -> FittedTitle {
+    let wide = |text: &str, character: f32| text.chars().count() as f32 * character;
+    let name_width = name.map_or(0.0, |name| wide(name, NAME_CHARACTER));
+    let whole = name_width + identity.map_or(0.0, |text| wide(text, IDENTITY_CHARACTER));
+    let controls = leading + LEADING_CONTROLS;
+    let mut fitted = FittedTitle {
+        name: name.map(str::to_owned),
+        identity: identity.map(str::to_owned),
+        centred: controls + whole <= (width - VIEW_CONTROLS) / 2.0,
+    };
+    if fitted.centred {
+        return fitted;
+    }
+    let trailing = TRAILING_CONTROLS + if developer { DEVELOPER_CONTROL } else { 0.0 };
+    let room = width - controls - VIEW_CONTROLS - trailing;
+    if whole > room {
+        fitted.identity = None;
+    }
+    if name_width > room {
+        let keep = ((room / NAME_CHARACTER).max(0.0) as usize).max(SHORTEST_NAME);
+        fitted.name = name.map(|name| shortened(name, keep));
+    }
+    fitted
+}
+
+/// `name` in at most `keep` characters, its middle replaced by an ellipsis: a camera's names differ
+/// in their last digits, and the extension says what the file is.
+fn shortened(name: &str, keep: usize) -> String {
+    let characters: Vec<char> = name.chars().collect();
+    if characters.len() <= keep {
+        return name.to_owned();
+    }
+    let kept = keep.saturating_sub(1);
+    let end = (kept * 2).div_ceil(3);
+    let mut short: String = characters[..kept - end].iter().collect();
+    short.push('\u{2026}');
+    short.extend(&characters[characters.len() - end..]);
+    short
+}
+
 pub(crate) fn derive(inputs: &Inputs<'_>) -> TitleBarModel {
     let editable = inputs.edit_refusal.is_none();
     let interacting = !inputs.mask_tool_owns_controls();
@@ -282,20 +356,29 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> TitleBarModel {
     let navigable = editable && inputs.history_refusal.is_none();
     let zoom = &inputs.session.preview.view.zoom;
     let effective = effective_percent(inputs);
+    // While a photograph of the filmstrip is being switched to, its name.
+    let file_name = inputs
+        .document
+        .state
+        .as_ref()
+        .and_then(|state| document_name(&state.asset, inputs.develop.strip.as_ref()))
+        .or_else(|| inputs.develop.switching.clone());
+    let identity = identity(inputs);
     TitleBarModel {
+        fitted: fit_title(
+            inputs.view_state.window.0,
+            crate::window_frame::title_bar_leading(inputs.view_state.fullscreen),
+            inputs.developer,
+            file_name.as_deref(),
+            identity.as_deref(),
+        ),
         developer: inputs.developer,
         // The gallery's one refusal already waits for a request in flight.
         can_open_gallery: inputs.developer
             && inputs.gallery_refusal.is_none()
             && !inputs.compare_held,
-        // While a photograph of the filmstrip is being switched to, its name.
-        file_name: inputs
-            .document
-            .state
-            .as_ref()
-            .and_then(|state| document_name(&state.asset, inputs.develop.strip.as_ref()))
-            .or_else(|| inputs.develop.switching.clone()),
-        identity: identity(inputs),
+        file_name,
+        identity,
         zoom_text: inputs.view_state.zoom.clone(),
         zoom_editing: inputs.view_state.zoom_editing && interacting,
         zoom_percent: effective
@@ -356,6 +439,27 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> TitleBarModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_title_gives_way_before_it_covers_a_control() {
+        let fit =
+            |width, name| fit_title(width, 12.0, false, Some(name), Some("3600 × 2400 · JPEG"));
+        let wide = fit(1440.0, "DSC_1201.JPG");
+        assert!(wide.centred && wide.identity.is_some());
+        // The dimensions go first, and the view controls move off the window's centre.
+        let small = fit(1024.0, "DSC_1201.JPG");
+        assert_eq!(small.name.as_deref(), Some("DSC_1201.JPG"));
+        assert!(!small.centred && small.identity.is_none());
+        // Then the name's middle: its last digits and extension tell a camera's files apart.
+        let long = fit(1024.0, "2026-05-02 Wedel ferry crossing 0412.NEF");
+        let name = long.name.expect("a name");
+        assert!(
+            name.contains('\u{2026}') && name.ends_with("0412.NEF"),
+            "{name}"
+        );
+        assert_eq!(shortened("a.jpg", 8), "a.jpg");
+        assert_eq!(shortened("abcdefghijkl.jpg", 10), "abc\u{2026}kl.jpg");
+    }
 
     #[test]
     fn a_percentage_is_whole_above_ten_and_to_a_tenth_below() {

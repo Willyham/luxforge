@@ -477,7 +477,7 @@ fn resolve_missing_one_search_runs_at_a_time() {
         )
     );
     assert!(bar.stop);
-    assert_eq!((bar.relink.as_str(), bar.pairs), ("Relink 0", 0));
+    assert_eq!((bar.relink.as_str(), bar.pairs), ("Relink", 0));
     assert_eq!(
         bar.reason.as_deref(),
         Some("What the search verifies can be relinked once it ends")

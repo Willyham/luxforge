@@ -918,7 +918,7 @@ fn general_row(general: &GeneralRow) -> Element<'_, Message> {
             let mut buttons = row![].spacing(theme::SPACING).align_y(Alignment::Center);
             if general.control.offers_default() {
                 buttons = buttons.push(text_button(
-                    "Use Default",
+                    "Use default",
                     ButtonTone::Quiet,
                     ButtonSize::Compact,
                     Some(set(GeneralValue::UseDefault)),
@@ -926,7 +926,7 @@ fn general_row(general: &GeneralRow) -> Element<'_, Message> {
             }
             buttons
                 .push(text_button(
-                    "Choose Folder\u{2026}",
+                    "Choose folder\u{2026}",
                     ButtonTone::Quiet,
                     ButtonSize::Compact,
                     Some(set(GeneralValue::ChooseFolder)),

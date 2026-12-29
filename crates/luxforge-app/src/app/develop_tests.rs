@@ -1176,6 +1176,8 @@ fn filmstrip_a_file_opened_has_its_folder() {
         .expect("Develop N's folder");
     assert!(editor.filmstrip_shown());
     editor.select.state.catalog.develop_folder = None;
+    // As a launch that opens a file, which never showed the grid that registers the owner's wake.
+    editor.select.previews = Default::default();
     let path = scene.files[0].clone();
     let _ = editor.update(Message::Sync(SyncMessage::Picked(Some(path.clone()))));
     assert!(editor.develop.state.strip.is_none());
@@ -1202,6 +1204,8 @@ fn filmstrip_a_file_opened_has_its_folder() {
         .expect("the folder's strip");
     assert_eq!(strip.folder.as_ref(), Some(&folder));
     assert_eq!(strip.photos.len(), set.len());
+    // The strip hears of the previews made for it, or its cells would stay empty.
+    assert!(editor.select.previews.is_watching());
     finish(scene);
 }
 

@@ -2246,7 +2246,7 @@ fn slider(
         display: if invalid.is_some() {
             text.to_owned()
         } else {
-            spec.format(value)
+            spec.signed(value)
         },
         edit: if typing {
             ValueEdit::Typing(text.to_owned())

@@ -1638,7 +1638,7 @@ mod tests {
         let model = idle(vec![crop_layer(straightened)]);
         assert_eq!(chosen(&model), ["Original"]);
         let angle = model.angle.expect("the angle's stepper");
-        assert_eq!((angle.display.as_str(), angle.value), ("2.4", 2.4));
+        assert_eq!((angle.display.as_str(), angle.value), ("+2.4", 2.4));
 
         // An off-centre rectangle no ratio produces reads as Free, at its own angle.
         let free = CropPayload {
@@ -1651,7 +1651,7 @@ mod tests {
         let model = idle(vec![crop_layer(free)]);
         assert_eq!(chosen(&model), ["Free"]);
         assert!(!model.locked);
-        assert_eq!(model.angle.expect("the angle's stepper").display, "7.0");
+        assert_eq!(model.angle.expect("the angle's stepper").display, "+7.0");
 
         // Behind a quarter turn the crop's input stage is portrait. A 16:9 fitted there reads as
         // 16:9 only because the turn is read: on the unturned stage the same payload is 480 × 120.
@@ -1698,13 +1698,13 @@ mod tests {
         let model = crop_model(&scene.derive(), &crop.id);
         assert_eq!(chosen(&model), ["1:1"]);
         assert!(model.locked);
-        assert_eq!(model.angle.expect("the angle's stepper").display, "3.0");
+        assert_eq!(model.angle.expect("the angle's stepper").display, "+3.0");
         // A row without a stage, which the core reports after a layer it cannot compile, reads as
         // Free at the crop's own angle rather than as a guess.
         row(&mut scene).input_stage = None;
         let model = crop_model(&scene.derive(), &crop.id);
         assert_eq!(chosen(&model), ["Free"]);
-        assert_eq!(model.angle.expect("the angle's stepper").display, "3.0");
+        assert_eq!(model.angle.expect("the angle's stepper").display, "+3.0");
     }
 
     /// The idle controls read the displayed entry, not the current one, and a historical preview or
