@@ -74,6 +74,8 @@ mod gpu_drag_bench;
 mod gpu_grain_tests;
 pub(crate) mod gpu_identity;
 #[cfg(test)]
+mod gpu_lens_blur_tests;
+#[cfg(test)]
 mod gpu_light_tests;
 #[cfg(test)]
 mod gpu_mask_tests;

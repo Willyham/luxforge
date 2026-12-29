@@ -111,7 +111,7 @@ const SCENE_PURPOSE: &str = "Set up Select: this downloads a model that finds th
     and people in a photo. It runs on this computer, so your photos stay on it";
 
 /// Where Hugging Face redirects a pinned download.
-const HUGGING_FACE_REDIRECTS: &[&str] = &[
+pub(crate) const HUGGING_FACE_REDIRECTS: &[&str] = &[
     "https://us.aws.cdn.hf.co",
     "https://eu.aws.cdn.hf.co",
     "https://cas-bridge.xethub.hf.co",
@@ -120,7 +120,7 @@ const HUGGING_FACE_REDIRECTS: &[&str] = &[
 
 /// The backends the ONNX runtime serves a session under: Core ML on macOS, DirectML on Windows,
 /// the CPU everywhere.
-const ONNX_BACKENDS: &[&str] = &["coreml", "directml", "cpu"];
+pub(crate) const ONNX_BACKENDS: &[&str] = &["coreml", "directml", "cpu"];
 
 /// EfficientViT-SAM L0's version: the publisher's revision of both files.
 const L0_VERSION: &str = "efficientvit-sam-l0-a2f0c592";

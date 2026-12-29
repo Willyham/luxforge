@@ -116,6 +116,9 @@ pub struct GpuSpatialUnit {
     pub planes: Vec<GpuPlane>,
     pub passes: Vec<GpuPass>,
     pub apply: GpuApply,
+    /// The storage block its passes and apply read, for data too large for words: a depth map. Only
+    /// a unit that is its operation's one unit has one ([`compose`]).
+    pub block: Option<std::sync::Arc<[u32]>>,
 }
 
 /// One spatial operation of a plan, at the stage of the content pass it follows: every unit's
@@ -151,8 +154,8 @@ pub struct GpuSpatial {
     /// that reads no light. A step reading a light is redrawn whole when the light changes,
     /// wherever its input did.
     pub light: Option<usize>,
-    /// The storage block its kernels and applies read: a repair step's operation table. `None`
-    /// for an operation of units, whose words hold everything.
+    /// The storage block its kernels and applies read: a repair step's operation table, or its one
+    /// unit's own block. `None` for every other operation of units, whose words hold everything.
     pub block: Option<std::sync::Arc<[u32]>>,
     /// A repair step's operations and reach ([`super::repair::GpuRepair`]); `None` for an
     /// operation of units.
@@ -244,6 +247,12 @@ pub(crate) fn compose(
         ));
     };
     let program = first.program;
+    if units.len() > 1 && units.iter().any(|unit| unit.block.is_some()) {
+        return Err(Error::internal(format!(
+            "{} has a storage block and is not its operation's one unit",
+            program.entry
+        )));
+    }
     let mut composed = GpuSpatial {
         layer,
         program,
@@ -256,7 +265,7 @@ pub(crate) fn compose(
         after: Vec::new(),
         halos: Vec::new(),
         light: None,
-        block: None,
+        block: first.block.clone(),
         repair: None,
         resident: GpuResident::default(),
     };

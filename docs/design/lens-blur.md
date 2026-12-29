@@ -1,30 +1,31 @@
 # Lens blur
 
-Status: design; not implemented.
+Status: implemented. The model has been run on Linux only, not yet on macOS or Windows.
 
 Lens blur fakes a shallow depth of field: a depth model on this computer estimates how far everything in the photo is, and what lies away from the chosen focus is blurred as a wide aperture would.
 
 ## Behaviour
 
 - A **Lens blur** section in Develop holds **Find depth**, which runs the depth model once for the photo and applies the result. The first use asks to download the model (99 MB, Apache-2.0) through the host's consent and progress flow, as every task does. The photo stays on the computer.
-- **Amount** (0 to 100, default 50 once depth is found) sets the largest blur. **Focus** (0 far to 100 near) is the distance that stays sharp and **Range** (0 to 100, default 8) is how deep the sharp band is. Finding depth sets Focus to the median depth of the middle of the frame. A pick on the photo that sets Focus comes after the first version.
+- **Amount** (0 to 100, 50 when depth is first applied) sets the largest blur. **Focus** (0 far to 100 near) is the distance that stays sharp and **Focus range** (0 to 100, first 10) is how deep the sharp band is. The three are off until the photo has its depth.
+- Focus 50 is the subject: the median depth of the middle third of the frame, which the map holds at one half. A subject elsewhere is reached by moving Focus; a pick on the photo is not in this version.
 - The section's reset takes the blur off. Every change is one history entry.
 - The depth belongs to one photo, so presets, copy and paste do not carry the layer.
 
 ## Module and storage
 
-The module is `luxforge.lens-blur`. It owns its model resource, its `local-runtime` capability, `task.find-depth` and one unmasked restoration layer of effect `luxforge.lens-blur.depth`, ordered after Detail, so sharpening is blurred with the rest and the blur acts on scene-linear light before tone. The payload is `{depth, amount, focus, range}`, or `{}`.
+The module is `luxforge.lensblur`. It owns its model resource, its `local-runtime` capability, `task.find-depth` and one unmasked restoration layer of effect `luxforge.lensblur.depth`, ordered after Detail, so sharpening is blurred with the rest and the blur acts on scene-linear light before tone. The payload is `{depth, amount, focus, range}`, or `{}`.
 
-The depth map is a derived artifact, kind `depth-map`: width, height and a `u8`-pair (`u16`, little-endian) value per cell, 0 the farthest and 65535 the nearest cell of the photo, in inverse depth. Its long side is at most 1024. It lives in content space, so crop and geometry do not touch it.
+The depth map is a derived artifact, kind `depth-map`: a little-endian `u16` for each cell, 0 far and 65535 near, at the model's output size, at most 1036 on its long side. The model's inverse depth is scaled to 0 to 1 over the photo, then stretched each side of the subject so that the subject is at one half, by at most 1.25 times on a side, so neither side of a subject near an end is blown up. It lives in content space, so crop and geometry do not touch it.
 
-The model is Depth Anything V2 Small, pinned by revision, length and SHA-256 at `onnx-community/depth-anything-v2-small`. V3 Small was tried: its edges are softer and it puts the sky at mixed depths. The input is the repair stage's output as sRGB, short side 518, each side a multiple of 14, normalized by the ImageNet mean and deviation; the output is inverse depth.
+The model is Depth Anything V2 Small, pinned by revision, length and SHA-256 at `onnx-community/depth-anything-v2-small`. V3 Small was tried: its edges are softer and it puts the sky at mixed depths. The input is the repair stage's output as sRGB, reduced to at most 1024 pixels on its long side and brought to a short side of 518 (a long side of at most 1036), each side a multiple of 14, normalized by the ImageNet mean and deviation; the output is inverse depth.
 
 ## Rendering
 
-For a stage whose full-resolution diagonal is `g` pixels, at sampling scale `z`:
+For a stage whose diagonal is `g` pixels, whatever its scale:
 
 ```text
-R      = amount/100 * 0.015 * g * z                     the largest radius, in pixels
+R      = min(amount/100 * 0.015 * g, 350)               the largest radius, in pixels; under 0.3 no blur
 d(p)   = the depth map, bilinear at p
 r(p)   = R * clamp(2 * max(|d(p) - focus| - range/2, 0), 0, 1)
 S      = the least power of two with R / S <= 14;  F = max(1, S / 4)
@@ -42,7 +43,7 @@ E_i    = max(r_i, max over j of n_ij clamp(r_j + 0.5 - q, 0, 1) min(r_j, 3))
 
 A pixel is its own colour, blended to the fine level by `smoothstep((E_F - 0.3) / F)` and then to the coarse one by `smoothstep((E_S - 2.5 F) / (3.5 F))`, both levels upsampled bilinearly and `E` in pixels.
 
-Blocks sit on the stage's own grid, so tiles agree. The halo is `ceil(R) + 3 S`, at most 512. The CPU unit is held to an `f64` reference in `luxforge-reference` and the GPU program to the declared tolerance; the depth map reaches the GPU as the operation's block.
+Blocks sit on the stage's own grid, so tiles agree. The halo is `(ceil(R / S) + 2) S`, or the fine level's when larger, at most 512. The CPU unit is held to an `f64` reference in `luxforge-reference` and the GPU program to the declared tolerance; the depth map reaches the GPU as the unit's storage block.
 
 ## Limits
 

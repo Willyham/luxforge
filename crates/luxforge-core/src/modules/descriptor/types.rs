@@ -1672,7 +1672,6 @@ impl Control {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn task(task: impl Into<String>, label: impl Into<String>) -> TaskControl {
         TaskControl {
             task: task.into(),

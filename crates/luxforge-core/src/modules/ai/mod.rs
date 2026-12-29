@@ -3,18 +3,18 @@
 //! pipeline around a model that every fill tier shares ([`fill`]). Accepting a candidate is
 //! Corrections' `edit.accept-correction-patch`; this module adds no accept path, candidate store
 //! or repair stage of its own.
-mod analysis;
+pub(crate) mod analysis;
 mod closer;
 pub(crate) mod fill;
-mod formats;
+pub(crate) mod formats;
 mod generative;
-mod models;
+pub(crate) mod models;
 mod module;
 mod object_region;
 mod objects;
 mod pick;
 mod picked;
-mod segment;
+pub(crate) mod segment;
 mod selection;
 mod setups;
 #[cfg(test)]

@@ -192,6 +192,7 @@ pub(super) fn denoise(
             // With every threshold zero the input returns before the change is read.
             identity: !shrinks,
         },
+        block: None,
     })
 }
 
@@ -264,6 +265,7 @@ pub(super) fn denoise_held(
             // With every threshold zero the input returns before the change is read.
             identity: !shrinks,
         },
+        block: None,
     })
 }
 
@@ -295,6 +297,7 @@ pub(super) fn defringe(radius: [u32; 2], words: &[f32]) -> Option<GpuSpatialUnit
             words: apply,
             identity: false,
         },
+        block: None,
     })
 }
 
@@ -317,6 +320,7 @@ pub(super) fn lateral(words: &[f32]) -> Option<GpuSpatialUnit> {
             words: first,
             identity: false,
         },
+        block: None,
     })
 }
 
@@ -335,6 +339,7 @@ pub(super) fn falloff(words: &[f32]) -> Option<GpuSpatialUnit> {
             words: first,
             identity: false,
         },
+        block: None,
     })
 }
 
@@ -383,6 +388,7 @@ pub(super) fn sharpen(
             // A zero gain returns the input before the change is read.
             identity: gain == 0.0,
         },
+        block: None,
     })
 }
 
