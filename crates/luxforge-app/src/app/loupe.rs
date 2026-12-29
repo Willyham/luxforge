@@ -267,6 +267,7 @@ impl Editor {
         loupe.compare = false;
         loupe.focus = false;
         loupe.travel = Travel::Forward;
+        loupe.stepping = false;
         self.select.state.menu = None;
         if subject(self.select.state.summary.as_ref(), &self.session.browse).is_none() {
             self.loupe_select(0);
@@ -408,11 +409,14 @@ impl Editor {
         };
         self.loupe_open()
             && self.loupe_settled()
-            && model::look_ahead(summary, subject.position, state.loupe.travel)
-                .iter()
-                .all(|position| {
-                    state.rows.row(*position).is_some() || state.rows.refused(*position)
-                })
+            && model::look_ahead(
+                summary,
+                subject.position,
+                state.loupe.travel,
+                state.loupe.stepping,
+            )
+            .iter()
+            .all(|position| state.rows.row(*position).is_some() || state.rows.refused(*position))
             && self.select.loupe.frames.all_settled(&self.loupe_wants())
     }
 
@@ -455,6 +459,7 @@ impl Editor {
             return;
         };
         self.select.state.loupe.travel = travel;
+        self.select.state.loupe.stepping = matches!(goto, Goto::Frame(_));
         if let Some(position) = target(summary, subject.position, goto) {
             self.loupe_select(position);
         }
@@ -535,6 +540,7 @@ impl Editor {
         }
         if let Some(next) = after_pick(summary, active, picked) {
             self.select.state.loupe.travel = Travel::Forward;
+            self.select.state.loupe.stepping = false;
             self.loupe_select(next);
         }
     }

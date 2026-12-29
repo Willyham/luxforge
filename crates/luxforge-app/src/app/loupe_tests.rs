@@ -278,6 +278,7 @@ fn loupe_steps_frames_and_moments_through_the_session() {
         Some(burst),
         "1 jumps to the moment's first frame"
     );
+    assert!(!editor.select.state.loupe.stepping);
     send(&mut editor, LoupeMessage::Jump(5));
     assert_eq!(
         active(&editor),
@@ -286,6 +287,7 @@ fn loupe_steps_frames_and_moments_through_the_session() {
     );
     send(&mut editor, LoupeMessage::Frame(Travel::Back));
     assert_eq!(editor.select.state.loupe.travel, Travel::Back);
+    assert!(editor.select.state.loupe.stepping, "a frame at a time");
     let back: Vec<u32> = model::wanted(&editor.select.state, &editor.session.browse)
         .iter()
         .map(|frame| frame.position)

@@ -70,6 +70,7 @@ Photographs you have already edited look the same in this version.
 - Photographs with several edits or masks reach full quality sooner and export faster, most of all with small masks.
 - Switching to Fit and quickly back to 100% keeps the photograph on the GPU, where it could hand that picture to the processor and take several seconds to turn sharp.
 - **Select** opens, filters and sorts large folders and catalogs faster, and its grid fills on more processor cores.
+- **Holding an arrow key** in Select's loupe prepares more photographs ahead, so fewer RAW frames are skipped.
 
 ## 0.3.0
 

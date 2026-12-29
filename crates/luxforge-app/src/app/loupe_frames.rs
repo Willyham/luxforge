@@ -36,10 +36,11 @@
 //! - **Decoding.** One [`Latest`] worker, started with the first decode and blocked while idle,
 //!   takes the newest plan — the wanted slots whose answer names a preview not held at the size
 //!   they need, most wanted first, whose decoded bytes together fit the budget, at most
-//!   [`MAX_PLAN`] — and decodes them one by one through [`decoded_handles::decode`], handing each over as it
-//!   lands. A newer plan starts after the decode running now when that decode is still wanted; when
-//!   it is not, the running decode is abandoned at its next strip. So a held arrow never queues more
-//!   decodes than the budget holds, and a frame passed is not decoded.
+//!   [`MAX_PLAN`] — and decodes them in that order through [`decoded_handles::decode`], up to
+//!   [`DECODE_TOGETHER`] at once, handing each over as it lands. A newer plan starts after the
+//!   decodes running now that are still wanted; each that is not is abandoned at its next strip. So
+//!   a held arrow never queues more decodes than the budget holds, and a frame passed is not
+//!   decoded.
 //! - **Handles.** A decoded frame or thumbnail becomes its handle here, once, on the update loop,
 //!   while it is still the preview its slot's newest answer names (its `key`), through the same
 //!   [`decoded_handles::image_handle`] as the Select grid. The 100% region's handle is made
@@ -59,7 +60,7 @@ use crate::app::tasks::call_detailed;
 use crate::state::loupe::{Held as HeldFrame, Picture};
 use iced::widget::image::Handle;
 use luxforge_core::{
-    ClientId, DecodedPreview, EntryId, OwnerHandle,
+    Cancel, ClientId, DecodedPreview, EntryId, OwnerHandle,
     catalog_types::{
         PreviewAnswer, PreviewInfo, PreviewItem, PreviewOrigin, PreviewPriority, PreviewTier,
     },
@@ -72,10 +73,11 @@ use std::{
     fmt,
     path::PathBuf,
     sync::{
-        Arc, Mutex, PoisonError,
-        atomic::{AtomicU64, Ordering},
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU64, AtomicUsize, Ordering},
         mpsc,
     },
+    thread,
 };
 
 /// The decoded loupe frames the desktop holds, in RGBA8 bytes: the catalog design's provisional
@@ -94,6 +96,11 @@ pub(crate) const READ_BATCH: usize = 8;
 /// The decodes one plan holds: compare's four frames and the look-ahead's four, and room. A strip's
 /// thumbnails past it follow in the next plan, as the plan's decodes land.
 pub(crate) const MAX_PLAN: usize = 12;
+
+/// The most frames of a plan decoded at once, each on its own thread for as long as the plan runs,
+/// and never more than half the host's logical CPUs: one takes about as long as a held arrow's
+/// repeat, so one at a time falls behind it.
+const DECODE_TOGETHER: usize = 3;
 
 /// Decoded frames waiting for the update loop; the worker waits for room past it. Each is at most
 /// the budget.
@@ -342,63 +349,137 @@ struct Plan {
     decodes: Vec<Decode>,
 }
 
-/// The decode worker: the newest plan, one decode at a time, each handed over as it lands.
+/// A decode running now, and what abandons it alone.
+struct RunningDecode {
+    decode: Decode,
+    cancel: Cancel,
+}
+
+/// What the decoding threads and the update loop share.
+#[derive(Default)]
+struct Decoding {
+    /// The newest plan's number: a plan that is no longer the newest starts no other decode.
+    newest: AtomicU64,
+    running: Mutex<Vec<RunningDecode>>,
+    /// The decodes finished and not yet adopted, which a newer plan that still wants them skips: a
+    /// plan requested while they ran already counted on them.
+    finished: Mutex<Vec<Decode>>,
+}
+
+impl Decoding {
+    fn running(&self) -> MutexGuard<'_, Vec<RunningDecode>> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn finished(&self) -> MutexGuard<'_, Vec<Decode>> {
+        self.finished.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Start no other decode of a plan before `number`, and abandon the running ones `wanted` does
+    /// not hold.
+    fn supersede(&self, number: u64, wanted: &[Decode]) {
+        self.newest.store(number, Ordering::Release);
+        for running in self.running().iter() {
+            if !wanted.contains(&running.decode) {
+                running.cancel.cancel();
+            }
+        }
+    }
+
+    /// Register `decode` as running while `plan` is still the newest, answering its token.
+    fn begin(&self, plan: u64, decode: &Decode) -> Option<Cancel> {
+        // Under the lock `supersede` abandons through, so no decode slips between the two.
+        let mut running = self.running();
+        if self.newest.load(Ordering::Acquire) != plan {
+            return None;
+        }
+        let cancel = Cancel::new();
+        running.push(RunningDecode {
+            decode: decode.clone(),
+            cancel: cancel.clone(),
+        });
+        Some(cancel)
+    }
+
+    fn end(&self, decode: &Decode) {
+        self.running().retain(|running| running.decode != *decode);
+    }
+
+    /// One thread's share of `plan`: the next decode no other thread took, until none is left or
+    /// a newer plan came.
+    fn work(
+        &self,
+        plan: &Plan,
+        next: &AtomicUsize,
+        landed: &[Decode],
+        sender: &mpsc::SyncSender<Decoded>,
+        wake: fn(),
+    ) {
+        while let Some(decode) = plan.decodes.get(next.fetch_add(1, Ordering::Relaxed)) {
+            if landed.contains(decode) {
+                continue;
+            }
+            let Some(cancel) = self.begin(plan.number, decode) else {
+                return;
+            };
+            let result = decoded_handles::decode(&decode.path, decode.side, &cancel);
+            self.end(decode);
+            let Some(result) = result else {
+                continue;
+            };
+            self.finished().push(decode.clone());
+            let decode = decode.clone();
+            // Waits while `DECODED_WAITING` wait; fails once the cache is gone.
+            if !(Decoded { decode, result }).handoff(sender, wake) {
+                return;
+            }
+        }
+    }
+}
+
+/// The decode worker: the newest plan, up to [`DECODE_TOGETHER`] decodes at a time, each handed over
+/// as it lands.
 struct DecodeWorker {
     worker: Latest<Plan, ()>,
     decoded: mpsc::Receiver<Decoded>,
-    /// The newest plan's number: a plan that is no longer the newest stops before its next decode.
-    newest: Arc<AtomicU64>,
-    /// The decode running now, if one is.
-    running: Arc<Mutex<Option<Decode>>>,
+    shared: Arc<Decoding>,
 }
 
 impl DecodeWorker {
-    /// Start the worker; `wake` is called on it each time a decode lands.
+    /// Start the worker; `wake` is called each time a decode lands.
     fn start(wake: fn()) -> Self {
         let (sender, decoded) = mpsc::sync_channel(DECODED_WAITING);
-        let newest = Arc::new(AtomicU64::new(0));
-        let running = Arc::new(Mutex::new(None::<Decode>));
-        let (plan_newest, now) = (newest.clone(), running.clone());
-        // The decode the last plan finished, which a newer plan that still wants it skips: a plan
-        // requested while it ran already counted on it.
-        let mut finished: Option<Decode> = None;
+        let shared = Arc::new(Decoding::default());
+        let decoding = shared.clone();
+        let threads = thread::available_parallelism()
+            .map_or(1, |cpus| (cpus.get() / 2).clamp(1, DECODE_TOGETHER));
         let worker = Latest::new(
             "luxforge-loupe-frames",
-            move |plan: Plan, job: &Running<'_, Plan, ()>| {
-                for decode in plan.decodes {
-                    if plan_newest.load(Ordering::Acquire) != plan.number {
-                        return None;
+            move |plan: Plan, _: &Running<'_, Plan, ()>| {
+                let landed = std::mem::take(&mut *decoding.finished());
+                let next = AtomicUsize::new(0);
+                let work = || decoding.work(&plan, &next, &landed, &sender, wake);
+                thread::scope(|scope| {
+                    for _ in 1..threads.min(plan.decodes.len()) {
+                        scope.spawn(work);
                     }
-                    if finished.as_ref() == Some(&decode) {
-                        continue;
-                    }
-                    *now.lock().unwrap_or_else(PoisonError::into_inner) = Some(decode.clone());
-                    let result =
-                        decoded_handles::decode(&decode.path, decode.side, job.abandoned());
-                    *now.lock().unwrap_or_else(PoisonError::into_inner) = None;
-                    let result = result?;
-                    finished = Some(decode.clone());
-                    // Waits while `DECODED_WAITING` wait; fails once the cache is gone.
-                    if !(Decoded { decode, result }).handoff(&sender, wake) {
-                        return None;
-                    }
-                }
+                    work();
+                });
                 None
             },
         );
         Self {
             worker,
             decoded,
-            newest,
-            running,
+            shared,
         }
     }
+}
 
-    fn running(&self) -> Option<Decode> {
-        self.running
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone()
+impl Drop for DecodeWorker {
+    /// Abandon what is running: nothing will take it.
+    fn drop(&mut self) {
+        self.shared.supersede(u64::MAX, &[]);
     }
 }
 
@@ -637,9 +718,10 @@ impl LoupeFrames {
     /// its plan and blocks idle; the reads still queued are cancelled by the batch this returns.
     pub(crate) fn release(&mut self) -> Option<ReadBatch> {
         if let Some(decoder) = &mut self.decoder {
-            decoder.newest.store(u64::MAX, Ordering::Release);
+            decoder.shared.supersede(u64::MAX, &[]);
             decoder.worker.cancel();
             while decoder.decoded.try_recv().is_ok() {}
+            decoder.shared.finished().clear();
         }
         for entry in self.entries.values_mut() {
             if matches!(entry.read, Read::Queued | Read::Recheck) {
@@ -864,6 +946,13 @@ impl LoupeFrames {
             return;
         };
         let landed: Vec<Decoded> = decoder.decoded.try_iter().collect();
+        if !landed.is_empty() {
+            // The next plan knows of these: one it asks for again was evicted meanwhile.
+            decoder
+                .shared
+                .finished()
+                .retain(|done| !landed.iter().any(|decoded| decoded.decode == *done));
+        }
         for decoded in landed {
             self.adopt(decoded);
         }
@@ -1068,8 +1157,8 @@ impl LoupeFrames {
     }
 
     /// Hand the worker the decodes wanted now. The running plan goes on when it already covers them
-    /// all; a newer plan starts after the running decode when that decode is still wanted, and the
-    /// running decode is abandoned when it is not.
+    /// all; a newer plan starts after the running decodes that are still wanted, and the others are
+    /// abandoned.
     fn plan_decodes(&mut self) {
         let plan = self.decodes();
         if plan == self.planned {
@@ -1090,7 +1179,7 @@ impl LoupeFrames {
         }
         if plan.is_empty() {
             if busy && let Some(decoder) = &mut self.decoder {
-                decoder.newest.store(u64::MAX, Ordering::Release);
+                decoder.shared.supersede(u64::MAX, &[]);
                 decoder.worker.cancel();
             }
             return;
@@ -1100,11 +1189,7 @@ impl LoupeFrames {
             .decoder
             .get_or_insert_with(|| DecodeWorker::start(wake));
         self.plan_number += 1;
-        let running = decoder.running();
-        decoder.newest.store(self.plan_number, Ordering::Release);
-        if running.is_some_and(|running| !plan.contains(&running)) {
-            decoder.worker.cancel();
-        }
+        decoder.shared.supersede(self.plan_number, &plan);
         let _ = decoder.worker.request(Plan {
             number: self.plan_number,
             decodes: plan,
