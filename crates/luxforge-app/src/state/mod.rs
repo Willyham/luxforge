@@ -1635,7 +1635,7 @@ mod tests {
         let model = idle(vec![crop_layer(straightened)]);
         assert_eq!(chosen(&model), ["Original"]);
         let angle = model.angle.expect("the angle's stepper");
-        assert_eq!((angle.display.as_str(), angle.value), ("2.4", 2.4));
+        assert_eq!((angle.display.as_str(), angle.value), ("+2.4", 2.4));
 
         // An off-centre rectangle no ratio produces reads as Free, at its own angle.
         let free = CropPayload {

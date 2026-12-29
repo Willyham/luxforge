@@ -827,7 +827,24 @@ fn centre<'a>(
     match (sheet, &model.note) {
         (Some(sheet), _) => layers = layers.push(container(sheet).center(Length::Fill)),
         (None, Some(note)) => {
-            layers = layers.push(container(caption(note.clone())).center(Length::Fill));
+            let mut said = column![caption(note.clone())]
+                .spacing(theme::SPACING * 1.5)
+                .align_x(Alignment::Center);
+            if model.offer_folder {
+                said = said.push(labelled_button(
+                    &LabelledButtonModel {
+                        label: "Add a folder\u{2026}".into(),
+                        icon: Some(Icon::Folder),
+                        key_hint: None,
+                        tone: ButtonTone::Primary,
+                        size: ButtonSize::Regular,
+                        fill: false,
+                        enabled: true,
+                    },
+                    Some(Message::Select(SelectMessage::AddFolder)),
+                ));
+            }
+            layers = layers.push(container(said).center(Length::Fill));
         }
         (None, None) => {}
     }

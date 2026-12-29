@@ -1928,6 +1928,8 @@ pub(crate) struct SelectModel {
     pub(crate) status: SelectStatus,
     /// Said in the centre instead of the grid: choose a source, reading, nothing in view, a failure.
     pub(crate) note: Option<String>,
+    /// No source is chosen yet, so Add a folder… is offered under the note.
+    pub(crate) offer_folder: bool,
     /// The catalog's larger cells.
     pub(crate) catalog_cells: bool,
     /// The loupe, drawn in place of the grid while it is open.
@@ -2016,6 +2018,7 @@ pub(crate) fn model(
         },
         selection,
         note: note(state),
+        offer_folder: state.query.is_none(),
         catalog_cells: state.over_catalog(),
         loupe: super::loupe::derive(state, browse),
         missing: super::select_missing::derive(state),

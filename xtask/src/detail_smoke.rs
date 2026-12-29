@@ -860,7 +860,7 @@ pub fn verify_raw(_: &mut Run, launches: &[Checked]) -> Result {
     ensure(
         section["chosen"] == "4:3"
             && section["rail"] == 5.0
-            && section["angle"] == "5.0"
+            && section["angle"] == "+5.0"
             && cropped != uncropped
             && cropped[0] * cropped[1] < uncropped[0] * uncropped[1]
             && (cropped[0] as f64 / cropped[1] as f64 - 4.0 / 3.0).abs() < 0.001,

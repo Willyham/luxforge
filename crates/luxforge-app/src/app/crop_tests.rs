@@ -258,7 +258,7 @@ fn a_draft_opens_at_once_on_the_existing_crop_layers_row() {
         payload.output_rect(&reopened).expect("a valid payload"),
         "reopening shows exactly the rectangle the payload committed"
     );
-    assert_eq!(section_angle(&editor), json!("7.0"));
+    assert_eq!(section_angle(&editor), json!("+7.0"));
     assert_eq!(
         editor.crop_stage(),
         Some(StageView::Rendering {
@@ -297,7 +297,7 @@ fn a_drag_on_the_angle_rail_drafts_the_angle_and_logs_once_on_release() {
     assert_eq!(control.style, NumberControlStyle::Stepper { rail: true });
     assert_eq!(
         (control.display.as_str(), control.unit.as_deref()),
-        ("2.4", Some("\u{b0}"))
+        ("+2.4", Some("\u{b0}"))
     );
     assert_eq!((control.value, control.dragging), (2.4, true));
     assert_eq!((control.spec.step, control.spec.fine_step), (0.5, 0.05));
@@ -470,7 +470,7 @@ fn every_draft_change_is_reachable_as_a_message() {
     assert_eq!(editor.crop().expect("a draft").stage.angle, 11.5);
     step_angle(&mut editor, -1);
     assert_eq!(editor.crop().expect("a draft").stage.angle, 11.0);
-    assert_eq!(section_angle(&editor), json!("11.0"));
+    assert_eq!(section_angle(&editor), json!("+11.0"));
     for (shift, option, expected) in [(true, false, 6.0), (false, true, 5.95)] {
         let key = angle_message(&editor, |action, parameter| ControlMessage::KeyNudge {
             action,
@@ -1349,13 +1349,13 @@ fn a_change_made_before_the_stage_arrives_applies_at_once() {
     let _ = editor.update(Message::Crop(CropMessage::Preset(option("4:3"))));
     step_angle(&mut editor, 1);
     assert_eq!(editor.crop().expect("an open frame").stage.angle, 0.5);
-    assert_eq!(section_angle(&editor), json!("0.5"));
+    assert_eq!(section_angle(&editor), json!("+0.5"));
     drag_angle(&mut editor, &[0.52, 0.55, 0.5 + 2.4 / 90.0 + 1e-4]);
     release_angle(&mut editor);
     let draft = editor.crop().expect("an open frame");
     assert_eq!(draft.preset, "4:3");
     assert_eq!(draft.stage.angle, 2.4, "the rail's last position");
-    assert_eq!(section_angle(&editor), json!("2.4"));
+    assert_eq!(section_angle(&editor), json!("+2.4"));
     assert!(
         matches!(editor.crop_stage(), Some(StageView::Rendering { .. })),
         "the stage is still on its way"

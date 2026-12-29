@@ -437,7 +437,7 @@ pub(crate) fn info<'a>(
                     .width(Length::Fill),
             );
         }
-        let mut title = row![
+        let title = row![
             text(model.title.clone())
                 .size(theme::SIZE_TITLE)
                 .font(theme::FONT_SEMIBOLD)
@@ -446,9 +446,6 @@ pub(crate) fn info<'a>(
         ]
         .spacing(theme::SPACING * 2.0)
         .align_y(Alignment::Center);
-        if let Some(active) = &model.active {
-            title = title.push(caption(format!("{active} is active")));
-        }
         content = content.push(title);
     }
     content = content.push(organize(model));

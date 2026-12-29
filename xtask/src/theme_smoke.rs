@@ -558,9 +558,12 @@ fn folder_imports(launch: &Checked, checks: &mut Checks) -> Result<Value> {
         format!("The import step does not record each theme's report or reason: {answers:?}"),
     )?;
     let library = &theme(imported)["library"]["themes"];
+    let built_in = built_in_themes().len();
     ensure(
-        library.as_array().map(Vec::len) == Some(9),
-        format!("The library after the set is not the seven built in and two imports: {library}"),
+        library.as_array().map(Vec::len) == Some(built_in + 2),
+        format!(
+            "The library after the set is not the {built_in} built in and two imports: {library}"
+        ),
     )?;
     let again = launch.at("again")?;
     ensure(
