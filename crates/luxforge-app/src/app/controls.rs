@@ -65,6 +65,9 @@ pub(crate) struct Controls {
     pub(crate) pending_reset: Option<super::slider::PendingReset>,
 }
 
+/// What a curve sample was asked about: the asset, entry, points and regions.
+pub(crate) type CurveSampleSource = (AssetId, EntryId, Value, Map<String, Value>);
+
 /// The curve sample queries: one in flight with only the newest waiting, and which request each
 /// displayed curve last asked, so a late or displaced answer is recognised and dropped.
 #[derive(Debug, Default)]
@@ -73,9 +76,8 @@ pub(crate) struct CurveSampling {
     pub(crate) sequence: u64,
     /// The sequence each (action, parameter) last asked under.
     pub(crate) requested: BTreeMap<(String, String), u64>,
-    /// The asset, entry, points and regions each (action, parameter) last asked about.
-    pub(crate) requested_source:
-        BTreeMap<(String, String), (AssetId, EntryId, Value, Map<String, Value>)>,
+    /// What each (action, parameter) last asked about.
+    pub(crate) requested_source: BTreeMap<(String, String), CurveSampleSource>,
     pub(crate) slot: Coalesce<CurveSampleRequest>,
 }
 

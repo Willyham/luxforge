@@ -2114,7 +2114,7 @@ fn curve_view<'a>(
         background,
         enabled,
         version,
-        splits: regions.map_or_else(Vec::new, |regions| curve_splits(regions)),
+        splits: regions.map_or_else(Vec::new, curve_splits),
         ..curve_editor_model(enabled, curve)
     };
     let splits: Vec<(String, f64, f64)> = regions
