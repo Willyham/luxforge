@@ -21,8 +21,10 @@ const SIDE: u32 = 1024;
 const RANGE: f64 = 15.0;
 /// The angle between two candidates, in degrees.
 const STEP: f64 = 0.1;
-/// How far a pixel's own gradient may lie from a line it votes for, in degrees.
-const SPREAD: f64 = 2.0;
+/// How far a pixel's own gradient may lie from a line it votes for, in degrees. A line crossing
+/// pixel rows turns the gradients of its own steps by a few degrees: 2 loses enough of a line at 3
+/// degrees to answer 1.95.
+const SPREAD: f64 = 5.0;
 /// The least gradient that is an edge, in encoded units per reduced pixel.
 const EDGE: f64 = 0.02;
 /// The gradient whose vote is whole.

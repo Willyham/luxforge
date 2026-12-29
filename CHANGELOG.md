@@ -6,6 +6,7 @@ Each release's notes include its section here. A pre-release such as `v0.2.0-rc.
 
 - **Black and white** joins the Colour mixer as a tab of its own: convert with one switch, then set how light each of eight colours turns. Works inside masks, and black-and-white Lightroom presets now import.
 - **Red, green and blue curves** join the Tone curve beside Luminance, and presets that use them import whole.
+- **PNG and TIFF files open** beside JPEG and RAW, 16-bit ones included. They are edited at 8 bits, and your original is not changed.
 - **Auto** beside Straighten levels a photograph by its horizon or longest straight line.
 - **Defringe** in Detail fades purple and green edges, such as branches against a bright sky.
 

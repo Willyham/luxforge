@@ -438,7 +438,7 @@ fn device_region_in(
             };
             let len = usize::try_from(ranges.len())
                 .ok()
-                .filter(|len| *len <= crate::source::MAX_JPEG_BYTES)
+                .filter(|len| *len <= crate::source::MAX_PICTURE_BYTES)
                 .ok_or_else(|| Error::resource_limit("encoded bytes"))?;
             let mut bytes = Vec::new();
             bytes
@@ -458,6 +458,9 @@ fn device_region_in(
                 )))
             })?;
             drop(ranges);
+            if let Some(format) = crate::picture::format(&bytes) {
+                return picture_region(&bytes, format, &on_device, cancel);
+            }
             let header = luxforge_jpeg::header(&bytes)?;
             let stored = FrameSize {
                 width: header.width,
@@ -631,6 +634,9 @@ fn jpeg_region(
     cancel.check()?;
     let bytes = read_bounded_file(&mut opened.file)?;
     drop(opened);
+    if let Some(format) = crate::picture::format(&bytes) {
+        return picture_region(&bytes, format, request, cancel);
+    }
     let bytes = through_last_eoi(&bytes);
     let header = luxforge_jpeg::header(bytes)?;
     let stored = FrameSize {
@@ -719,6 +725,50 @@ fn upright_region(
     let frame = FrameSize::upright(stored.width, stored.height, orientation);
     let rect = source_rect(request.rect, request.frame, frame)?;
     let rgba = decode_region(jpeg, stored, orientation, rect, cancel)?;
+    Ok(RegionImage {
+        rect,
+        frame,
+        rgba,
+        origin: PreviewOrigin::Embedded,
+    })
+}
+
+/// The region of a PNG or TIFF, which has no decoder of a rectangle: decoded whole and cut.
+fn picture_region(
+    bytes: &[u8],
+    format: crate::picture::Format,
+    request: &RegionRequest,
+    cancel: &Cancel,
+) -> Result<RegionImage, Error> {
+    let (header, stored) = crate::picture::decode(bytes, format)?;
+    cancel.check()?;
+    let (width, height) = (header.width as usize, header.height as usize);
+    let frame = FrameSize::upright(header.width, header.height, header.orientation);
+    let rect = source_rect(request.rect, request.frame, frame)?;
+    let region = stored_region(
+        FrameSize {
+            width: header.width,
+            height: header.height,
+        },
+        header.orientation,
+        rect,
+    );
+    let mut rgba = vec![0; rect.width as usize * rect.height as usize * 4];
+    for y in region.y..region.y + region.height {
+        for x in region.x..region.x + region.width {
+            let (x, y) = (x as usize, y as usize);
+            let (ux, uy) = upright_position(header.orientation, width, height, x, y);
+            let (ux, uy) = (ux - rect.x as usize, uy - rect.y as usize);
+            let from = (y * width + x) * 4;
+            let to = (uy * rect.width as usize + ux) * 4;
+            rgba[to..to + 4].copy_from_slice(&stored[from..from + 4]);
+        }
+    }
+    if let Ok(Some(conversion)) =
+        crate::profile::conversion(header.icc.as_deref(), header.components)
+    {
+        conversion.convert_to_srgb(&mut rgba);
+    }
     Ok(RegionImage {
         rect,
         frame,

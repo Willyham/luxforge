@@ -249,7 +249,7 @@ pub(crate) fn header_of_copy(path: &std::path::Path) -> HeaderState {
 fn header_of<R: PositionalRead + ?Sized>(reader: &mut R, len: u64) -> Result<HeaderState, String> {
     match read_header(reader, len) {
         Ok(read) if read.header.container == Container::Unknown => {
-            Err("not a JPEG or a RAW container Luxforge reads".into())
+            Err("not a picture or a RAW container Luxforge reads".into())
         }
         Ok(read) => Ok(HeaderState::Ok(Box::new(read.header.metadata()))),
         Err(error) => Err(format!("cannot read its header: {}", error.kind())),

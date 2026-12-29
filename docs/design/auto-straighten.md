@@ -13,7 +13,7 @@ Status: implemented; verified on synthetic lines. Its success rate on natural ph
 The query reads the stage the crop layer receives, so lens, perspective and quarter turns ahead of the crop are included and the crop's own angle is not. The stage is reduced by block means to at most 1024 on its long side ([bounded region](modules-and-api.md)), off the catalog owner.
 
 1. Each pixel's Scharr gradient of the square root of luminance gives an edge's strength and tilt from the nearer axis. Weak edges and tilts beyond 15° are dropped: a steeper line is composition.
-2. Each edge votes, for every candidate angle within 2° of its own tilt, for the line through it at that angle. Candidates are 0.1° apart.
+2. Each edge votes, for every candidate angle within 5° of its own tilt, for the line through it at that angle. Candidates are 0.1° apart.
 3. An angle's score is the sum over its lines of the squared votes above a floor of 12% of the short side, so one long line outweighs many short ones. A mild preference favours small corrections, and an upright line counts less the further it stands from the middle, because perspective leans it.
 4. The best angle, refined between candidates and rounded to 0.05°, is the answer. When no line passes the floor there is none, and the desktop suggests drawing one with Straighten.
 

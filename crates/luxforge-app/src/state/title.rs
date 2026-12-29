@@ -230,12 +230,26 @@ fn identity(inputs: &Inputs<'_>) -> Option<String> {
     let mut identity = format!("{width} \u{d7} {height}");
     if let Some(state) = inputs.document.state.as_ref() {
         identity.push_str(match state.asset.source {
-            SourceKind::Jpeg => " \u{b7} JPEG",
+            SourceKind::Jpeg => picture_format(&state.asset.locator),
             SourceKind::Raw { .. } => " \u{b7} RAW",
             SourceKind::Derived { .. } => " \u{b7} Derived",
         });
     }
     Some(identity)
+}
+
+/// What a byte source is, which its core kind does not tell apart: by its file's extension.
+fn picture_format(path: &std::path::Path) -> &'static str {
+    let extension = path
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => " \u{b7} PNG",
+        "tif" | "tiff" => " \u{b7} TIFF",
+        _ => " \u{b7} JPEG",
+    }
 }
 
 /// The name the title bar gives the open photograph: its original's file name, or, for a derived

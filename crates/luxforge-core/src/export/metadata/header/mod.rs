@@ -74,6 +74,7 @@ pub const MAX_THUMBNAIL_SIDE: u32 = 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Container {
     Jpeg,
+    Png,
     /// TIFF with the standard magic: NEF, ARW, CR2, DNG, PEF.
     Tiff,
     Orf,
