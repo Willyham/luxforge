@@ -1070,7 +1070,7 @@ payload, merges over the stored layer and updates it in place, is a no-op when i
 however it is spelled, drops a field set back to its default, and a reset keeps the layer and stores
 `{}`; each field of every kind alone commits, is a no-op set again in any spelling, updates in place
 and clears to `{}` at its default; two layers for one target refuse planning,
-rendering and sampling by name; history labels follow the declared rules (one field by its value, a
+rendering and sampling by name; history labels follow the declared rules (one field by its value, a curve at its default by its reset, a
 group's reset preset as `Reset <group>`, the module reset, a field count, none for an empty patch);
 and a layer reports every field with its defaults filled and describes its moved fields in declared
 order. Then, through the JSON method

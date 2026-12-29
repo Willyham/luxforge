@@ -211,6 +211,8 @@ pub(crate) struct CropSection {
     pub(crate) previous_expanded: Option<BTreeMap<String, bool>>,
     /// The one-shot Straighten tool: a drag draws a levelling line, then returns to crop handles.
     pub(crate) guide: bool,
+    /// The entry an angle has been asked for with Auto, until the answer arrives.
+    pub(crate) levelling: Option<luxforge_core::EntryId>,
     /// Option (Alt) is held, so a handle scales uniformly about the centre.
     pub(crate) option: bool,
     /// Space is held, so a drag pans instead of touching the draft.
@@ -223,6 +225,7 @@ impl Default for CropSection {
             custom: ("5".into(), "4".into()),
             previous_expanded: None,
             guide: false,
+            levelling: None,
             option: false,
             space: false,
         }
@@ -1635,7 +1638,7 @@ mod tests {
         let model = idle(vec![crop_layer(straightened)]);
         assert_eq!(chosen(&model), ["Original"]);
         let angle = model.angle.expect("the angle's stepper");
-        assert_eq!((angle.display.as_str(), angle.value), ("2.4", 2.4));
+        assert_eq!((angle.display.as_str(), angle.value), ("+2.4", 2.4));
 
         // An off-centre rectangle no ratio produces reads as Free, at its own angle.
         let free = CropPayload {
@@ -1648,7 +1651,7 @@ mod tests {
         let model = idle(vec![crop_layer(free)]);
         assert_eq!(chosen(&model), ["Free"]);
         assert!(!model.locked);
-        assert_eq!(model.angle.expect("the angle's stepper").display, "7.0");
+        assert_eq!(model.angle.expect("the angle's stepper").display, "+7.0");
 
         // Behind a quarter turn the crop's input stage is portrait. A 16:9 fitted there reads as
         // 16:9 only because the turn is read: on the unturned stage the same payload is 480 × 120.
@@ -1695,13 +1698,13 @@ mod tests {
         let model = crop_model(&scene.derive(), &crop.id);
         assert_eq!(chosen(&model), ["1:1"]);
         assert!(model.locked);
-        assert_eq!(model.angle.expect("the angle's stepper").display, "3.0");
+        assert_eq!(model.angle.expect("the angle's stepper").display, "+3.0");
         // A row without a stage, which the core reports after a layer it cannot compile, reads as
         // Free at the crop's own angle rather than as a guess.
         row(&mut scene).input_stage = None;
         let model = crop_model(&scene.derive(), &crop.id);
         assert_eq!(chosen(&model), ["Free"]);
-        assert_eq!(model.angle.expect("the angle's stepper").display, "3.0");
+        assert_eq!(model.angle.expect("the angle's stepper").display, "+3.0");
     }
 
     /// The idle controls read the displayed entry, not the current one, and a historical preview or
@@ -3637,11 +3640,7 @@ mod tests {
         }
         assert_eq!(groups(section(&workspace, "luxforge.basic")), 3);
         let mixer = section(&workspace, "luxforge.mixer");
-        assert_eq!(
-            groups(mixer),
-            2,
-            "a tabbed module keeps its groups, HSL and Grading, as tabs"
-        );
+        assert_eq!(groups(mixer), 4, "a tabbed module keeps its groups as tabs");
         assert!(matches!(mixer.layout, tools::SectionLayout::Tabs { .. }));
 
         // The only group has nothing to collapse: a recorded collapse, however it got there,
@@ -3667,9 +3666,8 @@ mod tests {
         assert_eq!(scene.modules, modules);
     }
 
-    /// The Tone curve section, directly after Presence, is the headerless single-curve case: its one
-    /// group draws its curve straight under the band, with no label line of its own (the band
-    /// names it), the add-and-remove hint shown, the Points list closed and room for sixteen
+    /// The Tone curve section, directly after Presence, has two tabs: the curve, drawn with no label
+    /// line of its own (the tab names it), and the region sliders. The curve has the add-and-remove hint shown, the Points list closed and room for sixteen
     /// points.
     #[test]
     fn the_tone_curve_section_draws_its_curve_without_a_label_line_with_the_hint_and_points_closed()
@@ -3698,14 +3696,24 @@ mod tests {
             "Basic, Presence, the Tone curve and Detail lead the adjustments: {order:?}"
         );
         let drawn = section(&workspace, "luxforge.curve");
-        let [ControlModel::Curve(curve)] = drawn.controls.as_slice() else {
+        assert_eq!(drawn.layout, tools::SectionLayout::Tabs { selected: 0 });
+        let [ControlModel::Group(point), ControlModel::Group(region)] = drawn.controls.as_slice()
+        else {
+            panic!("the Tone curve has two tabs: {:?}", drawn.controls);
+        };
+        assert_eq!(
+            (point.label.as_str(), region.label.as_str()),
+            ("Tone curve", "Region")
+        );
+        assert_eq!(region.controls.len(), 7, "four regions and three splits");
+        let [ControlModel::Curve(curve)] = point.controls.as_slice() else {
             panic!(
-                "the Tone curve draws exactly its curve: {:?}",
-                drawn.controls
+                "the first tab draws exactly its curve: {:?}",
+                point.controls
             );
         };
         assert_eq!(curve.label, "Tone curve");
-        assert!(!curve.label_shown, "the band already names the curve");
+        assert!(!curve.label_shown, "the tab already names the curve");
         assert_eq!(curve.hint.as_deref(), Some(tools::CURVE_HINT));
         assert!(!curve.points_open, "the Points list starts closed");
         assert_eq!(curve.points_max, 16);

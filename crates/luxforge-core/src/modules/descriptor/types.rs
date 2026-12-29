@@ -1783,6 +1783,10 @@ pub enum CanvasInteraction {
         height: String,
         fit_action: String,
         aspect: String,
+        /// A parameterless query of the module that suggests the angle: its answer carries the
+        /// `angle` parameter's value under that name, or leaves it out when it has none to suggest.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        level: Option<String>,
         title: String,
         shortcut: Option<String>,
         /// The mode's icon in a client's mode strip; see [`CanvasInteraction::icon`].

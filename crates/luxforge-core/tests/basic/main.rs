@@ -15,6 +15,7 @@
 //! module's unit tests hold each unit to the corpora themselves.
 
 mod auto_tone;
+mod auto_upright;
 mod colour;
 mod exposure;
 mod tone;

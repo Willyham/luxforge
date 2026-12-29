@@ -9,11 +9,14 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// The files indexing lists, by lowercase extension: JPEG and the RAW containers the camera
-/// catalog admits.
+/// The files indexing lists, by lowercase extension: the pictures the byte path decodes, JPEG,
+/// PNG and TIFF under the one JPEG kind, and the RAW containers the camera catalog admits.
 pub(crate) const SUPPORTED_EXTENSIONS: &[(&str, SourceTag)] = &[
     ("jpg", SourceTag::Jpeg),
     ("jpeg", SourceTag::Jpeg),
+    ("png", SourceTag::Jpeg),
+    ("tif", SourceTag::Jpeg),
+    ("tiff", SourceTag::Jpeg),
     ("nef", SourceTag::Raw),
     ("arw", SourceTag::Raw),
     ("cr2", SourceTag::Raw),
@@ -283,7 +286,9 @@ mod tests {
             ("DSC_0001.NEF", Some(SourceTag::Raw)),
             ("x.Cr3", Some(SourceTag::Raw)),
             ("x.dng", Some(SourceTag::Raw)),
-            ("x.tif", None),
+            ("x.tif", Some(SourceTag::Jpeg)),
+            ("x.PNG", Some(SourceTag::Jpeg)),
+            ("x.gif", None),
             ("x.xmp", None),
             ("nef", None),
             ("x.jpg.part", None),

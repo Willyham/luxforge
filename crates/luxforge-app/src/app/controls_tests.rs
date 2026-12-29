@@ -848,6 +848,10 @@ fn group_module_and_field_resets_each_run_one_declared_action() {
                         luxforge_core::Control::Number(luxforge_core::NumberControl {
                             parameter,
                             ..
+                        })
+                        | luxforge_core::Control::Toggle(luxforge_core::ToggleControl {
+                            parameter,
+                            ..
                         }) => into.push(parameter.as_str()),
                         luxforge_core::Control::Curve(luxforge_core::CurveControl {
                             channels,
@@ -1791,7 +1795,7 @@ fn a_collapsed_sections_snapshot_equals_its_open_sections() {
 }
 
 #[test]
-fn detail_controls_generate_two_groups_with_editable_zero_strength_fields() {
+fn detail_controls_generate_three_groups_with_editable_zero_strength_fields() {
     let (mut editor, catalog) = opened_with_modules(descriptors(), 4);
     editor.rederive();
     let section = editor
@@ -1817,17 +1821,18 @@ fn detail_controls_generate_two_groups_with_editable_zero_strength_fields() {
         .find(|section| section.module_id == "luxforge.detail")
         .unwrap();
     assert!(section.expanded);
-    assert_eq!(section.controls.len(), 2);
-    for (control, label) in section
-        .controls
-        .iter()
-        .zip(["Sharpening", "Noise reduction"])
+    assert_eq!(section.controls.len(), 3);
+    for (control, (label, sliders)) in
+        section
+            .controls
+            .iter()
+            .zip([("Sharpening", 4), ("Noise reduction", 4), ("Defringe", 2)])
     {
         let tools::ControlModel::Group(group) = control else {
             panic!("expected generated group");
         };
         assert_eq!(group.label, label);
-        assert_eq!(group.controls.len(), 4);
+        assert_eq!(group.controls.len(), sliders);
         assert!(
             group
                 .controls

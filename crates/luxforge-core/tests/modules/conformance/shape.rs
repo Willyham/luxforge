@@ -565,6 +565,12 @@ impl FieldPatch {
                 let field = self
                     .field(name)
                     .ok_or_else(|| format!("{name} is not a declared field"))?;
+                // A curve's value reads as its point count, so its default is named as a reset.
+                if matches!(field.kind, ParameterKind::Curve { .. })
+                    && field.same(Some(value), &field.default)
+                {
+                    return Ok(Label::Starting("Reset ".into()));
+                }
                 Ok(Label::Ending(format!(" {}", field.shown(value))))
             }
             [] => Err("an empty patch has no label".into()),
@@ -577,10 +583,12 @@ impl FieldPatch {
     }
 }
 
-/// What a history label must be: exactly this text, or a field name followed by this value.
+/// What a history label must be: exactly this text, or a field name followed by this value or
+/// after this start.
 #[derive(Debug)]
 pub enum Label {
     Exactly(String),
+    Starting(String),
     Ending(String),
 }
 
@@ -588,6 +596,7 @@ impl Label {
     pub fn matches(&self, label: &str) -> bool {
         match self {
             Self::Exactly(expected) => label == expected,
+            Self::Starting(start) => label.len() > start.len() && label.starts_with(start.as_str()),
             Self::Ending(value) => label.len() > value.len() && label.ends_with(value.as_str()),
         }
     }

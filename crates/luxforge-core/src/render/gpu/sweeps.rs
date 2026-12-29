@@ -24,6 +24,10 @@
 //!   texel a sweep writes is the whole stage's, bit for bit, whatever tile wrote it, and the last
 //!   sweep's codes are the chained tiles' own. A sweep before the last covers the bounding box of
 //!   every window the sweep after it reads.
+//! - **Masked sweeps.** A sweep between the first and the last whose every operation is masked
+//!   gives what it reads, bit for bit, outside its masks' bounds, so its tiles cover only those and
+//!   the rest is copied from the stage texture it reads into the one it writes
+//!   ([`GpuSweep::carries`], [`drawn_over`]).
 //! - **Sides.** Each sweep takes the longest side whose every tile's slot ([`super::preview`]'s
 //!   `links_bytes`) and light links fit the budget beside the stage textures and whose window
 //!   carries at most [`super::REST_TILE_WORK`]. A stack one of whose sweeps fits no side is drawn
@@ -141,7 +145,11 @@ pub struct GpuSweep {
     /// The stage texture it copies its tiles' rectangles of its last link's output into; `None`
     /// for the last, whose tiles are the output's.
     pub writes: Option<u32>,
-    /// The rectangle its tiles cover: of the content stage for every sweep but the last, the
+    /// The rectangle of the stage texture it reads that is copied into the one it writes before its
+    /// first tile's own, all it covers, where its tiles draw only a part of that: a masked sweep's.
+    /// `None` for a sweep whose tiles cover it all.
+    pub carries: Option<Region>,
+    /// The rectangle it writes, its tiles' and what it carries: of the content stage for every sweep but the last, the
     /// bounding box of what the sweep after it reads; of the output stage for the last.
     pub covers: Region,
     /// Its tiles' side.
@@ -318,8 +326,19 @@ fn plan_ranges(request: &SweepRequest, ranges: Vec<Range<usize>>) -> GpuStaging 
         let covers = match sweeps.last() {
             None => Region::whole(produced),
             Some(after) if !after.lights.is_empty() => Region::whole(produced),
-            Some(after) => bounding(after.tiles.iter().map(|tile| tile.window)),
+            Some(after) => bounding(
+                after
+                    .tiles
+                    .iter()
+                    .map(|tile| tile.window)
+                    .chain(after.carries),
+            ),
         };
+        let part = match first || last {
+            true => None,
+            false => drawn_over(plan, range.clone(), covers),
+        };
+        let drawn = part.unwrap_or(covers);
         let anchor = anchor_of(&plan.spatial[range.clone()]);
         let window_of = |rect: Region| {
             WindowPlan::gpu_window_between(compiled, source, from, end, rect)
@@ -345,7 +364,7 @@ fn plan_ranges(request: &SweepRequest, ranges: Vec<Range<usize>>) -> GpuStaging 
         let mut smallest = 0;
         let lights = lights_bytes(plan, range.clone(), format);
         for &side in sides {
-            let tiles = match cut(covers, side, window_of) {
+            let tiles = match cut(drawn, side, window_of) {
                 Ok(tiles) => tiles,
                 Err(chained) => return GpuStaging::Chained(chained),
             };
@@ -387,6 +406,7 @@ fn plan_ranges(request: &SweepRequest, ranges: Vec<Range<usize>>) -> GpuStaging 
             reads: (!first).then(|| (index as u32 - 1) % textures),
             input: None,
             writes: (!last).then(|| index as u32 % textures),
+            carries: part.map(|_| covers),
             covers,
             side,
             tiles,
@@ -405,6 +425,41 @@ fn plan_ranges(request: &SweepRequest, ranges: Vec<Range<usize>>) -> GpuStaging 
         textures,
         texture_bytes,
     }))
+}
+
+/// The part of `covers` a sweep of the operations `range` of `plan` must draw, where outside it
+/// every one of them gives its input as it is, so the stage it reads is the stage it writes there:
+/// where their masks cover anything, and where a masked colour operation just before them may have
+/// left a value the first one's clamp changes. `None` where an operation is unmasked, a value may
+/// need clamping anywhere, or the part is most of `covers` and copying the rest gains nothing.
+fn drawn_over(plan: &GpuPlan, range: Range<usize>, covers: Region) -> Option<Region> {
+    let spatial = &plan.spatial[range.clone()];
+    let before = plan.spatial.get(range.start.checked_sub(1)?)?;
+    let clamps = spatial.iter().any(|operation| operation.clamps);
+    if clamps && !before.clamps {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for mask in spatial.iter().flat_map(|operation| {
+        std::iter::once(&operation.mask).chain(operation.after.iter().map(|after| &after.mask))
+    }) {
+        parts.push(super::changes::covered(mask.as_ref()?, covers));
+    }
+    if clamps {
+        for after in &before.after {
+            parts.push(super::changes::covered(after.mask.as_ref()?, covers));
+        }
+    }
+    let part = match bounding(parts.into_iter()) {
+        // A sweep has a tile: one pixel, drawn as it is.
+        nowhere if nowhere.is_empty() => Region {
+            width: 1,
+            height: 1,
+            ..covers
+        },
+        part => part,
+    };
+    (part.pixels() * 4 <= covers.pixels() * 3).then_some(part)
 }
 
 /// The tiles of `covers`, `side` pixels a side and cut at its right and bottom, row by row, each

@@ -9,7 +9,7 @@ use crate::{
     colour::srgb,
     modules::{
         PointwiseColor,
-        mixer::unit::{self, Hsl, Mixer},
+        mixer::unit::{self, Colour, Hsl, Mixer},
     },
 };
 use luxforge_reference::grade as reference;
@@ -323,7 +323,7 @@ fn hsl_then_grading_matches_the_composed_references() {
     let mut worst = 0.0f64;
     for (name, set) in &fixture.sets {
         let both = Mixer::new(
-            Some(Hsl::new(hue, saturation, luminance)),
+            Some(Colour::Hsl(Hsl::new(hue, saturation, luminance))),
             Some(Grade::new(*set)),
         );
         let parameters = params(set);

@@ -24,9 +24,10 @@
 //!   polls.
 //! - **Decoding.** One [`Latest`] worker, started with the first decode and blocked while idle,
 //!   takes the newest plan — every wanted file whose answer names a preview not held at the size
-//!   the cell needs, cells on screen first, at most [`MAX_PLAN`] — and decodes them one by one
-//!   through [`decoded_handles::decode`], handing each over as it lands, at most [`DECODED_WAITING`] waiting.
-//!   A plan with a decode the running one lacks supersedes it after the decode it is making, so
+//!   the cell needs, cells on screen first, at most [`MAX_PLAN`] — and decodes them
+//!   [`DECODE_TOGETHER`] at a time on the shared pool through [`decoded_handles::decode_together`],
+//!   handing each over in order, at most [`DECODED_WAITING`] waiting.
+//!   A plan with a decode the running one lacks supersedes it at the decodes it is making, so
 //!   the cells scrolled away are never decoded; a plan that only shrank lets the running one go on.
 //! - **Handles.** A decoded preview becomes its handle here, once, on the update loop, while it is
 //!   still the preview the item's newest answer names (its `key`), through
@@ -94,6 +95,16 @@ pub(crate) const MAX_PLAN: usize = 512;
 /// Decoded previews waiting for the update loop; the worker waits for room past it. Each is at
 /// most the grid tier's 512 px square, 1 MiB.
 pub(crate) const DECODED_WAITING: usize = 8;
+
+/// Cells decoded at once, each on a thread of the shared pool, so a screen of cells fills on every
+/// core and at most this many are made for cells scrolled away.
+pub(crate) const DECODE_TOGETHER: usize = 8;
+
+/// What the Info panel's one preview is held in: the photograph shown and the few shown before it.
+pub(crate) const FOCUSED_BUDGET_BYTES: usize = 8 << 20;
+
+/// The longest side the Info panel draws its preview at, in points: the panel's width.
+const FOCUSED_POINTS: f32 = crate::layout::TOOLS_PANEL_WIDTH;
 
 /// The longest side a preview is decoded at: twice the grid tier's 512 px, which a decode never
 /// enlarges past anyway.
@@ -325,7 +336,8 @@ pub(crate) type Decoded = decoded_handles::Decoded<Decode>;
 /// The decodes wanted now, cells on screen first.
 struct Plan(Vec<Decode>);
 
-/// The decode worker: the newest plan, one decode at a time, each handed over as it lands.
+/// The decode worker: the newest plan, [`DECODE_TOGETHER`] decodes at a time, each handed over in
+/// the plan's order.
 struct DecodeWorker {
     worker: Latest<Plan, ()>,
     decoded: mpsc::Receiver<Decoded>,
@@ -338,12 +350,18 @@ impl DecodeWorker {
         let worker = Latest::new(
             "luxforge-select-previews",
             move |plan: Plan, running: &Running<'_, Plan, ()>| {
-                for decode in plan.0 {
-                    let result =
-                        decoded_handles::decode(&decode.path, decode.side, running.superseded())?;
-                    // Waits while `DECODED_WAITING` wait; fails once the cache is gone.
-                    if !(Decoded { decode, result }).handoff(&sender, wake) {
-                        return None;
+                for together in plan.0.chunks(DECODE_TOGETHER) {
+                    let wanted: Vec<_> = together
+                        .iter()
+                        .map(|decode| (decode.path.as_path(), decode.side))
+                        .collect();
+                    let results = decoded_handles::decode_together(&wanted, running.superseded());
+                    for (decode, result) in together.iter().cloned().zip(results) {
+                        let result = result?;
+                        // Waits while `DECODED_WAITING` wait; fails once the cache is gone.
+                        if !(Decoded { decode, result }).handoff(&sender, wake) {
+                            return None;
+                        }
                     }
                 }
                 None
@@ -486,6 +504,37 @@ impl SelectPreviews {
         read_task(owner, client, batch)
     }
 
+    /// The one photograph the Info panel shows, `item` in `state`, at the pixels its box needs, or
+    /// none. A cache of its own holds it, so its cell keeps a preview of the cell's size. The
+    /// owner's wake reaches it through [`Self::woken_with`].
+    pub(crate) fn want_focused(
+        &mut self,
+        owner: &OwnerHandle,
+        client: ClientId,
+        revision: u64,
+        focused: Option<(Item, PreviewState)>,
+        scale_factor: f32,
+    ) -> Task<SelectPreviewMessage> {
+        let wanted = match focused {
+            Some(item) => Wanted {
+                revision,
+                visible: vec![item],
+                margin: Vec::new(),
+                side: side(FOCUSED_POINTS, scale_factor),
+            },
+            None => Wanted::default(),
+        };
+        let batch = self.plan_for(wanted);
+        read_task(owner, client, batch)
+    }
+
+    /// Pass the wake `grid` is about to take on to this cache.
+    pub(crate) fn woken_with(&self, grid: &Self) {
+        if grid.woken.load(Ordering::Acquire) {
+            self.owner_woke();
+        }
+    }
+
     /// One of this module's messages.
     pub(crate) fn update(
         &mut self,
@@ -596,6 +645,7 @@ impl SelectPreviews {
     pub(crate) fn grid<'a>(&'a self, rows: &'a RowCache) -> GridImages<'a> {
         GridImages {
             previews: self,
+            focused: None,
             rows,
         }
     }
@@ -656,6 +706,12 @@ impl SelectPreviews {
                 crate::app::develop::owner_woke();
             }),
         );
+    }
+
+    /// Whether the owner's wake is registered.
+    #[cfg(test)]
+    pub(crate) fn is_watching(&self) -> bool {
+        self.watching
     }
 
     /// Take in what is wanted now, and plan: the read batch to send, if any, and the decodes.
@@ -1030,10 +1086,29 @@ fn read_task(
 #[derive(Clone, Copy)]
 pub(crate) struct GridImages<'a> {
     previews: &'a SelectPreviews,
+    /// The Info panel's own cache, at the panel's size.
+    focused: Option<&'a SelectPreviews>,
     rows: &'a RowCache,
 }
 
 impl<'a> GridImages<'a> {
+    /// These images with `focused` for the Info panel's preview.
+    pub(crate) fn with_focused(self, focused: &'a SelectPreviews) -> Self {
+        Self {
+            focused: Some(focused),
+            ..self
+        }
+    }
+
+    /// The handle the Info panel draws for the item at view position `item`: its own, or the
+    /// cell's until that is decoded.
+    pub(crate) fn large(&self, item: u32) -> Option<&'a Handle> {
+        let focused: Option<&'a SelectPreviews> = self.focused;
+        self.item(item)
+            .and_then(|shown| focused?.held(&shown))
+            .or_else(|| self.image(item))
+    }
+
     fn item(&self, item: u32) -> Option<Item> {
         Item::of(&self.rows.row(item)?.item)
     }

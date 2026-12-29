@@ -258,7 +258,7 @@ fn a_draft_opens_at_once_on_the_existing_crop_layers_row() {
         payload.output_rect(&reopened).expect("a valid payload"),
         "reopening shows exactly the rectangle the payload committed"
     );
-    assert_eq!(section_angle(&editor), json!("7.0"));
+    assert_eq!(section_angle(&editor), json!("+7.0"));
     assert_eq!(
         editor.crop_stage(),
         Some(StageView::Rendering {
@@ -297,7 +297,7 @@ fn a_drag_on_the_angle_rail_drafts_the_angle_and_logs_once_on_release() {
     assert_eq!(control.style, NumberControlStyle::Stepper { rail: true });
     assert_eq!(
         (control.display.as_str(), control.unit.as_deref()),
-        ("2.4", Some("\u{b0}"))
+        ("+2.4", Some("\u{b0}"))
     );
     assert_eq!((control.value, control.dragging), (2.4, true));
     assert_eq!((control.spec.step, control.spec.fine_step), (0.5, 0.05));
@@ -470,7 +470,7 @@ fn every_draft_change_is_reachable_as_a_message() {
     assert_eq!(editor.crop().expect("a draft").stage.angle, 11.5);
     step_angle(&mut editor, -1);
     assert_eq!(editor.crop().expect("a draft").stage.angle, 11.0);
-    assert_eq!(section_angle(&editor), json!("11.0"));
+    assert_eq!(section_angle(&editor), json!("+11.0"));
     for (shift, option, expected) in [(true, false, 6.0), (false, true, 5.95)] {
         let key = angle_message(&editor, |action, parameter| ControlMessage::KeyNudge {
             action,
@@ -484,7 +484,7 @@ fn every_draft_change_is_reachable_as_a_message() {
         let angle = editor.crop().expect("a draft").stage.angle;
         assert!((angle - expected).abs() < 1e-9, "{angle} is not {expected}");
     }
-    assert_eq!(section_angle(&editor), json!("5.95"));
+    assert_eq!(section_angle(&editor), json!("+5.95"));
     submit_angle(&mut editor, "sideways");
     assert!((editor.crop().expect("a draft").stage.angle - 5.95).abs() < 1e-9);
     assert!(
@@ -1349,13 +1349,13 @@ fn a_change_made_before_the_stage_arrives_applies_at_once() {
     let _ = editor.update(Message::Crop(CropMessage::Preset(option("4:3"))));
     step_angle(&mut editor, 1);
     assert_eq!(editor.crop().expect("an open frame").stage.angle, 0.5);
-    assert_eq!(section_angle(&editor), json!("0.5"));
+    assert_eq!(section_angle(&editor), json!("+0.5"));
     drag_angle(&mut editor, &[0.52, 0.55, 0.5 + 2.4 / 90.0 + 1e-4]);
     release_angle(&mut editor);
     let draft = editor.crop().expect("an open frame");
     assert_eq!(draft.preset, "4:3");
     assert_eq!(draft.stage.angle, 2.4, "the rail's last position");
-    assert_eq!(section_angle(&editor), json!("2.4"));
+    assert_eq!(section_angle(&editor), json!("+2.4"));
     assert!(
         matches!(editor.crop_stage(), Some(StageView::Rendering { .. })),
         "the stage is still on its way"
@@ -2005,6 +2005,60 @@ fn the_input_stage_at_fit_is_the_gpus_picture_of_the_prefix() {
     assert!(
         editor.surfaces().stage_rest.is_none(),
         "let go with the draft"
+    );
+    finish(editor, catalog);
+}
+
+/// Auto asks for the current entry's angle once, however often it is pressed, and its answer opens
+/// the draft at that angle without committing. No line changes nothing and says what to do, and an
+/// answer about an entry the photo has left is dropped.
+#[test]
+fn auto_opens_the_draft_at_the_suggested_angle_and_drops_a_stale_answer() {
+    let (mut editor, catalog, _, _) = opened(vec![], 1);
+    let entry = editor
+        .document
+        .state
+        .as_ref()
+        .expect("a state")
+        .current_entry
+        .id
+        .clone();
+    let answer = |editor: &mut Editor, entry: &luxforge_core::EntryId, value: Value| {
+        let _ = editor.update(Message::Crop(CropMessage::Levelled {
+            entry: entry.clone(),
+            result: Ok(value),
+        }));
+    };
+    let _ = editor.update(Message::Crop(CropMessage::Level));
+    let _ = editor.update(Message::Crop(CropMessage::Level));
+    assert_eq!(editor.crop_section.levelling.as_ref(), Some(&entry));
+    assert!(editor.crop().is_none(), "nothing opens before the answer");
+    answer(&mut editor, &entry, json!({"outcome": "no-line"}));
+    assert!(editor.crop().is_none());
+    assert_eq!(
+        editor.status.text,
+        "No line long enough to level; draw one with Straighten"
+    );
+
+    let _ = editor.update(Message::Crop(CropMessage::Level));
+    let other = luxforge_core::EntryId::new();
+    answer(
+        &mut editor,
+        &other,
+        json!({"outcome": "found", "angle": 9.0}),
+    );
+    assert!(editor.crop().is_none(), "another entry's answer");
+    answer(
+        &mut editor,
+        &entry,
+        json!({"outcome": "found", "angle": -2.35}),
+    );
+    assert_eq!(editor.crop().expect("a draft").stage.angle, -2.35);
+    assert_eq!(editor.crop_section.levelling, None);
+    assert_eq!(
+        editor.document.state.as_ref().expect("a state").revision,
+        1,
+        "nothing commits until Apply"
     );
     finish(editor, catalog);
 }

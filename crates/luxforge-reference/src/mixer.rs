@@ -445,3 +445,79 @@ pub fn mix(rgb_linear: [f64; 3], params: &MixerParams) -> [f64; 3] {
 
     reconstruct(Oklab { l, a, b })
 }
+/// The Oklab chroma at and above which the black and white mix acts in full.
+pub const GREY_RAMP_EDGE: f64 = 0.08;
+/// The black and white mix's gain: `±100` is a weighted amount of `±1.5`.
+pub const GREY_GAIN: f64 = 1.5;
+
+/// Black and white (`docs/design/black-and-white.md`): the pixel's Oklab lightness as a grey, moved
+/// by the mix's eight values, `-100..=100` in wheel order, at the pixel's hue.
+pub fn monochrome(rgb_linear: [f64; 3], mix: &[f64; RANGE_COUNT]) -> [f64; 3] {
+    let lab = colour::to_oklab(rgb_linear);
+    let chroma = lab.a.hypot(lab.b);
+    let t = (chroma / GREY_RAMP_EDGE).clamp(0.0, 1.0);
+    let ramp = t * t * (3.0 - 2.0 * t);
+    let weights = range_weights(normalize_hue_deg(lab.b.atan2(lab.a).to_degrees()));
+    let amount: f64 = weights
+        .iter()
+        .zip(mix)
+        .map(|(weight, value)| weight * value / 100.0 * GREY_GAIN)
+        .sum();
+    let l = luminance_response(lab.l, ramp * amount);
+    [l * l * l; 3]
+}
+
+/// Camera calibration (`docs/design/calibration.md`): the shadow tint and the red, green and blue
+/// primaries' hues and saturations, `-100..=100` each.
+///
+/// A primary's offset from grey is turned around the grey axis by up to 25 degrees and scaled by
+/// up to a half; the primaries are then weighed so that together they are still white.
+pub fn calibrate(
+    rgb_linear: [f64; 3],
+    shadow_tint: f64,
+    hue: [f64; 3],
+    saturation: [f64; 3],
+) -> [f64; 3] {
+    // Rows of the augmented system `primaries * strengths = white`.
+    let mut system = [[0.0, 0.0, 0.0, 1.0]; 3];
+    let mut primaries = [[0.0; 3]; 3];
+    for index in 0..3 {
+        let mut offset = [-1.0 / 3.0; 3];
+        offset[index] += 1.0;
+        let (sin, cos) = (hue[index] / 100.0 * 25.0).to_radians().sin_cos();
+        let scale = 1.0 + 0.5 * saturation[index] / 100.0;
+        for channel in 0..3 {
+            // Rodrigues' turn: the axis (1, 1, 1) / sqrt(3) crossed with the offset.
+            let cross = (offset[(channel + 2) % 3] - offset[(channel + 1) % 3]) / 3.0_f64.sqrt();
+            primaries[index][channel] = 1.0 / 3.0 + scale * (offset[channel] * cos + cross * sin);
+            system[channel][index] = primaries[index][channel];
+        }
+    }
+    for pivot in 0..3 {
+        let lead = system[pivot][pivot];
+        system[pivot] = system[pivot].map(|value| value / lead);
+        let row = system[pivot];
+        for (other, values) in system.iter_mut().enumerate() {
+            if other != pivot {
+                let factor = values[pivot];
+                for (value, from) in values.iter_mut().zip(row) {
+                    *value -= factor * from;
+                }
+            }
+        }
+    }
+    let mut out = [0.0; 3];
+    for (index, primary) in primaries.iter().enumerate() {
+        for channel in 0..3 {
+            out[channel] += primary[channel] * system[index][3] * rgb_linear[index];
+        }
+    }
+    let luminance = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+    let weight = (0.1 / (0.1 + luminance.max(0.0))).powi(2) * shadow_tint / 100.0;
+    let others = (0.15 * 0.7152 / 0.2848 * weight).exp2();
+    [
+        out[0] * others,
+        out[1] * (-0.15 * weight).exp2(),
+        out[2] * others,
+    ]
+}

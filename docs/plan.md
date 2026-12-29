@@ -98,8 +98,8 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 ## Library
 
 **Browse, pick, develop** ([design](design/catalog.md)). The Select workspace, events and moments, picks, developing picks into the catalog, catalog folders and collections, Locate and resolving missing originals, removal and batch preset and export are implemented on the design's recorded defaults ([feature status](features.md)). What remains ([outstanding](design/catalog.md#outstanding)):
-- Owner decisions on the design's proposals, P13's choice of how to meet the photographs view's time among them
-- Recording quiet-host `catalog-measure` figures (the recorded loaded runs are not baselines), including the first browse from a card reader; meeting `browse.view`'s 50 ms p95 target over 100,000 photographs (107–188 ms measured); measuring a Develop drag beside a backlog of GPU-rendered developed tiers, beyond the camera-preview backlog workload
+- Owner decisions on the design's proposals, P13's table of held facts among them
+- Recording quiet-host `catalog-measure` figures (the recorded loaded runs are not baselines), including the first browse from a card reader; measuring `browse.view` over 100,000 photographs against its 50 ms p95 target now that its facts are held (107–188 ms before); measuring a Develop drag beside a backlog of GPU-rendered developed tiers, beyond the camera-preview backlog workload
 - A labelled corpus of real trips, bursts and brackets from several makes, to check events and moments against
 - Native Linux and Windows runs of the folder and volume watchers
 - In the desktop: dragging photographs onto a catalog folder, moving collections between groups, changing a smart collection's query, previews in Missing originals' rows, and Locate original… in export's refusal
@@ -129,6 +129,11 @@ Initial [v0.1 distribution preparation](design/release-v0.1.md) has a validated 
 **Tone curve follow-ups** ([design](design/tone-curve.md)). The Tone curve is delivered ([feature status](features.md)).
 - Owner review of the recorded defaults: what the composite acts on, channels, order, endpoints, the point limit, the Lightroom transfer and the editor gestures; below black the curve uses a floor-subtracted ratio
 - Dehaze's and Blacks' slider responses are not re-fitted to Lightroom since Dehaze took full-resolution coefficients and Blacks the floor-subtracted ratio; that needs the owner's Lightroom exports
+
+**Black and white and auto straighten** ([black and white](design/black-and-white.md), [auto straighten](design/auto-straighten.md)). Both are delivered ([feature status](features.md)).
+- M4 qualification of the black and white and channel curve GPU programs, and fitting the black and white mix to Lightroom's from the owner's exports
+- Fitting [calibration](design/calibration.md)'s strengths to Lightroom's, and its M4 qualification
+- An automatic black and white mix; measuring auto straighten and [auto upright](design/auto-upright.md) on natural photographs; auto upright's horizontal convergence
 
 **Corrections** ([design](design/corrections.md), [workspace](design/corrections-workspace.md), [numerics](design/corrections-numerics.md)). Delivered and qualified on the M4 against the corpus and on JPEG and RAW; the owner accepted Heal after a blinded review ([feature status](features.md)). Offline Clone/Heal, the repair stage before Detail, the shared brush, the `luxforge.corrections` module, the desktop workflow, and frozen patches with the candidate accept, input identity and stale-export acknowledgement are implemented.
 - Deferred and not run (they are not passes): the timing, memory and idle measurements (the timing tier, `editor-latency --mode corrections` and `measure`), the `gpu-qualification` run of the 60 MP far-source Heal stack with the read-set atlas, and the gate run of the `repair-patch` family

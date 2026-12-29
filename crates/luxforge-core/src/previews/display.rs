@@ -11,6 +11,7 @@
 //! allocates is at the scale that covers the fitted size, and the downscale reads it once.
 use crate::{Cancel, Error, ProxyBounds, ProxyPlan, Raster, SourceImage, source::JPEG_LIMITS};
 use luxforge_jpeg::{Decoder, STRIP_ROWS, Scale};
+use rayon::prelude::*;
 use std::{fs::File, io::Read, path::Path, sync::Arc};
 
 /// The most bytes read of one cached preview. A grid tier is about 40 KB and a loupe tier, at most
@@ -23,6 +24,19 @@ pub struct DecodedPreview {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+}
+
+/// [`decode_preview`] of each of `wanted`, a path and its side, on the shared Rayon pool, answered
+/// in their order: a grid's cells, each a small decode on one thread. The caller bounds how many it
+/// asks for at once, since all of them are held until the last is decoded.
+pub fn decode_previews(
+    wanted: &[(&Path, u32)],
+    cancel: &Cancel,
+) -> Vec<Result<DecodedPreview, Error>> {
+    wanted
+        .par_iter()
+        .map(|(path, side)| decode_preview(path, *side, cancel))
+        .collect()
 }
 
 /// Decode the cached preview JPEG at `path` fitted within `side` pixels a side (at least one), never

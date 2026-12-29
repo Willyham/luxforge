@@ -14,6 +14,8 @@
 //   first level's smoothed lightness;
 // - the sharpening residual's coring, the guide's gradient-energy gate and the tanh limiter
 //   (`lf_detail_sharpen_l`);
+// - defringe's range of lightness within reach, across then down (`lf_detail_extent_x`,
+//   `lf_detail_extent_y`), and the fringe hues' fade it gates (`lf_detail_defringe`);
 // - the reconstruction from Oklab, the change added and a near-neutral chroma snapped to grey
 //   (`lf_detail_denoise`, `lf_detail_sharpen`).
 //
@@ -404,6 +406,36 @@ fn lf_detail_sharpen_l(at: vec2<i32>, words: u32, block: u32) {
     lf_store(at, vec4<f32>(lf_detail_sharpen_limit * tanh(held), 0.0, 0.0, 0.0));
 }
 
+// ---- Defringe -----------------------------------------------------------------------------------
+
+// The least and greatest lightness (x and y) of plane 0 within the reach across, edge-clamped.
+// Words: 0 the reach across, 1 the reach down.
+fn lf_detail_extent_x(at: vec2<i32>, words: u32, block: u32) {
+    let reach = i32(lf_word(words));
+    var extent = vec2<f32>(lf_plane(0u, at).x);
+    for (var offset = -reach; offset <= reach; offset++) {
+        let l = lf_plane(0u, at + vec2<i32>(offset, 0)).x;
+        extent = vec2<f32>(min(extent.x, l), max(extent.y, l));
+    }
+    lf_store(at, vec4<f32>(extent, 0.0, 0.0));
+}
+
+// The range of lightness within reach both ways, from plane 0, the pass across.
+fn lf_detail_extent_y(at: vec2<i32>, words: u32, block: u32) {
+    let reach = i32(lf_word(words + 1u));
+    var extent = lf_plane(0u, at).xy;
+    for (var offset = -reach; offset <= reach; offset++) {
+        let row = lf_plane(0u, at + vec2<i32>(0, offset)).xy;
+        extent = vec2<f32>(min(extent.x, row.x), max(extent.y, row.y));
+    }
+    lf_store(at, vec4<f32>(extent.y - extent.x, 0.0, 0.0, 0.0));
+}
+
+fn lf_detail_fringe_smooth(x: f32) -> f32 {
+    let t = clamp(x, 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
 // ---- The applies -------------------------------------------------------------------------------
 
 // Noise reduction: the change every level accumulated, in plane `planes`, added to the input's
@@ -433,4 +465,25 @@ fn lf_detail_sharpen(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, plan
         return rgb;
     }
     return lf_detail_reconstruct(rgb, lf_detail_to_oklab(rgb), vec3<f32>(change, 0.0, 0.0));
+}
+
+// Defringe: the input's chroma faded by its hue's share and by the range of lightness beside it, in
+// plane `planes`. Words: 0 and 1 the purple and green strengths, 2 to 5 their hues' directions, 6
+// and 7 the hue span's outer cosine and scale, 8 and 9 the edge's start and scale.
+fn lf_detail_defringe(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
+    let lab = lf_detail_to_oklab(rgb);
+    let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
+    if chroma == 0.0 {
+        return rgb;
+    }
+    var hues = 0.0;
+    for (var i = 0u; i < 2u; i++) {
+        let centre = vec2<f32>(lf_f32(words + 2u + 2u * i), lf_f32(words + 3u + 2u * i));
+        let cosine = (lab.y * centre.x + lab.z * centre.y) / chroma;
+        hues += lf_f32(words + i)
+            * lf_detail_fringe_smooth((cosine - lf_f32(words + 6u)) * lf_f32(words + 7u));
+    }
+    let range = lf_plane(planes, at).x;
+    let share = hues * lf_detail_fringe_smooth((range - lf_f32(words + 8u)) * lf_f32(words + 9u));
+    return lf_detail_reconstruct(rgb, lab, vec3<f32>(0.0, -share * lab.y, -share * lab.z));
 }

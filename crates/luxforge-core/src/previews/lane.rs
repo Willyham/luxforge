@@ -1,5 +1,5 @@
 //! The preview lane's scheduling and workers: the priority queue of (item, tier) tasks, the
-//! failures it remembers, and at most [`PREVIEW_WORKERS`] threads that make one task each at a
+//! failures it remembers, and [`preview_workers`] threads that make one task each at a
 //! time. An item is a file of the index, or a developed photograph whose camera preview is made
 //! from its original (`camera.rs`) until its first render.
 //!
@@ -55,13 +55,24 @@ use std::{
 
 /// The most tasks waiting at once: the design's 10,000 files in view, two tiers each.
 pub(crate) const PREVIEW_QUEUE_CAPACITY: usize = 20_000;
-/// Worker threads, started on the first task.
-pub(crate) const PREVIEW_WORKERS: usize = 2;
+/// The most extraction workers.
+pub(crate) const MAX_PREVIEW_WORKERS: usize = 6;
+
+/// Worker threads, started on the first task: half the host's logical CPUs, at least 2 and at most
+/// [`MAX_PREVIEW_WORKERS`]. A task reads one file and decodes its embedded preview on one thread,
+/// so a first browse fills its grid in proportion, and half the host stays free for the rest.
+/// Two in the unit tests, whose holds and orders name each worker.
+pub(crate) fn preview_workers() -> usize {
+    if cfg!(test) {
+        return 2;
+    }
+    thread::available_parallelism().map_or(2, |cpus| (cpus.get() / 2).clamp(2, MAX_PREVIEW_WORKERS))
+}
 
 // While one of the lane's threads (these workers, the device worker and the region worker)
 // develops, every other one may wait for it: the development's waiting bound admits them all, so
 // none is ever refused.
-const _: () = assert!(PREVIEW_WORKERS < super::region::MAX_DEVELOPMENT_WAITERS);
+const _: () = assert!(MAX_PREVIEW_WORKERS < super::region::MAX_DEVELOPMENT_WAITERS);
 
 /// The most failures remembered, one per (file, tier), the oldest forgotten first: enough for a
 /// view of files none of which carries a usable preview.
@@ -367,8 +378,8 @@ pub(crate) struct Workers {
     first: usize,
 }
 
-/// The number the device worker posts as its own: after the extraction workers'.
-pub(crate) const DEVICE_WORKER: usize = PREVIEW_WORKERS;
+/// The number the device worker posts as its own: after every extraction worker's.
+pub(crate) const DEVICE_WORKER: usize = MAX_PREVIEW_WORKERS;
 
 impl Workers {
     /// Start one worker per store, each owning its connection to the index.

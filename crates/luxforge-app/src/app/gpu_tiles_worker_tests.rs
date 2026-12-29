@@ -998,7 +998,8 @@ fn staged_source(format: BoundaryFormat) -> PreviewSource {
 }
 
 /// The stacks a stream draws in staged sweeps at [`STAGED`]: two Presence layers, the second
-/// masked by a radial, and the same before a lens warp.
+/// masked by a radial, the same before a lens warp, and a third masked one after it, so the
+/// second's sweep carries what its mask leaves.
 fn staged_families() -> Vec<(&'static str, Recipe)> {
     use super::gpu_tiles_tests::{radial, recipe};
     let presence = |values| Layer::new(PRESENCE_EFFECT, values);
@@ -1008,6 +1009,8 @@ fn staged_families() -> Vec<(&'static str, Recipe)> {
     ];
     let mut warped = layers.clone();
     warped.push(luxforge_core::qualification::lens_layer(-0.06, STAGED));
+    let mut three = layers.clone();
+    three.push(presence(json!({"clarity": -30.0})));
     vec![
         (
             "a masked Presence after Presence",
@@ -1016,6 +1019,10 @@ fn staged_families() -> Vec<(&'static str, Recipe)> {
         (
             "the same before a lens warp",
             recipe(warped, vec![(1, radial())]),
+        ),
+        (
+            "Presence and two masked Presences",
+            recipe(three, vec![(1, radial()), (2, radial())]),
         ),
     ]
 }
@@ -1058,6 +1065,11 @@ fn a_staged_stream_is_the_whole_stage_render_bit_for_bit() {
             let Some(sweeps) = staging.sweeps() else {
                 panic!("{what}: planned chained, {staging:?}");
             };
+            assert_eq!(
+                sweeps.sweeps.iter().any(|sweep| sweep.carries.is_some()),
+                family == "Presence and two masked Presences",
+                "{what}: a masked sweep draws only its mask's part"
+            );
             let tiles: Vec<usize> = sweeps
                 .sweeps
                 .iter()

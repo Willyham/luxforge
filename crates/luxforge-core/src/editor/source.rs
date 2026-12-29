@@ -663,7 +663,7 @@ impl EditorService {
             original_work::read();
             original_work::decoded();
         }
-        Ok(if bytes.starts_with(&[0xff, 0xd8]) {
+        Ok(if crate::picture::is_picture(&bytes) {
             let image = open_source_bytes(bytes)?;
             let fingerprint = image.fingerprint.clone();
             target.verify_fingerprint(&fingerprint)?;
@@ -1462,7 +1462,7 @@ impl EditorService {
         let signature = self.original_signature(asset)?;
         let max_source_bytes = match &asset.source {
             SourceKind::Raw { .. } => luxforge_raw::MAX_SOURCE_BYTES as u64,
-            SourceKind::Jpeg => crate::source::MAX_JPEG_BYTES as u64,
+            SourceKind::Jpeg => crate::source::MAX_PICTURE_BYTES as u64,
             // Bounded by the stored shape's own limits, which its reader enforces.
             SourceKind::Derived { .. } => u64::MAX,
         };

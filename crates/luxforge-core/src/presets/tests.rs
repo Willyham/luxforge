@@ -123,8 +123,6 @@ fn expect_error(result: Result<ImportedPreset, Error>, kind: ErrorKind, detail: 
     assert!(error.detail.contains(detail), "{error}");
 }
 
-const CHANNEL_CURVES: &str = "Luxforge's tone curve has no per-channel curves";
-const PARAMETRIC: &str = "Luxforge has no parametric curve";
 const CURVE_SATURATION: &str = "Luxforge's tone curve changes no saturation";
 const CURVE_NAME: &str = "names a curve whose points are not in the preset";
 const PROFILES: &str = "Luxforge has no profiles";
@@ -149,6 +147,11 @@ fn curve_mapped(value: &str, points: &[[f64; 2]]) -> MappedSetting {
         "luminance",
         unit(points),
     )
+}
+
+/// The report entry of a mapped channel curve.
+fn channel_mapped(setting: &str, value: &str, field: &str, points: &[[f64; 2]]) -> MappedSetting {
+    mapped(setting, value, "set-curve", field, unit(points))
 }
 
 /// A modern template whose only curve setting is `ToneCurvePV2012` written as `curve`, beside an
@@ -189,6 +192,13 @@ fn develop_report(format: &str) -> ImportReport {
             mapped("Blacks2012", "-6", "set-basic", "blacks", json!(-6)),
             mapped("Clarity2012", "+10", "set-presence", "clarity", json!(10)),
             mapped("Contrast2012", "+12", "set-basic", "contrast", json!(12)),
+            mapped(
+                "ConvertToGrayscale",
+                "False",
+                "set-mixer",
+                "black-and-white",
+                json!(false),
+            ),
             mapped("Dehaze", "+5", "set-presence", "dehaze", json!(5)),
             mapped(
                 "Exposure2012",
@@ -329,13 +339,18 @@ fn develop_report(format: &str) -> ImportReport {
                 "0, 0; 64, 56; 192, 200; 255, 255",
                 &[[0.0, 0.0], [64.0, 56.0], [192.0, 200.0], [255.0, 255.0]],
             ),
+            channel_mapped(
+                "ToneCurvePV2012Red",
+                "0, 0; 255, 255",
+                "red",
+                &[[0.0, 0.0], [255.0, 255.0]],
+            ),
             mapped("Vibrance", "+20", "set-basic", "vibrance", json!(20)),
             mapped("Whites2012", "+8", "set-basic", "whites", json!(8)),
         ],
         neutral: vec![
             neutral("AutoLateralCA", "0"),
             neutral("CameraProfile", "Adobe Standard"),
-            neutral("ConvertToGrayscale", "False"),
             neutral("GrainAmount", "0"),
             neutral("GrainFrequency", "50"),
             neutral("GrainSize", "25"),
@@ -349,7 +364,6 @@ fn develop_report(format: &str) -> ImportReport {
             neutral("PostCropVignetteHighlightContrast", "0"),
             neutral("PostCropVignetteStyle", "1"),
             neutral("ToneCurveName2012", "Custom"),
-            neutral("ToneCurvePV2012Red", "0, 0; 255, 255"),
             neutral("WhiteBalance", "Custom"),
         ],
         unsupported: vec![because("SyntheticFutureControl", "3", "not recognised")],
@@ -366,11 +380,12 @@ fn develop_settings() -> Map<String, Value> {
             "vibrance": 20, "whites": 8
         },
         "set-curve": {
-            "luminance": unit(&[[0.0, 0.0], [64.0, 56.0], [192.0, 200.0], [255.0, 255.0]])
+            "luminance": unit(&[[0.0, 0.0], [64.0, 56.0], [192.0, 200.0], [255.0, 255.0]]),
+            "red": unit(&[[0.0, 0.0], [255.0, 255.0]])
         },
         "set-detail": {"radius": 1.0, "sharpen-detail": 25, "sharpen-masking": 0, "sharpening": 40},
         "set-mixer": {
-            "blue-saturation": -20, "green-luminance": -12.5, "orange-hue": 0,
+            "black-and-white": false, "blue-saturation": -20, "green-luminance": -12.5, "orange-hue": 0,
             "orange-luminance": 6, "red-hue": 4, "grade-balance": 0,
             "grade-highlights-hue": 45, "grade-highlights-saturation": 12,
             "grade-shadows-hue": 220, "grade-shadows-saturation": 0
@@ -400,8 +415,8 @@ fn an_xmp_develop_preset_maps_its_values_and_reports_every_other_setting() {
     assert_eq!(
         preset.report.counts(),
         ReportCounts {
-            mapped: 32,
-            neutral: 13,
+            mapped: 34,
+            neutral: 11,
             unsupported: 1,
             refused: 0
         }
@@ -662,10 +677,12 @@ fn a_template_reads_zstr_curves_nested_tables_and_panel_switches() {
         object(json!({
             "set-basic": {"blacks": 20, "contrast": -15, "exposure": 0.25, "temperature": 5},
             "set-curve": {
+                "blue": unit(&[[0.0, 0.0], [255.0, 255.0]]),
                 "luminance": unit(&[[0.0, 28.0], [64.0, 70.0], [192.0, 188.0], [255.0, 240.0]])
             },
             "set-detail": {"sharpening": 25},
             "set-grain": {"amount": 12, "roughness": 50, "size": 25},
+            "set-mixer": {"black-and-white": false},
             "set-presence": {"clarity": -10},
             "set-raw": {"white-balance": "as-shot"},
             "set-vignette": {"amount": -12, "feather": 50, "midpoint": 50, "roundness": 0}
@@ -681,6 +698,13 @@ fn a_template_reads_zstr_curves_nested_tables_and_panel_switches() {
                 mapped("Blacks2012", "20", "set-basic", "blacks", json!(20)),
                 mapped("Clarity2012", "-10", "set-presence", "clarity", json!(-10)),
                 mapped("Contrast2012", "-15", "set-basic", "contrast", json!(-15)),
+                mapped(
+                    "ConvertToGrayscale",
+                    "false",
+                    "set-mixer",
+                    "black-and-white",
+                    json!(false),
+                ),
                 mapped("Exposure2012", "0.25", "set-basic", "exposure", json!(0.25)),
                 mapped("GrainAmount", "12", "set-grain", "amount", json!(12)),
                 mapped("GrainFrequency", "50", "set-grain", "roughness", json!(50)),
@@ -726,6 +750,12 @@ fn a_template_reads_zstr_curves_nested_tables_and_panel_switches() {
                     "0, 28; 64, 70; 192, 188; 255, 240",
                     &[[0.0, 28.0], [64.0, 70.0], [192.0, 188.0], [255.0, 240.0]],
                 ),
+                channel_mapped(
+                    "ToneCurvePV2012Blue",
+                    "0, 0; 255, 255",
+                    "blue",
+                    &[[0.0, 0.0], [255.0, 255.0]]
+                ),
                 // Its relative temperature is Basic's, so As shot sets only the development's.
                 mapped(
                     "WhiteBalance",
@@ -737,10 +767,8 @@ fn a_template_reads_zstr_curves_nested_tables_and_panel_switches() {
             ],
             neutral: vec![
                 neutral("AutoGrayscaleMix", "true"),
-                neutral("ConvertToGrayscale", "false"),
                 neutral("RetouchInfo", ""),
                 neutral("ToneCurveName2012", "Custom \"S\""),
-                neutral("ToneCurvePV2012Blue", "0, 0; 255, 255"),
             ],
             unsupported: vec![
                 because("CameraProfile", "Camera [Faded]", PROFILES),
@@ -1016,7 +1044,6 @@ fn panel_switches_gate_their_panels_and_unknown_switches_are_reported() {
                 json!(0)
             )],
             neutral: vec![
-                neutral("ParametricDarks", "20"),
                 neutral("RetouchInfo", "spot"),
                 neutral("ToneCurve", "0, 10; 255, 255"),
             ],
@@ -1030,6 +1057,7 @@ fn panel_switches_gate_their_panels_and_unknown_switches_are_reported() {
                     "5",
                     "panel switch EnableEffects is not a boolean"
                 ),
+                because("ParametricDarks", "20", "disabled in the preset"),
                 because(
                     "PostCropVignetteAmount",
                     "10",
@@ -1048,7 +1076,7 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
             "ParametricShadowSplit = 30, ParametricShadows = 0, ParametricLights = 5, \
              PerspectiveScale = 100, UprightVersion = 151388160, PerspectiveUpright = 0, \
              GrayMixerRed = -10, VignetteMidpoint = 40, CameraProfileDigest = \"ABC\", \
-             CameraProfile = \"Adobe Color\", DefringePurpleHueLo = 30, \
+             CameraProfile = \"Adobe Color\", DefringePurpleHueLo = 31, \
              ToneCurveName2012 = \"Linear\", PostCropVignetteHighlightContrast = 20, \
              PostCropVignetteAmount = 0, MaskGroupBasedCorrections = { { What = \"Mask\" } }, \
              Exposure2012 = 0",
@@ -1062,7 +1090,6 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
         vec![
             neutral("CameraProfile", "Adobe Color"),
             neutral("CameraProfileDigest", "ABC"),
-            neutral("ParametricShadows", "0"),
             neutral("PerspectiveScale", "100"),
             neutral("PerspectiveUpright", "0"),
             neutral("PostCropVignetteHighlightContrast", "20"),
@@ -1073,19 +1100,16 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
     assert_eq!(
         preset.report.unsupported,
         vec![
-            because("DefringePurpleHueLo", "30", "Luxforge has no defringe"),
             because(
-                "GrayMixerRed",
-                "-10",
-                "Luxforge has no black-and-white conversion"
+                "DefringePurpleHueLo",
+                "31",
+                "Luxforge's defringe hues are fixed"
             ),
             because(
                 "MaskGroupBasedCorrections",
                 "What=Mask",
                 "Lightroom masks and local corrections are not imported"
             ),
-            because("ParametricLights", "5", PARAMETRIC),
-            because("ParametricShadowSplit", "30", PARAMETRIC),
             because(
                 "VignetteMidpoint",
                 "40",
@@ -1097,6 +1121,28 @@ fn qualifying_settings_are_neutral_only_when_the_amount_they_qualify_is() {
         preset.report.mapped,
         vec![
             mapped("Exposure2012", "0", "set-basic", "exposure", json!(0)),
+            mapped("GrayMixerRed", "-10", "set-mixer", "red-grey", json!(-10)),
+            mapped(
+                "ParametricLights",
+                "5",
+                "set-curve",
+                "region-lights",
+                json!(5)
+            ),
+            mapped(
+                "ParametricShadowSplit",
+                "30",
+                "set-curve",
+                "region-shadow-split",
+                json!(30)
+            ),
+            mapped(
+                "ParametricShadows",
+                "0",
+                "set-curve",
+                "region-shadows",
+                json!(0)
+            ),
             mapped(
                 "PostCropVignetteAmount",
                 "0",
@@ -1185,9 +1231,10 @@ fn grain_transfers_as_the_same_numbers_and_is_neutral_at_amount_zero() {
     assert_eq!(disabled.report.refused, vec![]);
 }
 
-/// `ToneCurvePV2012` transfers onto `set-curve.luminance` as its points over 255, in order, beside
-/// the sibling settings Luxforge has no tool for: a per-channel curve that is not an identity and a
-/// parametric region that is not zero are unsupported, and every other curve setting is neutral.
+/// `ToneCurvePV2012` transfers onto `set-curve.luminance` as its points over 255, in order, and each
+/// channel's onto its own curve, beside
+/// the sibling settings Luxforge has no tool for: a
+/// parametric region that is not zero is unsupported, and every other curve setting is neutral.
 #[test]
 fn a_tone_curve_transfers_as_points_on_the_unit_scale() {
     let preset = parse_preset(CURVE_XMP, Some("curve.xmp"), &registry()).unwrap();
@@ -1203,7 +1250,15 @@ fn a_tone_curve_transfers_as_points_on_the_unit_scale() {
         preset.settings,
         object(json!({
             "set-basic": {"exposure": 0.1},
-            "set-curve": {"luminance": unit(&points)}
+            "set-curve": {
+                "blue": unit(&[[0.0, 0.0], [255.0, 255.0]]),
+                "green": unit(&[[0.0, 0.0], [128.0, 120.0], [255.0, 255.0]]),
+                "luminance": unit(&points),
+                "red": unit(&[[0.0, 0.0], [255.0, 255.0]]),
+                "region-darks": 0, "region-highlight-split": 75, "region-highlights": -10,
+                "region-lights": 0, "region-midtone-split": 50, "region-shadow-split": 25,
+                "region-shadows": 0
+            }
         }))
     );
     assert_eq!(
@@ -1218,28 +1273,80 @@ fn a_tone_curve_transfers_as_points_on_the_unit_scale() {
             process_version: Some("15.4".into()),
             mapped: vec![
                 mapped("Exposure2012", "+0.10", "set-basic", "exposure", json!(0.1)),
+                mapped(
+                    "ParametricDarks",
+                    "0",
+                    "set-curve",
+                    "region-darks",
+                    json!(0)
+                ),
+                mapped(
+                    "ParametricHighlightSplit",
+                    "75",
+                    "set-curve",
+                    "region-highlight-split",
+                    json!(75)
+                ),
+                mapped(
+                    "ParametricHighlights",
+                    "-10",
+                    "set-curve",
+                    "region-highlights",
+                    json!(-10)
+                ),
+                mapped(
+                    "ParametricLights",
+                    "0",
+                    "set-curve",
+                    "region-lights",
+                    json!(0)
+                ),
+                mapped(
+                    "ParametricMidtoneSplit",
+                    "50",
+                    "set-curve",
+                    "region-midtone-split",
+                    json!(50)
+                ),
+                mapped(
+                    "ParametricShadowSplit",
+                    "25",
+                    "set-curve",
+                    "region-shadow-split",
+                    json!(25)
+                ),
+                mapped(
+                    "ParametricShadows",
+                    "0",
+                    "set-curve",
+                    "region-shadows",
+                    json!(0)
+                ),
                 curve_mapped("0, 24; 60, 58; 128,132; 200, 212; 255, 250", &points),
+                channel_mapped(
+                    "ToneCurvePV2012Blue",
+                    "0, 0; 255, 255",
+                    "blue",
+                    &[[0.0, 0.0], [255.0, 255.0]]
+                ),
+                channel_mapped(
+                    "ToneCurvePV2012Green",
+                    "0, 0; 128, 120; 255, 255",
+                    "green",
+                    &[[0.0, 0.0], [128.0, 120.0], [255.0, 255.0]]
+                ),
+                channel_mapped(
+                    "ToneCurvePV2012Red",
+                    "0, 0; 255, 255",
+                    "red",
+                    &[[0.0, 0.0], [255.0, 255.0]]
+                ),
             ],
             neutral: vec![
                 neutral("CurveRefineSaturation", "100"),
-                neutral("ParametricDarks", "0"),
-                neutral("ParametricHighlightSplit", "75"),
-                neutral("ParametricLights", "0"),
-                neutral("ParametricMidtoneSplit", "50"),
-                neutral("ParametricShadowSplit", "25"),
-                neutral("ParametricShadows", "0"),
                 neutral("ToneCurveName2012", "Custom"),
-                neutral("ToneCurvePV2012Blue", "0, 0; 255, 255"),
-                neutral("ToneCurvePV2012Red", "0, 0; 255, 255"),
             ],
-            unsupported: vec![
-                because("ParametricHighlights", "-10", PARAMETRIC),
-                because(
-                    "ToneCurvePV2012Green",
-                    "0, 0; 128, 120; 255, 255",
-                    CHANNEL_CURVES
-                ),
-            ],
+            unsupported: vec![],
             refused: vec![],
             derived: Vec::new(),
         }
@@ -1513,16 +1620,22 @@ fn a_disabled_tone_curve_is_refused_as_disabled() {
             )],
             neutral: vec![
                 neutral("CurveRefineSaturation", "80"),
-                neutral("ParametricLights", "20"),
                 neutral("ToneCurveName2012", "Strong Contrast"),
-                neutral("ToneCurvePV2012Green", "0, 10; 255, 255"),
             ],
             unsupported: vec![],
-            refused: vec![because(
-                "ToneCurvePV2012",
-                "0, 0; 64, 48; 192, 210; 255, 255",
-                "disabled in the preset"
-            )],
+            refused: vec![
+                because("ParametricLights", "20", "disabled in the preset"),
+                because(
+                    "ToneCurvePV2012",
+                    "0, 0; 64, 48; 192, 210; 255, 255",
+                    "disabled in the preset"
+                ),
+                because(
+                    "ToneCurvePV2012Green",
+                    "0, 10; 255, 255",
+                    "disabled in the preset"
+                ),
+            ],
             derived: Vec::new(),
         }
     );
@@ -2123,7 +2236,7 @@ fn malformed_oversized_and_over_deep_input_fails_with_a_structured_error() {
                          xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">\
                          <rdf:Description xmlns:tiff=\"http://ns.adobe.com/tiff/1.0/\" \
                          tiff:Make=\"X\"/></rdf:RDF></x:xmpmeta>";
-    let neutral_only = settings_template("ParametricLights = 0, GrainAmount = 0");
+    let neutral_only = settings_template("PerspectiveScale = 100, GrainAmount = 0");
     let cases: Vec<(String, ErrorKind, &str)> = vec![
         (
             truncated.into(),
@@ -2841,5 +2954,38 @@ fn auto_tone_import_maps_analysis_and_reports_the_overridden_eight_fields() {
     assert_eq!(
         parse_preset(&own, None, &registry()).unwrap().settings,
         object(json!({"auto-tone":{}}))
+    );
+}
+
+/// A black-and-white preset carries its conversion, its mix and its toning; Lightroom's default
+/// monochrome profile is neutral beside them, and the automatic mix is reported.
+#[test]
+fn a_black_and_white_preset_carries_the_conversion_and_the_mix() {
+    let preset = parse_preset(
+        &settings_template(
+            "ConvertToGrayscale = true, AutoGrayscaleMix = true, GrayMixerRed = 30, \
+             GrayMixerBlue = -55, CameraProfile = \"Adobe Monochrome\"",
+        ),
+        None,
+        &registry(),
+    )
+    .unwrap();
+    assert_eq!(
+        preset.settings,
+        object(json!({
+            "set-mixer": {"black-and-white": true, "blue-grey": -55, "red-grey": 30}
+        }))
+    );
+    assert_eq!(
+        preset.report.neutral,
+        vec![neutral("CameraProfile", "Adobe Monochrome")]
+    );
+    assert_eq!(
+        preset.report.unsupported,
+        vec![because(
+            "AutoGrayscaleMix",
+            "true",
+            "Luxforge has no automatic black-and-white mix"
+        )]
     );
 }

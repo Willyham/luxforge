@@ -59,6 +59,54 @@ pub fn chain(steps: &[GpuStep]) -> Chain<'_> {
     }
 }
 
+/// Where one link of a whole evaluation runs when only part of what the chain draws is read: a
+/// tile's own rectangle of its window ([`super::wanted`]), or a region's of its boundary. Every
+/// texel outside is left unwritten, and nothing reads it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Scope {
+    /// The rectangle of the link's output that the link after it, or the tile, reads.
+    pub out: Rect,
+    /// Where each pass of its spatial step runs, in order; empty for a link without one.
+    pub passes: Vec<Rect>,
+}
+
+impl Scope {
+    /// The key of what a link reads, when it runs over this scope: its input's and the scope, so
+    /// texels written over one are never taken for another's.
+    pub fn key(scope: Option<&Scope>, input: u64) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let Some(scope) = scope else {
+            return input;
+        };
+        let mut hasher = std::hash::DefaultHasher::new();
+        (input, scope).hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
+/// Where each link of `chain`, the last one last, runs for its output over `wanted`, a rectangle of
+/// a boundary of `size` texels placed by `texels`, to be what a whole evaluation gives: from the last
+/// link back, each over what the one after it reads ([`super::GpuSpatial::scoped`]).
+pub fn scopes(chain: &Chain<'_>, texels: TexelMap, size: (u32, u32), wanted: Rect) -> Vec<Scope> {
+    let mut out = wanted;
+    let mut scopes: Vec<Scope> = std::iter::once(&chain.last)
+        .chain(chain.links.iter().rev())
+        .map(|steps| {
+            // A link's spatial step is its first; the steps after it are pointwise.
+            let (passes, reads) = match steps.first() {
+                Some(GpuStep::Spatial(spatial)) => spatial.scoped(texels, size, &out),
+                _ => (Vec::new(), out),
+            };
+            Scope {
+                out: std::mem::replace(&mut out, reads),
+                passes,
+            }
+        })
+        .collect();
+    scopes.reverse();
+    scopes
+}
+
 /// The words and blocks of `steps` over a boundary whose texels `texels` maps to the stage, with
 /// the output's first pixel at `offset`: their words ([`pack_words`]), and every step's blocks in
 /// order ([`GpuStep::each_block`]), at least one word. A slot writes its blocks through
@@ -259,7 +307,7 @@ impl LinkSlot {
     /// same pipeline) only over the rectangle that change reaches, keeping the rest of what the
     /// intermediate holds. Its scratch planes are `pool`'s. Answers whether it encoded anything,
     /// how many passes it dispatched, and on an incremental tick the rectangle its output changed
-    /// in.
+    /// in. A whole evaluation of a `scope` runs over that alone.
     #[allow(clippy::too_many_arguments)]
     pub fn encode(
         &mut self,
@@ -273,8 +321,10 @@ impl LinkSlot {
         input: u64,
         (texels, size): (TexelMap, (u32, u32)),
         dirty: Option<Rect>,
+        scope: Option<&Scope>,
         fill: Option<&super::fill::Fill<'_>>,
     ) -> Result<(bool, u64, Option<Rect>), GpuFallback> {
+        let input = Scope::key(scope, input);
         let lit = lit_key(input, steps, pool);
         let key = written_key(lit, words, self.written_blocks.key(), pipeline);
         if self.key == Some(key) {
@@ -297,6 +347,7 @@ impl LinkSlot {
                 input,
                 (texels, size),
                 dirty,
+                scope,
                 fill,
             )?;
             dispatched = ran;
@@ -313,7 +364,7 @@ impl LinkSlot {
             &compiled.render,
             (&self.bindings, planes),
             (size.0 as f32, size.1 as f32),
-            reached,
+            super::Drawn::of(reached, scope.map(|scope| scope.out)),
         );
         self.key = Some(key);
         self.pipeline = Some(pipeline);

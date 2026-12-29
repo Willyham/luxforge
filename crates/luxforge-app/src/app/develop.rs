@@ -967,8 +967,6 @@ impl Editor {
         }
         let index = open.and_then(|asset| strip.position(&asset)).unwrap_or(0);
         self.status.text = "Showing Develop".into();
-        // The grid's wake is the one a client has; Develop is passed it.
-        self.select.previews.watch(&self.owner, self.client);
         let shown = self.show_develop_workspace();
         Task::batch([shown, self.switch_to(index)])
     }
@@ -1157,8 +1155,6 @@ impl Editor {
         strip.reading = strip.folder.is_some();
         self.develop.state.strip = Some(strip);
         self.develop.state.collapsed = false;
-        // The grid's wake is the one a client has; Develop is passed it.
-        self.select.previews.watch(&self.owner, self.client);
         let shown = self.show_develop_workspace();
         let opened = self.switch_to(0);
         Task::batch([shown, opened, read])
@@ -1761,6 +1757,9 @@ pub(super) fn after_message(editor: &mut Editor, _: &Before) -> Task<Message> {
         }
     } else {
         editor.develop.released = false;
+        // The grid's wake is the one a client has, and Develop is passed it. Registered here rather
+        // than where a strip is shown, so a photo opened from a file waits on it too.
+        editor.select.previews.watch(&editor.owner, editor.client);
         let wants = editor.frames_wanted();
         let batch = editor.develop.frames.want(wants);
         tasks.push(editor.develop_frames_task(batch));

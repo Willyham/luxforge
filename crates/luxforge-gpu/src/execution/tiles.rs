@@ -430,6 +430,9 @@ pub enum TileOutput {
     Stage {
         writes: u32,
         rect: [u32; 4],
+        /// Before its own rectangle, this rectangle of the stage texture named first copied into the
+        /// one it writes: a masked sweep's first tile's, whose sweep leaves the rest as it is.
+        carries: Option<(u32, [u32; 4])>,
     },
     /// A light sweep's tile: its rectangle (`[x0, y0, x1, y1)` of the content stage) of its last
     /// link's output reduced into the light the runner computes ([`TileRunner::begin_light`]).
@@ -1204,8 +1207,17 @@ impl TileRunner {
         if let TileInput::Stage(k) = input {
             stage(k, &self.stages)?;
         }
-        if let TileOutput::Stage { writes, .. } = output {
+        if let TileOutput::Stage {
+            writes, carries, ..
+        } = output
+        {
             stage(writes, &self.stages)?;
+            if let Some((from, _)) = carries {
+                stage(from, &self.stages)?;
+                if from == writes {
+                    return Err(TileFailure::PIPELINE_FAILED);
+                }
+            }
         }
         if let TileOutput::Light { .. } = output
             && self.light_sweep.is_none()
@@ -2268,6 +2280,15 @@ impl TileRunner {
         let texels = plan.texels;
         let origin = texel_origin(plan);
         let size = key.shape.boundary;
+        // Each link runs only over what is read of it: the tile's rectangle of its output.
+        let scopes = match output {
+            TileOutput::Stage { rect, .. } | TileOutput::Light { rect } => {
+                super::wanted_over(plan, rect)
+            }
+            TileOutput::Read(_) | TileOutput::Held { .. } => super::wanted(plan),
+        }
+        .map(|wanted| chain::scopes(&chain, texels, size, wanted));
+        let scope = |link: usize| scopes.as_ref().and_then(|scopes| scopes.get(link));
         // The words every link and the last write, packed before the slot is fitted to them.
         let mut link_words = Vec::with_capacity(chain.links.len());
         for steps in chain.links.iter().copied() {
@@ -2453,6 +2474,7 @@ impl TileRunner {
                 input,
                 (texels, size),
                 None,
+                scope(links.len()),
                 Some(&filling(links.is_empty())),
             )
             .map_err(TileFailure::Plan)?;
@@ -2462,6 +2484,8 @@ impl TileRunner {
         // The last link: its spatial step's passes, then its frame into the output, through the
         // geometry tail's intermediate when it holds one.
         let (compiled, id) = pipelines.last().ok_or(TileFailure::PIPELINE_FAILED)?;
+        let last_scope = scope(chain.links.len());
+        let input = chain::Scope::key(last_scope, input);
         queue.write_buffer(&slot.words.buffer, 0, &le_bytes(&last_words));
         let mut written = blocks::WrittenBlocks::default();
         written.write(queue, &slot.blocks.buffer, chain.last, BLOCK_CHUNK);
@@ -2483,6 +2507,7 @@ impl TileRunner {
                     input,
                     (texels, size),
                     None,
+                    last_scope,
                     Some(&filling(links.is_empty())),
                 )
                 .map_err(TileFailure::Plan)?;
@@ -2506,7 +2531,7 @@ impl TileRunner {
                     &compiled.render,
                     (&bindings, planes),
                     as_size(size),
-                    None,
+                    super::Drawn::of(None, last_scope.map(|scope| scope.out)),
                 );
                 encode_pass_over(
                     &mut encoder,
@@ -2514,7 +2539,7 @@ impl TileRunner {
                     tail,
                     (&tail_bindings, None),
                     as_size(output_size),
-                    None,
+                    super::Drawn::Whole,
                 );
             }
             (None, None) => encode_pass_over(
@@ -2523,7 +2548,7 @@ impl TileRunner {
                 &compiled.render,
                 (&bindings, planes),
                 as_size(output_size),
-                None,
+                super::Drawn::Whole,
             ),
             _ => return Err(TileFailure::PIPELINE_FAILED),
         }
@@ -2603,7 +2628,11 @@ impl TileRunner {
             }
             // The tile's rectangle of its last link's intermediate, which covers its boundary from
             // the cut's origin, into the stage texture at the rectangle.
-            TileOutput::Stage { writes, rect } => {
+            TileOutput::Stage {
+                writes,
+                rect,
+                carries,
+            } => {
                 let Derivation::Cut { origin: (x, y) } = derivation else {
                     return Err(TileFailure::PIPELINE_FAILED);
                 };
@@ -2620,6 +2649,13 @@ impl TileRunner {
                     || u64::from(rect[3]) > u64::from(*y) + u64::from(height)
                 {
                     return Err(TileFailure::PIPELINE_FAILED);
+                }
+                if let Some((from, rect)) = carries {
+                    self.stages[from as usize].carry(
+                        &mut encoder,
+                        &self.stages[writes as usize],
+                        rect,
+                    );
                 }
                 self.stages[writes as usize].copy_in(
                     &mut encoder,

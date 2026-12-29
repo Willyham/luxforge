@@ -129,6 +129,11 @@ pub(super) struct PreviewsLane {
     /// The clients that asked for a region or were served a developed tier: when the last of them
     /// disconnects, the kept development is released.
     developing: BTreeSet<ClientId>,
+    /// The photographs a view's want has found with a grid row of any kind, which a later view need
+    /// not read again: 100,000 of them take the owner longer to read than the view itself. Emptied
+    /// when photographs leave the catalog, whose rows may be given to later ones. A row collected
+    /// since costs only its background camera preview: a cell on screen asks for its own.
+    gridded: HashSet<AssetRowId>,
     regions: regions::Regions,
     renders: renders::Renders,
     #[cfg(test)]
@@ -343,6 +348,7 @@ impl PreviewsLane {
             failures: Failures::default(),
             deferred: Failures::default(),
             developing: BTreeSet::new(),
+            gridded: HashSet::new(),
             regions: regions::Regions::default(),
             renders: renders::Renders::default(),
             #[cfg(test)]
@@ -920,24 +926,22 @@ fn items_digest(items: &[ViewItem]) -> u64 {
 /// the `room` the queue has left. Read in batches of [`PHOTO_BATCH`]; once the room is spent only
 /// the photographs whose task is already queued are read.
 fn wanted_photos(
-    owner: &Owner,
+    owner: &mut Owner,
     rows: &[AssetRowId],
     mut room: usize,
 ) -> Result<Vec<(TaskKey, CameraSource)>, Error> {
     let lane = &owner.catalog.previews;
     let key = |row: AssetRowId| (ViewItem::Photo(row), PreviewTier::Grid);
     let mut cameras = Vec::new();
+    let mut gridded = Vec::new();
     let mut seen = HashSet::new();
     for batch in rows.chunks(PHOTO_BATCH) {
-        let read: Vec<AssetRowId> = if room > 0 {
-            batch.to_vec()
-        } else {
-            batch
-                .iter()
-                .copied()
-                .filter(|row| lane.tasks.contains_key(&key(*row)))
-                .collect()
-        };
+        let read: Vec<AssetRowId> = batch
+            .iter()
+            .copied()
+            .filter(|row| !lane.gridded.contains(row))
+            .filter(|row| room > 0 || lane.tasks.contains_key(&key(*row)))
+            .collect();
         if read.is_empty() {
             continue;
         }
@@ -955,9 +959,12 @@ fn wanted_photos(
         };
         for (photo, grid) in photos.into_iter().zip(grids) {
             let key = key(photo.row);
+            if grid.any {
+                gridded.push(photo.row);
+                continue;
+            }
             let signature = previews::recorded_signature(&photo);
-            if grid.any
-                || !seen.insert(key)
+            if !seen.insert(key)
                 || lane.failures.get(&key, &signature).is_some()
                 || lane.deferred.get(&key, &signature).is_some()
             {
@@ -971,6 +978,7 @@ fn wanted_photos(
             }
         }
     }
+    owner.catalog.previews.gridded.extend(gridded);
     Ok(cameras)
 }
 
@@ -982,7 +990,7 @@ fn ensure_workers(owner: &mut Owner) -> Result<(), Error> {
     let stores = {
         let index = owner.service.index()?;
         let dir = index.previews_dir();
-        (0..previews::PREVIEW_WORKERS)
+        (0..previews::preview_workers())
             .map(|_| Ok(Store::new(index.connect()?, dir.clone())))
             .collect::<Result<Vec<_>, Error>>()?
     };
@@ -1414,6 +1422,7 @@ pub(super) fn forget_photographs(owner: &mut Owner, assets: &[crate::AssetId]) {
     }
     let forgotten: HashSet<crate::AssetId> = assets.iter().cloned().collect();
     let lane = &mut owner.catalog.previews;
+    lane.gridded.clear();
     let (mut woken, written) = lane.forget_tasks(&forgotten, &mut owner.jobs);
     woken.extend(lane.renders.forget(&forgotten, &mut owner.jobs));
     lane.wake(woken.into_iter());

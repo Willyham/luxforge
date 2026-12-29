@@ -15,7 +15,7 @@ use crate::{
         gpu_preview::StageState,
         message::{Message, control::ControlMessage, crop::CropMessage, crop::CropPointer},
         outcome::{Outcome, Requested},
-        tasks::{Refresh, StageAsk, crop_preview_task, mutation},
+        tasks::{Refresh, StageAsk, crop_preview_task, level_task, mutation},
     },
     crop_draft::{CropDraft, Modifiers as DraftModifiers},
     state::{
@@ -472,6 +472,8 @@ impl Editor {
                 }
                 return self.crop_changed("crop_draft_changed");
             }
+            CropMessage::Level => return self.ask_level(),
+            CropMessage::Levelled { entry, result } => return self.levelled(&entry, result),
             CropMessage::Pan { dx, dy } => {
                 if dx == 0.0 && dy == 0.0 {
                     return Task::none();
@@ -1193,6 +1195,78 @@ impl Editor {
             draft.set_angle(degrees);
         }
         self.crop_changed("crop_draft_changed")
+    }
+
+    /// Ask the frame's module for the angle that levels the picture the crop frames. The draft, if
+    /// one is open, stays live meanwhile; a second press while the answer is out asks nothing.
+    fn ask_level(&mut self) -> Task<Message> {
+        if self.crop_section.levelling.is_some() {
+            return Task::none();
+        }
+        // An idle section opens its draft on the answer, so it is refused now as Start would be.
+        if self.crop().is_none()
+            && let Some(reason) = self.gesture_refusal(Starting::Crop)
+        {
+            self.status.text = reason;
+            return Task::none();
+        }
+        let query = crop_frame(&self.modules).and_then(|frame| frame.level.map(str::to_owned));
+        let (Some(query), Some(state)) = (query, self.document.state.as_ref()) else {
+            return Task::none();
+        };
+        let (asset, entry) = (state.asset.id.clone(), state.current_entry.id.clone());
+        self.crop_section.levelling = Some(entry.clone());
+        self.status.text = "Looking for a line to level…".into();
+        level_task(self.owner.clone(), self.client, asset, entry, query)
+    }
+
+    /// The module's suggestion: applied as a submitted angle is, opening the draft from the idle
+    /// section. An answer about a picture that has since changed is dropped.
+    fn levelled(
+        &mut self,
+        entry: &luxforge_core::EntryId,
+        result: Result<Value, String>,
+    ) -> Task<Message> {
+        if self.crop_section.levelling.as_ref() != Some(entry) {
+            return Task::none();
+        }
+        self.crop_section.levelling = None;
+        if self
+            .document
+            .state
+            .as_ref()
+            .map(|state| &state.current_entry.id)
+            != Some(entry)
+        {
+            self.status.text = "The photo changed while looking for a line to level".into();
+            return Task::none();
+        }
+        self.event("crop_level", || json!({"answer": result}));
+        let answer = match result {
+            Ok(answer) => answer,
+            Err(error) => {
+                self.status.text = error;
+                return Task::none();
+            }
+        };
+        let Some(angle) = crop_frame(&self.modules)
+            .and_then(|frame| answer.get(frame.angle).and_then(Value::as_f64))
+        else {
+            self.status.text = "No line long enough to level; draw one with Straighten".into();
+            return Task::none();
+        };
+        let shown = self
+            .crop()
+            .map_or_else(|| self.committed_angle(), |draft| draft.stage.angle);
+        if angle == shown {
+            self.status.text = "The photo is already level".into();
+            return Task::none();
+        }
+        let task = self.angle_change(AngleChange::Set(angle));
+        if self.crop().is_some() {
+            self.status.text = format!("Straightened to {angle:.2}°");
+        }
+        task
     }
 
     /// The straightening angle of the current entry's crop layer as its `recipe.describe` row

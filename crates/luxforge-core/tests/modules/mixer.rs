@@ -428,10 +428,10 @@ fn grade_fields() -> Vec<String> {
         .collect()
 }
 
-/// `set-mixer` declares all thirty-eight fields in the reference's payload order; their ranges
+/// `set-mixer` declares all forty-seven fields in the reference's payload order; their ranges
 /// and defaults are the descriptor snapshot's (`fixtures/modules/builtin-descriptors.json`).
 #[test]
-fn set_mixer_declares_every_hsl_and_grading_field() {
+fn set_mixer_declares_every_hsl_grading_and_black_and_white_field() {
     let registry = ModuleRegistry::builtin();
     let module = registry
         .descriptors()
@@ -444,7 +444,16 @@ fn set_mixer_declares_every_hsl_and_grading_field() {
         .iter()
         .map(|parameter| parameter.name.as_str())
         .collect();
-    let expected: Vec<String> = fields().into_iter().chain(grade_fields()).collect();
+    let expected: Vec<String> = fields()
+        .into_iter()
+        .chain(grade_fields())
+        .chain(["black-and-white".to_owned()])
+        .chain(RANGE_NAMES.map(|range| format!("{range}-grey")))
+        .chain(["calibration-shadow-tint".to_owned()])
+        .chain(["red", "green", "blue"].iter().flat_map(|primary| {
+            ["hue", "saturation"].map(|property| format!("calibration-{primary}-{property}"))
+        }))
+        .collect();
     assert_eq!(names, expected);
 }
 
@@ -774,8 +783,69 @@ fn grading_state_survives_history_resets_and_reopen() {
     let values = mixer_values(&service, &asset);
     assert!(
         values.iter().all(|(name, value)| *value
-            == json!(if name == "grade-blending" { 50.0 } else { 0.0 })),
+            == match name.as_str() {
+                "grade-blending" => json!(50.0),
+                "black-and-white" => json!(false),
+                _ => json!(0.0),
+            }),
         "{values:?}"
     );
     let _ = std::fs::remove_file(&path);
+}
+
+/// Black and white against its `f64` reference on the colourful image, through the 8-bit and the
+/// RAW linear path: exact greys, each the reference's code within the shared band, whatever the HSL
+/// sliders hold; a mix with the switch off changes nothing.
+#[test]
+#[slow]
+fn black_and_white_matches_the_reference_and_renders_exact_greys() {
+    let registry = ModuleRegistry::builtin();
+    let (width, height, pixels) = colourful_image();
+    let source = source_of(width, height, &pixels);
+    let decoded: Vec<[f64; 3]> = pixels
+        .iter()
+        .map(|pixel| pixel.map(reference::srgb::decode))
+        .collect();
+    let linear = linear_source_of(width, height, &decoded);
+    for mix in [
+        [0.0; 8],
+        [-100.0; 8],
+        [100.0; 8],
+        [40.0, 25.0, -10.0, -60.0, 0.0, -100.0, 30.0, 100.0],
+    ] {
+        let mut payload = Map::new();
+        for (range, value) in RANGE_NAMES.iter().zip(mix) {
+            payload.insert(format!("{range}-grey"), json!(value));
+        }
+        let dormant = recipe(vec![layer(Value::Object(payload.clone()))]);
+        let untouched = render(&registry, &source, SnapshotId::new(), &dormant).unwrap();
+        payload.insert("black-and-white".into(), json!(true));
+        payload.insert("blue-hue".into(), json!(80));
+        let stack = recipe(vec![layer(Value::Object(payload))]);
+        let eight = render(&registry, &source, SnapshotId::new(), &stack).unwrap();
+        let raw = render_linear(
+            &registry,
+            &linear,
+            SnapshotId::new(),
+            &stack,
+            LinearSettings::default(),
+        )
+        .unwrap();
+        for (index, input) in pixels.iter().enumerate() {
+            let (x, y) = (index as u32 % width, index as u32 / width);
+            assert_eq!(untouched.pixel(x, y).unwrap()[..3], input[..]);
+            let expected = reference::mixer::monochrome(decoded[index], &mix)[0];
+            let band = CODE_BAND + CODE_BAND * expected.abs();
+            let code = reference::srgb::code;
+            let (low, high) = (code(expected - band), code(expected + band));
+            for rendered in [&eight, &raw] {
+                let [r, g, b, _] = rendered.pixel(x, y).unwrap();
+                assert!(r == g && g == b, "{input:?} under {mix:?}: {r} {g} {b}");
+                assert!(
+                    (low..=high).contains(&r),
+                    "{input:?} under {mix:?}: {r}, not {low}..={high}"
+                );
+            }
+        }
+    }
 }

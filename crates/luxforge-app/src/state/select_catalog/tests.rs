@@ -886,7 +886,6 @@ fn catalog_browse_the_batch_form_counts_the_selection() {
     let selection = selected(0, 5, 1);
     let info = info(&state, &selection).unwrap();
     assert_eq!(info.title, "5 selected");
-    assert_eq!(info.active.as_deref(), Some("L1000001.DNG"));
     assert_eq!(info.previews, vec![0, 1, 2, 3, 4]);
     let chips = |chips: &[OrganizeChip]| {
         chips

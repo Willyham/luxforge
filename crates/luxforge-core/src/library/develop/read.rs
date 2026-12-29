@@ -34,15 +34,12 @@ use crate::{
         RawInterpretation, ReadContent, SourceSignature, source_signature,
         source_signature_for_handle,
     },
-    export::{
-        CaptureMetadata,
-        metadata::{header::read_header, jpeg_orientation},
-    },
+    export::{CaptureMetadata, metadata::header::read_header},
     index::volume_of,
     jobs::JobControl,
     library::locate::{self, CHUNK, Phase},
     organize::Gazetteer,
-    source::{JPEG_LIMITS, MAX_JPEG_BYTES, raw_error, through_last_eoi},
+    source::{MAX_JPEG_BYTES, raw_error},
 };
 use sha2::{Digest, Sha256};
 use std::{
@@ -129,8 +126,9 @@ pub(crate) fn interpret(
         }
     };
     let header = header_of(&bytes);
-    let (source, stored, orientation, kept) = if bytes.starts_with(&[0xff, 0xd8]) {
-        let (source, stored, orientation) = jpeg(&bytes)?;
+    let (source, stored, orientation, kept) = if crate::picture::is_picture(&bytes) {
+        let (stored, orientation) = crate::source::picture_header(&bytes)?;
+        let source = SourceKind::Jpeg;
         let kept = keep.then(|| ReadContent::Jpeg(Arc::new(bytes)));
         (source, stored, orientation, kept)
     } else {
@@ -391,18 +389,6 @@ fn unreadable(path: &Path, error: std::io::Error) -> Error {
         }
         kind => file_error(format!("cannot read {}", path.display()), kind),
     }
-}
-
-/// A JPEG's interpretation from its header alone, checked as a decode checks it before its first
-/// row: its stored size and EXIF orientation.
-fn jpeg(bytes: &[u8]) -> Result<(SourceKind, (u32, u32), u8), Error> {
-    let decoder = luxforge_jpeg::Decoder::new(through_last_eoi(bytes), JPEG_LIMITS)?;
-    crate::profile::conversion(decoder.icc_profile(), decoder.components())?;
-    Ok((
-        SourceKind::Jpeg,
-        (decoder.width(), decoder.height()),
-        jpeg_orientation(bytes),
-    ))
 }
 
 /// A stored size turned upright by EXIF `orientation`: 5 to 8 swap the sides.
