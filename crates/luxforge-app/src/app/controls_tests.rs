@@ -2095,6 +2095,9 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     };
 
     show(&mut editor, Value::Null);
+    let _ = editor.update(Message::Control(ControlMessage::ToggleSection(
+        DENOISE.into(),
+    )));
     let controls = section(&editor);
     let [ControlModel::TaskChoice(choice)] = controls.as_slice() else {
         panic!("the switch and its button alone: {controls:?}");
