@@ -54,6 +54,7 @@ mod organize;
 /// The host's path primitives: the stored coordinate grid, decimation, the stroke a painting
 /// action captures, and the content-addressed store those strokes live in.
 pub mod path;
+mod picture;
 /// The person's preferences outside every catalog, and the launch read the desktop makes of them.
 pub mod preferences;
 mod presets;
@@ -227,7 +228,7 @@ pub use tiles::sharpen::{Sharpen, SharpenAmount, SharpenMedium};
 // The catalog's public surface beyond `catalog_types`.
 pub use index::{INDEX_FILE, INDEX_FORMAT, IndexDb, IndexOpened, PREVIEWS_DIR, index_dir};
 /// The desktop's Select grid decodes the cached previews `preview.read` names (the preview cache).
-pub use previews::{DecodedPreview, decode_preview};
+pub use previews::{DecodedPreview, decode_preview, decode_previews};
 
 /// External adjustment modules: the `.lfmodule` package and its reader, the
 /// `luxforge-module.toml` manifest, and the seam an engine supplies a module's colour arithmetic

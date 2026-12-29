@@ -148,7 +148,14 @@ fn permute<T>(items: &mut [T], order: &[usize]) {
 }
 
 /// Two names compared ignoring case, allocating nothing.
-fn caseless(a: &str, b: &str) -> Ordering {
+pub(crate) fn caseless(a: &str, b: &str) -> Ordering {
+    // Camera names are ASCII, whose bytes compare as their characters do, several times faster.
+    if a.is_ascii() && b.is_ascii() {
+        return a
+            .bytes()
+            .map(|byte| byte.to_ascii_lowercase())
+            .cmp(b.bytes().map(|byte| byte.to_ascii_lowercase()));
+    }
     a.chars()
         .flat_map(char::to_lowercase)
         .cmp(b.chars().flat_map(char::to_lowercase))

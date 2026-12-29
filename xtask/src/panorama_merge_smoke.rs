@@ -1240,7 +1240,7 @@ fn check_row(checks: &mut Checks, launch: &Checked) -> Result<(String, Value)> {
     let words: Vec<Value> = rows
         .iter()
         .skip(1)
-        .map(|row| row["exposure"].clone())
+        .map(|row| row["footer"].clone())
         .collect();
     let frames: Vec<Value> = (1..=ROW.frames)
         .map(|k| json!(format!("Frame {k} of {}", ROW.frames)))

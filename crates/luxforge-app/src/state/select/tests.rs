@@ -1356,6 +1356,7 @@ fn the_select_info_panel_describes_the_active_item() {
     assert_eq!(
         frame.pick,
         Some(PickBand {
+            label: "Pick".into(),
             picked: true,
             note: Some(
                 "Joins the catalog when you press Develop 3. The file stays where it is.".into()
@@ -1406,6 +1407,7 @@ fn the_select_info_panel_describes_the_active_item() {
     assert_eq!(
         single.pick,
         Some(PickBand {
+            label: "Pick".into(),
             picked: false,
             note: None
         })
@@ -1421,7 +1423,11 @@ fn the_select_info_panel_describes_the_active_item() {
         ),
         InfoModel::Several {
             count: "5 selected".into(),
-            active: Some("DSC_0002.NEF".into())
+            pick: Some(PickBand {
+                label: "Pick 5 photos".into(),
+                picked: false,
+                note: None
+            })
         }
     );
     assert_eq!(info(&state, &SelectionModel::default()), InfoModel::Nothing);

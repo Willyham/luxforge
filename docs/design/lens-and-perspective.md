@@ -13,7 +13,7 @@ The planned sections are drawn on the [lens and perspective board](develop-works
 | A new RAW whose distortion is known to be uncorrected gets its detected profile once, as an ordinary undoable entry after its Original; a JPEG's detected profile is offered with an Apply that states its assumption; a search lists only compatible profiles | A RAW mosaic is never dewarped in camera, so its detected profile is the expected correction, and Undo or a reset removes it. Camera JPEGs may already be corrected, and matching metadata is not evidence of an uncorrected lens, so a JPEG is never corrected without a person or client choosing it. |
 | Manual two-axis keystone, neutral at zero; straighten and rotation stay in the existing tools | No automatic Upright, line detection, guided quadrilaterals, arbitrary homographies, fisheye conversion, anamorphic correction or free scaling. |
 | A fixed canvas: each warp keeps its input dimensions and zooms just enough to cover them; combined zoom at most 4× | Opaque frames and the existing no-empty-corners crop contract stay valid. Edge field of view is sacrificed deliberately; the zoom is reported in UI and API. |
-| Distortion only | Lateral CA, optical vignetting, defringing, manual coefficients, profile authoring and external profile imports are later scope. Required embedded DNG corrections stay mandatory and separate. |
+| Distortion only | Lateral CA, optical vignetting, manual coefficients, profile authoring and external profile imports are later scope. Required embedded DNG corrections stay mandatory and separate. |
 
 ## Decisions
 

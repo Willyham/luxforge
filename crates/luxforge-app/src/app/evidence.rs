@@ -7474,7 +7474,7 @@ mod tests {
             ),
             (3, &|editor: &Editor| {
                 assert_eq!(editor.crop().expect("a draft").stage.angle, 9.0);
-                assert_eq!(editor.snapshot()["crop"]["section"]["angle"], json!("9.0"));
+                assert_eq!(editor.snapshot()["crop"]["section"]["angle"], json!("+9.0"));
             }),
             // A press of the − button steps the angle by its declared step.
             (4, &|editor: &Editor| {

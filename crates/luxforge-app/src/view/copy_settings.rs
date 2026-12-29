@@ -14,6 +14,22 @@ use luxforge_ui::{
 fn msg(value: C) -> Message {
     Message::CopySettings(value)
 }
+/// Now, in Unix seconds, which a copy's age is counted from.
+fn now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+fn title(content: String) -> Element<'static, Message> {
+    text(content)
+        .size(theme::SIZE_TITLE)
+        .font(theme::FONT_SEMIBOLD)
+        .style(theme::ink(Token::TextBright))
+        .into()
+}
+
 fn button(label: &str, event: C) -> Element<'static, Message> {
     text_button(
         label,
@@ -53,14 +69,10 @@ pub(crate) fn buttons(model: &CopyModel) -> Element<'_, Message> {
             .as_ref()
             .map(|clipboard| {
                 format!(
-                    "Paste settings from {} · {} groups · copied {} seconds ago\n{}",
+                    "Paste settings from {} · {} · copied {}\n{}",
                     clipboard.source.name,
-                    clipboard.groups.len(),
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap_or_default()
-                        .as_secs()
-                        .saturating_sub(clipboard.copied_at),
+                    clipboard.count(),
+                    clipboard.age(now()),
                     clipboard.labels().join(", ")
                 )
             })
@@ -95,6 +107,9 @@ pub(crate) fn buttons(model: &CopyModel) -> Element<'_, Message> {
         .into()
 }
 
+/// How far a tool's groups sit in from the tool's own checkbox.
+const GROUP_INDENT: f32 = 22.0;
+
 fn chooser(model: &Chooser) -> Element<'_, Message> {
     let count = model
         .groups
@@ -102,7 +117,7 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
         .filter(|group| model.form.is_checked(&group.group))
         .count();
     let header = column![
-        text(format!("Copy settings from {}", model.source.name)).size(theme::SIZE_TITLE),
+        title(format!("Copy settings from {}", model.source.name)),
         row![
             button(
                 "All",
@@ -136,6 +151,9 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
     .spacing(10);
     let mut rows = column![].spacing(8).width(Length::Fill);
     let mut module = "";
+    // A tool of several groups has a checkbox of its own over them, and they sit indented under it,
+    // so a tool that is one group is not read as the last tool's.
+    let mut indent = 0.0;
     for group in &model.groups {
         let (heading, label) = (&group.group.module_title, &group.group.label);
         if module != group.group.module {
@@ -145,25 +163,38 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
                 .iter()
                 .filter(|row| row.group.module == group.group.module)
                 .collect();
-            let selected = members
-                .iter()
-                .filter(|row| model.form.is_checked(&row.group))
-                .count();
-            let caption = if selected > 0 && selected < members.len() {
-                format!("− {heading}")
-            } else {
-                heading.clone()
-            };
-            // A tool that is one group of its own name needs no heading over it.
-            if members.len() > 1 || heading != label {
-                rows = rows.push(button(
-                    &caption,
-                    C::CheckMany {
-                        module: Some(group.group.module.clone()),
-                        edited: false,
-                        checked: selected != members.len(),
-                    },
-                ));
+            let all = members.iter().all(|row| model.form.is_checked(&row.group));
+            let headed = members.len() > 1 || heading != label;
+            indent = if headed { GROUP_INDENT } else { 0.0 };
+            if headed {
+                let module = group.group.module.clone();
+                // Some of its groups show a dash, and a press checks the rest.
+                let some = members.iter().any(|row| model.form.is_checked(&row.group));
+                let mark = checkbox::Icon {
+                    font: theme::FONT_SEMIBOLD,
+                    code_point: '\u{2212}',
+                    size: None,
+                    line_height: text::LineHeight::default(),
+                    shaping: text::Shaping::Advanced,
+                };
+                let mut check = checkbox(some);
+                if !all {
+                    check = check.icon(mark);
+                }
+                rows = rows.push(
+                    check
+                        .label(heading.clone())
+                        .text_size(theme::SIZE_CONTROL)
+                        .font(theme::FONT_SEMIBOLD)
+                        .size(14)
+                        .on_toggle(move |_| {
+                            msg(C::CheckMany {
+                                module: Some(module.clone()),
+                                edited: false,
+                                checked: !all,
+                            })
+                        }),
+                );
             }
         }
         let mut check = checkbox(model.form.is_checked(&group.group))
@@ -184,20 +215,18 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
             .reason
             .clone()
             .unwrap_or_else(|| if group.custom { "Edited" } else { "" }.into());
-        rows = rows.push(
-            row![
-                check,
-                Space::new().width(Length::Fill),
-                text(caption)
-                    .size(theme::SIZE_CAPTION)
-                    .style(theme::ink(if group.custom {
-                        Token::Accent
-                    } else {
-                        Token::TextSecondary
-                    }))
-            ]
-            .spacing(8),
-        );
+        rows = rows.push(row![
+            Space::new().width(Length::Fixed(indent)),
+            check,
+            Space::new().width(Length::Fill),
+            text(caption)
+                .size(theme::SIZE_CAPTION)
+                .style(theme::ink(if group.custom {
+                    Token::Accent
+                } else {
+                    Token::TextSecondary
+                }))
+        ]);
     }
     let body = column![
         header,
@@ -207,9 +236,11 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
         }))
         .height(Length::Fixed(360.0)),
         text("Crop, orientation, lens, perspective, RAW look and masks stay with each photo.")
-            .size(theme::SIZE_CAPTION),
+            .size(theme::SIZE_CAPTION)
+            .style(theme::ink(Token::TextSecondary)),
         text("A checked group you haven\u{2019}t edited is reset on the photo you paste to.")
-            .size(theme::SIZE_CAPTION),
+            .size(theme::SIZE_CAPTION)
+            .style(theme::ink(Token::TextSecondary)),
         row![
             Space::new().width(Length::Fill),
             button("Cancel", C::Cancel),
@@ -227,21 +258,48 @@ fn chooser(model: &Chooser) -> Element<'_, Message> {
     container(body)
         .padding(16)
         .width(Length::Fixed(460.0))
-        .style(theme::panel_surface)
+        .style(theme::sheet_surface)
         .into()
 }
 
 pub(crate) fn confirmation(model: &CopyModel) -> Option<Element<'_, Message>> {
     let confirm = model.state.confirm.as_ref()?;
     let count = confirm.targets.count();
-    let body = column![
-        text(format!("Paste settings to {count} photos?")).size(theme::SIZE_TITLE),
-        text(format!("Settings from {}", confirm.clipboard.source.name)),
-        text(confirm.clipboard.labels().join(" · ")).size(theme::SIZE_CAPTION),
-        text("This adds one step to each photo’s history. There is no single undo for the whole paste."),
-        text(confirm.skip.clone()).size(theme::SIZE_CAPTION),
-        row![Space::new().width(Length::Fill), button("Cancel", C::Cancel), text_button(&format!("Paste to {count}"), ButtonTone::Primary, ButtonSize::Compact, Some(msg(C::Confirm)))].spacing(8),
-    ].spacing(14);
+    let quiet = |content: String| {
+        text(content)
+            .size(theme::SIZE_CONTROL)
+            .style(theme::ink(Token::TextSecondary))
+    };
+    let mut body = column![
+        title(format!("Paste settings to {count} photos?")),
+        text(format!(
+            "From {}: {}",
+            confirm.clipboard.source.name,
+            confirm.clipboard.labels().join(", ")
+        ))
+        .size(theme::SIZE_CONTROL),
+        quiet(
+            "This adds one step to each photo\u{2019}s history. To undo it later, use each photo\u{2019}s own history."
+                .into()
+        ),
+    ]
+    .spacing(12);
+    if !confirm.skip.is_empty() {
+        body = body.push(quiet(confirm.skip.clone()));
+    }
+    let body = body.push(
+        row![
+            Space::new().width(Length::Fill),
+            button("Cancel", C::Cancel),
+            text_button(
+                &format!("Paste to {count}"),
+                ButtonTone::Primary,
+                ButtonSize::Compact,
+                Some(msg(C::Confirm))
+            )
+        ]
+        .spacing(8),
+    );
     Some(
         stack![
             mouse_area(
@@ -254,8 +312,8 @@ pub(crate) fn confirmation(model: &CopyModel) -> Option<Element<'_, Message>> {
             container(
                 container(body)
                     .padding(24)
-                    .width(520)
-                    .style(theme::panel_surface)
+                    .width(460)
+                    .style(theme::sheet_surface)
             )
             .center(Length::Fill),
         ]
@@ -267,40 +325,28 @@ pub(crate) fn card(model: &CopyModel) -> Element<'_, Message> {
     let Some(clipboard) = &model.state.clipboard else {
         return Space::new().into();
     };
-    container(
-        column![
-            text(format!("Settings from {}", clipboard.source.name)).size(theme::SIZE_CAPTION),
-            text(format!(
-                "{} groups · {}",
-                clipboard.groups.len(),
-                clipboard
-                    .source
-                    .entry
-                    .as_ref()
-                    .map(ToString::to_string)
-                    .unwrap_or_default()
-            ))
-            .size(theme::SIZE_CAPTION),
-            text(format!(
-                "Copied {} seconds ago",
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap_or_default()
-                    .as_secs()
-                    .saturating_sub(clipboard.copied_at)
-            ))
-            .size(theme::SIZE_CAPTION),
-            text(clipboard.labels().join(" · ")).size(theme::SIZE_CAPTION),
-            text_button(
-                &format!("Paste settings to {}", model.targets),
-                ButtonTone::Primary,
-                ButtonSize::Compact,
-                model.paste_refusal.is_none().then(|| msg(C::Paste))
-            ),
-        ]
-        .spacing(8),
-    )
-    .padding(12)
+    let quiet = |content: String| {
+        text(content)
+            .size(theme::SIZE_CAPTION)
+            .style(theme::ink(Token::TextTertiary))
+    };
+    column![
+        text(format!("Copied from {}", clipboard.source.name))
+            .size(theme::SIZE_CONTROL)
+            .style(theme::ink(Token::Text)),
+        quiet(format!(
+            "{} \u{b7} {}",
+            clipboard.labels().join(", "),
+            clipboard.age(now())
+        )),
+        text_button(
+            &format!("Paste settings to {}", model.targets),
+            ButtonTone::Primary,
+            ButtonSize::Compact,
+            model.paste_refusal.is_none().then(|| msg(C::Paste))
+        ),
+    ]
+    .spacing(6)
     .into()
 }
 

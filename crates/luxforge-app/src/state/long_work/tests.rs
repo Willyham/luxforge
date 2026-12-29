@@ -450,8 +450,17 @@ fn a_finished_job_leaves_a_sentence() {
         Some((Some(1.0), "1,042 of 1,042")),
     );
     assert_eq!(
-        finished_sentence(&finished(previews, Outcome::Completed, 9_000), None, home()).as_deref(),
-        Some("Read previews \u{b7} 1,042 of 1,042")
+        finished_sentence(
+            &finished(previews.clone(), Outcome::Completed, 9_000),
+            None,
+            home()
+        ),
+        None,
+        "previews made in the background leave what the person did on the status bar"
+    );
+    assert!(
+        finished_sentence(&finished(previews, Outcome::Failed, 9_000), None, home()).is_some(),
+        "one that failed is still said"
     );
     assert_eq!(
         finished_sentence(

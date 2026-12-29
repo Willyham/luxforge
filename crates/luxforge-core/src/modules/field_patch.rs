@@ -1193,6 +1193,13 @@ impl Values<'_> {
             .expect("a module reads a number only from its own number fields")
     }
 
+    /// One boolean field's value, by name: the stored payload's, or the field's default.
+    pub(crate) fn boolean(&self, name: &str) -> bool {
+        self.value(name)
+            .as_bool()
+            .expect("a module reads a boolean only from its own boolean fields")
+    }
+
     /// One curve field's points, by name: the canonical `[[x, y], ...]` the stored payload holds,
     /// or the field's default, each coordinate as the finite f64 it reads as. The host has checked
     /// the list against the field's curve declaration.
@@ -1680,6 +1687,13 @@ impl<M: FieldPatch> ToolModule for FieldPatchModule<M> {
         }
         match sent.as_slice() {
             [(name, value)] => match spec.field(name) {
+                // A curve's label is its point count, which would not say it became the straight line.
+                Some(field)
+                    if matches!(field.parameter.kind, ParameterKind::Curve { .. })
+                        && value == field.default_value() =>
+                {
+                    format!("Reset {}", field.history)
+                }
                 Some(field) => field.label(value),
                 None => format!("{} {name}", spec.title),
             },

@@ -3,8 +3,10 @@
 //! Crop actions plan against the crop layer's own input stage, which is the stage produced by the
 //! layers before it, and commit a payload that [`CropPayload::output_rect`] has accepted. Exact
 //! transforms compose orientation and carry the crop through it. Planning is pure geometry over
-//! immutable stages: it never rasterizes and never samples a pixel.
+//! immutable stages: it never rasterizes and never samples a pixel. Only the module's one query,
+//! which suggests a straightening angle ([`level`]), reads the picture.
 use super::geometry::{BoxRect, CropPayload, CropStage, MAX_ANGLE, MIN_ANGLE};
+use super::level;
 use super::transform::{self, ORIENTATION_EFFECT, TRANSFORM_ACTION};
 #[cfg(test)]
 use crate::ErrorKind;
@@ -218,7 +220,11 @@ impl CropModule {
                     ),
                 ],
                 // The section's reset is the same API action the header button calls.
-                queries: Vec::new(),
+                queries: vec![ActionDescriptor::new(
+                    level::SUGGEST_ANGLE,
+                    "Suggest a straightening angle",
+                    "finds the angle that levels the longest near-horizontal and near-vertical lines of the stage the crop layer receives, within 15 degrees either way. Answers outcome found with the angle crop and crop-fit take, or outcome no-line where no line is long enough, and the renderer that drew the stage as renderer {record, reason}. Commits nothing",
+                )],
                 controls: transform::controls(),
                 reset: Some(ResetAction {
                     action: CROP_RESET_ACTION.into(),
@@ -234,6 +240,7 @@ impl CropModule {
                     height: "height".into(),
                     fit_action: CROP_FIT_ACTION.into(),
                     aspect: "aspect".into(),
+                    level: Some(level::SUGGEST_ANGLE.into()),
                     title: "Crop".into(),
                     shortcut: Some("R".into()),
                     icon: Some("crop".into()),
@@ -512,6 +519,18 @@ impl ToolModule for CropModule {
                 None => Ok(ActionPlan::NoOp),
             },
             action_id => Err(Error::validation(format!("unknown action {action_id}"))),
+        }
+    }
+
+    fn query(
+        &self,
+        query_id: &str,
+        _parameters: &Map<String, Value>,
+        context: &StageContext<'_>,
+    ) -> Result<Value, Error> {
+        match query_id {
+            level::SUGGEST_ANGLE => level::query(context),
+            _ => Err(Error::validation(format!("unknown query {query_id}"))),
         }
     }
 
@@ -809,6 +828,7 @@ mod tests {
                 height: "height".into(),
                 fit_action: "crop-fit".into(),
                 aspect: "aspect".into(),
+                level: Some("suggest-angle".into()),
                 title: "Crop".into(),
                 shortcut: Some("R".into()),
                 icon: Some("crop".into()),

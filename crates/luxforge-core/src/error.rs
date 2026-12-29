@@ -121,7 +121,6 @@ impl Error {
     pub fn file_access(detail: impl Into<String>) -> Self {
         Self::new(ErrorKind::FileAccess, detail)
     }
-    #[cfg(test)]
     pub(crate) fn decode(detail: impl Into<String>) -> Self {
         Self::new(ErrorKind::Decode, detail)
     }

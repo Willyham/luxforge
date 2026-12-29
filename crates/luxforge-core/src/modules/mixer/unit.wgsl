@@ -4,7 +4,8 @@
 // conversion is `crate::colour::oklab`'s, restated because a program declares every name it uses;
 // its matrices are the same published digits, narrowed to f32 as that module narrows them.
 //
-// Words: 0 the stage flags (bit 0 the HSL stage, bit 1 the grading stage; with neither the pixel
+// Words: 0 the stage flags (bit 0 the HSL stage, bit 1 the grading stage, bit 2 the monochrome
+// stage in the HSL stage's place, which reads only the luminance amounts; with none the pixel
 // passes untouched). The HSL stage's 48 from word 1: 0 to 31 the hue warp's displacement cubic
 // [c0, c1, c2, c3] per segment, in wheel order; 32 to 39 each range's chroma gain
 // (saturation / 100 * k_s); 40 to 47 each range's luminance amount (luminance / 100). The grading
@@ -38,6 +39,8 @@ const lf_mixer_mixer_gaps = array<f32, 8>(
     60.87046726880004,
 );
 const lf_mixer_mixer_chroma_ramp_edge: f32 = 0.02;
+// The chroma at and above which the black and white mix acts in full.
+const lf_mixer_mixer_grey_ramp_edge: f32 = 0.08;
 
 // Linear sRGB to LMS.
 const lf_mixer_mixer_m1_0 = vec3<f32>(0.4122214708, 0.5363325363, 0.0514459929);
@@ -133,6 +136,44 @@ fn lf_mixer_mixer_power(l: f32, exponent: f32) -> f32 {
     return lifted + (l - core);
 }
 
+// The segment a hue falls in: the centre most recently passed going counter-clockwise, by argmin
+// over the wrapped distances, as its index, and the fraction across its gap.
+fn lf_mixer_mixer_segment(hue: f32) -> vec2<f32> {
+    var lower = 0u;
+    var distance = 3.4028234663852886e38;
+    for (var range = 0u; range < 8u; range++) {
+        let candidate = lf_mixer_mixer_wrap(hue - lf_mixer_mixer_centres[range]);
+        if candidate < distance {
+            distance = candidate;
+            lower = range;
+        }
+    }
+    return vec2<f32>(f32(lower), clamp(distance / lf_mixer_mixer_gaps[lower], 0.0, 1.0));
+}
+
+// The monochrome stage on an Oklab pixel: its own lightness as a grey, moved by the black and
+// white mix at its hue, `Monochrome::apply`. `words` is the HSL stage's first word.
+fn lf_mixer_mixer_monochrome(lab: vec3<f32>, words: u32) -> vec3<f32> {
+    if lab.y == 0.0 && lab.z == 0.0 {
+        return lab;
+    }
+    let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
+    let ramp = lf_mixer_mixer_smooth(chroma / lf_mixer_mixer_grey_ramp_edge);
+    let segment = lf_mixer_mixer_segment(
+        lf_mixer_mixer_wrap(atan2(lab.z, lab.y) * 57.29577951308232),
+    );
+    let lower = u32(segment.x);
+    let upper = (lower + 1u) % 8u;
+    let weight = 0.5 * (1.0 + cos(3.141592653589793 * segment.y));
+    let amount = ramp
+        * (weight * lf_f32(words + 40u + lower) + (1.0 - weight) * lf_f32(words + 40u + upper));
+    var l = lab.x;
+    if amount != 0.0 {
+        l = lf_mixer_mixer_power(lab.x, exp2(-amount));
+    }
+    return vec3<f32>(l, 0.0, 0.0);
+}
+
 // The HSL stage on an Oklab pixel: the hue warp, the chroma factor and the L gamma response
 // evaluated once on the stage's input, `Hsl::apply`. `words` is the stage's first word.
 fn lf_mixer_mixer_hsl(lab: vec3<f32>, words: u32) -> vec3<f32> {
@@ -143,18 +184,9 @@ fn lf_mixer_mixer_hsl(lab: vec3<f32>, words: u32) -> vec3<f32> {
     let chroma = sqrt(lab.y * lab.y + lab.z * lab.z);
     let ramp = lf_mixer_mixer_smooth(chroma / lf_mixer_mixer_chroma_ramp_edge);
     let hue = lf_mixer_mixer_wrap(atan2(lab.z, lab.y) * 57.29577951308232);
-    // The segment: the centre most recently passed going counter-clockwise, by argmin over the
-    // wrapped distances, and the fraction across its gap.
-    var lower = 0u;
-    var distance = 3.4028234663852886e38;
-    for (var range = 0u; range < 8u; range++) {
-        let candidate = lf_mixer_mixer_wrap(hue - lf_mixer_mixer_centres[range]);
-        if candidate < distance {
-            distance = candidate;
-            lower = range;
-        }
-    }
-    let t = clamp(distance / lf_mixer_mixer_gaps[lower], 0.0, 1.0);
+    let segment = lf_mixer_mixer_segment(hue);
+    let lower = u32(segment.x);
+    let t = segment.y;
     let upper = (lower + 1u) % 8u;
     let warp = words + 4u * lower;
     let rotation = ramp * (lf_f32(warp) + t * (lf_f32(warp + 1u)
@@ -237,6 +269,9 @@ fn lf_mixer_mixer(rgb: vec3<f32>, pos: vec2<f32>, words: u32, block: u32) -> vec
     var lab = lf_mixer_mixer_to_oklab(rgb);
     if (stages & 1u) != 0u {
         lab = lf_mixer_mixer_hsl(lab, words + 1u);
+    }
+    if (stages & 4u) != 0u {
+        lab = lf_mixer_mixer_monochrome(lab, words + 1u);
     }
     if (stages & 2u) != 0u {
         lab = lf_mixer_mixer_grade(lab, words + 49u);

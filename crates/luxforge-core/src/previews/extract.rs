@@ -180,7 +180,7 @@ impl RandomAccess for SourceFile {
 impl SourceFile {
     /// The whole file, as a JPEG original's decode takes it: a file on disk through its one bounded
     /// read, a device's by ranges straight into one buffer of its length, within the same limit
-    /// (`MAX_JPEG_BYTES`). A read that fails, or a device that left, is `source-unavailable`.
+    /// (`MAX_PICTURE_BYTES`). A read that fails, or a device that left, is `source-unavailable`.
     pub(crate) fn read_whole(&mut self, record: &FileRecord) -> Result<Vec<u8>, Error> {
         let unreadable = |detail: String| {
             Error::source_unavailable(format!(
@@ -199,7 +199,7 @@ impl SourceFile {
             Self::Device(ranges) => {
                 let len = usize::try_from(ranges.len())
                     .ok()
-                    .filter(|len| *len <= crate::source::MAX_JPEG_BYTES)
+                    .filter(|len| *len <= crate::source::MAX_PICTURE_BYTES)
                     .ok_or_else(|| Error::resource_limit("encoded bytes"))?;
                 let mut bytes = Vec::new();
                 bytes
@@ -402,7 +402,11 @@ impl FileImages {
         match self {
             Self::Jpeg { file, .. } => {
                 let bytes = file.read_whole(record)?;
-                let orientation = jpeg_orientation(&bytes);
+                let orientation = match crate::picture::format(&bytes) {
+                    Some(format) => crate::picture::header(&bytes, format)
+                        .map_or(1, |header| header.orientation),
+                    None => jpeg_orientation(&bytes),
+                };
                 decode_jpeg(&bytes, side, control)
                     .and_then(|pixels| {
                         finish(pixels, side, orientation, PreviewOrigin::Embedded, control)
@@ -564,6 +568,25 @@ fn bounds(side: u32) -> ProxyBounds {
 /// the task's cancellation between them. Within the JPEG original's limits, checked at the frame's
 /// full size before anything scales with it.
 fn decode_jpeg(bytes: &[u8], side: u32, control: &JobControl) -> Result<Pixels, Error> {
+    // A PNG or TIFF has no smaller scale to decode at: whole, and `finish` fits it.
+    if let Some(format) = crate::picture::format(bytes) {
+        control.checkpoint()?;
+        let (header, mut rgba) = crate::picture::decode(bytes, format)?;
+        control.checkpoint()?;
+        let icc = match crate::profile::conversion(header.icc.as_deref(), header.components) {
+            Ok(Some(conversion)) => {
+                conversion.convert_to_srgb(&mut rgba);
+                None
+            }
+            _ => header.icc,
+        };
+        return Ok(Pixels {
+            width: header.width,
+            height: header.height,
+            rgba: Arc::new(rgba),
+            icc,
+        });
+    }
     let bytes = through_last_eoi(bytes);
     let mut decoder = Decoder::new(bytes, JPEG_LIMITS)?;
     let frame = (decoder.width(), decoder.height());

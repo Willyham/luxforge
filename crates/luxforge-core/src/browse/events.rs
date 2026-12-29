@@ -50,10 +50,12 @@ struct CachedEvent {
     month_files: Vec<(Month, u32)>,
 }
 
-/// The events of the index, per revision and thresholds, most recently used first.
+/// What views reuse between evaluations: the events of the index, per revision and thresholds, most
+/// recently used first, and the facts of the last large sources read ([`super::facts`]).
 #[derive(Default)]
 pub(crate) struct EventCache {
     entries: Vec<Events>,
+    pub(super) facts: super::facts::Held,
 }
 
 impl EventCache {

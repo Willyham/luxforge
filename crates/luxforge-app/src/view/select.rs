@@ -827,7 +827,24 @@ fn centre<'a>(
     match (sheet, &model.note) {
         (Some(sheet), _) => layers = layers.push(container(sheet).center(Length::Fill)),
         (None, Some(note)) => {
-            layers = layers.push(container(caption(note.clone())).center(Length::Fill));
+            let mut said = column![caption(note.clone())]
+                .spacing(theme::SPACING * 1.5)
+                .align_x(Alignment::Center);
+            if model.offer_folder {
+                said = said.push(labelled_button(
+                    &LabelledButtonModel {
+                        label: "Add a folder\u{2026}".into(),
+                        icon: Some(Icon::Folder),
+                        key_hint: None,
+                        tone: ButtonTone::Primary,
+                        size: ButtonSize::Regular,
+                        fill: false,
+                        enabled: true,
+                    },
+                    Some(Message::Select(SelectMessage::AddFolder)),
+                ));
+            }
+            layers = layers.push(container(said).center(Length::Fill));
         }
         (None, None) => {}
     }
@@ -1061,16 +1078,16 @@ fn info<'a>(model: &'a InfoModel, images: GridImages<'a>) -> Element<'a, Message
     let content: Element<'_, Message> = match model {
         InfoModel::Nothing => caption("Nothing selected"),
         InfoModel::Reading => caption("Reading\u{2026}"),
-        InfoModel::Several { count, active } => {
+        InfoModel::Several { count, pick } => {
             let mut content = column![
                 text(count.clone())
                     .size(theme::SIZE_TITLE)
                     .font(theme::FONT_SEMIBOLD)
                     .style(theme::ink(Token::TextBright)),
             ]
-            .spacing(theme::ROW_SPACING);
-            if let Some(active) = active {
-                content = content.push(caption(format!("{active} is active")));
+            .spacing(theme::PANEL_SECTION_SPACING);
+            if let Some(pick) = pick {
+                content = content.push(pick_band(pick));
             }
             content.into()
         }
@@ -1087,7 +1104,7 @@ fn info<'a>(model: &'a InfoModel, images: GridImages<'a>) -> Element<'a, Message
 }
 
 fn item_view<'a>(item: &'a ItemInfo, images: GridImages<'a>) -> Element<'a, Message> {
-    let mut content = column![info_preview(images.image(item.position), item.aspect)]
+    let mut content = column![info_preview(images.large(item.position), item.aspect)]
         .spacing(theme::PANEL_SECTION_SPACING);
     if let Some(pick) = &item.pick {
         content = content.push(pick_band(pick));
@@ -1107,11 +1124,10 @@ fn pick_band(band: &PickBand) -> Element<'_, Message> {
     let button = labelled_button(
         &LabelledButtonModel {
             label: if band.picked {
-                "Picked for Develop"
+                "Picked for Develop".to_owned()
             } else {
-                "Pick"
-            }
-            .into(),
+                band.label.clone()
+            },
             icon: band.picked.then_some(Icon::Check),
             key_hint: Some("P".into()),
             tone: if band.picked {

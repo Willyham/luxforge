@@ -1058,8 +1058,6 @@ pub(crate) struct PhotoInfo {
     pub(crate) count: u32,
     /// One photograph's name, or "5 selected".
     pub(crate) title: String,
-    /// Several: the active photograph's name.
-    pub(crate) active: Option<String>,
     /// The view positions whose previews head the panel: the one, or up to five selected.
     pub(crate) previews: Vec<u32>,
     /// The one photograph's shape, for its preview's place.
@@ -2577,7 +2575,6 @@ pub(crate) fn info(state: &SelectState, selection: &SelectionModel) -> Option<Ph
         info.edited = Some(if row.edited { "Yes" } else { "No" }.to_owned());
     } else {
         info.title = format!("{} selected", thousands(count));
-        info.active = active.map(|row| row.file_name.clone());
         info.previews = positions(selection).take(BATCH_PREVIEWS).collect();
         if let Some(rows) = &rows {
             info.metadata = batch_metadata(rows);

@@ -5,7 +5,8 @@ use serde_json::{Map, Value, json};
 
 /// Scale named preset fields from their module defaults. 100 preserves the settings verbatim.
 /// Numbers clamp to their declared bounds; identity-default curves blend y from x, clamping and
-/// preserving declared monotonicity on extrapolation. Other shapes and analysis steps explicitly
+/// preserving declared monotonicity on extrapolation; a switch is kept as it is, or its default at 0.
+/// Other shapes and analysis steps explicitly
 /// refuse a non-100 amount. Clients can call this with 0 to discover whether Amount is supported.
 pub fn settings_at_amount(
     modules: &[impl std::borrow::Borrow<ModuleDescriptor>],
@@ -78,6 +79,11 @@ pub fn settings_at_amount(
                         .collect::<Vec<_>>();
                     Value::Array(points)
                 }
+                // A switch has no half way: it is as the preset holds it, or its default at 0.
+                ParameterKind::Boolean if fraction == 0.0 => {
+                    parameter.default.clone().ok_or_else(unsupported)?
+                }
+                ParameterKind::Boolean => value.clone(),
                 _ => return Err(unsupported()),
             };
             result.insert(name, value);
