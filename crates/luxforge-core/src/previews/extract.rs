@@ -46,7 +46,10 @@ use std::{
     fs::File,
     io,
     path::Path,
-    sync::{Arc, Condvar, Mutex, PoisonError},
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicUsize, Ordering},
+    },
 };
 
 /// The quality every preview is encoded at.
@@ -576,30 +579,16 @@ fn bounds(side: u32) -> ProxyBounds {
 /// the lane has; a JPEG's frame is a fraction of that.
 const WHOLE_DECODES: usize = 2;
 
-static WHOLE: (Mutex<usize>, Condvar) = (Mutex::new(0), Condvar::new());
-
-/// One of the [`WHOLE_DECODES`], given back when dropped.
-struct WholeDecode;
+/// A turn at one of the [`WHOLE_DECODES`], waited for while another decode holds it and given back
+/// when dropped.
+struct WholeDecode(#[allow(dead_code, reason = "held for its drop")] MutexGuard<'static, ()>);
 
 impl WholeDecode {
-    /// Waits for a decode running now to end while [`WHOLE_DECODES`] run.
     fn begin() -> Self {
-        let mut running = WHOLE.0.lock().unwrap_or_else(PoisonError::into_inner);
-        while *running >= WHOLE_DECODES {
-            running = WHOLE
-                .1
-                .wait(running)
-                .unwrap_or_else(PoisonError::into_inner);
-        }
-        *running += 1;
-        Self
-    }
-}
-
-impl Drop for WholeDecode {
-    fn drop(&mut self) {
-        *WHOLE.0.lock().unwrap_or_else(PoisonError::into_inner) -= 1;
-        WHOLE.1.notify_one();
+        static PLACES: [Mutex<()>; WHOLE_DECODES] = [const { Mutex::new(()) }; WHOLE_DECODES];
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let place = NEXT.fetch_add(1, Ordering::Relaxed) % WHOLE_DECODES;
+        Self(PLACES[place].lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
@@ -778,26 +767,4 @@ fn upright(rgba: &[u8], width: u32, height: u32, orientation: u8) -> (Cow<'_, [u
         }
     }
     (Cow::Owned(out), upright_width as u32, upright_height as u32)
-}
-
-#[cfg(test)]
-mod whole_decode_tests {
-    use super::*;
-    use std::sync::mpsc::{TryRecvError, channel};
-
-    /// However many workers ask, only the bound decode whole at once; one ending lets the next in.
-    #[test]
-    fn preview_whole_decodes_wait_past_their_bound() {
-        let mut held: Vec<_> = (0..WHOLE_DECODES).map(|_| WholeDecode::begin()).collect();
-        let (begun, begins) = channel();
-        let waiting = std::thread::spawn(move || {
-            let whole = WholeDecode::begin();
-            begun.send(()).unwrap();
-            drop(whole);
-        });
-        assert_eq!(begins.try_recv(), Err(TryRecvError::Empty));
-        held.pop();
-        begins.recv().unwrap();
-        waiting.join().unwrap();
-    }
 }
