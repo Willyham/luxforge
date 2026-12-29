@@ -1695,7 +1695,7 @@ mod tests {
         let model = crop_model(&scene.derive(), &crop.id);
         assert_eq!(chosen(&model), ["1:1"]);
         assert!(model.locked);
-        assert_eq!(model.angle.expect("the angle's stepper").display, "3.0");
+        assert_eq!(model.angle.expect("the angle's stepper").display, "+3.0");
         // A row without a stage, which the core reports after a layer it cannot compile, reads as
         // Free at the crop's own angle rather than as a guess.
         row(&mut scene).input_stage = None;
