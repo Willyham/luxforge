@@ -585,8 +585,10 @@ impl Editor {
                 // the status as a block would.
                 section.expanded
                     && (section.capability.is_some()
-                        || section.controls.iter().any(|control| {
-                            matches!(control, tools::ControlModel::Task(task) if task.one_step.is_some())
+                        || section.controls.iter().any(|control| match control {
+                            tools::ControlModel::Task(task) => task.one_step.is_some(),
+                            tools::ControlModel::TaskChoice(_) => true,
+                            _ => false,
                         }))
             })
             .map(|section| section.module_id.clone())

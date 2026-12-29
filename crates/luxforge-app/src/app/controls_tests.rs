@@ -2098,6 +2098,13 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     let _ = editor.update(Message::Control(ControlMessage::ToggleSection(
         DENOISE.into(),
     )));
+    assert!(
+        editor
+            .capability_started
+            .iter()
+            .any(|(module, _)| module == DENOISE),
+        "opening the section reads which models are installed"
+    );
     let controls = section(&editor);
     let [ControlModel::TaskChoice(choice)] = controls.as_slice() else {
         panic!("the switch and its button alone: {controls:?}");
