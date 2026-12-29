@@ -460,6 +460,9 @@ pub(crate) struct StatusBarModel {
     /// The displayed entry's stale frozen patches ([`stale_notice`]): `1 patch out of date`, with a
     /// tooltip naming each and why. `None` when none is stale.
     pub(crate) stale: Option<Fallback>,
+    /// The profile the canvas is proofed through: `Proof · FOGRA39`, with `, paper and ink` while
+    /// they are shown.
+    pub(crate) proof: Option<String>,
     /// The zoom mode, its effective percentage and the display scale: `Fit · 18% · 2×`.
     pub(crate) view: String,
 }
@@ -600,6 +603,10 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> StatusBarModel {
                 .or_else(|| inputs.rest_compiling.then(rest_compiling_notice))
         },
         stale: stale_notice(inputs.document.recipe.as_ref()),
+        proof: inputs.session.proof.as_ref().map(|proof| {
+            let paper = if proof.paper { ", paper and ink" } else { "" };
+            format!("Proof \u{b7} {}{paper}", proof.name)
+        }),
         // The display's own scale: the interface size is a choice of its own, not the display's.
         view: view_text(
             &inputs.session.preview.view.zoom,

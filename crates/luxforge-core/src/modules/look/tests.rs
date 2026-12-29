@@ -827,6 +827,7 @@ fn without_a_look_the_tail_follows_basic_and_without_a_white_the_domain_is_rende
     assert!(operations[1][0].contains("blacks=+"), "{operations:?}");
     let unbound = crate::Recipe {
         scene_white: None,
+        proof: None,
         ..recipe
     };
     let operations = colour_operations(&registry.compile(16, 8, &unbound).unwrap());

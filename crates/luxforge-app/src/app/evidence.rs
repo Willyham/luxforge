@@ -5199,9 +5199,10 @@ impl Editor {
             | PaletteAction::Restore => {
                 self.begin_request();
             }
-            PaletteAction::ReturnCurrent | PaletteAction::Compare => {
-                self.await_step(Settle::Preview)
-            }
+            PaletteAction::ReturnCurrent
+            | PaletteAction::Compare
+            | PaletteAction::ProofPaper
+            | PaletteAction::ProofStop => self.await_step(Settle::Preview),
             PaletteAction::Mode(_)
             | PaletteAction::TogglePanel(_)
             | PaletteAction::ToggleThirds
@@ -5239,7 +5240,8 @@ impl Editor {
             {
                 self.await_step(Settle::Export)
             }
-            PaletteAction::Export { .. }
+            PaletteAction::ProofChoose
+            | PaletteAction::Export { .. }
             | PaletteAction::ExportAgain
             | PaletteAction::ExportWithPreset(_) => self.capture_next_frame(),
         }

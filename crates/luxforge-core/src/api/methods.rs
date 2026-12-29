@@ -1244,6 +1244,20 @@ pub(super) const METHODS: &[MethodSpec] = &[
         "per-client screen preference: panels, canvas mode, the thirds guide, overlays and the view each declared tab row shows (views, keyed by module and group label path, checked against module.list's descriptors); needs no asset and changes no recipe, history or frame; a refused field writes nothing; returns the session"
     )
     .reversible(),
+    owner!(
+        "proof.set",
+        owner::proofs::ProofSet,
+        owner::proofs::set,
+        "soft proof: draws this client's previews as a printer's or press's ICC profile prints them, by relative colorimetric intent with black point compensation, until proof.clear or the session ends; paper also shows the paper's white and the ink's black. RGB and CMYK profiles with conversions both ways, at most 16 MiB; the canvas shows sRGB, so a print's colours outside it are cut off. Changes no recipe, history, sample, analysis.request report or export, and stores nothing; returns the session, whose proof is {name, paper}; reads the file off the catalog owner",
+    )
+    .reversible(),
+    owner!(
+        "proof.clear",
+        NoParams,
+        owner::proofs::clear,
+        "stop drawing this client's previews as a print (proof.set); nothing happens without one; returns the session",
+    )
+    .reversible(),
     // The connected clients (`docs/design/mcp.md`, "Core additions"), answered by the owner, which
     // registers every client: metadata only, never what a client asked.
     owner!(
@@ -1990,6 +2004,8 @@ const SESSION_SCOPED: &[&str] = &[
     "preview.return-current",
     "view.set",
     "workspace.set",
+    "proof.set",
+    "proof.clear",
     "browse.select",
     "browse.rows",
     "stack.set-expanded",

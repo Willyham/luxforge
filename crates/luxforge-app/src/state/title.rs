@@ -46,6 +46,20 @@ pub(crate) struct ExportMenuModel {
     /// `Export again as Web`, or none until something has been exported.
     pub(crate) again: Option<String>,
     pub(crate) presets: Vec<(String, String, String)>,
+    /// The profile the canvas is proofed through, by name, and whether its paper is shown.
+    pub(crate) proof: Option<(String, bool)>,
+}
+
+/// The soft proof's entries, in the Export menu and the palette.
+pub(crate) const PROOF_CHOOSE: &str = "Proof with a printer profile\u{2026}";
+pub(crate) const PROOF_OTHER: &str = "Proof with another profile\u{2026}";
+pub(crate) const PROOF_STOP: &str = "Stop soft proof";
+pub(crate) fn proof_paper(shown: bool) -> &'static str {
+    if shown {
+        "Hide paper and ink"
+    } else {
+        "Show paper and ink"
+    }
 }
 
 /// What Export again is called: as the preset the last export was, unchanged, or as the last
@@ -69,8 +83,10 @@ pub(crate) fn export_again_label(
 pub(crate) fn export_menu(
     last: Option<&luxforge_core::preferences::ExportLast>,
     presets: &[luxforge_core::ExportPreset],
+    proof: Option<&luxforge_core::ProofState>,
 ) -> ExportMenuModel {
     ExportMenuModel {
+        proof: proof.map(|proof| (proof.name.clone(), proof.paper)),
         again: export_again_label(last, presets),
         presets: presets
             .iter()
@@ -409,6 +425,7 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> TitleBarModel {
             export_menu(
                 inputs.export_last,
                 inputs.export_presets.unwrap_or_default(),
+                inputs.session.proof.as_ref(),
             )
         }),
         // The core answers an undo with no parent entry, or a redo with nothing undone, as a no-op,

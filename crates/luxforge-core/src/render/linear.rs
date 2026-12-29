@@ -2581,6 +2581,7 @@ mod tests {
             strokes: Default::default(),
             artifacts: Default::default(),
             scene_white: None,
+            proof: None,
         }
     }
 

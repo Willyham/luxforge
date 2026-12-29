@@ -16,8 +16,9 @@ Photographs you have already edited look the same in this version.
 - **Point colour**, a new section after the Colour mixer, shifts the hue, saturation and luminance of up to four colours you pick in the photograph and leaves the rest alone. Works inside masks.
 - **Profiles**: import a `.cube` LUT, such as a film emulation, in Presets and apply it with a click. The new Profile section names it and sets how strongly it shows, from 0 to 200.
 - **Display P3 and Adobe RGB export**: the Export sheet's new Colour row writes Display P3 or Adobe RGB as well as sRGB, keeping stronger colours of a RAW photo that sRGB cuts off.
+- **Soft proof**, in the Export menu, shows the photograph as a printer or a press will print it. Choose the ICC profile your print shop or paper maker supplies, and show the paper's white and the ink's black if you like. Your edits and exports do not change.
 - **Colour fringes** in Detail lines red and blue up with green again where the lens put them apart, toward the corners. **Auto** measures the fringes from the photograph, and Lightroom presets that remove chromatic aberration bring it with them.
-- **Lens blur**, a new section after Detail, blurs what is in front of and behind your subject, as a wide aperture would. A model that runs on your computer finds the distances, and you choose how strong the blur is and what stays sharp.
+- **Lens blur**, a new section after Detail, blurs what is in front of and behind your subject, as a wide aperture would. A model that runs on your computer finds the distances, and you choose how strong the blur is and click on what should stay sharp.
 - **Lens vignetting** in Detail brightens corners the lens left dark, and imports from Lightroom presets.
 - **Creator and Copyright** in the Export sheet write your name and copyright line into the files you export. Save them in a preset to use them every time.
 - **Defringe** in Detail fades purple and green edges, such as branches against a bright sky, with a range of hues for each.

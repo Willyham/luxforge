@@ -515,9 +515,9 @@ The API uses `edit.set-detail {asset_id, sharpening?, radius?, sharpen-detail?, 
 
 ### Lens blur
 
-Lens blur makes a photograph look as if it were taken with a wide aperture: the subject stays sharp and what is in front of and behind it blurs with its distance. Press **Find depth** first. The first time, Luxforge asks to download the model that judges distance (99 MB); it runs on this computer, so the photograph stays on it. Then press **Apply**.
+Lens blur makes a photograph look as if it were taken with a wide aperture: the subject stays sharp and what is in front of and behind it blurs with its distance. Press **Add lens blur**. The first time, Luxforge asks to download the model that judges distance (99 MB); it runs on this computer, so the photograph stays on it. The blur then goes on by itself and its sliders take the button's place. Settings › Models removes the model.
 
-**Amount** sets how strong the blur is. **Focus** moves the sharp distance, from 0 for the farthest thing in the photograph to 100 for the nearest; 50 is what is in the middle of the frame. **Focus range** sets how deep the sharp part is. If a part of the subject blurs, raise Focus range or move Focus a little towards it. Hair, wires and glass can be judged at the wrong distance. The section's reset takes the blur off, and presets and copied settings leave it out, because the depth belongs to one photograph.
+**Amount** sets how strong the blur is. **Focus** moves the sharp distance, from 0 for the farthest thing in the photograph to 100 for the nearest; 50 is what is in the middle of the frame. **Focus range** sets how deep the sharp part is. **Pick focus** sets Focus from a click: press it, then click the thing in the photograph that should be sharp. If a part of the subject blurs, raise Focus range or move Focus a little towards it. Hair, wires and glass can be judged at the wrong distance. The section's reset takes the blur off, and presets and copied settings leave it out, because the depth belongs to one photograph.
 
 ### Presence
 
@@ -899,6 +899,12 @@ When the photograph holds stale [frozen patches](#corrections), the export is he
 
 Luxforge never replaces a file, and never touches the original. A name that is taken is counted up; a file that appears at the destination before it is written is refused, and the status bar reads "Not exported: <name> already exists; Luxforge never replaces a file".
 
+### Soft proof
+
+A soft proof shows how the photograph will look in print. Choose **Proof with a printer profile…** under Soft proof in the Export button's menu, or in the command palette, and pick the ICC profile (`.icc` or `.icm`) your print shop or paper's maker supplies. The photograph is drawn as that print while you keep editing, and the status bar names the profile. Colours the print cannot hold look weaker, which is what you would see on paper.
+
+**Show paper and ink** adds the paper's white and the ink's black; it looks dull beside the interface, as paper does beside a screen. **Stop soft proof** shows the photograph itself again. The proof changes no edit and no export, and ends when you close Luxforge. The histogram and clipping overlays follow the proof. The canvas shows sRGB, so a print's strongest cyans are shown a little weaker than they print.
+
 ## History
 
 History lists Original and every committed action newest first, with its sequence, a label and, for another client's edit, who made it: `agent · <name>`. The label comes from the action's declared summary ("Crop 16:9", "Rotate right") or its title, and is stored with the entry. The filled accent marker is current and an accent outline is the previewed entry; selecting the current row keeps you on the live state, and selecting another row previews that immutable snapshot without changing current state or revision, the status bar says which entry is shown, and Return to current and Restore appear under the list. Restore appends a new action containing the selected recipe. Editing is disabled during a historical preview.
@@ -1091,6 +1097,8 @@ An effect declares `maskable`, and the host then puts one optional top-level `ma
 Positions are normalized fractions of the **content stage** — the picture after EXIF orientation and before the geometry tail — in the range −1 to 2, so a gradient dragged from off the canvas is an ordinary edit. Distances are in mask-space units, where one unit is the content stage's height. Storing geometry there is what makes a mask travel with the picture through every quarter-turn, reflection and crop, and what keeps a masked recipe resolution independent.
 
 A mask attaches only to a layer before the geometry tail, so a `finish`- or `geometry`-stage layer carrying one is refused. A component of a kind this build cannot evaluate, or a stroke the store has lost, is retained byte for byte and reported; any render, sample or overlay that has to draw that mask refuses it by name, and so does appending an edit to the stack or restoring it, exactly as for a layer whose effect has no provider. A mask is never rendered as if it were not there.
+
+`proof.set` draws this client's previews as an ICC profile prints them: `path`, an absolute path to a printer's, press's or RGB profile, or left out to keep the one in use, and `paper`, whether the paper's white and ink's black are shown. `proof.clear` stops. The session's `proof` is `null` or `{name, paper}`. Both change no recipe, history, sample, `analysis.request` report or export, and store nothing.
 
 `workspace.set` also accepts `mask_overlay` (`off`, `tint`, `mask-on-black`, `image-on-black`) and `mask_overlay_colour` (`green`, `white`), reported by `session.state`. Both are per-client view state: they change no pixels of the saved recipe and no history, and hiding a mask's overlay does not stop that mask applying.
 

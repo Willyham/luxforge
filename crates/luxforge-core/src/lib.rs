@@ -63,6 +63,7 @@ mod preview;
 /// The preview lane and cache of files and developed photographs.
 mod previews;
 mod profile;
+mod proof;
 mod proxy;
 mod render;
 mod repair;
@@ -195,6 +196,7 @@ pub use preview::{
     PreviewIntent, PreviewJob, PreviewPhase, PreviewProgress, PreviewQueue, PreviewResult,
     PreviewSession, PreviewSource, Queued, SourceWindow, ViewState, Zoom,
 };
+pub use proof::{Proof, ProofState};
 pub use proxy::{ProxyBounds, ProxyCoverage, ProxyIdentity, ProxyPlan, area_coverage};
 pub use render::gpu::{
     BoundaryKey, Chained, CoordinateGrid, GPU_PASS_INPUTS, GPU_PLAN_LINKS, GPU_PREVIEW_BYTES,

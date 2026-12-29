@@ -103,6 +103,11 @@ pub(crate) enum PaletteAction {
     ExportAgain,
     /// Export at once with a preset's settings, by its id.
     ExportWithPreset(String),
+    /// Choose the profile the canvas is proofed through.
+    ProofChoose,
+    /// Show or hide the proof's paper and ink.
+    ProofPaper,
+    ProofStop,
     /// Open the Settings sheet at a tab.
     Settings(crate::state::settings::SettingsTab),
     /// Choose a theme, by its id, as its Appearance row does.
@@ -291,6 +296,31 @@ fn host_entries(inputs: &Inputs<'_>) -> Vec<(String, String, PaletteAction)> {
             PaletteAction::ExportWithPreset(preset.preset_id.clone()),
         )
     }));
+    let proof = |label: &str, method: &str, action| (label.to_owned(), method.to_owned(), action);
+    match &inputs.session.proof {
+        None => entries.push(proof(
+            crate::state::title::PROOF_CHOOSE,
+            "proof.set",
+            PaletteAction::ProofChoose,
+        )),
+        Some(held) => entries.extend([
+            proof(
+                crate::state::title::PROOF_STOP,
+                "proof.clear",
+                PaletteAction::ProofStop,
+            ),
+            proof(
+                crate::state::title::proof_paper(held.paper),
+                "proof.set",
+                PaletteAction::ProofPaper,
+            ),
+            proof(
+                crate::state::title::PROOF_OTHER,
+                "proof.set",
+                PaletteAction::ProofChoose,
+            ),
+        ]),
+    }
     // The reference renderer's export, which only the palette offers: the sheet, whose Export
     // sends `export.write` with `reference: true`, as an API client asks for it.
     entries.push((

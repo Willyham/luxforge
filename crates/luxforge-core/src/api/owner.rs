@@ -80,6 +80,7 @@ mod grain_flag_tests;
 pub(super) mod library;
 pub(super) mod luts;
 pub(super) mod merge;
+pub(super) mod proofs;
 #[cfg(any(test, feature = "test-holds"))]
 pub use merge::SyntheticFrame;
 pub(super) mod module_install;
@@ -2945,6 +2946,10 @@ impl Owner {
             .get(&request.client)
             .map(|s| s.pixel_memo.clone())
             .unwrap_or_default();
+        let proof = self
+            .sessions
+            .get(&request.client)
+            .and_then(|session| session.proof.as_ref()?.proof().cloned());
         let draft = match draft_id {
             None => None,
             Some(draft_id) => Some(
@@ -2987,7 +2992,11 @@ impl Owner {
         // A draft's GPU preview, planned from the job's own evaluation at the bounds the frame
         // is drawn in: `O(layers)`, no pixel. A plan that cannot be made is reported, never an
         // error the job's own frame would fail with.
-        let job = job.map(|mut job| {
+        let job = job.and_then(|mut job| {
+            if let Some(proof) = &proof {
+                job.evaluation = job.evaluation.proofed(proof);
+                job.identity = job.evaluation.identity()?;
+            }
             job.analyse = analyse;
             let view = gpu.map(|(view, _)| view);
             // A committed stack's job carries the plans its gestures are likely to draw at its
@@ -3047,7 +3056,7 @@ impl Owner {
                     }),
                 ));
             }
-            job
+            Ok(job)
         });
         // A stack whose source is not prepared queues that preparation and answers with the job to
         // wait for, exactly as a JSON request does.
@@ -6857,6 +6866,66 @@ mod tests {
         join.join().unwrap();
         std::fs::remove_file(catalog).unwrap();
         std::fs::remove_file(photo).unwrap();
+    }
+
+    /// A proof changes the previews of the client that set it, whole and drafted, and no other
+    /// client's; a sample still reads the photograph, and a file that is no profile leaves the
+    /// proof as it was.
+    #[test]
+    fn a_proof_is_drawn_in_its_own_clients_previews_only() {
+        let catalog = temp("proof.sqlite");
+        let _ = std::fs::remove_file(&catalog);
+        let profile = temp("proof.icc");
+        std::fs::write(&profile, crate::proof::tests::print_profile()).unwrap();
+        let (owner, join) = OwnerHandle::start(&catalog).unwrap();
+        let one = owner.register();
+        let two = owner.register();
+        let imported = import_asset(&owner, one, &fixture());
+        let id = imported["asset"]["id"].clone();
+        let asset = crate::AssetId::parse(id.as_str().unwrap()).unwrap();
+        let job = |client| {
+            owner
+                .preview_job(PreviewRequest::new(client, asset.clone()))
+                .unwrap()
+        };
+        let sample = || {
+            ok(
+                &owner,
+                one,
+                "s",
+                "render.sample",
+                json!({"asset_id": id, "x": 5, "y": 5}),
+            )
+        };
+        let (plain, read) = (job(one), sample());
+        let set = |params| ok(&owner, one, "set", "proof.set", params);
+        let session = set(json!({"path": profile}));
+        assert_eq!(session["proof"]["paper"], json!(false));
+        let proofed = job(one);
+        assert_ne!(proofed.identity, plain.identity);
+        assert_eq!(job(two).identity, plain.identity);
+        assert_eq!(sample(), read);
+        assert_eq!(set(json!({"paper": true}))["proof"]["paper"], json!(true));
+        assert_ne!(job(one).identity, proofed.identity);
+        let refused = owner
+            .call(
+                one,
+                ApiRequest {
+                    id: "bad".into(),
+                    method: "proof.set".into(),
+                    params: json!({"path": catalog}),
+                    token: None,
+                },
+            )
+            .unwrap();
+        assert!(refused.error.is_some());
+        let cleared = ok(&owner, one, "clear", "proof.clear", json!({}));
+        assert_eq!(cleared["proof"], json!(null));
+        assert_eq!(job(one).identity, plain.identity);
+        owner.stop();
+        join.join().unwrap();
+        std::fs::remove_file(catalog).unwrap();
+        std::fs::remove_file(profile).unwrap();
     }
 
     /// Clipping overlay settings are per-client session state, reported by `session.state` and set

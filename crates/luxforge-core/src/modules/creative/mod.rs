@@ -322,6 +322,16 @@ impl ToolModule for CreativeModule {
     }
 }
 
+/// One unit that looks every colour up in `cube`, which `id` stands for: a soft proof's
+/// ([`crate::proof`]), whose table is no artifact.
+pub(crate) fn table_operation(id: &str, cube: &Arc<Cube>) -> ColorOperation {
+    ColorOperation::new(vec![Arc::new(unit::Profile::new(
+        id,
+        cube.clone(),
+        FULL_AMOUNT,
+    ))])
+}
+
 impl CapabilityModule for CreativeModule {
     /// One unit looking the colour up in the table of the artifact the payload names.
     fn compile_bound(

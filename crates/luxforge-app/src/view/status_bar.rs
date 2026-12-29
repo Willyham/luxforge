@@ -110,6 +110,7 @@ pub(crate) fn status_bar<'a>(
         .push(fact(&model.render))
         .extend(notice)
         .extend(stale)
+        .extend(model.proof.as_deref().map(fact).map(Element::from))
         .push(fact(&model.view));
     // A shrinking container lays the sentence out at its own width, where a filling one would give
     // it the whole slot and push Copy to the slot's far end.

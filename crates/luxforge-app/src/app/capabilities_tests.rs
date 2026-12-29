@@ -25,7 +25,7 @@ use crate::{
 };
 use luxforge_core::{
     AssetId, HostConfig, ModuleDescriptor, OwnerHandle,
-    capabilities::secrets::MemorySecretStore,
+    capabilities::{resources::ResourceState, secrets::MemorySecretStore},
     jobs::{JobRecord, JobStatus},
 };
 use luxforge_test_macros::slow;
@@ -1346,5 +1346,87 @@ fn published_resource_job_failure_shows_the_error_beside_the_installed_resource(
             .text
             .contains("visible but durability is unconfirmed")
     );
+    proof.stop();
+}
+
+/// One press on a one-step control downloads what its task lacks, runs the task and applies the
+/// result, each step as its own operation; until then its section holds the button alone.
+#[test]
+fn a_one_step_control_downloads_runs_and_applies_from_one_press() {
+    const LENS_BLUR: &str = "luxforge.lensblur";
+    const FIND_DEPTH: &str = "find-depth";
+    let mut proof = Proof::start();
+    let _ = proof
+        .editor
+        .update(Message::Control(ControlMessage::ToggleSection(
+            LENS_BLUR.into(),
+        )));
+    proof.answer();
+    let section = proof
+        .editor
+        .workspace
+        .tools
+        .all()
+        .find(|section| section.module_id == LENS_BLUR)
+        .unwrap()
+        .clone();
+    let [ControlModel::Task(task)] = section.controls.as_slice() else {
+        panic!("the button alone: {:?}", section.controls);
+    };
+    assert_eq!(section.capability, None);
+    let step = task.one_step.as_ref().unwrap();
+    assert!(task.runnable && !step.applied && step.note.contains("downloads"));
+
+    proof.send(CapabilityMessage::RunTask {
+        module_id: LENS_BLUR.into(),
+        task: FIND_DEPTH.into(),
+    });
+    let started = std::mem::take(&mut proof.editor.capability_started);
+    let [(_, Operation::Install { resource })] = started.as_slice() else {
+        panic!("the download first: {started:?}");
+    };
+    let set = |proof: &mut Proof, resource_state| {
+        let state = proof.editor.capabilities.module_mut(LENS_BLUR);
+        state.pending = 0;
+        let status = state.status.as_mut().unwrap();
+        status
+            .resources
+            .iter_mut()
+            .find(|row| row.id == *resource)
+            .unwrap()
+            .state = resource_state;
+    };
+    set(&mut proof, ResourceState::Installing);
+    let _ = proof.editor.continue_one_step(LENS_BLUR);
+    assert!(proof.editor.capability_started.is_empty());
+    set(&mut proof, ResourceState::Installed);
+    let _ = proof.editor.continue_one_step(LENS_BLUR);
+    let started = std::mem::take(&mut proof.editor.capability_started);
+    assert!(
+        matches!(started.as_slice(), [(_, Operation::RunTask { task, .. })] if task == FIND_DEPTH)
+    );
+
+    let run = |proof: &mut Proof, phase| {
+        let state = proof.editor.capabilities.module_mut(LENS_BLUR);
+        state.pending = 0;
+        state.tasks.get_mut(FIND_DEPTH).unwrap().phase = phase;
+    };
+    run(
+        &mut proof,
+        TaskPhase::Succeeded {
+            job: "job".into(),
+            artifacts: vec!["artifact-1".into()],
+            result: Value::Null,
+        },
+    );
+    let _ = proof.editor.continue_one_step(LENS_BLUR);
+    assert!(proof.editor.busy, "the result is being applied");
+    assert!(proof.editor.capabilities.module(LENS_BLUR).tasks[FIND_DEPTH].applied);
+
+    // A download that was declined or stopped leaves the button as it was.
+    run(&mut proof, TaskPhase::Installing(resource.clone()));
+    set(&mut proof, ResourceState::NotInstalled);
+    let _ = proof.editor.continue_one_step(LENS_BLUR);
+    assert!(proof.editor.capabilities.module(LENS_BLUR).tasks.is_empty());
     proof.stop();
 }

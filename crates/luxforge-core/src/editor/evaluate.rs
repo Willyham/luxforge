@@ -227,6 +227,31 @@ impl Evaluation {
         }
     }
 
+    /// This evaluation shown as `proof` prints it, compiled again: `O(layers)`, no pixel.
+    pub(crate) fn proofed(&self, proof: &Arc<crate::Proof>) -> Self {
+        let bound = &self.bound;
+        let recipe = Recipe {
+            proof: Some(proof.clone()),
+            ..self.recipe().clone()
+        };
+        #[cfg(test)]
+        bound.context.note_compile();
+        let (width, height) = self.source.dimensions();
+        let compiled = bound.registry.compile(width, height, &recipe);
+        Self {
+            bound: Arc::new(Bound {
+                entry: bound.entry.clone(),
+                recipe: Some(recipe),
+                registry: bound.registry.clone(),
+                context: bound.context.clone(),
+                fingerprint: bound.fingerprint.clone(),
+                draft: bound.draft.clone(),
+                compiled,
+            }),
+            ..self.clone()
+        }
+    }
+
     /// This evaluation with its output in `space`: the stack as compiled, ending in the unit that
     /// takes linear sRGB there ([`crate::export::colour`]). What an export renders.
     pub fn in_space(self, space: crate::ColourSpace) -> Self {

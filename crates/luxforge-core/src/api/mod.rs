@@ -634,6 +634,10 @@ pub struct ClientSession {
     /// every message that carries a session stays small.
     #[serde(default)]
     pub browse: Box<crate::catalog_types::BrowseSession>,
+    /// The print this client's previews are drawn as (`proof.set`). It changes no recipe, sample,
+    /// analysis or export, and ends with the session.
+    #[serde(default)]
+    pub proof: Option<crate::ProofState>,
 }
 
 impl ClientSession {

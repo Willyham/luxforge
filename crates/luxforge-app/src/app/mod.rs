@@ -201,6 +201,7 @@ mod preview_failure_tests;
 mod preview_read;
 #[cfg(test)]
 mod preview_tests;
+pub(crate) mod proof;
 #[cfg(test)]
 mod proof_controls_tests;
 mod query_choice;

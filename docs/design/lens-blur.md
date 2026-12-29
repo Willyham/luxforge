@@ -6,15 +6,15 @@ Lens blur fakes a shallow depth of field: a depth model on this computer estimat
 
 ## Behaviour
 
-- A **Lens blur** section in Develop holds **Find depth**, which runs the depth model once for the photo and applies the result. The first use asks to download the model (99 MB, Apache-2.0) through the host's consent and progress flow, as every task does. The photo stays on the computer.
-- **Amount** (0 to 100, 50 when depth is first applied) sets the largest blur. **Focus** (0 far to 100 near) is the distance that stays sharp and **Focus range** (0 to 100, first 10) is how deep the sharp band is. The three are off until the photo has its depth.
-- Focus 50 is the subject: the median depth of the middle third of the frame, which the map holds at one half. A subject elsewhere is reached by moving Focus; a pick on the photo is not in this version.
+- A **Lens blur** section in Develop holds one button, **Add lens blur**, which runs the depth model once for the photo and applies the result: a [one-step task control](module-capabilities.md#desktop). The first use asks to download the model (99 MB, Apache-2.0) through the host's consent and progress flow, as every task does; Settings › Models removes it. The photo stays on the computer.
+- **Amount** (0 to 100, 50 when depth is first applied) sets the largest blur. **Focus** (0 far to 100 near) is the distance that stays sharp and **Focus range** (0 to 100, first 10) is how deep the sharp band is. The three take the button's place once the photo has its depth.
+- Focus 50 is the subject: the median depth of the middle third of the frame, which the map holds at one half. A subject elsewhere is reached by moving Focus or with **Pick focus**: a click on the photo runs `query.lens-blur-focus`, which answers the map's nearness there, and sets Focus to it.
 - The section's reset takes the blur off. Every change is one history entry.
 - The depth belongs to one photo, so presets, copy and paste do not carry the layer.
 
 ## Module and storage
 
-The module is `luxforge.lensblur`. It owns its model resource, its `local-runtime` capability, `task.find-depth` and one unmasked restoration layer of effect `luxforge.lensblur.depth`, ordered after Detail, so sharpening is blurred with the rest and the blur acts on scene-linear light before tone. The payload is `{depth, amount, focus, range}`, or `{}`.
+The module is `luxforge.lensblur`. It owns its model resource, its `local-runtime` capability, `task.find-depth`, `query.lens-blur-focus` and one unmasked restoration layer of effect `luxforge.lensblur.depth`, ordered after Detail, so sharpening is blurred with the rest and the blur acts on scene-linear light before tone. The payload is `{depth, amount, focus, range}`, or `{}`.
 
 The depth map is a derived artifact, kind `depth-map`: a little-endian `u16` for each cell, 0 far and 65535 near, at the model's output size, at most 1036 on its long side. The model's inverse depth is scaled to 0 to 1 over the photo, then stretched each side of the subject so that the subject is at one half, by at most 1.25 times on a side, so neither side of a subject near an end is blown up. It lives in content space, so crop and geometry do not touch it.
 

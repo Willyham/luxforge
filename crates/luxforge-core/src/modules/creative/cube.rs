@@ -118,6 +118,17 @@ impl Cube {
             .ok_or_else(|| refused("its domain is empty"))
     }
 
+    /// A table over 0 to 1 of `size` points a side, `size³` finite sRGB colours, red fastest.
+    pub(crate) fn display(size: usize, colours: Vec<f32>) -> Self {
+        debug_assert_eq!(colours.len(), points(size));
+        Self {
+            size,
+            low: [0.0; 3],
+            high: [1.0; 3],
+            table: colours.into_iter().map(f32::to_bits).collect(),
+        }
+    }
+
     /// The artifact's bytes: the size, the domain and the table, little-endian.
     pub(crate) fn bytes(&self) -> Vec<u8> {
         let header = [self.size as u32]

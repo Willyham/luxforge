@@ -70,6 +70,15 @@ impl Editor {
                     Some(PaletteAction::ToggleInformation) => {
                         self.dispatch(Message::View(ViewMessage::ToggleInformation))
                     }
+                    Some(PaletteAction::ProofChoose) => self.dispatch(Message::Export(
+                        ExportMessage::Proof(super::proof::ProofMessage::Choose),
+                    )),
+                    Some(PaletteAction::ProofPaper) => self.dispatch(Message::Export(
+                        ExportMessage::Proof(super::proof::ProofMessage::Paper),
+                    )),
+                    Some(PaletteAction::ProofStop) => self.dispatch(Message::Export(
+                        ExportMessage::Proof(super::proof::ProofMessage::Stop),
+                    )),
                     Some(PaletteAction::Fit) => self.dispatch(Message::View(ViewMessage::Fit)),
                     Some(PaletteAction::HundredPercent) => {
                         self.dispatch(Message::View(ViewMessage::HundredPercent))
