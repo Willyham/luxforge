@@ -1209,6 +1209,20 @@ impl Editor {
         Task::none()
     }
 
+    /// What to set up before a selection can be filled, while Generate or Replace is not there or
+    /// would refuse for it: the status line names that in place of the button.
+    pub(crate) fn setup_first(&self) -> Option<&str> {
+        self.workspace
+            .corrections
+            .remove
+            .as_ref()
+            .and_then(|model| {
+                let unoffered = model.unoffered.as_ref().map(|unoffered| &unoffered.reason);
+                unoffered.or(model.addon.as_ref().map(|addon| &addon.reason))
+            })
+            .map(String::as_str)
+    }
+
     /// The stroke is finished: it is the selection, which starts a new strip.
     pub(crate) fn remove_release(&mut self, view: ViewPoint, content: [f64; 2]) -> Task<Message> {
         let Some((press, _)) = self.remove_reads.painting.take() else {
@@ -1252,13 +1266,13 @@ impl Editor {
             points,
             ..RemoveSelection::empty(asset, serial, draw_seed(serial), radius)
         });
-        let action = if self.remove.prompt.trim().is_empty() {
-            "Generate"
+        let next = if self.remove.prompt.trim().is_empty() {
+            "Generate fills it"
         } else {
-            "Replace"
+            "Replace fills it"
         };
-        self.status.text =
-            format!("Selection painted \u{b7} {action} fills it \u{b7} Esc clears it");
+        let next = self.setup_first().unwrap_or(next);
+        self.status.text = format!("Selection painted \u{b7} {next} \u{b7} Esc clears it");
         Task::none()
     }
 

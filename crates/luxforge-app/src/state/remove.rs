@@ -713,7 +713,11 @@ pub(crate) fn derive(inputs: &Inputs<'_>, enabled: bool) -> Option<RemoveModel> 
         (Some(running), _, _) => format!("{} \u{b7} Esc cancels", running.sentence),
         (None, _, _) if object_hint.is_some() => object_hint.unwrap_or_default(),
         (None, _, _) if why.is_some() => why.unwrap_or_default(),
-        (None, true, true) if object.is_some() => object_sentence(objects, &panel.prompt),
+        (None, true, true) if object.is_some() => object_sentence(
+            objects,
+            &panel.prompt,
+            addon.as_ref().map(|addon| addon.reason.as_str()),
+        ),
         (None, false, _) => "Paint over what to remove \u{b7} [ ] sizes the brush".into(),
         (None, true, true) => format!("{action} fills the selection \u{b7} Esc clears it"),
         (None, true, false) => {
@@ -766,15 +770,16 @@ pub(crate) fn derive(inputs: &Inputs<'_>, enabled: bool) -> Option<RemoveModel> 
 
 /// The status bar's sentence while Object holds `count` objects and no candidate: what adds, takes
 /// away, fills and clears.
-pub(crate) fn object_sentence(count: usize, prompt: &str) -> String {
+pub(crate) fn object_sentence(count: usize, prompt: &str, setup_first: Option<&str>) -> String {
     let action = if prompt.trim().is_empty() {
         "Generate"
     } else {
         "Replace"
     };
     let them = if count == 1 { "it" } else { "them" };
+    let next = setup_first.map_or_else(|| format!("{action} \u{21b5} fills {them}"), str::to_owned);
     format!(
-        "{} \u{b7} \u{21e7}-click adds \u{b7} \u{2325}-click takes away \u{b7} {action} \u{21b5} fills {them} \u{b7} Esc clears {them}",
+        "{} \u{b7} \u{21e7}-click adds \u{b7} \u{2325}-click takes away \u{b7} {next} \u{b7} Esc clears {them}",
         objects_selected(count)
     )
 }

@@ -154,7 +154,7 @@ impl Editor {
         self.status.text = if count == 0 {
             OBJECT_IDLE.to_owned()
         } else {
-            crate::state::remove::object_sentence(count, &self.remove.prompt)
+            crate::state::remove::object_sentence(count, &self.remove.prompt, self.setup_first())
         };
     }
 
@@ -229,7 +229,7 @@ impl Editor {
         self.status.text = if count == 0 {
             "Selection cleared".into()
         } else {
-            crate::state::remove::object_sentence(count, &self.remove.prompt)
+            crate::state::remove::object_sentence(count, &self.remove.prompt, self.setup_first())
         };
     }
 
@@ -444,7 +444,10 @@ impl Editor {
             selection.effect = Some(EffectStroke { points, radius });
         });
         self.remove.shadow = false;
-        self.status.text = "Shadow painted \u{b7} Generate removes it with the objects".into();
+        let next = self
+            .setup_first()
+            .unwrap_or("Generate removes it with the objects");
+        self.status.text = format!("Shadow painted \u{b7} {next}");
     }
 
     /// A pointer step in Object that is not a pick: Paint shadow's stroke, as Remove paints. A
@@ -522,8 +525,8 @@ impl Editor {
             points: stroke,
             ..RemoveSelection::empty(asset, serial, draw_seed(serial), radius)
         });
-        self.status.text =
-            "Painted area selected \u{b7} Generate fills it \u{b7} Esc clears it".into();
+        let next = self.setup_first().unwrap_or("Generate fills it");
+        self.status.text = format!("Painted area selected \u{b7} {next} \u{b7} Esc clears it");
         task
     }
 
