@@ -2650,7 +2650,7 @@ Native Apple M4 Pro (14 cores, 48 GiB), macOS 26.5.2, release builds, `cargo run
 | Returning to a known 1,000-file folder: reconciled and drawn within 1 s | reconciled 4.4 / 4.8 ms, drawn 12.1 / 12.6 ms | Met |
 | First index of 200,000 files: reported, the editor responsive | 55.0 s; owner round trips during it 0.025 / 0.41 ms. 200,000 hard links to 500 files: 54.4 s, 0.026 / 0.046 ms | Reported; responsive |
 | `browse.view` p95 under 50 ms: 10,000 files | 18.4 / 27.5 ms (first evaluation 66 ms) | Met |
-| `browse.view` p95 under 50 ms: 100,000 photographs | 106 / 107 ms at best, 119–167 / 169–188 ms in the other runs, first evaluation about 0.9–1.0 s | **Missed.** Stepping the photographs' rows in SQLite alone takes about 52 ms; the two ways past it are a [proposal](../design/catalog.md#performance) |
+| `browse.view` p95 under 50 ms: 100,000 photographs | 106 / 107 ms at best, 119–167 / 169–188 ms in the other runs, first evaluation about 0.9–1.0 s | **Missed.** Stepping the photographs' rows in SQLite alone takes about 52 ms; the photographs' facts have since been [held on the owner](../design/catalog.md#performance) and this row not measured again |
 | `browse.rows` of 200 under 2 ms | files 2.5 / 3.9 ms, photographs 2.7 / 4.1 ms (0.9 / 1.2 and 1.1 / 1.4 ms in a run at load 6 to 17) | Missed under this load; met at load 6 to 17 |
 | The owner grows by the view's id list | 47–49 MiB settled after the first 100,000-photograph view (the 1.6 MB id list, the preview lane's 20,000 queued tasks, the layout and SQLite's caches); growth over 30 more evaluations 11–15 MiB | Met for held memory |
 | Bracket detection from previews under 1 ms a run | 0.033 / 0.058 ms (1,650 runs) | Met |

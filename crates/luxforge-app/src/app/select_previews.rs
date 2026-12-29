@@ -24,9 +24,10 @@
 //!   polls.
 //! - **Decoding.** One [`Latest`] worker, started with the first decode and blocked while idle,
 //!   takes the newest plan — every wanted file whose answer names a preview not held at the size
-//!   the cell needs, cells on screen first, at most [`MAX_PLAN`] — and decodes them one by one
-//!   through [`decoded_handles::decode`], handing each over as it lands, at most [`DECODED_WAITING`] waiting.
-//!   A plan with a decode the running one lacks supersedes it after the decode it is making, so
+//!   the cell needs, cells on screen first, at most [`MAX_PLAN`] — and decodes them
+//!   [`DECODE_TOGETHER`] at a time on the shared pool through [`decoded_handles::decode_together`],
+//!   handing each over in order, at most [`DECODED_WAITING`] waiting.
+//!   A plan with a decode the running one lacks supersedes it at the decodes it is making, so
 //!   the cells scrolled away are never decoded; a plan that only shrank lets the running one go on.
 //! - **Handles.** A decoded preview becomes its handle here, once, on the update loop, while it is
 //!   still the preview the item's newest answer names (its `key`), through
@@ -94,6 +95,10 @@ pub(crate) const MAX_PLAN: usize = 512;
 /// Decoded previews waiting for the update loop; the worker waits for room past it. Each is at
 /// most the grid tier's 512 px square, 1 MiB.
 pub(crate) const DECODED_WAITING: usize = 8;
+
+/// Cells decoded at once, each on a thread of the shared pool, so a screen of cells fills on every
+/// core and at most this many are made for cells scrolled away.
+pub(crate) const DECODE_TOGETHER: usize = 8;
 
 /// What the Info panel's one preview is held in: the photograph shown and the few shown before it.
 pub(crate) const FOCUSED_BUDGET_BYTES: usize = 8 << 20;
@@ -331,7 +336,8 @@ pub(crate) type Decoded = decoded_handles::Decoded<Decode>;
 /// The decodes wanted now, cells on screen first.
 struct Plan(Vec<Decode>);
 
-/// The decode worker: the newest plan, one decode at a time, each handed over as it lands.
+/// The decode worker: the newest plan, [`DECODE_TOGETHER`] decodes at a time, each handed over in
+/// the plan's order.
 struct DecodeWorker {
     worker: Latest<Plan, ()>,
     decoded: mpsc::Receiver<Decoded>,
@@ -344,12 +350,18 @@ impl DecodeWorker {
         let worker = Latest::new(
             "luxforge-select-previews",
             move |plan: Plan, running: &Running<'_, Plan, ()>| {
-                for decode in plan.0 {
-                    let result =
-                        decoded_handles::decode(&decode.path, decode.side, running.superseded())?;
-                    // Waits while `DECODED_WAITING` wait; fails once the cache is gone.
-                    if !(Decoded { decode, result }).handoff(&sender, wake) {
-                        return None;
+                for together in plan.0.chunks(DECODE_TOGETHER) {
+                    let wanted: Vec<_> = together
+                        .iter()
+                        .map(|decode| (decode.path.as_path(), decode.side))
+                        .collect();
+                    let results = decoded_handles::decode_together(&wanted, running.superseded());
+                    for (decode, result) in together.iter().cloned().zip(results) {
+                        let result = result?;
+                        // Waits while `DECODED_WAITING` wait; fails once the cache is gone.
+                        if !(Decoded { decode, result }).handoff(&sender, wake) {
+                            return None;
+                        }
                     }
                 }
                 None

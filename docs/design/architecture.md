@@ -321,7 +321,7 @@ RAW has its own approved admission contract, the RAW rows of the first table; JP
 | Bytes a 100% region reads from a RAW to list its previews and extract one | 64 MiB | `REGION_READ_BUDGET`, as above |
 | The embedded JPEG a 100% region extracts, LibRaw's buffer and the copy each | 48 MiB | `REGION_PREVIEW_BYTES`, as above |
 | A turned region's decode strip | 16 rows of the stored rectangle | `REGION_STRIP_ROWS`, as above |
-| RAW developments for the 100% region and the developed tiers, process-wide | 1 running, 4 callers waiting; the preview lane's three threads are its only callers, so none is refused (a compile-time assertion in `lane.rs`) | The one slot `DEVELOPMENTS` and `MAX_DEVELOPMENT_WAITERS`, as above |
+| RAW developments for the 100% region and the developed tiers, process-wide | 1 running, 8 callers waiting; the preview lane's threads are its only callers, so none is refused (a compile-time assertion in `lane.rs`) | The one slot `DEVELOPMENTS` and `MAX_DEVELOPMENT_WAITERS`, as above |
 | Developed frames kept | 1, upright RGBA8 within the evaluated-frame limit, released before another is developed | The one slot `DEVELOPMENTS`, as above |
 | A developed preview's long edge | 2560 px | `MAX_DEVELOPED_PREVIEW_SIDE`, as above |
 | A rendered tier of a developed photograph, long edge | 512 px grid, 2048 px large | `PHOTO_GRID_SIDE` and `PHOTO_LARGE_SIDE`, `crates/luxforge-core/src/catalog_types/previews.rs` |
@@ -386,7 +386,7 @@ RAW has its own approved admission contract, the RAW rows of the first table; JP
 | Decoded grid previews the desktop's Select workspace holds | 192 MiB of RGBA8 and 4,096 handles, the least recently wanted out first and never a cell on screen | `DECODED_BUDGET_BYTES` and `MAX_HANDLES`, `crates/luxforge-app/src/app/select_previews.rs` |
 | Decoded frames the desktop's loupe holds | 256 MiB of RGBA8 and 48 handles, the least recently wanted out first and never a frame on screen; one plan of at most 12 decodes whose bytes fit the same budget | `DECODED_BUDGET_BYTES`, `MAX_HANDLES` and `MAX_PLAN`, `crates/luxforge-app/src/app/loupe_frames.rs` |
 | The loupe's reads and regions | One batch of at most 8 `preview.read`s in flight; one 100% region out, the newest rectangle waiting | `READ_BATCH`, `crates/luxforge-app/src/app/loupe_frames.rs`; `crates/luxforge-app/src/app/loupe_region.rs` |
-| The Select grid's preview reads and decodes | 64 `preview.read`s to one owner task, one task at a time; 512 decodes a plan on one worker, 8 decoded previews waiting for the update loop, each at most 1024 px a side | `READ_BATCH`, `MAX_PLAN`, `DECODED_WAITING` and `MAX_SIDE`, as above |
+| The Select grid's preview reads and decodes | 64 `preview.read`s to one owner task, one task at a time; 512 decodes a plan on one worker, 8 at a time on the shared pool, 8 decoded previews waiting for the update loop, each at most 1024 px a side | `READ_BATCH`, `MAX_PLAN`, `DECODED_WAITING` and `MAX_SIDE`, as above |
 
 **The index lane** (`crates/luxforge-core/src/index/`, `crates/luxforge-core/src/api/owner/files.rs`)
 
@@ -438,9 +438,10 @@ RAW has its own approved admission contract, the RAW rows of the first table; JP
 | Limit | Figure | Enforced by |
 | --- | --- | --- |
 | Preview tasks waiting, each one file's tier or a developed photograph's camera preview | 20,000: the design's 10,000 files in view, two tiers each; a view's camera previews take the room its files leave | `PREVIEW_QUEUE_CAPACITY`, `crates/luxforge-core/src/previews/lane.rs` |
-| Preview worker threads | 2, started on the first task, each blocked on its own channel while idle | `PREVIEW_WORKERS`, `crates/luxforge-core/src/previews/lane.rs` |
+| Preview worker threads | Half the host's logical CPUs, from 2 to 6, started on the first task, each blocked on its own channel while idle | `preview_workers` and `MAX_PREVIEW_WORKERS`, `crates/luxforge-core/src/previews/lane.rs` |
 | Failures remembered, in memory, per file's tier and signature | 20,000, the oldest forgotten first | `REMEMBERED_FAILURES`, `crates/luxforge-core/src/previews/lane.rs` |
 | Deferred developments remembered, in memory, per file's tier and signature | 20,000, the oldest forgotten first | `REMEMBERED_FAILURES`, a second instance, as above |
+| Facts of browsed sources held on the owner | One table of photographs and one of files, each of a source of 1,000 to 250,000 items, about 80 bytes an item with its name and, for a file, its path; dropped once the catalog (photographs) or the index (files) has been written since | `WORTH_KEEPING` and `MOST_KEPT`, `crates/luxforge-core/src/browse/facts.rs` |
 | Region worker threads | 1, started on the first `preview.region`, blocked on its channel while idle, one region at a time | `RegionWorker`, `crates/luxforge-core/src/previews/regions.rs` |
 | Regions waiting for the region worker | 9, one per client (a client's next region cancels its last): the live clients and the desktop | `REGION_QUEUE_CAPACITY` (`MAX_CLIENTS + 1`), `crates/luxforge-core/src/api/owner/previews/regions.rs` |
 | Region answer files | One per client, valid until its next region, removed when it disconnects; the directory cleared when the region worker starts | `Regions::answers`, as above, and `regions.rs` |

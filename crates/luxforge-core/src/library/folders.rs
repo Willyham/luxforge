@@ -263,6 +263,7 @@ pub(crate) fn move_assets(
 pub(crate) fn list(connection: &Connection) -> Result<CatalogFolders, Error> {
     // With exactly one min() in the query, SQLite takes the bare `local_day` from the row holding
     // the minimum; when no photograph is dated both are null, as the capture table ties them.
+    // `+` reads the photographs folder by folder through their index, which needs no sort.
     let mut statement = connection.prepare_cached(&format!(
         "SELECT {CATALOG_FOLDER_COLUMNS}, ifnull(held.photographs, 0),
              CAST(substr(held.first_day, 1, 4) AS INTEGER)
@@ -271,7 +272,7 @@ pub(crate) fn list(connection: &Connection) -> Result<CatalogFolders, Error> {
              SELECT a.catalog_folder_id AS folder, count(*) AS photographs,
                  min(c.capture_ms) AS first_ms, c.local_day AS first_day
              FROM assets a LEFT JOIN capture c ON c.asset_row = a.row_id
-             WHERE a.removed_ms IS NULL
+             WHERE +a.removed_ms IS NULL
              GROUP BY a.catalog_folder_id
          ) held ON held.folder = id"
     ))?;
