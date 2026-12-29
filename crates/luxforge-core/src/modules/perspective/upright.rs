@@ -9,7 +9,7 @@ use super::{PERSPECTIVE_EFFECT, PerspectiveModule};
 use crate::{
     ActionDescriptor, ActionInput, ActionPlan, AnalysisAction, AnalysisRefusal, Error, Region,
     StageContext, ToolModule,
-    modules::crop::level::{Edge, SPREAD, edges},
+    modules::crop::level::{Edge, edges},
     tiles::region::{RegionRead, RegionRequest, RegionStage},
 };
 use serde_json::{Map, Value, json};
@@ -18,17 +18,22 @@ use std::collections::BTreeMap;
 pub(super) const ID: &str = "auto-upright";
 
 /// The long side the stage is reduced to at most before the search.
-const SIDE: u32 = 512;
+const SIDE: u32 = 1024;
 /// The strongest value it suggests: beyond it the picture is looking up on purpose.
 const LIMIT: i64 = 80;
 /// The tilt the uprights may share, in degrees.
 const TILT: f64 = 6.0;
 /// The shortest line that counts, as a fraction of the height.
-const LINE: f64 = 0.12;
+const LINE: f64 = 0.08;
 /// The falls of the preference for a small value and for a small shared tilt. One leaning line
 /// can be stood up by either, and the tilt is the cheaper explanation.
-const VALUE_PRIOR: f64 = 70.0;
+const VALUE_PRIOR: f64 = 150.0;
 const TILT_PRIOR: f64 = 10.0;
+/// How far an edge's corrected tilt may lie from a line it votes for, in degrees.
+const SPREAD: f64 = 3.0;
+/// The least score that uprights are believed at. Trees and grass reach 0.003 on photographs; the
+/// weakest real building reaches 0.05.
+const EVIDENCE: f64 = 0.01;
 /// How much better than no correction a value must do to be suggested.
 const GAIN: f64 = 1.1;
 
@@ -108,6 +113,7 @@ struct Search {
     /// Half the long side, the unit of the keystone's coordinates.
     unit: f64,
     least: f64,
+    height: f64,
     reach: usize,
 }
 
@@ -152,11 +158,13 @@ impl Search {
             votes[bin] += vote * (1.0 - part);
             votes[bin + 1] += vote * part;
         }
+        // Less than the square, so several shorter uprights outweigh the single longest, which any
+        // value can stand up alone.
         let lines: f64 = votes
             .iter()
-            .map(|run| (run - self.least).max(0.0).powi(2))
+            .map(|run| (run - self.least).max(0.0).powf(1.5))
             .sum();
-        lines * (-0.5 * (tilt / TILT_PRIOR).powi(2)).exp()
+        lines / self.height.powf(1.5) * (-0.5 * (tilt / TILT_PRIOR).powi(2)).exp()
     }
 
     /// The best score `value` reaches at the tilts from `from` to `to`, and its tilt.
@@ -187,26 +195,27 @@ fn vertical(read: &RegionRead) -> Option<i64> {
         edges: upright,
         unit: width.max(height) as f64 / 2.0,
         least: (LINE * height as f64).max(8.0),
+        height: height as f64,
         // A value of 100 stretches one side by a third.
         reach: 2 * (width + height),
     };
     let mut votes = Vec::new();
     let (untouched, _) = search.best(0, -TILT, TILT, 0.1, &mut votes);
     let mut best = (untouched, 0, 0.0);
-    for value in (-LIMIT..=LIMIT).step_by(2) {
+    for value in (-LIMIT..=LIMIT).step_by(4) {
         let (score, tilt) = search.best(value, -TILT, TILT, 0.5, &mut votes);
         if score > best.0 {
             best = (score, value, tilt);
         }
     }
     let (_, coarse, tilt) = best;
-    for value in (coarse - 2).max(-LIMIT)..=(coarse + 2).min(LIMIT) {
+    for value in (coarse - 3).max(-LIMIT)..=(coarse + 3).min(LIMIT) {
         let (score, tilt) = search.best(value, tilt - 0.5, tilt + 0.5, 0.1, &mut votes);
         if score > best.0 {
             best = (score, value, tilt);
         }
     }
-    if best.0 <= 0.0 {
+    if best.0 < EVIDENCE {
         return None;
     }
     Some(if best.0 < untouched * GAIN { 0 } else { best.1 })

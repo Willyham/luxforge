@@ -3,8 +3,8 @@
 //!
 //! The crop layer's input stage is read reduced by block means. Every pixel on a clear edge votes
 //! for the lines that could pass through it at the angles close to its own gradient's, and the
-//! angle whose lines collect the longest runs of votes wins. A picture whose lines are all short
-//! answers no angle rather than a guess.
+//! angle whose lines collect the longest runs of votes wins, upright lines before level ones. A
+//! picture whose lines are all short answers no angle rather than a guess.
 use super::CROP_EFFECT;
 use crate::{
     Error, Region, StageContext,
@@ -33,6 +33,11 @@ const STRONG: f64 = 0.10;
 const LINE: f64 = 0.12;
 /// The fall of the preference for a small correction, in degrees.
 const PRIOR: f64 = 10.0;
+/// The least score that upright lines, and level ones, are believed at. On photographs of a hedge,
+/// a stream and a bicycle, which have nothing to level by, chance runs reach 0 upright and 0.0093
+/// level; the weakest real building reaches 0.0011 and the weakest real shoreline 0.027.
+const UPRIGHT: f64 = 0.001;
+const LEVEL: f64 = 0.015;
 
 /// Answer [`SUGGEST_ANGLE`]: `found` with the `angle` that `crop` and `crop-fit` take, or
 /// `no-line`. The read is served off the catalog owner, and nothing is committed.
@@ -86,40 +91,51 @@ fn angle(read: &RegionRead) -> Option<f64> {
     let least = (LINE * width.min(height) as f64).max(8.0);
     let count = (2.0 * RANGE / STEP).round() as usize + 1;
     let tilt_of = |at: usize| -RANGE + at as f64 * STEP;
-    // One accumulator per axis over every offset a line of the frame can have.
+    // The offsets a line of the frame can have.
     let reach = width + height + 4;
-    let mut votes = vec![0.0f64; 2 * reach];
     // The edges in tilt order, so each candidate reads one run of them.
     let mut order = edges;
     order.sort_by(|a, b| a.tilt.total_cmp(&b.tilt));
-    let scores: Vec<f64> = (0..count)
-        .map(|at| {
-            let tilt = tilt_of(at);
-            votes.fill(0.0);
-            let (sin, cos) = tilt.to_radians().sin_cos();
-            let from = order.partition_point(|edge| edge.tilt < tilt - SPREAD);
-            let to = order.partition_point(|edge| edge.tilt <= tilt + SPREAD);
-            for edge in &order[from..to] {
-                // The distance of the line from the stage's middle, shifted to a positive place.
-                let offset = if edge.vertical {
-                    edge.x * cos + edge.y * sin
-                } else {
-                    edge.y * cos - edge.x * sin
-                };
-                let place = offset + reach as f64 / 2.0;
-                let bin = place as usize;
-                let part = place - bin as f64;
-                let base = if edge.vertical { reach } else { 0 };
-                votes[base + bin] += edge.vote * (1.0 - part);
-                votes[base + bin + 1] += edge.vote * part;
-            }
-            let lines: f64 = votes.iter().map(|run| (run - least).max(0.0).powi(2)).sum();
-            lines * (-0.5 * (tilt / PRIOR).powi(2)).exp()
-        })
-        .collect();
-    let best = (0..count).max_by(|&a, &b| scores[a].total_cmp(&scores[b]))?;
-    if scores[best] <= 0.0 {
-        return None;
+    let scale = (width.min(height) as f64).powi(2);
+    // Every candidate's score from the lines near one axis, as a share of the short side squared.
+    let scored = |vertical: bool| -> Vec<f64> {
+        let mut votes = vec![0.0f64; reach];
+        (0..count)
+            .map(|at| {
+                let tilt = tilt_of(at);
+                votes.fill(0.0);
+                let (sin, cos) = tilt.to_radians().sin_cos();
+                let from = order.partition_point(|edge| edge.tilt < tilt - SPREAD);
+                let to = order.partition_point(|edge| edge.tilt <= tilt + SPREAD);
+                for edge in order[from..to].iter().filter(|e| e.vertical == vertical) {
+                    // The distance of the line from the stage's middle, shifted to a positive
+                    // place.
+                    let offset = if vertical {
+                        edge.x * cos + edge.y * sin
+                    } else {
+                        edge.y * cos - edge.x * sin
+                    };
+                    let place = offset + reach as f64 / 2.0;
+                    let bin = place as usize;
+                    let part = place - bin as f64;
+                    votes[bin] += edge.vote * (1.0 - part);
+                    votes[bin + 1] += edge.vote * part;
+                }
+                let lines: f64 = votes.iter().map(|run| (run - least).max(0.0).powi(2)).sum();
+                lines / scale * (-0.5 * (tilt / PRIOR).powi(2)).exp()
+            })
+            .collect()
+    };
+    let peak = |scores: &[f64]| (0..count).max_by(|&a, &b| scores[a].total_cmp(&scores[b]));
+    // Upright lines first: seen at an angle a level line slopes, an upright one stays upright.
+    let mut scores = scored(true);
+    let mut best = peak(&scores)?;
+    if scores[best] < UPRIGHT {
+        scores = scored(false);
+        best = peak(&scores)?;
+        if scores[best] < LEVEL {
+            return None;
+        }
     }
     // The peak between the candidates, by the parabola through the best and its neighbours.
     let between = match (
@@ -253,6 +269,40 @@ mod tests {
             (found - expected).abs() <= 0.1,
             "{found} levels a tilt that needs {expected}"
         );
+    }
+
+    /// A facade seen at an angle: its level lines slope with distance, its posts stand upright.
+    #[test]
+    fn uprights_are_believed_over_level_lines_that_recede() {
+        let read = picture(480, 320, |x, y| {
+            let post = [170.0, 240.0, 310.0].iter().any(|at| (x - at).abs() < 4.0);
+            let rail = (0..6).any(|at| {
+                let from = 40.0 + 45.0 * f64::from(at);
+                (y - from - 0.08 * x).abs() < 3.0
+            });
+            if post {
+                0.05
+            } else if rail {
+                0.3
+            } else {
+                0.7
+            }
+        });
+        close(angle(&read), 0.0);
+    }
+
+    /// The ragged top of a hedge collects chance runs, which are no line to level by.
+    #[test]
+    fn a_ragged_edge_levels_nothing() {
+        let read = picture(480, 320, |x, y| {
+            let ragged = 12.0 * (x * 0.21).sin() + 9.0 * (x * 0.53 + 1.0).sin();
+            if y < 130.0 + 0.1 * x + ragged {
+                0.6
+            } else {
+                0.1
+            }
+        });
+        assert_eq!(angle(&read), None);
     }
 
     #[test]

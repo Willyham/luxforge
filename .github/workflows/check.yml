@@ -46,6 +46,62 @@ jobs:
       shards: '[]'
       release: true
       nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+  # GitHub drops a job no macOS runner takes within 15 minutes. While the commit is still main's
+  # newest it is asked for again, twice; otherwise the newer push's own run takes its place.
+  macos-dropped-1:
+    needs: macos
+    if: >-
+      always() && github.ref == 'refs/heads/main' && needs.macos.result != 'success' && needs.macos.result != 'skipped' &&
+      (needs.macos.outputs.build-taken != 'true' || needs.macos.outputs.release-taken != 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      again: ${{ steps.newest.outputs.again }}
+    steps:
+      - id: newest
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          newest="$(git ls-remote "$URL" refs/heads/main | cut -f1)"
+          if [[ "$newest" == "$GITHUB_SHA" ]]; then echo again=true >> "$GITHUB_OUTPUT"; fi
+  macos-again-1:
+    needs: macos-dropped-1
+    if: always() && needs.macos-dropped-1.outputs.again == 'true'
+    concurrency:
+      group: check-macos-${{ github.ref }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/platform.yml
+    with:
+      os: macos-15
+      shards: '[]'
+      release: true
+  macos-dropped-2:
+    needs: macos-again-1
+    if: >-
+      always() && github.ref == 'refs/heads/main' && needs.macos-again-1.result != 'success' && needs.macos-again-1.result != 'skipped' &&
+      (needs.macos-again-1.outputs.build-taken != 'true' || needs.macos-again-1.outputs.release-taken != 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      again: ${{ steps.newest.outputs.again }}
+    steps:
+      - id: newest
+        env:
+          URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          newest="$(git ls-remote "$URL" refs/heads/main | cut -f1)"
+          if [[ "$newest" == "$GITHUB_SHA" ]]; then echo again=true >> "$GITHUB_OUTPUT"; fi
+  macos-again-2:
+    needs: macos-dropped-2
+    if: always() && needs.macos-dropped-2.outputs.again == 'true'
+    concurrency:
+      group: check-macos-${{ github.ref }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/platform.yml
+    with:
+      os: macos-15
+      shards: '[]'
+      release: true
   linux-arm:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # A run on main finishes even when a later push queues behind it, so main's build has a result.
