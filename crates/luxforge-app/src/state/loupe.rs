@@ -1592,7 +1592,10 @@ mod tests {
                 (16, 6, false)
             ]
         );
-        assert_eq!(model.compare_columns, 3);
+        assert_eq!(
+            model.compare_columns, 2,
+            "two by three draws them larger than three by two"
+        );
         assert_eq!(model.info.frame, "3 of 6 selected");
         assert!(model.strip.is_none());
         let wanted = super::wanted(&state, &browse);
