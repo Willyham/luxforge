@@ -750,7 +750,7 @@ impl SourceQueue {
                     development: Some(development_key(&request.development)),
                     artifacts: flight_artifacts(&artifacts),
                 };
-                if let Some(id) = jobs.join(&JoinKey::Source(key.clone()), client) {
+                if let Some(id) = jobs.join(&JoinKey::Source(Box::new(key.clone())), client) {
                     return Ok(id);
                 }
                 let sensor = Arc::downgrade(&request.sensor);
@@ -850,7 +850,7 @@ impl SourceQueue {
         shared: bool,
         id: Option<JobId>,
     ) -> Result<JobId, Error> {
-        let joined = JoinKey::Source(key.clone());
+        let joined = JoinKey::Source(Box::new(key.clone()));
         if shared && let Some(id) = jobs.join(&joined, client) {
             return Ok(id);
         }

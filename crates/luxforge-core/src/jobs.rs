@@ -596,7 +596,7 @@ impl Output {
 /// hit.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum JoinKey {
-    Source(SourceFlightKey),
+    Source(Box<SourceFlightKey>),
     Analysis(Box<AnalysisIdentity>),
 }
 

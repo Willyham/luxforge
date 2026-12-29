@@ -239,8 +239,8 @@ fn place(
             let from = y * side + x;
             let value = pixel([0, 1, 2].map(|c| values[c * side * side + from]));
             let to = (row * width + column) as usize;
-            for c in 0..3 {
-                frame.data[c * n + to] = value[c];
+            for (c, value) in value.into_iter().enumerate() {
+                frame.data[c * n + to] = value;
             }
         }
     }
@@ -491,8 +491,8 @@ pub(super) fn cleaned(context: &ModuleContext, model: &Model) -> Result<PlanarRg
                         let x = mirror(x0 + column as isize - OVERLAP as isize, width);
                         let at = y * width + x;
                         let value = turned(&to, [0, 1, 2].map(|c| source.data[c * n + at]));
-                        for c in 0..3 {
-                            planes[(c * TILE + row) * TILE + column] = value[c];
+                        for (c, value) in value.into_iter().enumerate() {
+                            planes[(c * TILE + row) * TILE + column] = value;
                         }
                     }
                 }

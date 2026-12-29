@@ -214,7 +214,7 @@ fn the_models_tab_is_listed_only_with_a_model_and_shows_it_against_this_machine(
             .filter(|request| request["method"] == "module.status")
             .count(),
         4,
-        "opening the tab reads each listed model module's status, the proof's, lens blur's and \
+        "opening the tab reads each listed model module's status, the proof's, noise reduction's, lens blur's and \
          luxforge.ai's: {sent:?}"
     );
     let tabs = &models.editor.workspace.settings.tabs;
