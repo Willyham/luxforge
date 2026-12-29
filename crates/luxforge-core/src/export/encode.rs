@@ -335,7 +335,7 @@ pub(crate) fn encode_jpeg_limited(
     limit::search(limit_bytes, options.quality, &mut attempt, progress, cancel)
 }
 
-/// The sRGB profile an export embeds ([`ColourSpace::profile`]).
+/// The sRGB profile an sRGB export embeds ([`ColourSpace::profile`]).
 #[cfg(test)]
 pub(crate) fn srgb_profile() -> &'static [u8] {
     ColourSpace::Srgb.profile()

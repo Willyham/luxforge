@@ -185,13 +185,14 @@ mod tests {
         let read =
             crate::profile::RgbProfile::of(Some(ColourSpace::DisplayP3.profile()), 3).unwrap();
         for (row, line) in read.to_srgb.iter().enumerate() {
-            for column in 0..3 {
-                let product: f64 = (0..3).map(|k| line[k] * TO_DISPLAY_P3[k][column]).sum();
+            let product = [0, 1, 2].map(|column| -> f64 {
+                std::iter::zip(line, TO_DISPLAY_P3)
+                    .map(|(back, there)| back * there[column])
+                    .sum()
+            });
+            for (column, value) in product.into_iter().enumerate() {
                 let identity = f64::from(u8::from(row == column));
-                assert!(
-                    (product - identity).abs() < 1e-3,
-                    "{row} {column} {product}"
-                );
+                assert!((value - identity).abs() < 1e-3, "{row} {column} {value}");
             }
         }
         for code in [0, 10, 128, 255] {

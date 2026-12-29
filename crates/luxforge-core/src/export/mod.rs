@@ -4,7 +4,7 @@
 //! - [`colour`] is the colour space an export writes: its last colour unit and its profile.
 //! - [`metadata`] reads the original's supported EXIF fields once, when the source is prepared, and
 //!   writes the export's own EXIF segment when Keep metadata is on.
-//! - [`encode`] turns a rendered frame into a JPEG with an embedded sRGB profile at a quality,
+//! - [`encode`] turns a rendered frame into a JPEG with its colour space's profile embedded, at a quality,
 //!   chroma sampling and Optimise, streaming into any writer.
 //! - [`limit`] finds the highest quality whose file fits a byte limit, for any format's encode.
 //! - [`publish`] checks a destination, stages a temporary file beside it and publishes it without
