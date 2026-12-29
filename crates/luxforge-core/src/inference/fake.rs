@@ -69,7 +69,7 @@ pub struct FakeControls {
     generations: AtomicUsize,
     /// How many of those were asked to share the GPU.
     shared_generations: AtomicUsize,
-    /// The seed whose fill draws an object, and every other a flat colour; `None` for blocks.
+    /// The seed whose fill draws an object.
     redraw_at: std::sync::Mutex<Option<u64>>,
     live: AtomicUsize,
 }
@@ -98,8 +98,7 @@ impl FakeControls {
         self.fail_at_step.store(step.unwrap_or(0), Ordering::SeqCst);
     }
 
-    /// Make every fill the context's flat colour, except the one from `seed`, which draws a black
-    /// object there; or draw the ordinary blocks.
+    /// Make the fill from `seed` draw a black object, or none do.
     pub fn redraw_at(&self, seed: Option<u64>) {
         *self
             .redraw_at
@@ -508,9 +507,12 @@ impl Generator for FakeGenerator {
             .redraw_at
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        if finds || redraw_at.is_some() {
-            let black = !finds && redraw_at == Some(request.seed);
-            let fill = if black { [0.0; 3] } else { mean };
+        let black = redraw_at == Some(request.seed);
+        if let Some(cleared) = request.cleared.filter(|_| !black) {
+            // It keeps what it starts from.
+            image.copy_from_slice(cleared);
+        } else if finds || black {
+            let fill = if finds { mean } else { [0.0; 3] };
             for (pixel, _) in request.mask.iter().enumerate().filter(|(_, m)| **m > 0.0) {
                 image[pixel * 3..pixel * 3 + 3].copy_from_slice(&fill);
             }

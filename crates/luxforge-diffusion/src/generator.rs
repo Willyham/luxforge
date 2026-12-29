@@ -25,6 +25,9 @@ pub const REPLACE_PREFIX: &str = "Replace the highlighted object with ";
 /// The largest side a generation takes: the working size its memory and time were measured at.
 /// The runtime reserves its compute buffers for the size it first meets.
 pub const MAX_SIDE: u32 = 1024;
+/// The steps of a whole fill, whose last ones a fill from a cleared picture runs.
+#[cfg(luxforge_sdcpp)]
+const STEPS: u32 = 4;
 /// The LoRA's strength, as qualified.
 const LORA_MULTIPLIER: f32 = 1.0;
 
@@ -237,7 +240,8 @@ pub(crate) fn admit(
 
 /// The request's inputs as the harness built them: the crop's 8-bit codes with the hole mid-grey
 /// (upstream's masked-image convention), the mask at 255 in the hole, and the crop with the object
-/// outlined in red.
+/// outlined in red. A request with a cleared picture starts from that and is shown it as it is: the
+/// object is nowhere in what the model sees, so it cannot copy it back.
 pub(crate) struct Inputs {
     pub(crate) init: Vec<u8>,
     pub(crate) mask: Vec<u8>,
@@ -246,22 +250,32 @@ pub(crate) struct Inputs {
 
 pub(crate) fn inputs(request: &GenerateRequest<'_>) -> Inputs {
     let (width, height) = (request.width as usize, request.height as usize);
-    let rgb: Vec<u8> = request
-        .image
-        .iter()
-        .map(|value| (value * 255.0).round().clamp(0.0, 255.0) as u8)
-        .collect();
+    let codes = |image: &[f32]| -> Vec<u8> {
+        image
+            .iter()
+            .map(|value| (value * 255.0).round().clamp(0.0, 255.0) as u8)
+            .collect()
+    };
     let hole: Vec<bool> = request
         .mask
         .iter()
         .map(|coverage| *coverage > 0.0)
         .collect();
+    let mask = hole.iter().map(|h| if *h { 255 } else { 0 }).collect();
+    if let Some(cleared) = request.cleared {
+        let init = codes(cleared);
+        return Inputs {
+            reference: init.clone(),
+            init,
+            mask,
+        };
+    }
+    let rgb = codes(request.image);
     let reference = outlined(&rgb, &hole, width, height);
     let mut init = rgb;
     for (i, _) in hole.iter().enumerate().filter(|(_, h)| **h) {
         init[i * 3..i * 3 + 3].copy_from_slice(&[128, 128, 128]);
     }
-    let mask = hole.iter().map(|h| if *h { 255 } else { 0 }).collect();
     Inputs {
         init,
         mask,
@@ -306,6 +320,12 @@ impl Generator for KleinGenerator {
                 ),
             };
             let steps = request.steps;
+            // From a cleared picture it runs the last `steps` of the schedule, which upstream takes
+            // as the share of it that leaves one more step than it names.
+            let (schedule, strength) = match request.cleared {
+                Some(_) if steps < STEPS => (STEPS, (steps as f32 - 0.5) / STEPS as f32),
+                _ => (steps, 1.0),
+            };
             let _one = one_at_a_time(request.share_gpu);
             cancel.check()?;
             let mut context = self
@@ -331,9 +351,9 @@ impl Generator for KleinGenerator {
                     reference: Some((&inputs.reference, request.width, request.height)),
                     prompt: &prompt,
                     lora,
-                    steps: steps as i32,
+                    steps: schedule as i32,
                     cfg_scale: 1.0,
-                    strength: 1.0,
+                    strength,
                     seed: request.seed as i64,
                     sample_method: None,
                     token_margin: None,

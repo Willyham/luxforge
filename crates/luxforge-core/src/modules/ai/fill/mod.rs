@@ -483,53 +483,64 @@ impl Context {
             .filter(|joined| *joined != self.coverage))
     }
 
-    /// How far this fill's answer is from a finder's (`other`, prepared as `wide`) where they
+    /// This fill's input with its hole holding `other`, a finder's picture of the same place
+    /// prepared as `wide`: what the generator starts from.
+    pub(crate) fn cleared(&self, wide: &Self, other: &[f32]) -> Vec<f32> {
+        let (n, wide_n) = (self.plan.n, wide.plan.n);
+        // A model pixel's centre in the finder's pixels; `None` past what it saw.
+        let place = |i: usize, origin: i64, from: i64| {
+            let at = (origin - from) as f64 + (i as f64 + 0.5) * self.plan.scale;
+            let at = at / wide.plan.scale - 0.5;
+            (at > -0.5 && at < wide_n as f64 - 0.5).then(|| at.clamp(0.0, wide_n as f64 - 1.0))
+        };
+        let (origin, from) = (self.plan.crop.origin, wide.plan.crop.origin);
+        let mut out = self.model_image.clone();
+        for y in 0..n {
+            let Some(wy) = place(y, origin.1, from.1) else {
+                continue;
+            };
+            for x in (0..n).filter(|x| self.model_mask[y * n + x] > 0.0) {
+                let Some(wx) = place(x, origin.0, from.0) else {
+                    continue;
+                };
+                let (x0, y0) = (wx as usize, wy as usize);
+                let (x1, y1) = ((x0 + 1).min(wide_n - 1), (y0 + 1).min(wide_n - 1));
+                let (fx, fy) = (wx.fract() as f32, wy.fract() as f32);
+                for c in 0..3 {
+                    let at = |x: usize, y: usize| other[(y * wide_n + x) * 3 + c];
+                    let code = (at(x0, y0) * (1.0 - fx) + at(x1, y0) * fx) * (1.0 - fy)
+                        + (at(x0, y1) * (1.0 - fx) + at(x1, y1) * fx) * fy;
+                    out[(y * n + x) * 3 + c] =
+                        self.encoding.code(wide.encoding.linear(code * 255.0)) / 255.0;
+                }
+            }
+        }
+        out
+    }
+
+    /// How far this fill's answer is from the `cleared` picture it started from where they
     /// disagree most inside `region`, in codes, `0..=255`, once both are too blurred to tell their
     /// textures apart. A fill that draws an object where the finder saw bare ground is far off.
     pub(crate) fn disagreement(
         &self,
         generated: &[f32],
-        wide: &Self,
-        other: &[f32],
+        cleared: &[f32],
         region: &Coverage,
     ) -> f32 {
-        let (n, wide_n) = (self.plan.n, wide.plan.n);
+        let n = self.plan.n;
         let block = (n / COMPARED_SIDE).max(1);
         let side = n / block;
         let stage = |i: usize, origin: i64| {
             origin as f64 + (i as f64 + 0.5) * block as f64 * self.plan.scale
         };
         let origin = self.plan.crop.origin;
-        let from = wide.plan.crop.origin;
-        // A stage position in the finder's pixels; `None` past what it saw.
-        let place = |at: f64, origin: i64| {
-            let at = (at - origin as f64) / wide.plan.scale - 0.5;
-            (at > -0.5 && at < wide_n as f64 - 0.5).then(|| at.clamp(0.0, wide_n as f64 - 1.0))
-        };
         let mut difference = Planes::new(side, side);
-        for y in 0..side {
-            let Some(wy) = place(stage(y, origin.1), from.1) else {
-                continue;
-            };
-            for x in 0..side {
-                let Some(wx) = place(stage(x, origin.0), from.0) else {
-                    continue;
-                };
-                let (x0, y0) = (wx as usize, wy as usize);
-                let (x1, y1) = ((x0 + 1).min(wide_n - 1), (y0 + 1).min(wide_n - 1));
-                let (fx, fy) = (wx.fract() as f32, wy.fract() as f32);
+        for y in 0..side * block {
+            for x in 0..side * block {
+                let at = (y * n + x) * 3;
                 for (c, plane) in difference.c.iter_mut().enumerate() {
-                    let mut own = 0.0;
-                    for by in 0..block {
-                        for bx in 0..block {
-                            own += generated[((y * block + by) * n + x * block + bx) * 3 + c];
-                        }
-                    }
-                    let at = |x: usize, y: usize| other[(y * wide_n + x) * 3 + c];
-                    let theirs = (at(x0, y0) * (1.0 - fx) + at(x1, y0) * fx) * (1.0 - fy)
-                        + (at(x0, y1) * (1.0 - fx) + at(x1, y1) * fx) * fy;
-                    let theirs = self.encoding.code(wide.encoding.linear(theirs * 255.0));
-                    plane[y * side + x] = own * 255.0 / (block * block) as f32 - theirs;
+                    plane[y / block * side + x / block] +=
+                        (generated[at + c] - cleared[at + c]) * 255.0 / (block * block) as f32;
                 }
             }
         }

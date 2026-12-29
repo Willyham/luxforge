@@ -35,7 +35,7 @@ Photographs you have already edited look the same in this version.
 
 - **Object** is on by default in Corrections and in New mask: point at something to remove it or mask it. The first use offers to download the model it needs.
 - **Object** outlines small things more closely: a small object you click on a large photograph is looked at again close up before it is selected.
-- **Remove and Object** take an object's shadow and reflection away with it, and try again by themselves when a fill draws the object back in. This needs one more download, 2.1 GB, which **Set up** offers.
+- **Remove and Object** take an object's shadow and reflection away with it, and no longer draw the object back in now and then. This needs one more download, 2.1 GB, which **Set up** offers.
 - **Remove and Replace** are much faster on a Mac: about 75 seconds rather than 2 minutes on an M4 Pro for a large area, and under 20 seconds for one up to 170 pixels across. The fills look the same.
 - **Heal and Clone** line their automatic source up with an edge that runs through the brush, such as a shoreline or a roof. Repairs you already made are unchanged.
 

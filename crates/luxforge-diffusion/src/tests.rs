@@ -221,6 +221,7 @@ fn request<'a>(
         seed: 1,
         steps: 4,
         share_gpu: false,
+        cleared: None,
     }
 }
 
@@ -356,6 +357,16 @@ fn the_inputs_grey_the_hole_and_outline_the_object() {
     assert_eq!(at(&built.reference, 27, 27), [0, 255, 0], "inside it");
     assert_eq!(at(&built.reference, 30, 30), [255, 0, 0]);
     assert_eq!(at(&built.reference, 17, 25), [64, 64, 64]);
+    // From a cleared picture, the object is in nothing klein sees.
+    let cleared = vec![0.25f32; n * n * 3];
+    let refining = GenerateRequest {
+        cleared: Some(&cleared),
+        ..request(side, &image, &mask, Conditioning::None)
+    };
+    let built = inputs(&refining);
+    assert!(built.init.iter().all(|&code| code == 64));
+    assert_eq!(built.reference, built.init);
+    assert_eq!(built.mask[25 * n + 25], 255);
     // No hole, no outline.
     let rgb = vec![7u8; n * n * 3];
     assert_eq!(outlined(&rgb, &vec![false; n * n], n, n), rgb);
@@ -549,6 +560,7 @@ mod native {
                     seed,
                     steps: 4,
                     share_gpu: false,
+                    cleared: None,
                 },
                 &mut |progress: StepProgress| steps.push((progress.step, progress.steps)),
                 &Cancel::new(),
@@ -641,6 +653,7 @@ mod native {
                         seed: 11,
                         steps: 4,
                         share_gpu,
+                        cleared: None,
                     },
                     &mut |_: StepProgress| {},
                     &Cancel::new(),
@@ -691,6 +704,7 @@ mod native {
                 seed: 3,
                 steps: 4,
                 share_gpu: false,
+                cleared: None,
             },
             &mut |_: StepProgress| {
                 seen.lock().unwrap().get_or_insert_with(Instant::now);

@@ -181,8 +181,8 @@ pub(crate) struct PromptRuntime {
 }
 
 /// The model that says what a removal takes away: shown the scene around the region, it answers
-/// the object with its shadow and reflection, and the generator then fills all of that. Its own
-/// picture is only compared with the fill's.
+/// the object with its shadow and reflection, and its picture of the place without them, which
+/// the generator then starts from.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RegionFinder {
     pub(crate) file: ModelFile,
@@ -198,6 +198,11 @@ pub(crate) struct RegionFinder {
 }
 
 impl RegionFinder {
+    /// Whether it runs at `side`.
+    pub(crate) fn runs_at(&self, side: u32) -> bool {
+        side == self.side || self.smaller_sides.contains(&side)
+    }
+
     /// The side it runs at over a square crop of `crop` stage pixels.
     pub(crate) fn side_for(&self, crop: u32) -> u32 {
         side_for(self.side, self.smaller_sides, crop)
@@ -230,8 +235,10 @@ pub(crate) struct GenerativeModel {
     /// Smaller sides it was qualified at, ascending: a region whose crop fits one is generated
     /// there, since a larger side would only enlarge the crop.
     pub(crate) smaller_sides: &'static [u32],
-    /// Denoising steps per candidate.
+    /// Denoising steps per candidate, and the last of them a removal runs when it starts from the
+    /// finder's picture.
     pub(crate) steps: u32,
+    pub(crate) refining_steps: u32,
     /// The model that finds what a removal takes away; a Replace fills the region as it is.
     pub(crate) finder: Option<RegionFinder>,
     /// The text encoder a prompt needs, a separate optional resource.
@@ -386,6 +393,7 @@ pub(crate) const FAKE_MODEL: GenerativeModel = GenerativeModel {
     side: 512,
     smaller_sides: &[],
     steps: 8,
+    refining_steps: 4,
     finder: None,
     text_encoder: Some(FAKE_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {
@@ -584,6 +592,7 @@ pub(crate) const KLEIN: GenerativeModel = GenerativeModel {
     side: 1024,
     smaller_sides: &[512, 768],
     steps: 4,
+    refining_steps: 2,
     finder: Some(OSOR),
     text_encoder: Some(KLEIN_TEXT_ENCODER),
     prompt_runtime: Some(PromptRuntime {

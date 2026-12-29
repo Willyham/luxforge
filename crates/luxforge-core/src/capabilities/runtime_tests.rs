@@ -197,6 +197,7 @@ impl CapabilityModule for RuntimeModule {
                     seed,
                     steps: 2,
                     share_gpu: false,
+                    cleared: None,
                 };
                 let generated = generator.generate(
                     &request,

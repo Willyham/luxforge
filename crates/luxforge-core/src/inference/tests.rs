@@ -270,6 +270,7 @@ fn request<'a>(
         seed,
         steps: 4,
         share_gpu: false,
+        cleared: None,
     }
 }
 

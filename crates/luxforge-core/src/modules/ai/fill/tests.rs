@@ -883,48 +883,90 @@ fn what_the_finder_changed_past_the_region_joins_it() {
     assert_eq!(whole.at(400, 190), 0.0, "clear of both");
 }
 
-/// A fill that agrees with what the finder saw under the region is close whatever its texture and
-/// whatever square each was made in; one that draws something else there is far, and what lies
-/// outside the region does not count.
+/// The hole starts as the finder's picture of the same place, whatever square that was made in,
+/// and everything outside it stays the photo's.
 #[test]
-fn a_fill_is_compared_with_what_the_finder_saw_under_the_region() {
+fn the_hole_starts_as_the_finders_picture_of_the_same_place() {
     let s = stage(640, 480);
-    let grey = [0.2_f32; 3];
-    let image = vec![grey; (s.width * s.height) as usize];
+    // Within white, so both squares encode it alike.
+    let image: Vec<[f32; 3]> = linear_image(s, 9)
+        .into_iter()
+        .map(|pixel| pixel.map(|value| value.clamp(0.0, 0.9)))
+        .collect();
     let coverage = soft_rect(s, rect(250, 180, 100, 90), 0);
-    let prepare = |share: f64, n: usize| {
+    let prepare = |image: &[[f32; 3]], share: f64, n: usize| {
         let mut reads = Vec::new();
-        let read = &mut reader(&image, s, &mut reads);
+        let read = &mut reader(image, s, &mut reads);
         Context::prepare(coverage.clone(), s, share, n, 50_000, read, &ok).unwrap()
     };
-    let (wide, close) = (prepare(1.75, 256), prepare(crop::CONTEXT_SHARE, 512));
-    let code = close.encoding.code(0.2) / 255.0;
-    let found = flat_answer(256, [code; 3]);
+    let wide = prepare(&image, 1.75, 256);
+    let close = prepare(&image, crop::CONTEXT_SHARE, 512);
+    // The finder's picture: a ramp across the stage, as each square holds it.
+    let ramp = |context: &Context, n: usize| -> Vec<f32> {
+        (0..n * n)
+            .flat_map(|i| {
+                let x =
+                    context.plan.crop.origin.0 as f64 + ((i % n) as f64 + 0.5) * context.plan.scale;
+                [(x / 640.0) as f32; 3]
+            })
+            .collect()
+    };
+    let cleared = close.cleared(&wide, &ramp(&wide, 256));
+    let expected = ramp(&close, 512);
+    let mut inside = 0;
+    for (i, &hole) in close.model_mask.iter().enumerate() {
+        let at = i * 3;
+        if hole > 0.0 {
+            inside += 1;
+            assert!(
+                (cleared[at] - expected[at]).abs() < 0.002,
+                "{i}: {} for {}",
+                cleared[at],
+                expected[at]
+            );
+        } else {
+            assert_eq!(cleared[at..at + 3], close.model_image[at..at + 3]);
+        }
+    }
+    assert!(inside > 10_000, "{inside}");
+}
+
+/// A fill that keeps to the picture it started from is close whatever its texture; one that draws
+/// something else there is far, and what lies outside the region does not count.
+#[test]
+fn a_fill_is_compared_with_the_picture_it_started_from() {
+    let s = stage(640, 480);
+    let image = vec![[0.2_f32; 3]; (s.width * s.height) as usize];
+    let coverage = soft_rect(s, rect(250, 180, 100, 90), 0);
+    let mut reads = Vec::new();
+    let read = &mut reader(&image, s, &mut reads);
+    let share = crop::CONTEXT_SHARE;
+    let fill = Context::prepare(coverage.clone(), s, share, 512, 50_000, read, &ok).unwrap();
+    let cleared = flat_answer(512, [0.5; 3]);
+    let off = |answer: &[f32]| fill.disagreement(answer, &cleared, &coverage);
     let texture: Vec<f32> = (0..512 * 512 * 3)
         .map(|i| {
-            code + if (i / 3 + i / 1536) % 2 == 0 {
-                0.1
+            if (i / 3 + i / 1536) % 2 == 0 {
+                0.6
             } else {
-                -0.1
+                0.4
             }
         })
         .collect();
-    let off = |answer: &[f32]| close.disagreement(answer, &wide, &found, &coverage);
     assert!(off(&texture) < 1.0, "{}", off(&texture));
-    // A dark patch 60 stage pixels wide, `left` of the region's left edge.
-    let patch = |left: f64| {
-        let mut answer = flat_answer(512, [code; 3]);
-        let x0 = close.plan.crop.origin.0 as f64;
+    // A dark patch 60 stage pixels wide from stage column `from`.
+    let patch = |from: f64| {
+        let mut answer = cleared.clone();
         for (i, pixel) in answer.chunks_exact_mut(3).enumerate() {
-            let x = x0 + ((i % 512) as f64 + 0.5) * close.plan.scale;
-            if (250.0 - left..310.0 - left).contains(&x) {
+            let x = fill.plan.crop.origin.0 as f64 + ((i % 512) as f64 + 0.5) * fill.plan.scale;
+            if (from..from + 60.0).contains(&x) {
                 pixel.fill(0.0);
             }
         }
         answer
     };
-    assert!(off(&patch(-20.0)) > 90.0, "{}", off(&patch(-20.0)));
-    assert!(off(&patch(80.0)) < 5.0, "{}", off(&patch(80.0)));
+    assert!(off(&patch(270.0)) > 90.0, "{}", off(&patch(270.0)));
+    assert!(off(&patch(170.0)) < 5.0, "{}", off(&patch(170.0)));
 }
 
 #[test]

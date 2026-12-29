@@ -11,7 +11,7 @@ use crate::{
     Error,
     artifacts::candidates::{CandidatePatch, CandidateShape, MAX_CANDIDATE_LABEL, PatchColour},
     capabilities::{context::ModuleContext, read::MAX_MODULE_READ_PIXELS},
-    inference::{Conditioning, GenerateRequest, Generated},
+    inference::{Conditioning, GenerateRequest, Generated, Generator},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -64,60 +64,82 @@ pub(crate) struct Found {
     generated: Arc<Generated>,
 }
 
-/// The last answer of the module's finder.
-pub(crate) type LastFound = Mutex<Option<Found>>;
+/// The module's finder's last answers, newest last: one region's two at most.
+pub(crate) type LastFound = Mutex<Vec<Found>>;
 
-/// What identifies a finder's answer: the model and everything it is shown.
-fn found_key(finder: &RegionFinder, wide: &Context) -> [u8; 32] {
-    let mut hash = Sha256::new();
-    hash.update(finder.file.version.as_bytes());
-    for value in wide.model_image.iter().chain(&wide.model_mask) {
-        hash.update(value.to_le_bytes());
-    }
-    hash.finalize().into()
+/// A model's finder while one request uses it: loaded at the first square it has no answer for,
+/// after the generator is released, and released when dropped, so the two never share the memory.
+struct Finder<'a> {
+    finder: RegionFinder,
+    generator: &'static str,
+    context: &'a ModuleContext,
+    last: &'a LastFound,
+    loaded: Option<Arc<dyn Generator>>,
 }
 
-/// The finder's answer over `wide`: the last one when it is the same square, or its one step run
-/// now, with `generator`'s model released before it loads and its own after, so the two never share
-/// the memory.
-fn find(
-    finder: &RegionFinder,
-    generator: &str,
-    wide: &Context,
-    context: &ModuleContext,
-    last: &LastFound,
-) -> Result<Arc<Generated>, Error> {
-    let key = found_key(finder, wide);
-    let lock = || last.lock().unwrap_or_else(|poison| poison.into_inner());
-    if let Some(found) = lock().as_ref().filter(|found| found.key == key) {
-        return Ok(found.generated.clone());
+impl Finder<'_> {
+    /// Its answer over `square`: the one it gave before, or its one step run now.
+    fn answer(&mut self, square: &Context) -> Result<Arc<Generated>, Error> {
+        let mut hash = Sha256::new();
+        hash.update(self.finder.file.version.as_bytes());
+        for value in square.model_image.iter().chain(&square.model_mask) {
+            hash.update(value.to_le_bytes());
+        }
+        let key: [u8; 32] = hash.finalize().into();
+        let lock = || {
+            self.last
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+        };
+        if let Some(found) = lock().iter().find(|found| found.key == key) {
+            return Ok(found.generated.clone());
+        }
+        self.context
+            .progress(Some(0.0), "finding the object and its shadow");
+        let model = match &self.loaded {
+            Some(model) => model.clone(),
+            None => {
+                self.context.release(self.generator);
+                let model = self.context.generator(self.finder.runtime)?;
+                self.loaded.insert(model).clone()
+            }
+        };
+        let n = square.plan.n as u32;
+        let generated = Arc::new(model.generate(
+            &GenerateRequest {
+                width: n,
+                height: n,
+                image: &square.model_image,
+                mask: &square.model_mask,
+                conditioning: Conditioning::None,
+                cleared: None,
+                // One seed, so the same region always finds the same object.
+                seed: 0,
+                steps: 1,
+                share_gpu: true,
+            },
+            &mut |_| (),
+            self.context.cancel(),
+        )?);
+        self.context.checkpoint()?;
+        let mut last = lock();
+        if last.len() >= 2 {
+            last.remove(0);
+        }
+        last.push(Found {
+            key,
+            generated: generated.clone(),
+        });
+        Ok(generated)
     }
-    context.progress(Some(0.0), "finding the object and its shadow");
-    let n = wide.plan.n as u32;
-    context.release(generator);
-    let answer = context.generator(finder.runtime)?.generate(
-        &GenerateRequest {
-            width: n,
-            height: n,
-            image: &wide.model_image,
-            mask: &wide.model_mask,
-            conditioning: Conditioning::None,
-            // One seed, so the same region always finds the same object.
-            seed: 0,
-            steps: 1,
-            share_gpu: true,
-        },
-        &mut |_| (),
-        context.cancel(),
-    );
-    context.release(finder.runtime);
-    let generated = Arc::new(answer?);
-    context.checkpoint()?;
-    *lock() = Some(Found {
-        key,
-        generated: generated.clone(),
-    });
-    Ok(generated)
+}
+
+impl Drop for Finder<'_> {
+    fn drop(&mut self) {
+        if self.loaded.take().is_some() {
+            self.context.release(self.finder.runtime);
+        }
+    }
 }
 
 /// The region of one request over `stage`: the strokes' coverage joined by maximum with each
@@ -169,9 +191,10 @@ fn shape(bounds: crate::modules::Region) -> CandidateShape {
 /// slices.
 ///
 /// A removal by a model with a finder runs that first, over the scene around the region: what it
-/// changed past the region (the object's shadow, its reflection) joins the region, and a fill that
-/// differs from its answer as only a redrawn object does is made again from the next seed, the
-/// closer of the two published.
+/// changed past the region (the object's shadow, its reflection) joins the region. Its picture of
+/// all that cleared, made again close up where the first saw the photo reduced, is what the
+/// generator starts from, never seeing the object. A fill that still strays from it as only a
+/// redrawn object does is made again from the next seed, the closer of the two published.
 pub(crate) fn run(
     request: &FillRequest,
     objects: &[PickedObject],
@@ -214,12 +237,20 @@ pub(crate) fn run(
             &|| context.checkpoint(),
         )
     };
-    let found = match model.finder.filter(|_| !prompt) {
+    let mut finder = model.finder.filter(|_| !prompt).map(|finder| Finder {
+        finder,
+        generator: model.runtime,
+        context,
+        last,
+        loaded: None,
+    });
+    let found = match &mut finder {
         Some(finder) => {
-            let wide = prepare(coverage.clone(), finder.context_share, &|crop| {
-                finder.side_for(crop)
+            let RegionFinder { context_share, .. } = finder.finder;
+            let wide = prepare(coverage.clone(), context_share, &|crop| {
+                finder.finder.side_for(crop)
             })?;
-            let answer = find(&finder, model.runtime, &wide, context, last)?;
+            let answer = finder.answer(&wide)?;
             Some((wide, answer))
         }
         None => None,
@@ -235,12 +266,26 @@ pub(crate) fn run(
         None => None,
     };
     let prepared = prepare(
-        whole.unwrap_or(coverage),
+        whole.unwrap_or_else(|| coverage.clone()),
         fill::crop::CONTEXT_SHARE,
         &|crop| model.side_for(crop),
     )?;
     drop(reader);
     let bounds = prepared.coverage.bounds();
+    let cleared = match (&mut finder, &found) {
+        (Some(finder), Some((wide, answer))) => {
+            let close = prepared.plan.scale < wide.plan.scale
+                && wide.plan.scale > 1.0
+                && finder.finder.runs_at(prepared.plan.n as u32);
+            Some(if close {
+                prepared.cleared(&prepared, &finder.answer(&prepared)?.image)
+            } else {
+                prepared.cleared(wide, &answer.image)
+            })
+        }
+        _ => None,
+    };
+    drop(finder);
 
     context.progress(Some(0.0), "loading the model");
     let generator = context.generator(model.runtime_for(prompt))?;
@@ -273,8 +318,13 @@ pub(crate) fn run(
                     image: &prepared.model_image,
                     mask: &prepared.model_mask,
                     conditioning,
+                    cleared: cleared.as_deref(),
                     seed,
-                    steps: model.steps,
+                    steps: if cleared.is_some() {
+                        model.refining_steps
+                    } else {
+                        model.steps
+                    },
                     share_gpu: true,
                 },
                 &mut |step| {
@@ -289,8 +339,8 @@ pub(crate) fn run(
                 context.cancel(),
             )?;
             context.checkpoint()?;
-            let off = found.as_ref().map_or(0.0, |(wide, answer)| {
-                prepared.disagreement(&generated.image, wide, &answer.image, &wide.coverage)
+            let off = cleared.as_ref().map_or(0.0, |cleared| {
+                prepared.disagreement(&generated.image, cleared, &coverage)
             });
             if best.as_ref().is_none_or(|(least, ..)| off < *least) {
                 best = Some((off, seed, generated));
