@@ -13912,6 +13912,51 @@
       "reversible": true,
       "session_scoped": true
     },
+    "proof.clear": {
+      "mutates": false,
+      "notes": "stop drawing this client's previews as a print (proof.set); nothing happens without one; returns the session",
+      "optional": {},
+      "parameters": [],
+      "read_only": false,
+      "required": [],
+      "reversible": true,
+      "session_scoped": true
+    },
+    "proof.set": {
+      "mutates": false,
+      "notes": "soft proof: draws this client's previews as a printer's or press's ICC profile prints them, by relative colorimetric intent with black point compensation, until proof.clear or the session ends; paper also shows the paper's white and the ink's black. RGB and CMYK profiles with conversions both ways, at most 16 MiB; the canvas shows sRGB, so a print's colours outside it are cut off. Changes no recipe, history, sample, analysis.request report or export, and stores nothing; returns the session, whose proof is {name, paper}; reads the file off the catalog owner",
+      "optional": {
+        "paper": "show the paper's white and the ink's black; left out, as this client has it now, or false",
+        "path": "an absolute path to an ICC profile (.icc or .icm) of a printer, a press or an RGB space; left out, the profile this client proofs through now"
+      },
+      "parameters": [
+        {
+          "default": null,
+          "kind": "text",
+          "max_bytes": 4096,
+          "name": "path",
+          "notes": "an absolute path to an ICC profile (.icc or .icm) of a printer, a press or an RGB space; left out, the profile this client proofs through now",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        },
+        {
+          "default": null,
+          "kind": "boolean",
+          "name": "paper",
+          "notes": "show the paper's white and the ink's black; left out, as this client has it now, or false",
+          "precision": null,
+          "required": false,
+          "step": null,
+          "unit": null
+        }
+      ],
+      "read_only": false,
+      "required": [],
+      "reversible": true,
+      "session_scoped": true
+    },
     "query.auto-black-and-white": {
       "mutates": false,
       "notes": "Finds the black and white mix that keeps the photograph's different colours apart as greys, without committing: returns the eight mix fields. It reads the stage the Colour mixer layer receives, so the answer does not depend on the values already set. A photograph without colour gives zeros.",
@@ -14133,6 +14178,45 @@
       "read_only": true,
       "required": [
         "asset_id"
+      ]
+    },
+    "query.lens-blur-focus": {
+      "mutates": false,
+      "notes": "reads how near the photo's depth map says a content pixel is and returns it as focus, for set-lens-blur. Refused without a lens blur and outside the photo; nothing is committed",
+      "optional": {
+        "entry_id": "entry to ask about; default the session's selection"
+      },
+      "parameters": [
+        {
+          "default": null,
+          "kind": "integer",
+          "max": 16383,
+          "min": 0,
+          "name": "x",
+          "notes": "the x coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+          "precision": null,
+          "required": true,
+          "step": null,
+          "unit": "px"
+        },
+        {
+          "default": null,
+          "kind": "integer",
+          "max": 16383,
+          "min": 0,
+          "name": "y",
+          "notes": "the y coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+          "precision": null,
+          "required": true,
+          "step": null,
+          "unit": "px"
+        }
+      ],
+      "read_only": true,
+      "required": [
+        "asset_id",
+        "x",
+        "y"
       ]
     },
     "query.lens-profiles": {
@@ -19000,7 +19084,15 @@
       "availability": {
         "kind": "available"
       },
-      "canvas": null,
+      "canvas": {
+        "action": "set-lens-blur",
+        "kind": "sample-apply",
+        "query": "lens-blur-focus",
+        "shortcut": null,
+        "title": "Pick focus",
+        "x": "x",
+        "y": "y"
+      },
       "capabilities": [
         {
           "id": "download-depth-anything-v2-small",
@@ -19025,7 +19117,8 @@
       "controls": [
         {
           "kind": "task",
-          "label": "Find depth",
+          "label": "Add lens blur",
+          "one_step": true,
           "task": "find-depth"
         },
         {
@@ -19057,6 +19150,10 @@
           "kind": "number",
           "label": "Focus range",
           "parameter": "range"
+        },
+        {
+          "kind": "picker",
+          "label": "Pick focus"
         }
       ],
       "developer": false,
@@ -19073,7 +19170,40 @@
       "hint": "Blur what is in front of and behind the subject",
       "id": "luxforge.lensblur",
       "layout": "stacked",
-      "queries": [],
+      "queries": [
+        {
+          "id": "lens-blur-focus",
+          "notes": "reads how near the photo's depth map says a content pixel is and returns it as focus, for set-lens-blur. Refused without a lens blur and outside the photo; nothing is committed",
+          "parameters": [
+            {
+              "default": null,
+              "kind": "integer",
+              "max": 16383,
+              "min": 0,
+              "name": "x",
+              "notes": "the x coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+              "precision": null,
+              "required": true,
+              "step": null,
+              "unit": "px"
+            },
+            {
+              "default": null,
+              "kind": "integer",
+              "max": 16383,
+              "min": 0,
+              "name": "y",
+              "notes": "the y coordinate, in pixels of the stage the lens blur receives. Map a rendered pixel to it with render.locate",
+              "precision": null,
+              "required": true,
+              "step": null,
+              "unit": "px"
+            }
+          ],
+          "patch": false,
+          "title": "Focus at a point"
+        }
+      ],
       "reset": {
         "action": "reset-lens-blur",
         "preset": {}
