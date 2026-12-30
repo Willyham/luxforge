@@ -3576,7 +3576,7 @@ The 24 MP drag with `--idle`: with the Performance section closed, a 4-second se
 
 ### Windows and Linux
 
-This qualification ran only on the M4. Container software checks and hosted results are recorded in [development](../engineering/development.md#ci): Linux no-adapter checks, release acceptance and packaging pass; the retained lavapipe journeys use small GPU-stage fixtures and run to aggregate failure, with a passing hosted result still open. Native Windows/Linux GPU acceptance remains unrun; a configured lane is not a passing result. Windows CI is disabled.
+This qualification ran only on the M4. The [development guide](../engineering/development.md#ci) separates container checks from hosted results. Hosted x86-64 and ARM64 Linux pass no-adapter checks, release acceptance, packaging and all ten lavapipe journeys. The GPU-stage fixtures are small and exercise software Vulkan. Native Windows and Linux GPU acceptance remains open. Windows CI is disabled.
 
 ### The performance-rules checklist
 

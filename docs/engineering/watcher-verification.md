@@ -1,8 +1,11 @@
 # Watcher verification
 
-Status: implemented and verified with quick and the separate native gate on macOS. Native
-Windows/Linux and hosted CI execution are unrun. Watcher coverage in quick is cheap and deterministic, with a
-separate native integration gate required for watcher changes and releases.
+Quick and the separate native gate pass on macOS. The gate also passes on
+[hosted macOS](https://github.com/Willyham/luxforge/actions/runs/52830839871/job/163539879075),
+[x86-64 Linux](https://github.com/Willyham/luxforge/actions/runs/52737231479/job/163221270255)
+and [ARM64 Linux](https://github.com/Willyham/luxforge/actions/runs/52737231479/job/163221270723).
+Native Windows and Linux desktop qualification remains open. Watcher changes and releases
+require the separate integration gate in addition to the deterministic quick checks.
 
 ## Contract
 

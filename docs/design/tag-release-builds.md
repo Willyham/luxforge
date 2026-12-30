@@ -40,6 +40,6 @@ The identity job captures the exact commit; every build lane checks out that com
 - Metadata and final archive hashes bind every target to one immutable source commit; a dirty local rehearsal is explicitly labelled.
 - Signing plan and command failures are covered without real credentials or Apple submissions.
 - Workflow builds all three targets from the pushed tag, optionally signs macOS, and automatically publishes a pre-release after all assets are uploaded; it never silently changes a tag or overwrites existing assets.
-- Focused Rust tests, archive/metadata failure tests, workflow lint and a real local macOS packaging/version check pass; quick runs once at handoff. Hosted Linux/build/signing/native checks that have not run remain unclaimed; no ARM64 Linux build has run.
+- Focused Rust tests, archive/metadata failure tests, workflow lint and a real local macOS packaging/version check pass; quick runs once at handoff. The [hosted Linux checks](../engineering/development.md#ci) exercise development packages. Verify tag builds, signing and native qualification separately.
 
 Under `crates/`, the feature is one shared compile-time version constant, which logs, reports and the network user agent also state, and early `--version` exits. It reads no originals, allocates no image frames, runs no owner/catalog work, requests no state/history/preview/upload, adds no timers or caches, and affects no renderer/reference buffers. No image or performance result is claimed.
