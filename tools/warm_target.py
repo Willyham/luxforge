@@ -20,6 +20,9 @@ from pathlib import Path
 
 OLD = 1_000_000_000
 STATE = "target/source-state.json"
+# A change here can make every dependent target compile again. Directory digests
+# include their entire subtrees, including additions and removals.
+SHARED = ("Cargo.lock", "Cargo.toml", ".cargo/", "rust-toolchain.toml", "crates/luxforge-core/")
 
 
 def sources(root: Path) -> dict[str, str]:
@@ -47,10 +50,21 @@ def sources(root: Path) -> dict[str, str]:
     return digests
 
 
-def record(root: Path) -> None:
+def record(root: Path) -> bool:
+    """Record the build and tell CI whether its snapshot is worth uploading."""
     state = root / STATE
     state.parent.mkdir(exist_ok=True)
-    state.write_text(json.dumps(sources(root)))
+    current = sources(root)
+    save = True
+    if state.is_file():
+        previous = json.loads(state.read_text())
+        # The restored archive retains the build's timestamps. Small edits can wait
+        # for a new UTC day. This decision affects uploads only, never Cargo's inputs.
+        new_day = state.stat().st_mtime // 86400 < time.time() // 86400
+        shared_edit = any(previous.get(k) != current.get(k) for k in SHARED)
+        save = shared_edit or (new_day and previous != current)
+    state.write_text(json.dumps(current))
+    return save
 
 
 def apply(root: Path) -> int:
@@ -78,4 +92,7 @@ if __name__ == "__main__":
     parser.add_argument("action", choices=["record", "apply"])
     action = parser.parse_args().action
     root = Path(__file__).resolve().parent.parent
-    record(root) if action == "record" else apply(root)
+    if action == "record":
+        print("save=true" if record(root) else "save=false")
+    else:
+        apply(root)

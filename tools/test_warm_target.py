@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import warm_target
 
@@ -25,6 +26,37 @@ class WarmTarget(unittest.TestCase):
 
     def old(self, name):
         return os.stat(self.root / name).st_mtime == warm_target.OLD
+
+    def test_shared_inputs_refresh_the_snapshot_without_waiting_for_tomorrow(self):
+        shader = self.root / "crates/luxforge-core/src/presence.wgsl"
+        shader.parent.mkdir(parents=True)
+        shader.write_text("a")
+        lock = self.root / "Cargo.lock"
+        lock.write_text("first")
+        subprocess.run(["git", "add", "crates", "Cargo.lock"], cwd=self.root, check=True)
+        self.assertTrue(warm_target.record(self.root))
+        self.assertFalse(warm_target.record(self.root))
+        shader.write_text("b")
+        self.assertTrue(warm_target.record(self.root))
+        shader.unlink()
+        self.assertTrue(warm_target.record(self.root))
+        lock.write_text("second")
+        self.assertTrue(warm_target.record(self.root))
+
+    def test_small_edits_wait_for_the_next_utc_day_and_unchanged_builds_need_no_save(self):
+        state = self.root / warm_target.STATE
+        warm_target.record(self.root)
+        original = state.read_bytes()
+        os.utime(state, (86000, 86000))
+        with patch("warm_target.time.time", return_value=86400):
+            self.assertFalse(warm_target.record(self.root))
+        (self.root / "a/edited.rs").write_text("an isolated change")
+        for now, save in ((86399, False), (86400, True)):
+            # Each hosted job restores the same last uploaded snapshot.
+            state.write_bytes(original)
+            os.utime(state, (86000, 86000))
+            with patch("warm_target.time.time", return_value=now):
+                self.assertEqual(warm_target.record(self.root), save)
 
     def test_only_unchanged_files_and_directories_are_old(self):
         warm_target.record(self.root)

@@ -14,7 +14,7 @@ echo "$tool $*" >> "$RUNNER_TEMP/trace"
 case "$tool" in
   rustup) exit "${RUSTUP_STATUS:-0}" ;;
   sudo) exit "${APT_STATUS:-0}" ;;
-  date) echo "$DAY" ;;
+  date) test "$*" = "-u +%Y%m%d%H" || exit 2; echo "$DAY$HOUR" ;;
   xcrun) echo "$RUNNER_TEMP" ;;
   *) echo "$tool $VERSION" ;;
 esac
@@ -40,7 +40,7 @@ class Setup(unittest.TestCase):
         trace.write_text("")
         env = dict(os.environ, PATH=str(self.path), GITHUB_OUTPUT=str(output),
                    RUNNER_TEMP=str(self.path), RUNNER_OS="Linux",
-                   LUXFORGE_RUNNER_IMAGE="ubuntu-24.04", DAY="20261229", VERSION="1")
+                   LUXFORGE_RUNNER_IMAGE="ubuntu-24.04", DAY="20261229", HOUR="08", VERSION="1")
         env.update(settings)
         result = subprocess.run(["bash", "tools/ci-setup", lane], cwd=ROOT, env=env,
                                 timeout=15, capture_output=True, text=True)
@@ -65,6 +65,9 @@ class Setup(unittest.TestCase):
         self.assertIn("build-essential", self.trace)
         self.assertIn("--target wasm32-unknown-unknown", self.trace)
         self.assertTrue(today["key"].startswith(today["prefix"]))
+        later = self.setup(HOUR="09")
+        self.assertEqual(today["prefix"], later["prefix"])
+        self.assertNotEqual(today["key"], later["key"])
         tomorrow = self.setup(DAY="20261230")
         self.assertEqual(today["prefix"], tomorrow["prefix"])
         self.assertNotEqual(today["key"], tomorrow["key"])

@@ -62,12 +62,13 @@ jobs:
       - name: Clippy
         run: cargo xtask lint
       - name: Record what this build was made from
+        id: snapshot
         if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         run: |
-          python3 tools/warm_target.py record
+          python3 tools/warm_target.py record >> "$GITHUB_OUTPUT"
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.snapshot.outputs.save == 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ env.WARM_PATHS }}
@@ -106,12 +107,13 @@ jobs:
           compression-level: 0
           retention-days: 1
       - name: Record what this build was made from
+        id: snapshot
         if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         run: |
-          python3 tools/warm_target.py record
+          python3 tools/warm_target.py record >> "$GITHUB_OUTPUT"
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.snapshot.outputs.save == 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ env.WARM_PATHS }}
@@ -207,12 +209,13 @@ jobs:
       - name: Optimized native build, local development artifact and notices
         run: target/release/xtask package --output artifacts/package
       - name: Record what this build was made from
+        id: snapshot
         if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
         run: |
-          python3 tools/warm_target.py record
+          python3 tools/warm_target.py record >> "$GITHUB_OUTPUT"
           du -sh target
       - name: Save main's build
-        if: github.ref == 'refs/heads/main' && steps.warm.outputs.cache-hit != 'true'
+        if: github.ref == 'refs/heads/main' && steps.snapshot.outputs.save == 'true'
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ env.WARM_PATHS }}

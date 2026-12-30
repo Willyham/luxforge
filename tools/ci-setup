@@ -27,7 +27,8 @@ if (( native_status )); then exit "$native_status"; fi
 if [[ "$lane" == shard ]]; then exit 0; fi
 
 # Keep native toolchains apart. A fresh namespace excludes the old incremental snapshots.
-# Roll at most once a day and start with an empty target each month to bound stale files.
+# Allow a shared-code refresh at most once an hour. warm_target.py decides if one is
+# warranted. A monthly boundary still discards stale files from previous builds.
 {
   rustc --version
   cc --version
@@ -39,9 +40,9 @@ if [[ "$lane" == shard ]]; then exit 0; fi
   fi
 } > "$RUNNER_TEMP/luxforge-native-compiler.txt"
 compiler="$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt")"
-day="$(date -u +%Y%m%d)"
-prefix="compact-$lane-$LUXFORGE_RUNNER_IMAGE-${compiler:0:12}-${day:0:6}-"
+hour="$(date -u +%Y%m%d%H)"
+prefix="compact-$lane-$LUXFORGE_RUNNER_IMAGE-${compiler:0:12}-${hour:0:6}-"
 {
   echo "prefix=$prefix"
-  echo "key=$prefix${day:6:2}"
+  echo "key=$prefix${hour:6:2}-${hour:8:2}"
 } >> "$GITHUB_OUTPUT"

@@ -2009,8 +2009,11 @@ could run code on it.
 
 **Warm builds.** On hosted runners `tools/ci-setup` installs the pinned Rust toolchain alongside
 the Linux packages and waits for both to succeed. Each platform's lint, test build and release jobs
-restore their own Cargo and native outputs. Only `main` saves these snapshots, at most once per
-UTC day for each key. The repository's caches share 10 GB. Hosted builds disable rustc incremental
+restore their own Cargo and native outputs. Only `main` saves snapshots. A cold build seeds its
+cache. When the core, workspace manifest, lockfile, Cargo configuration or toolchain changes, a
+new snapshot can replace the starting point once per UTC hour per job and platform. Smaller edits
+wait for a new UTC day, and an unchanged checkout needs no upload. The repository's caches
+share 10 GB. Hosted builds disable rustc incremental
 compilation to keep the snapshots small enough to reuse across jobs. Local development and
 `tools/branch-check` keep incremental compilation.
 
