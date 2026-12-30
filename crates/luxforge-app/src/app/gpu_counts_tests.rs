@@ -150,6 +150,59 @@ fn a_job_planned_at_fit_that_a_zoom_overtook_is_planned_again_for_its_region() {
     finish(editor, catalog);
 }
 
+/// An undone crop at 100% makes the stage larger than the one its job's region was planned for, so
+/// the view shows more of the photograph than that region holds: the view is planned again at
+/// once, over the new stage, and only once.
+#[test]
+fn a_stack_of_another_size_at_100_is_planned_again_for_the_view_it_shows() {
+    let (mut editor, catalog) = opened_on_the_gpu("stage-resized");
+    commit(&mut editor, 0.4);
+    deliver_until(&mut editor, "the committed stack presented", |editor| {
+        editor.presentation.gpu_presented == Some(editor.presentation.presented_content)
+            && editor.gpu_rest_plan().is_some()
+    });
+    let planned = |editor: &Editor| {
+        let asset = &editor.document.state.as_ref().expect("open").asset;
+        crate::app::tasks::current_preview(
+            &editor.owner,
+            editor.client,
+            asset.id.clone(),
+            editor.displayed_entry(),
+            editor.drawn(),
+        )
+        .expect("the displayed stack's job")
+        .job
+    };
+    let stage = editor.presentation.dimensions.expect("the stage");
+    editor.session.preview.view.zoom = luxforge_core::Zoom::Percent { value: 100.0 };
+    // The crop on screen when the undo asks for its job.
+    editor.presentation.dimensions = Some((stage.0 / 4, stage.1 / 4));
+    let undone = planned(&editor);
+    let _ = editor.request_preview(undone);
+    assert_eq!(
+        editor.presentation.gpu_presented,
+        Some(editor.presentation.presented_content)
+    );
+    assert_eq!(editor.presentation.dimensions, Some(stage));
+    assert!(editor.visible_detail_updating(), "the crop's region alone");
+    let _ = editor.reconcile_view();
+    assert!(editor.view_plan.in_flight, "the view is planned at once");
+
+    let region = planned(&editor);
+    let _ = editor.preview_update(PreviewMessage::ViewLoaded {
+        epoch: editor.view_plan.epoch,
+        result: Ok(Box::new(region)),
+    });
+    let wanted = editor.desired_view_for(stage).expect("the visible region");
+    let shown = editor.gpu_view_region().expect("the region's plan").rect;
+    assert!(
+        crate::app::preview::contains_region(shown, wanted),
+        "{shown:?} holds {wanted:?}"
+    );
+    assert!(!editor.view_plan.dirty, "and it is planned once");
+    finish(editor, catalog);
+}
+
 /// An open's reference frame on screen at Fit unreduced — its reduction made stale by the display
 /// scale's arrival — is not reduced again for the window's bounds where the GPU can present the
 /// stack: the GPU presents it, as over a reduced frame. So a zoom to 200% hands over no retained

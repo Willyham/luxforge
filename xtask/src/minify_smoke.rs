@@ -1,10 +1,10 @@
 //! The `compare-zone-plate` smoke scenario: the photograph drawn at Fit from a full-resolution
 //! texture, judged on a generated zone plate.
 //!
-//! The reference renderer draws a photograph at Fit from its exact raster, and Before/After keeps
-//! that raster as its After side, so the photo surface draws a 6000 × 4000 texture a little over a
-//! quarter of its size. Without mip levels the sampler skips source texels and folds the detail
-//! beyond the display's Nyquist limit into full-contrast replicas of the centre's rings. The launch
+//! The reference renderer draws a photograph at Fit from its exact raster reduced to the view's
+//! size, and Before/After keeps the exact raster itself as its After side, so the photo surface
+//! draws a 6000 × 4000 texture a little over a quarter of its size. Without mip levels the sampler
+//! skips source texels and folds the detail beyond the display's Nyquist limit into full-contrast replicas of the centre's rings. The launch
 //! refuses the GPU stage (`--no-gpu-render`): where the GPU draws the picture at rest, Compare's
 //! After at Fit is the GPU's retained picture at the view's size, and an exact raster is held only
 //! when the reference happened to render one before the GPU's tiles were ready. This scenario opens
@@ -12,15 +12,17 @@
 //! only After, then reads that capture with [`crate::zone_plate`]'s statistics over the pixels
 //! beyond the display's Nyquist limit: the mean and standard deviation of the capture beside those
 //! of an independent linear-light box downscale. The photograph at Fit before the comparison, the
-//! same exact raster, is judged the same way and must read as a box filter does. The state's
+//! display-size frame, is judged the same way and must read as a box filter does. The state's
 //! resident photo-slot bytes must include the drawn texture's mip levels while it is drawn below
-//! its size, and none once the comparison has ended and the display-size frame is drawn.
+//! its size, and none before the comparison or once it has ended, when the display-size frame is
+//! drawn.
 //!
 //! `compare-tiled` is the same journey over the generated 60 MP JPEG, 10000 pixels wide, which the
 //! device's 8192 pixel textures hold in tiles and so cannot give mip levels. There the comparison
-//! draws the display reduction it holds of the exact photograph at Fit, so After alone must read as
-//! the display-size photograph did before the comparison, pixel for pixel, with no mip levels
-//! resident.
+//! draws, at Fit, the GPU's picture at rest where the GPU presented the photograph, with no exact
+//! raster rendered, and otherwise the display reduction it holds of the exact photograph. Either
+//! way After alone must read as the display-size photograph did before the comparison, pixel for
+//! pixel, with no mip levels resident.
 use crate::{
     fixtures,
     scenario::{Checked, Checks, Frame, Plan, Run, Step, plan::only},
@@ -181,7 +183,7 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     let mut checks = Checks::new();
     let mut failures = Vec::new();
 
-    // The control: the photograph as the open drew it, its exact raster below its size.
+    // The control: the photograph as the open drew it, its exact raster reduced to the view.
     let settled = launch.at("settled")?;
     let control = judged(
         &source,
@@ -242,10 +244,9 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
         ));
     }
     let control_mips = mips(settled, "settled", &mut failures);
-    if control_mips.is_some_and(|bytes| bytes != chain) {
+    if let Some(held) = control_mips.filter(|bytes| *bytes != 0) {
         failures.push(format!(
-            "The photo at Fit holds {} bytes of mip levels, not the {chain} its exact raster drawn below its size has",
-            control_mips.unwrap_or_default()
+            "The photo at Fit holds {held} bytes of mip levels, though its frame is the display's size"
         ));
     }
     checks.note(
@@ -282,10 +283,10 @@ pub fn verify(run: &mut Run, launches: &[Checked]) -> Result {
     )
 }
 
-/// The tiled journey's claims: After's retained frame is the 60 MP exact raster, something other
-/// than that tiled raster draws it at Fit — its display reduction, or the GPU's picture at rest
-/// where the GPU presented the photograph — no mip level is resident anywhere, and After alone is
-/// the display-size photograph the open drew, to within a code.
+/// The tiled journey's claims: at Fit After is the GPU's picture at rest where the GPU presented
+/// the photograph, whose retained frame is then only its layout's stand-in at whatever size, or
+/// else the display reduction of the 60 MP exact raster, never that tiled raster itself; no mip
+/// level is resident anywhere, and After alone is the display-size photograph the open drew, to within a code.
 pub fn verify_tiled(_: &mut Run, launches: &[Checked]) -> Result {
     let launch = only(launches)?;
     let mut checks = Checks::new();
@@ -293,13 +294,13 @@ pub fn verify_tiled(_: &mut Run, launches: &[Checked]) -> Result {
     let settled = launch.at("settled")?;
     let after = launch.at("compare-after")?;
     let retained = after.state()["compare_after"].clone();
-    if retained != json!([10000, 6000]) {
-        failures.push(format!(
-            "The After side is {retained}, not the exact 10000 × 6000 raster the comparison retains once it has landed"
-        ));
-    }
     let reduced = after.state()["compare_after_reduced_at_fit"].clone();
     let gpu_picture = after.state()["surface"]["gpu"]["compare"]["picture"].clone();
+    if gpu_picture != json!("rest") && retained != json!([10000, 6000]) {
+        failures.push(format!(
+            "The After side is {retained}, neither the GPU's picture at rest nor the exact 10000 × 6000 raster"
+        ));
+    }
     if reduced != json!(true) && gpu_picture != json!("rest") {
         failures.push(format!(
             "The comparison holds no display reduction for Fit ({reduced}) and the GPU does not draw After from its picture at rest ({gpu_picture}), though its exact raster is held in tiles"
@@ -350,6 +351,7 @@ pub fn verify_tiled(_: &mut Run, launches: &[Checked]) -> Result {
             "photo_rect": rect,
             "compare_after": retained,
             "compare_after_reduced_at_fit": reduced,
+            "compare_picture": gpu_picture,
             "largest_channel_difference": worst,
             "full_resident_bytes": gpu(after, "full_resident_bytes").ok(),
             "mip_resident_bytes": gpu(after, "mip_resident_bytes").ok(),

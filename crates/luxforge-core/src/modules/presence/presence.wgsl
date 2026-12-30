@@ -237,16 +237,21 @@ fn lf_presence_min_y(at: vec2<i32>, words: u32, block: u32) {
     lf_store(at, vec4<f32>(value, 0.0, 0.0, 0.0));
 }
 
+// The maximum over 2r + 1 rows of plane 0 at `at`, the opening's last quarter.
+fn lf_presence_max_y(at: vec2<i32>, r: i32) -> f32 {
+    var value = lf_plane(0u, at).x;
+    for (var dy = -r; dy <= r; dy++) {
+        value = max(value, lf_plane(0u, vec2<i32>(at.x, at.y + dy)).x);
+    }
+    return value;
+}
+
 // Dehaze's raw transmission and guide on its reduced grid: the vertical maximum over 2r + 1 rows
 // of plane 0, the opening's last quarter, is the dark channel, `t = base - slope dark^exponent`,
 // and the guide is the encoded luminance of the reduced colour in plane 1. Stores `(guide, t)`.
 // Words: 0 r, 1 base, 2 slope, 3 the exponent.
 fn lf_presence_dehaze_transmission(at: vec2<i32>, words: u32, block: u32) {
-    let r = i32(lf_word(words));
-    var dark = lf_plane(0u, at).x;
-    for (var dy = -r; dy <= r; dy++) {
-        dark = max(dark, lf_plane(0u, vec2<i32>(at.x, at.y + dy)).x);
-    }
+    let dark = lf_presence_max_y(at, i32(lf_word(words)));
     // The power is taken only above 0, where every implementation agrees on it.
     var veil = 0.0;
     if dark > 0.0 {

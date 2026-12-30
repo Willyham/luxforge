@@ -1147,7 +1147,8 @@ levels, 96,000,000 bytes of base and 31,999,028 of levels, which the resident by
 display-size photograph holds no levels, before the comparison and after it ends.
 
 The generated 60 MP JPEG (10000 × 6000) is held in two tiles by the device's 8192 pixel textures and
-cannot have levels, so there After draws the display reduction at Fit (`compare-tiled`): After alone
+cannot have levels, so there After draws the GPU's picture at rest at Fit, or the display reduction
+where the reference renderer drew the photograph (`compare-tiled`): After alone
 equals the display-size photograph drawn before the comparison to the code (largest channel
 difference 0), and the resident photo-slot bytes with the comparison open are 33,554,432, since the
 240 MB tiled texture is not drawn at Fit.
@@ -3607,7 +3608,7 @@ p50 / p95 over five launches (ten opens of the 24 MP JPEG). The launch figure is
 
 ## GPU qualification against the reference
 
-The [release gate](../design/gpu-first.md#the-contract), `cargo xtask gpu-qualification`, checks the whole [corpus](../../fixtures/preview/corpus.json) inside `verify --tier rendered`. Metal qualification remains open. On the generated 24 MP JPEG with a straightened crop and Dehaze +100 (`crop-dehaze--jpeg-24mp`), the green histogram exceeds the limit of 0.25 code. The paged derived source also has gaps for its overview and histogram, and for exports whose tile exceeds the GPU budget. Gaps cannot pass a comparison.
+The [release gate](../design/gpu-first.md#the-contract), `cargo xtask gpu-qualification`, checks the whole [corpus](../../fixtures/preview/corpus.json) inside `verify --tier rendered`. Metal qualification remains open. On the generated 24 MP JPEG with a straightened crop and Dehaze +100 (`crop-dehaze--jpeg-24mp`), the green histogram exceeds the limit of 0.25 code (0.265). A JPEG's boundary holds each code as the nearest half float; Dehaze amplifies that rounding, which takes the fixture's flat green quadrant from 190.517 to 190.498 codes, across the rounding edge at 190.5, so the whole patch moves one code. Dehaze's arithmetic and its light are not the cause: the reference's own arithmetic over the half float gives the GPU's value. An `rgba32float` boundary for a JPEG would remove it at twice the boundary's memory ([storage precision](../design/gpu-preview.md#qualifying-a-program)). The paged derived source also has gaps for its overview and histogram, and for exports whose tile exceeds the GPU budget. Gaps cannot pass a comparison.
 
 The tables below cover 261 stacks on the M4 Pro. The GPU's frames are the editor's own, drawn by the photo surface's own drawing on a headless device from the photograph's source held on the GPU as the editor holds it ([GPU previews](../design/gpu-preview.md#the-gpu-source)): the picture at rest, and the frame a drag draws. A measurement of pixels, not of time. On that subset, the picture at rest, histogram, samples and exports met the [declared limits](../design/gpu-first.md#proposals-with-recorded-defaults). The picture in motion is within its limits at 100% and past them on 462 of the 783 cells at Fit, 33% and 50%, against the picture at rest it settles to and against the reference alike. The limits stand under every reading. Dehaze's light is the per-frame light, computed by its light link from the whole stage at full resolution at every view ([GPU previews](../design/gpu-preview.md#spatial-programs)).
 

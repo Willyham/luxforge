@@ -157,11 +157,21 @@ fn masked(mut recipe: Recipe, component: &luxforge_core::Component) -> Recipe {
 // ---- Per filter -------------------------------------------------------------------------------
 
 /// The kernels a per-filter test adds to the core's program: one that loads its unit's input, the
-/// boundary's colour, into a plane, and applies that show a plane, upsample one's coefficients under
+/// boundary's colour, into a plane, one that stores the opening beside the power the transmission
+/// raises it to, and applies that show a plane, upsample one's coefficients under
 /// the boundary's third channel, and soft-clip the boundary's own channels, each named after the program.
 const TEST_KERNELS: &str = "
 fn lf_presence_test_load(at: vec2<i32>, words: u32, block: u32) {
     lf_store(at, vec4<f32>(lf_source(at), 0.0));
+}
+
+fn lf_presence_test_opened(at: vec2<i32>, words: u32, block: u32) {
+    let dark = lf_presence_max_y(at, i32(lf_word(words)));
+    var veil = 0.0;
+    if dark > 0.0 {
+        veil = pow(dark, lf_f32(words + 3u));
+    }
+    lf_store(at, vec4<f32>(dark, veil, 0.0, 0.0));
 }
 
 fn lf_presence_test_show(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32> {
@@ -375,10 +385,12 @@ fn gpu_presence_box_mean_matches_the_cpu_filter() {
     );
 }
 
-/// The opening's four passes, the last of them in the transmission kernel, which stores
-/// `base - slope * dark^exponent` beside the encoded luminance of its colour. At a base, a slope and
-/// an exponent of 1 the subtraction is one rounding however the backend fuses it; at any other
-/// slope a fused multiply-add may round once where the CPU rounds twice.
+/// The opening's four passes, exactly the CPU's, and the transmission kernel that takes the last of
+/// them, which stores `base - slope * dark^exponent` beside the encoded luminance of its colour. The
+/// power is judged on its own: WGSL allows it the error of `exp2(exponent * log2(dark))`, at an
+/// exponent of 1 too, and lavapipe takes it. The subtraction is judged over the power the adapter
+/// computed: at a slope of 1 it is one rounding however the backend fuses it, and at any other a
+/// fused multiply-add may round once where the CPU rounds twice.
 #[test]
 #[slow]
 fn gpu_presence_opening_matches_the_cpu_filter() {
@@ -393,43 +405,55 @@ fn gpu_presence_opening_matches_the_cpu_filter() {
     let values: Vec<[f32; 3]> = (0..red.len())
         .map(|i| [red[i], green[i], blue[i]])
         .collect();
+    let (mut opening, mut power) = (0.0_f64, 0.0_f64);
     let (mut exact, mut fused, mut guide) = (0.0_f64, 0.0_f64, 0.0_f64);
     for r in [1, 2, 3, 5] {
         let eroded = cpu::box_min(width, height, &red, r);
         let cpu = cpu::box_max(width, height, &eroded, r);
-        for omega in [1.0_f32, 0.8] {
-            let gpu = run_step(
-                &qualifier,
-                (width, height),
-                &values,
-                vec![
-                    0,
-                    r,
-                    0,
-                    r,
-                    0,
-                    r,
-                    1,
-                    r,
-                    1.0_f32.to_bits(),
-                    omega.to_bits(),
-                    1.0_f32.to_bits(),
-                ],
-                vec![
-                    full(PlaneFormat::Quad),
-                    full(PlaneFormat::Scalar),
-                    full(PlaneFormat::Pair),
-                ],
-                vec![
-                    pass("lf_presence_test_load", &[], 0, 0, EACH),
-                    pass("lf_presence_extreme_x", &[0], 1, 0, EACH),
-                    pass("lf_presence_min_y", &[1], 2, 3, EACH),
-                    pass("lf_presence_extreme_x", &[2], 1, 4, EACH),
-                    pass("lf_presence_dehaze_transmission", &[1, 0], 2, 7, EACH),
-                ],
-                show(2),
-            );
-            let raw: Vec<f32> = cpu.iter().map(|dark| 1.0 - omega * dark).collect();
+        // The exponents 1 and Dehaze's own.
+        for (omega, exponent) in [(1.0_f32, 1.0_f32), (0.8, 1.0), (1.0, 0.75), (0.48, 0.75)] {
+            let run = |shown: u32| {
+                run_step(
+                    &qualifier,
+                    (width, height),
+                    &values,
+                    vec![
+                        0,
+                        r,
+                        0,
+                        r,
+                        0,
+                        r,
+                        1,
+                        r,
+                        1.0_f32.to_bits(),
+                        omega.to_bits(),
+                        exponent.to_bits(),
+                    ],
+                    vec![
+                        full(PlaneFormat::Quad),
+                        full(PlaneFormat::Scalar),
+                        full(PlaneFormat::Pair),
+                        full(PlaneFormat::Pair),
+                    ],
+                    vec![
+                        pass("lf_presence_test_load", &[], 0, 0, EACH),
+                        pass("lf_presence_extreme_x", &[0], 1, 0, EACH),
+                        pass("lf_presence_min_y", &[1], 2, 3, EACH),
+                        pass("lf_presence_extreme_x", &[2], 1, 4, EACH),
+                        pass("lf_presence_test_opened", &[1], 3, 7, EACH),
+                        pass("lf_presence_dehaze_transmission", &[1, 0], 2, 7, EACH),
+                    ],
+                    show(shown),
+                )
+            };
+            let (gpu, opened) = (run(2), run(3));
+            let dark: Vec<f32> = opened.iter().map(|texel| texel[0]).collect();
+            opening = opening.max(largest(&dark, &cpu).0);
+            let veil: Vec<f32> = opened.iter().map(|texel| texel[1]).collect();
+            let raised: Vec<f32> = cpu.iter().map(|dark| dark.powf(exponent)).collect();
+            power = power.max(largest(&veil, &raised).0);
+            let raw: Vec<f32> = veil.iter().map(|veil| 1.0 - omega * veil).collect();
             let transmission: Vec<f32> = gpu.iter().map(|texel| texel[1]).collect();
             let (difference, _) = largest(&transmission, &raw);
             if omega == 1.0 {
@@ -445,14 +469,19 @@ fn gpu_presence_opening_matches_the_cpu_filter() {
             guide = guide.max(largest(&shown, &encoded).0);
         }
     }
-    eprintln!("{test}: opening {exact:.3e}, at omega 0.8 {fused:.3e}, guide {guide:.3e}");
+    eprintln!(
+        "{test}: opening {opening:.3e}, power {power:.3e}, transmission {exact:.3e}, at another \
+         slope {fused:.3e}, guide {guide:.3e}"
+    );
+    assert_eq!(opening, 0.0, "the opening is the CPU's");
+    assert!(power < 1.0e-6, "dark^exponent differs by {power:.3e}");
     assert!(
         exact <= 1.2e-7,
-        "an opening is exact but for a power of 1: {exact:.3e}"
+        "one rounding of 1 - dark^exponent: {exact:.3e}"
     );
     assert!(
         fused <= 1.2e-7,
-        "one rounding of 1 - omega * dark: {fused:.3e}"
+        "one rounding of 1 - omega * dark^exponent: {fused:.3e}"
     );
     assert!(
         guide < 1.0e-6,

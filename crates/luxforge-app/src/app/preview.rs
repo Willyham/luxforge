@@ -2049,8 +2049,13 @@ impl Editor {
         // queued, so no exact frame is rendered or reduced, and the counts of its tiles are its
         // report (`docs/design/gpu-first.md`, stage 2). The reference renders the rest.
         if self.gpu_presents(&job, content) {
+            // The region was planned for the view of the stage that was on screen. An edit or a
+            // history step that changes the stage's size, as an undone crop does, shows another
+            // part of the photograph, so the view is reconciled against the new stage.
+            let resized =
+                self.presentation.dimensions != Some((job.identity.width, job.identity.height));
             let generation = self.present_on_gpu(&job, content);
-            self.view_plan.dirty = false;
+            self.view_plan.dirty = region_view && resized;
             return (generation, timed.then(Instant::now));
         }
         // The job still waiting in the pending slot is replaced by this one and never starts, so
