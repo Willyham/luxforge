@@ -19,6 +19,40 @@ fn taps(from: u32, to: u32, reach: u32) -> Vec<ResampleTaps> {
         .collect()
 }
 
+/// Check the greedy boundary against the full span of each candidate, including
+/// groups with unordered starts, nested footprints and clipped margins.
+#[test]
+fn a_cut_extends_to_the_last_fitting_span() {
+    let taps =
+        [(7, 5), (9, 1), (2, 3), (14, 5), (1, 1), (4, 16)].map(|(first, count)| ResampleTaps {
+            first,
+            weights: vec![1.0; count],
+        });
+    for start in 0..taps.len() as u32 {
+        for stop in start + 1..=taps.len() as u32 {
+            for margin in [0, 1, 2, u32::MAX] {
+                let extent = |end| {
+                    let range = extended(&(start..end), margin, taps.len());
+                    let (lo, hi) = span(&taps[range.start as usize..range.end as usize]).unwrap();
+                    hi - lo
+                };
+                for limit in 1..=20 {
+                    let expected = (start + 1..=stop)
+                        .rev()
+                        .map(|end| (end, extent(end)))
+                        .find(|&(_, size)| size <= limit)
+                        .ok_or_else(|| extent(start + 1));
+                    assert_eq!(
+                        fit_axis(&taps, start..stop, margin, limit),
+                        expected,
+                        "{start}..{stop}, margin {margin}, limit {limit}"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Every output pixel lies in exactly one cut; cuts go band by band, top to bottom and left to
 /// right; a band holds at most [`RESAMPLE_ROWS`] rows; and each window is within the largest side
 /// and [`RESAMPLE_SCRATCH_TEXELS`].
@@ -43,7 +77,9 @@ fn resample_cuts_cover_the_output_once_within_their_bounds() {
                 Err(GpuFallback::TextureLimit { .. }) if margin > 0 && reach >= 300 => continue,
                 cuts => cuts.unwrap(),
             };
-            let mut seen = vec![0u8; output.0 as usize * output.1 as usize];
+            // The cuts arrive left to right. Contiguous, nonempty intervals
+            // from 0 to the width prove exact coverage without a 60 MP bitmap.
+            let mut next_column = vec![0u32; output.1 as usize];
             let mut last = (0u32, 0u32);
             for cut in &cuts {
                 assert!(
@@ -51,7 +87,8 @@ fn resample_cuts_cover_the_output_once_within_their_bounds() {
                     "{stage:?} -> {output:?}: in order"
                 );
                 last = (cut.rows.start, cut.columns.start);
-                assert!(cut.rows.len() <= RESAMPLE_ROWS as usize);
+                assert!(!cut.rows.is_empty() && cut.rows.len() <= RESAMPLE_ROWS as usize);
+                assert!(!cut.columns.is_empty() && cut.columns.end <= output.0);
                 // A sharpened cut's window holds its margin too.
                 let across = extended(&cut.columns, margin, columns.len());
                 let down = extended(&cut.rows, margin, rows.len());
@@ -70,21 +107,20 @@ fn resample_cuts_cover_the_output_once_within_their_bounds() {
                     "{window:?}"
                 );
                 for y in cut.rows.clone() {
-                    for x in cut.columns.clone() {
-                        seen[(y * output.0 + x) as usize] += 1;
-                    }
+                    let next = &mut next_column[y as usize];
+                    assert_eq!(*next, cut.columns.start, "gap or overlap on row {y}");
+                    *next = cut.columns.end;
                 }
             }
             assert!(
-                seen.iter().all(|&count| count == 1),
+                next_column.iter().all(|&x| x == output.0),
                 "{stage:?} -> {output:?} with a margin of {margin}"
             );
         }
     }
 }
 
-/// An output pixel whose taps reach past the largest side of a window is refused, as is an empty
-/// output.
+/// Refuse an oversized window, empty output or a tap group with no valid stage footprint.
 #[test]
 fn resample_cuts_refuse_taps_no_window_holds() {
     let columns = taps(20000, 2, 6000);
@@ -97,6 +133,21 @@ fn resample_cuts_refuse_taps_no_window_holds() {
         resample_cuts(&[], &rows, 16384, 0),
         Err(GpuFallback::TextureLimit { .. })
     ));
+    for invalid in [
+        ResampleTaps {
+            first: 0,
+            weights: Vec::new(),
+        },
+        ResampleTaps {
+            first: u32::MAX,
+            weights: vec![1.0],
+        },
+    ] {
+        assert!(matches!(
+            resample_cuts(&rows, &[invalid], 16384, 0),
+            Err(GpuFallback::TextureLimit { .. })
+        ));
+    }
 }
 
 /// The 16-bit thresholds rise strictly from just past 0 to just below 1, and the passes' sources

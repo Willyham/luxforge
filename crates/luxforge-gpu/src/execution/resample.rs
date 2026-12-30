@@ -142,13 +142,51 @@ pub fn extended(range: &std::ops::Range<u32>, margin: u32, len: usize) -> std::o
     range.start.saturating_sub(margin)..(range.end.saturating_add(margin)).min(len as u32)
 }
 
+/// The stage span of one output pixel including its sharpening neighbours.
+fn pixel_span(taps: &[ResampleTaps], index: u32, margin: u32) -> (u32, u32) {
+    let range = extended(&(index..index + 1), margin, taps.len());
+    span(&taps[range.start as usize..range.end as usize]).expect("a nonempty range of taps")
+}
+
+/// The exclusive end and stage extent of the longest prefix that fits, or the
+/// extent of the first pixel if even that is too large. Extending the prefix
+/// never moves its left margin and adds at most one tap group on the right.
+/// Track both extrema so the groups need not be in stage order.
+fn fit_axis(
+    taps: &[ResampleTaps],
+    range: std::ops::Range<u32>,
+    margin: u32,
+    limit: u32,
+) -> Result<(u32, u32), u32> {
+    let (mut first, mut end) = pixel_span(taps, range.start, margin);
+    if end - first > limit {
+        return Err(end - first);
+    }
+    let mut stop = range.start + 1;
+    while stop < range.end {
+        let Some(next) = taps.get(stop.saturating_add(margin) as usize) else {
+            // The margin already reaches the edge, so the rest fits too.
+            return Ok((range.end, end - first));
+        };
+        let lower = first.min(next.first);
+        let upper = end.max(next.end());
+        if upper - lower > limit {
+            break;
+        }
+        first = lower;
+        end = upper;
+        stop += 1;
+    }
+    Ok((stop, end - first))
+}
+
 /// The cuts of an output whose columns' and rows' taps are `columns` and `rows`, on a device whose
 /// largest texture side is `limit` ([module documentation](self), "Bounds"): bands of at most
 /// [`RESAMPLE_ROWS`] whole output rows, top to bottom, each cut across into windows the scratch
 /// holds, left to right. Each range is the cut's interior: a sharpened output's cuts are computed
 /// `margin` output pixels wider on each side ([`extended`]), and their windows hold that. Refused,
 /// `texture-limit`, where one output pixel's taps, with the margin's, reach past a window's
-/// largest side, and for an empty output.
+/// largest side, and for an empty output or invalid tap range.
 pub fn resample_cuts(
     columns: &[ResampleTaps],
     rows: &[ResampleTaps],
@@ -161,19 +199,22 @@ pub fn resample_cuts(
         height,
         limit: side,
     };
-    span(columns).ok_or(refused(0, 0))?;
-    span(rows).ok_or(refused(0, 0))?;
-    // The stage pixels the output pixels `range` read, with the margin's.
-    let reach = |taps: &[ResampleTaps], range: std::ops::Range<u32>| {
-        let range = extended(&range, margin, taps.len());
-        span(&taps[range.start as usize..range.end as usize]).expect("a range of taps")
-    };
+    // The planning arithmetic requires a nonzero height and representable
+    // exclusive ends, even when a caller supplies its own tap groups.
+    if columns.is_empty()
+        || rows.is_empty()
+        || columns.iter().chain(rows).any(|tap| {
+            tap.weights.is_empty() || tap.weights.len() > (u32::MAX - tap.first) as usize
+        })
+    {
+        return Err(refused(0, 0));
+    }
     // The rows a band's window may hold: as many as leave room across for the widest one output
     // column's taps, with the margin's, so a band is cut across into windows as narrow as one
     // column needs.
     let across = (0..columns.len() as u32)
         .map(|column| {
-            let (first, end) = reach(columns, column..column + 1);
+            let (first, end) = pixel_span(columns, column, margin);
             end - first
         })
         .max()
@@ -184,34 +225,15 @@ pub fn resample_cuts(
     let mut top = 0u32;
     let height = rows.len() as u32;
     while top < height {
-        let mut bottom = top + 1;
-        let (first, end) = reach(rows, top..bottom);
-        if end - first > tallest {
-            return Err(refused(across, end - first));
-        }
-        while bottom < height && bottom - top < RESAMPLE_ROWS && {
-            let (first, end) = reach(rows, top..bottom + 1);
-            end - first <= tallest
-        } {
-            bottom += 1;
-        }
-        let (first, end) = reach(rows, top..bottom);
-        let high = end - first;
+        let band_end = top.saturating_add(RESAMPLE_ROWS).min(height);
+        let (bottom, high) =
+            fit_axis(rows, top..band_end, margin, tallest).map_err(|high| refused(across, high))?;
         let widest = (RESAMPLE_SCRATCH_TEXELS / u64::from(high)).min(u64::from(side)) as u32;
         let mut left = 0u32;
         let width = columns.len() as u32;
         while left < width {
-            let (start, stop) = reach(columns, left..left + 1);
-            if stop - start > widest {
-                return Err(refused(stop - start, high));
-            }
-            let mut right = left + 1;
-            while right < width && {
-                let (start, stop) = reach(columns, left..right + 1);
-                stop - start <= widest
-            } {
-                right += 1;
-            }
+            let (right, _) = fit_axis(columns, left..width, margin, widest)
+                .map_err(|wide| refused(wide, high))?;
             cuts.push(ResampleRange {
                 columns: left..right,
                 rows: top..bottom,
