@@ -188,7 +188,6 @@ fn scene(name: &str) -> Scene {
         &archive.join("2026").join("Lake").join("DSC_0001.jpg"),
     );
     // Another picture under the rewritten one's name.
-    fs::remove_file(&originals[1]).unwrap();
     let rewritten = copy(
         "orientation-8.jpg",
         &archive.join("2026").join("Lake").join("DSC_0002.jpg"),
@@ -199,6 +198,9 @@ fn scene(name: &str) -> Scene {
     ];
     // Deleted from the card; a copy survives outside the archive, under another name.
     let rescued = copy("orientation-4.jpg", &dir.join("rescued").join("kept.jpg"));
+    // Make every replacement while the originals still own their file identities. Otherwise
+    // Linux can give a copy the inode the catalog still records for another missing photo.
+    fs::remove_file(&originals[1]).unwrap();
     fs::remove_file(&originals[3]).unwrap();
     // Moved where the search will not look.
     place(&originals[4], &dir.join("elsewhere").join("DSC_0005.jpg"));

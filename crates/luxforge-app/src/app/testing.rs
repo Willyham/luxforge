@@ -58,7 +58,8 @@ pub(crate) fn rebuild(job: &mut PreviewJob, change: impl FnOnce(&mut Parts)) {
 }
 
 pub(crate) fn boot() -> (Editor, PathBuf) {
-    let (mut editor, _, catalog) = boot_with(Config::default());
+    let (boot, catalog) = test_boot(Config::default());
+    let (mut editor, _) = Editor::new(boot);
     // These fixtures supply synthetic Develop state without running startup tasks. Launch tests
     // use `boot_with` to exercise the catalog-dependent starting workspace instead.
     editor.select = Default::default();
@@ -112,6 +113,13 @@ pub(crate) fn read_flags(editor: &mut Editor) {
 
 /// An editor started from `config`, the startup task it asked the runtime for, and its catalog.
 pub(crate) fn boot_with(config: Config) -> (Editor, iced::Task<Message>, PathBuf) {
+    let (boot, catalog) = test_boot(config);
+    let (editor, startup) = Editor::new(boot);
+    (editor, startup, catalog)
+}
+
+// Share inputs rather than passing the large Editor through another fixture's stack frame.
+fn test_boot(config: Config) -> (Boot, PathBuf) {
     let catalog = std::env::temp_dir().join(format!(
         "luxforge-desktop-{}-{}.sqlite",
         std::process::id(),
@@ -121,7 +129,7 @@ pub(crate) fn boot_with(config: Config) -> (Editor, iced::Task<Message>, PathBuf
     // disk-image tests attach, would be listed by this catalog, its listing running on the board.
     luxforge_core::OwnerHandle::read_no_host_mounts(&catalog);
     let (owner, join) = start_owner(&catalog, &config);
-    let (editor, startup) = Editor::new(Boot {
+    let boot = Boot {
         owner,
         join,
         live_server: None,
@@ -129,8 +137,8 @@ pub(crate) fn boot_with(config: Config) -> (Editor, iced::Task<Message>, PathBuf
         client: None,
         initial_import: None,
         window: (1440.0, 900.0),
-    });
-    (editor, startup, catalog)
+    };
+    (boot, catalog)
 }
 
 /// An editor with every built-in discovered and one real photograph open, imported by a second
@@ -441,11 +449,20 @@ pub(crate) fn opened(
     revision: u64,
 ) -> (Editor, PathBuf, AssetId, EntryId) {
     let (mut editor, catalog) = boot();
+    let (asset, entry) = open_crop_photo(&mut editor, layers, revision);
+    (editor, catalog, asset, entry)
+}
+
+fn open_crop_photo(
+    editor: &mut Editor,
+    layers: Vec<luxforge_core::Layer>,
+    revision: u64,
+) -> (AssetId, EntryId) {
     let _ = editor.update(Message::Sync(SyncMessage::ModulesLoaded(Ok(vec![
         crop_descriptor(),
     ]))));
     // The owner does not hold this photograph, so its draft requests are answered by the stand-in.
-    stand_in(&mut editor);
+    stand_in(editor);
     let asset = AssetId::new();
     let mut current = entry(&asset, revision, None);
     for layer in layers {
@@ -461,7 +478,7 @@ pub(crate) fn opened(
         "{}",
         editor.status.text
     );
-    (editor, catalog, asset, entry_id)
+    (asset, entry_id)
 }
 
 /// An evidence run with a script queued and one open frame already captured, for an editor built
@@ -523,7 +540,8 @@ pub(crate) fn scripted_evidence(steps: &str) -> Evidence {
 /// An editor with an evidence run attached and a script queued, so steps can be driven without a
 /// window. Nothing is captured here: the capture itself needs a real renderer.
 pub(crate) fn scripted(steps: &str) -> (Editor, PathBuf, AssetId, PathBuf) {
-    let (mut editor, catalog, asset, _) = opened(Vec::new(), 4);
+    let (mut editor, catalog) = boot();
+    let (asset, _) = open_crop_photo(&mut editor, Vec::new(), 4);
     let dir = attach_script(&mut editor, steps);
     (editor, catalog, asset, dir)
 }

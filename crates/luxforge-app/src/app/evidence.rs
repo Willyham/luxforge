@@ -7665,10 +7665,10 @@ mod tests {
         assert_eq!(export_gesture_due(sample, at(1400)), None);
     }
 
-    /// A background export step is captured on the first Performance read whose board (long
-    /// work's) lists the export running past the section's half-second threshold, not before; one
-    /// that ends before any read lists it fails. With the section closed it is captured once the
-    /// status bar shows the export's progress bar, and one that ends first fails.
+    const BACKGROUND_EXPORT: &str =
+        r#"[{"export":{"file":{"name":"a.jpg","reference":true,"background":true}}}]"#;
+
+    // Each case owns one editor. Several at once overflow an unoptimized test's stack.
     #[test]
     #[slow]
     fn a_background_export_step_is_captured_once_the_section_lists_it_running() {
@@ -7689,8 +7689,7 @@ mod tests {
                 },
             ))));
         };
-        let script = r#"[{"export":{"file":{"name":"a.jpg","reference":true,"background":true}}}]"#;
-        let (mut editor, catalog, _, _) = scripted(script);
+        let (mut editor, catalog, _, _) = scripted(BACKGROUND_EXPORT);
         editor.performance.expanded = true;
         let _ = editor.next_step();
         assert!(editor.export.active(), "the export started");
@@ -7701,9 +7700,15 @@ mod tests {
         assert!(evidence(&editor).capture_pending, "listed running");
         assert!(!evidence(&editor).had_errors);
         finish(editor, catalog);
+    }
 
-        let (mut editor, catalog, _, _) = scripted(script);
+    #[test]
+    #[slow]
+    fn a_background_export_step_fails_if_it_ends_before_the_section_lists_it() {
+        let (mut editor, catalog, _, _) = scripted(BACKGROUND_EXPORT);
+        editor.performance.expanded = true;
         let _ = editor.next_step();
+        assert_eq!(evidence(&editor).awaiting, Some(Settle::ExportListed));
         editor.outcome(Outcome::ExportEnded {
             record: None,
             failure: None,
@@ -7711,8 +7716,12 @@ mod tests {
         });
         assert!(evidence(&editor).capture_pending && evidence(&editor).had_errors);
         finish(editor, catalog);
+    }
 
-        let (mut editor, catalog, _, _) = scripted(script);
+    #[test]
+    #[slow]
+    fn a_background_export_step_waits_for_the_progress_bar_with_the_section_closed() {
+        let (mut editor, catalog, _, _) = scripted(BACKGROUND_EXPORT);
         editor.performance.expanded = false;
         let _ = editor.next_step();
         assert!(editor.export.active(), "the export started");
@@ -7726,10 +7735,15 @@ mod tests {
         assert!(evidence(&editor).capture_pending, "the bar shows");
         assert!(!evidence(&editor).had_errors);
         finish(editor, catalog);
+    }
 
-        let (mut editor, catalog, _, _) = scripted(script);
+    #[test]
+    #[slow]
+    fn a_background_export_step_fails_if_it_ends_before_the_progress_bar_shows() {
+        let (mut editor, catalog, _, _) = scripted(BACKGROUND_EXPORT);
         editor.performance.expanded = false;
         let _ = editor.next_step();
+        assert_eq!(evidence(&editor).awaiting, Some(Settle::ExportBar));
         editor.outcome(Outcome::ExportEnded {
             record: None,
             failure: None,
@@ -8146,7 +8160,7 @@ mod tests {
 
     #[test]
     #[slow]
-    fn a_scripted_preview_step_selects_by_sequence_or_returns_to_current() {
+    fn a_scripted_preview_step_rejects_an_unknown_sequence() {
         // No loaded entry has this sequence: the step is refused, not silently ignored.
         let (mut editor, catalog, _, _) = scripted(r#"[{"preview":{"sequence":9}}]"#);
         let _ = editor.next_step();
@@ -8159,8 +8173,12 @@ mod tests {
             "{record}"
         );
         finish(editor, catalog);
+    }
 
-        // `opened` (which `scripted` builds on) commits one entry at sequence 4.
+    #[test]
+    #[slow]
+    fn a_scripted_preview_step_selects_by_sequence() {
+        // The scripted editor has one entry at sequence 4.
         let (mut editor, catalog, _, _) = scripted(r#"[{"preview":{"sequence":4}}]"#);
         let _ = editor.next_step();
         assert_eq!(evidence(&editor).awaiting, Some(Settle::Preview));
@@ -8169,7 +8187,11 @@ mod tests {
             "the same round trip a history row's click starts"
         );
         finish(editor, catalog);
+    }
 
+    #[test]
+    #[slow]
+    fn a_scripted_preview_step_returns_to_current() {
         let (mut editor, catalog, _, _) = scripted(r#"[{"preview":"current"}]"#);
         let _ = editor.next_step();
         assert_eq!(evidence(&editor).awaiting, Some(Settle::Preview));
@@ -8179,7 +8201,7 @@ mod tests {
 
     #[test]
     #[slow]
-    fn a_scripted_palette_step_opens_and_queries_or_runs_the_first_match() {
+    fn a_scripted_palette_step_shows_the_queried_entries() {
         let (mut editor, catalog, _, _) = scripted(r#"[{"palette":{"query":"crop"}}]"#);
         let _ = editor.next_step();
         assert!(editor.palette.open);
@@ -8187,7 +8209,11 @@ mod tests {
         assert!(!editor.workspace.palette.entries.is_empty());
         assert!(evidence(&editor).capture_pending);
         finish(editor, catalog);
+    }
 
+    #[test]
+    #[slow]
+    fn a_scripted_palette_step_runs_the_first_match() {
         // The crop module's own reset is the only thing both these words can match.
         let (mut editor, catalog, _, _) = scripted(r#"[{"palette":{"run":"reset crop"}}]"#);
         let requested = editor.activity.requested;
@@ -8199,8 +8225,11 @@ mod tests {
             "a mutation is tracked as evidence tracks any other open request"
         );
         finish(editor, catalog);
+    }
 
-        // A query with no match fails the step rather than running something else.
+    #[test]
+    #[slow]
+    fn a_scripted_palette_step_fails_without_a_match() {
         let (mut editor, catalog, _, _) = scripted(r#"[{"palette":{"run":"no such thing"}}]"#);
         let _ = editor.next_step();
         let record = evidence(&editor).current.clone().expect("a step record");
@@ -8309,14 +8338,14 @@ mod tests {
 
     #[test]
     #[slow]
-    fn preset_create_delete_and_import_steps_drive_the_sections_own_messages() {
+    fn preset_create_steps_drive_the_sections_own_messages() {
         use crate::app::testing::listed;
         let warm = listed("Warm", "User presets", None);
         let (mut editor, catalog) = with_library(
             r#"[{"preset_create":{"name":"Tone only","groups":["Basic · Tone"],"submit":false}},
                 {"preset_create":{"name":"Tone only","groups":["Basic · Tone"]}},
                 {"preset_create":{"name":"Other","groups":["Nowhere · Group"]}}]"#,
-            vec![warm.clone()],
+            vec![warm],
         );
         // Filled and left open: the frame shows the form.
         let _ = editor.next_step();
@@ -8344,7 +8373,13 @@ mod tests {
         assert_eq!(record["status"], json!("failed"));
         assert!(!editor.presets.library.pending);
         finish(editor, catalog);
+    }
 
+    #[test]
+    #[slow]
+    fn preset_delete_and_import_steps_drive_the_sections_own_messages() {
+        use crate::app::testing::listed;
+        let warm = listed("Warm", "User presets", None);
         let (mut editor, catalog) = with_library(
             r#"[{"preset_delete":{"name":"Warm"}},{"preset_import":{"path":"missing.xmp"}}]"#,
             vec![warm.clone()],
