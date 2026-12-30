@@ -50,7 +50,13 @@ const HOST_FUNCTIONS: &[&str] = &[
     "lf_size",
     "lf_store",
 ];
-const HOST_GLOBALS: &[&str] = &["lf_words", "lf_blocks", "lf_harness_out", "lf_shared"];
+const HOST_GLOBALS: &[&str] = &[
+    "lf_words",
+    "lf_blocks",
+    "lf_harness_out",
+    "lf_shared",
+    "lf_bins",
+];
 
 /// Every kernel and apply the descriptions of a shipped spatial program name, to call in its
 /// harness.

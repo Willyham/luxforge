@@ -29,7 +29,7 @@ pub(crate) fn check_source(source: &SourceImage) -> Result<(), Error> {
 }
 
 #[inline]
-pub(super) fn source_pixel(source: &SourceImage, x: u32, y: u32) -> [u8; 4] {
+pub(crate) fn source_pixel(source: &SourceImage, x: u32, y: u32) -> [u8; 4] {
     let offset = ((u64::from(y) * u64::from(source.width) + u64::from(x)) * 4) as usize;
     let pixel = &source.rgba[offset..offset + 4];
     [pixel[0], pixel[1], pixel[2], pixel[3]]
@@ -415,16 +415,34 @@ struct ByteRows<'f> {
     width: usize,
     colours: bool,
     decode: Decode<256>,
+    /// When the folded channel-wise unit is the entire run, the three output codes
+    /// depend only on their corresponding input codes. Include the terminal quantizer
+    /// in the tables too, so the chunk never needs a float buffer.
+    codes: Option<Box<[[u8; 256]; 3]>>,
 }
 
 impl<'f> ByteRows<'f> {
     fn new(segment: &Segment, input: Option<(&'f [u8], u32)>) -> Self {
+        let decode = Decode::new(segment, decode_table(), 1);
+        let codes = decode.folded.as_ref().and_then(|tables| {
+            // Decode already checked that the unit is unmasked, independent of
+            // position and channels, and finite at every possible input code.
+            let mut operations = color_runs(segment).next()?.colour_operations();
+            if operations.next()?.1.units().len() != 1 || operations.next().is_some() {
+                return None;
+            }
+            let quantizer = quantizer();
+            Some(Box::new(std::array::from_fn(|channel| {
+                tables[channel].map(|value| quantizer.channel(f64::from(value)))
+            })))
+        });
         Self {
             input,
             geometry: segment.geometry,
             width: segment.width as usize,
             colours: segment.has_color,
-            decode: Decode::new(segment, decode_table(), 1),
+            decode,
+            codes,
         }
     }
 }
@@ -437,7 +455,7 @@ impl SegmentRows for ByteRows<'_> {
     type Scratch = Vec<[f32; 3]>;
 
     fn scratch_bytes(&self, width: usize, _: usize, coloured: usize) -> usize {
-        if self.colours {
+        if self.colours && self.codes.is_none() {
             coloured * width * std::mem::size_of::<[f32; 3]>()
         } else {
             0
@@ -483,8 +501,16 @@ impl SegmentRows for ByteRows<'_> {
         snapshot: &mut [MaskedInput],
     ) -> Result<(), Error> {
         let row_bytes = self.width * 4;
-        let run = self.decode.rest(run);
         let bytes = &mut chunk[rows.start * row_bytes..rows.end * row_bytes];
+        if let Some([r, g, b]) = self.codes.as_deref() {
+            for pixel in bytes.chunks_exact_mut(4) {
+                pixel[0] = r[usize::from(pixel[0])];
+                pixel[1] = g[usize::from(pixel[1])];
+                pixel[2] = b[usize::from(pixel[2])];
+            }
+            return Ok(());
+        }
+        let run = self.decode.rest(run);
         let y0 = y0 + rows.start as u32;
         // The tables are taken once for the rows, not once per pixel.
         let ([r, g, b], quantizer) = (self.decode.channels(), quantizer());
@@ -1051,6 +1077,49 @@ mod tests {
             .all(|w| !w.input && !w.output)
         );
     }
+    #[test]
+    fn channelwise_byte_pass_preserves_every_code_alpha_and_unreached_rows() {
+        let registry = ModuleRegistry::builtin();
+        let payload = json!({"exposure":0.73, "temperature":-32.0, "tint":14.0});
+        let compiled = registry
+            .compile(
+                257,
+                19,
+                &Recipe {
+                    layers: vec![Layer::new(BASIC_EFFECT, payload)],
+                    ..Recipe::default()
+                },
+            )
+            .unwrap();
+        let segment = &compiled.segments[0];
+        let mut rows = ByteRows::new(segment, None);
+        let original: Vec<u8> = (0..257 * 19 * 4)
+            .map(|n| ((n / 4) * 71 + n % 4 * 37) as u8)
+            .collect();
+        let draw = |rows: &ByteRows<'_>| {
+            let mut bytes = original.clone();
+            segment_pass(
+                rows,
+                segment,
+                &mut bytes,
+                Region::whole(segment.stage()),
+                1..18,
+                &Cancel::never(),
+                RenderContext::new().scratch(),
+            )
+            .unwrap();
+            bytes
+        };
+        assert!(rows.codes.is_some());
+        assert_eq!(rows.scratch_bytes(257, 16, 16), 0);
+        let got = draw(&rows);
+        rows.codes = None;
+        rows.decode.folded = None;
+        assert_eq!(got, draw(&rows));
+        assert_eq!(&got[..257 * 4], &original[..257 * 4]);
+        assert_eq!(&got[18 * 257 * 4..], &original[18 * 257 * 4..]);
+    }
+
     /// Every way a byte segment decodes its codes gives the frame it gives without folding the
     /// run's first unit into its tables, over every code of either width: Exposure and white
     /// balance, whose channels shift by different stops, before a unit that mixes the channels.
@@ -1108,6 +1177,7 @@ mod tests {
 
         let mut rows = ByteRows::new(segment, None);
         assert!(rows.decode.folded.is_some());
+        assert!(rows.codes.is_none(), "a later unit mixes the channels");
         let folded = drawn(&rows, segment, bytes.clone());
         rows.decode.folded = None;
         assert!(folded == drawn(&rows, segment, bytes), "bytes");

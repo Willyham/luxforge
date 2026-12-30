@@ -14,6 +14,31 @@ use luxforge_test_macros::slow;
 use serde_json::json;
 use std::sync::Arc;
 
+#[test]
+fn resample_indices_agree_at_the_transition_between_interior_and_clamped_taps() {
+    for side in [1, 2, 3, 4, 7, 10_000] {
+        let end = f64::from(side);
+        for centre in [-1.5, 0.5, 1.5, end - 2.5, end - 1.5, end + 0.5] {
+            for at in [centre.next_down(), centre, centre.next_up()] {
+                let taps = Taps::new(at, at, side, side);
+                let low = (at - 0.5).floor() as i64;
+                let want = [-1, 0, 1, 2].map(|i| (low + i).clamp(0, i64::from(side - 1)) as u32);
+                assert_eq!(taps.columns, want, "at {at}, side {side}");
+                assert_eq!(taps.rows, want);
+            }
+        }
+    }
+}
+
+#[test]
+fn resample_preserves_unbounded_linear_values_and_propagates_invalid_samples() {
+    let pixel = Taps::new(2.25, 1.75, 5, 4)
+        .blend(|x, _| Ok([-0.25, 4.0, if x == 2 { f64::NAN } else { 1.0 }]))
+        .unwrap();
+    assert_eq!(pixel[..2], [-0.25, 4.0]);
+    assert!(pixel[2].is_nan());
+}
+
 /// The one read-rectangle rule holds every tap a resample's output window reads, in a frame at
 /// the stage's origin or a window of it, at any angle and scale, including taps clamped to an
 /// edge the output maps beyond; it never leaves the input and answers nothing it cannot bound.

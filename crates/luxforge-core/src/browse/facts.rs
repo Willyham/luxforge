@@ -26,13 +26,13 @@ use crate::{
     },
 };
 use rusqlite::Connection;
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 /// A smaller source is read in a few milliseconds, and does not displace a large one's table. Every
 /// source is held in the unit tests, so each comparison with their model is of held facts too.
 const WORTH_KEEPING: usize = if cfg!(test) { 1 } else { 1_000 };
 /// The most items a table holds, about 25 MB of photographs or 50 MB of files with their paths; a larger source is read each time.
-const MOST_KEPT: usize = 250_000;
+pub(super) const MOST_KEPT: usize = 250_000;
 /// An index that names nothing.
 const NONE: u32 = u32::MAX;
 
@@ -45,24 +45,33 @@ pub(super) fn written(connection: &Connection) -> Result<(u64, i64), Error> {
     Ok((connection.total_changes(), others))
 }
 
-/// What a table was read from; an equal key reads the same rows.
+/// What a table was read from. Edit history adds columns without changing which
+/// photographs are read. A table holding them also answers queries that ignore them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Key {
     /// The statements and their parameters.
     pub read: Vec<(String, Vec<String>)>,
     /// How far what they read had been written: [`written`], or the index's revision.
     pub at: (u64, i64),
+    /// True when the query reads the newest edit as well as the photo's metadata.
+    pub edits: bool,
+}
+
+impl Key {
+    fn covers(&self, requested: &Self) -> bool {
+        self.at == requested.at && (self.edits || !requested.edits) && self.read == requested.read
+    }
 }
 
 /// The tables held: the last large source of photographs and of files.
 #[derive(Default)]
 pub(super) struct Held {
-    photos: Option<(Key, Table)>,
-    files: Option<(Key, Table)>,
+    photos: Option<(Key, Arc<Table>)>,
+    files: Option<(Key, Arc<Table>)>,
 }
 
 impl Held {
-    fn slot(&mut self, over_files: bool) -> &mut Option<(Key, Table)> {
+    fn slot(&mut self, over_files: bool) -> &mut Option<(Key, Arc<Table>)> {
         if over_files {
             &mut self.files
         } else {
@@ -72,10 +81,10 @@ impl Held {
 
     /// The items read under `key`, and each file's path; none, with a table of an earlier writing
     /// dropped, when they are not held.
-    pub fn get(&mut self, over_files: bool, key: &Key) -> Option<(Candidates, Vec<Box<str>>)> {
+    pub fn get(&mut self, over_files: bool, key: &Key) -> Option<Arc<Table>> {
         let slot = self.slot(over_files);
         match slot {
-            Some((held, table)) if held == key => Some(table.unpack(over_files)),
+            Some((held, table)) if held.covers(key) => Some(Arc::clone(table)),
             Some((held, _)) if held.at != key.at => {
                 *slot = None;
                 None
@@ -84,13 +93,52 @@ impl Held {
         }
     }
 
+    /// The first Last Edited sort or Edited filter over All Photographs needs
+    /// only the missing columns. Stream one result per edited photo from the
+    /// (asset_id, sequence) index. Only then look up its row in the catalog
+    /// and the held table, skipping removed photos. Smaller scopes keep their
+    /// own indexed query rather than walking the catalog's entire history.
+    pub fn add_edits(&mut self, key: &Key, connection: &Connection) -> Result<(), Error> {
+        let Some((_, mut table)) = self
+            .photos
+            .take_if(|(held, _)| key.edits && !held.edits && key.covers(held))
+        else {
+            return Ok(());
+        };
+        // No second copy and no partially updated table if a read fails.
+        let Some(unique) = Arc::get_mut(&mut table) else {
+            return Ok(());
+        };
+        let mut statement = connection.prepare_cached(
+            "SELECT a.row_id, edits.latest
+             FROM (SELECT asset_id, MAX(timestamp_ms) AS latest FROM entries
+                   WHERE sequence > 0 GROUP BY asset_id) edits
+             CROSS JOIN assets a ON a.id = edits.asset_id",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(edit) = rows.next()? {
+            let id: i64 = edit.get(0)?;
+            if let Ok(index) = unique.rows.binary_search_by_key(&id, |row| row.row) {
+                let photo = &mut unique.rows[index];
+                photo.last_edited_ms = edit.get(1)?;
+                photo.edited = true;
+            }
+        }
+        // An external commit between the metadata and history reads requires
+        // one fresh read of both in the same statement.
+        if written(connection)? == key.at {
+            self.photos = Some((key.clone(), table));
+        }
+        Ok(())
+    }
+
     /// Hold what was read under `key` when it is worth it. `paths` are the files', in order, and
     /// empty for photographs.
     pub fn keep(&mut self, key: Key, read: &Candidates, paths: &[Box<str>]) {
         if (WORTH_KEEPING..=MOST_KEPT).contains(&read.facts.len()) {
             let slot = self.slot(read.over_files);
             *slot = None;
-            *slot = Some((key, Table::pack(read, paths)));
+            *slot = Some((key, Arc::new(Table::pack(read, paths))));
         }
     }
 }
@@ -122,14 +170,14 @@ struct Packed {
 }
 
 /// A source's items, packed.
-struct Table {
+pub(super) struct Table {
     rows: Vec<Packed>,
     text: String,
     /// Files' lengths, in order; empty for photographs.
     lens: Vec<u64>,
     positions: Vec<GeoPosition>,
     exposures: Vec<Exposure>,
-    names: Names,
+    pub names: Names,
 }
 
 /// An exposure's bits, so equal ones are stored once.
@@ -206,12 +254,46 @@ impl Table {
         table
     }
 
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// Borrow names and reconstruct just the metadata used for filtering and counting.
+    /// Files go through unpack first because their picks and availability remain live.
+    pub fn photos(&self) -> impl Iterator<Item = Photo<'_>> {
+        debug_assert!(self.lens.is_empty());
+        let mut start = 0;
+        self.rows.iter().map(move |row| {
+            let name = &self.text[start..row.name_end as usize];
+            start = row.path_end as usize;
+            Photo { row, name }
+        })
+    }
+
+    fn frame(&self, row: &Packed, item: ViewItem, name: Box<str>) -> FrameFacts {
+        FrameFacts {
+            merged: row.merged,
+            item,
+            folder: row.folder,
+            name,
+            instant_ms: row.dated.then_some(row.instant_ms),
+            local_day: row.day(),
+            position: (row.position != NONE).then(|| self.positions[row.position as usize]),
+            body: row.body,
+            exposure: self.exposures[row.exposure as usize],
+        }
+    }
+
+    /// Only photographs that pass the filter need a frame for grouping.
+    pub fn photo_frame(&self, photo: Photo<'_>) -> FrameFacts {
+        self.frame(photo.row, photo.item(), photo.name.into())
+    }
+
     /// The items as they were read, and each file's path.
-    fn unpack(&self, over_files: bool) -> (Candidates, Vec<Box<str>>) {
+    pub fn unpack(&self, over_files: bool) -> (Candidates, Vec<Box<str>>) {
         let count = self.rows.len();
         let mut read = Candidates::new(over_files, self.names.clone(), count);
         let mut paths = Vec::with_capacity(self.lens.len());
-        let named = |index: u32| (index != NONE).then_some(index);
         let mut start = 0;
         for (at, row) in self.rows.iter().enumerate() {
             let (name_end, path_end) = (row.name_end as usize, row.path_end as usize);
@@ -221,38 +303,60 @@ impl Table {
                 paths.push(self.text[name_end..path_end].into());
             }
             start = path_end;
-            read.push(
-                FrameFacts {
-                    merged: row.merged,
-                    item: if over_files {
-                        ViewItem::File(FileId(row.row))
-                    } else {
-                        ViewItem::Photo(AssetRowId(row.row))
-                    },
-                    folder: row.folder,
-                    name,
-                    instant_ms: row.dated.then_some(row.instant_ms),
-                    local_day: row.dayed.then_some(LocalDay(row.day)),
-                    position: named(row.position).map(|index| self.positions[index as usize]),
-                    body: row.body,
-                    exposure: self.exposures[row.exposure as usize],
-                },
-                Extra {
-                    kind: row.kind,
-                    len,
-                    lens: named(row.lens),
-                    place: named(row.place),
-                    picked: false,
-                    in_catalog: row.in_catalog,
-                    edited: row.edited,
-                    developed_ms: row.developed_ms,
-                    last_edited_ms: row.last_edited_ms,
-                    availability: row.availability,
-                    decided: false,
-                },
-            );
+            let item = if over_files {
+                ViewItem::File(FileId(row.row))
+            } else {
+                ViewItem::Photo(AssetRowId(row.row))
+            };
+            read.push(self.frame(row, item, name), row.extra(len));
         }
         (read, paths)
+    }
+}
+
+impl Packed {
+    fn day(&self) -> Option<LocalDay> {
+        self.dayed.then_some(LocalDay(self.day))
+    }
+
+    fn extra(&self, len: Option<u64>) -> Extra {
+        Extra {
+            kind: self.kind,
+            len,
+            lens: (self.lens != NONE).then_some(self.lens),
+            place: (self.place != NONE).then_some(self.place),
+            picked: false,
+            in_catalog: self.in_catalog,
+            edited: self.edited,
+            developed_ms: self.developed_ms,
+            last_edited_ms: self.last_edited_ms,
+            availability: self.availability,
+            decided: false,
+        }
+    }
+}
+
+/// A photograph whose name is still in the held table.
+pub(super) struct Photo<'a> {
+    row: &'a Packed,
+    pub name: &'a str,
+}
+
+impl Photo<'_> {
+    pub fn item(&self) -> ViewItem {
+        ViewItem::Photo(AssetRowId(self.row.row))
+    }
+    pub fn instant(&self) -> Option<i64> {
+        self.row.dated.then_some(self.row.instant_ms)
+    }
+    pub fn body(&self) -> BodyIndex {
+        self.row.body
+    }
+    pub fn day(&self) -> Option<LocalDay> {
+        self.row.day()
+    }
+    pub fn extra(&self) -> Extra {
+        self.row.extra(None)
     }
 }
 
@@ -324,6 +428,7 @@ mod tests {
         Key {
             read: vec![(read.to_owned(), Vec::new())],
             at: (at, 0),
+            edits: false,
         }
     }
 
@@ -334,7 +439,10 @@ mod tests {
             let mut held = Held::default();
             let (read, paths) = read(over_files, 60);
             held.keep(key("all", 1), &read, &paths);
-            let (again, again_paths) = held.get(over_files, &key("all", 1)).expect("held");
+            let (again, again_paths) = held
+                .get(over_files, &key("all", 1))
+                .expect("held")
+                .unpack(over_files);
             assert_eq!(again.facts, read.facts);
             assert_eq!(
                 format!("{:?}", again.extras()),
@@ -355,6 +463,73 @@ mod tests {
         assert!(held.get(false, &key("all", 1)).is_some());
         assert!(held.get(false, &key("all", 2)).is_none());
         assert!(held.photos.is_none(), "a table past answering is let go");
+    }
+
+    /// Last Edited and the facet menus are read together. The menus need no history,
+    /// but must leave the richer table ready for the next sort or Edited filter.
+    #[test]
+    fn browse_history_covers_metadata_but_metadata_cannot_answer_for_edits() {
+        let mut held = Held::default();
+        let plain = key("all", 1);
+        let history = Key {
+            edits: true,
+            ..plain.clone()
+        };
+        let (read, paths) = read(false, 5);
+        held.keep(plain.clone(), &read, &paths);
+        assert!(held.get(false, &history).is_none());
+        held.keep(history.clone(), &read, &paths);
+        assert!(held.get(false, &plain).is_some());
+        assert!(held.get(false, &history).is_some());
+        assert!(held.get(false, &key("missing", 1)).is_none());
+        assert!(held.get(false, &key("all", 2)).is_none());
+    }
+
+    #[test]
+    fn browse_history_extends_held_photos_without_mixing_revisions() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection.execute_batch(
+            "CREATE TABLE assets (row_id INTEGER PRIMARY KEY, id TEXT UNIQUE);
+             CREATE TABLE entries (asset_id TEXT, sequence INTEGER, timestamp_ms INTEGER, UNIQUE(asset_id, sequence));
+             INSERT INTO assets VALUES (3,'a'),(6,'b'),(7,'removed'),(9,'c');
+             INSERT INTO entries VALUES ('a',0,200), ('a',1,100), ('a',2,80),
+                ('b',0,300), ('removed',1,50), ('c',1,-7);"
+        ).unwrap();
+        let plain = Key {
+            at: written(&connection).unwrap(),
+            ..key("all", 0)
+        };
+        let history = Key {
+            edits: true,
+            ..plain.clone()
+        };
+        let mut held = Held::default();
+        let mut read = read(false, 5).0;
+        read.index();
+        for row in 0..5 {
+            let extra = read.extra_mut(ViewItem::Photo(AssetRowId(row * 3)));
+            extra.edited = false;
+            extra.last_edited_ms = extra.developed_ms;
+        }
+        held.keep(plain.clone(), &read, &[]);
+        held.add_edits(&history, &connection).unwrap();
+        let enriched = held.get(false, &history).expect("now includes history");
+        let extras: Vec<_> = enriched
+            .photos()
+            .skip(1)
+            .map(|p| {
+                let extra = p.extra();
+                (extra.edited, extra.last_edited_ms)
+            })
+            .collect();
+        assert_eq!(extras, [(true, 100), (false, 20), (true, -7), (false, 40)]);
+        assert!(Arc::ptr_eq(&enriched, &held.get(false, &plain).unwrap()));
+        held.keep(plain, &read, &[]);
+        connection
+            .execute("INSERT INTO entries VALUES ('b',1,900)", [])
+            .unwrap();
+        held.add_edits(&history, &connection).unwrap();
+        assert!(held.get(false, &history).is_none());
     }
 
     /// Any write to the database moves the stamp: this connection's rows and another's commit.

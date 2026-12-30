@@ -9,6 +9,7 @@
 //! declares, after the [`PRELUDE`](super::PRELUDE):
 //!
 //! - `var<workgroup> lf_shared: array<f32, 1024>`, a workgroup pass's scratch;
+//! - `var<workgroup> lf_bins: array<atomic<u32>, 256>`, one shared counter per lane;
 //! - `lf_plane(slot: u32, at: vec2<i32>) -> vec4<f32>`, texel `at` of a bound plane, clamped to its
 //!   edge, and `lf_plane_size(slot: u32) -> vec2<i32>`;
 //! - `lf_source(at: vec2<i32>) -> vec3<f32>`, the input of the pass's unit at boundary texel `at`,
@@ -739,7 +740,8 @@ pub fn validate_spatial(spatial: &GpuSpatial) -> Result<(), String> {
         program.source
     ))?;
     let only = "a program has only functions and constants";
-    if module.global_variables.len() != 3 || !module.overrides.is_empty() {
+    // Two bindings and the two shared arrays are the host's.
+    if module.global_variables.len() != 4 || !module.overrides.is_empty() {
         return Err(format!(
             "{entry:?} declares a binding, global variable or override; {only}"
         ));
@@ -1008,7 +1010,10 @@ impl Slots {
 /// The declarations of a module that binds `slots` in its second group: the bindings, `lf_plane`
 /// and `lf_plane_size` over them, `lf_origin`, `lf_size` and the shared scratch.
 fn declarations(slots: &Slots) -> String {
-    let mut text = String::from("\nvar<workgroup> lf_shared: array<f32, 1024>;\n");
+    let mut text = format!(
+        "\nvar<workgroup> lf_shared: array<f32, {SHARED_VALUES}>;\n\
+        var<workgroup> lf_bins: array<atomic<u32>, {WORKGROUP_LANES}>;\n"
+    );
     for slot in 0..slots.len() {
         text.push_str(&format!(
             "@group(1) @binding({slot}) var lf_plane_{slot}: texture_2d<f32>;\n"
@@ -1484,7 +1489,7 @@ pub struct CompiledSpatial {
 pub fn supported(limits: &wgpu::Limits) -> bool {
     limits.max_compute_invocations_per_workgroup >= WORKGROUP_LANES
         && limits.max_compute_workgroup_size_x >= WORKGROUP_LANES
-        && limits.max_compute_workgroup_storage_size >= SHARED_VALUES * 4
+        && limits.max_compute_workgroup_storage_size >= (SHARED_VALUES + WORKGROUP_LANES) * 4
         && limits.max_storage_textures_per_shader_stage >= 1
         && limits.max_storage_buffers_per_shader_stage >= 3
         && limits.max_sampled_textures_per_shader_stage >= 16

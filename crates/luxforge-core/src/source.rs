@@ -5,6 +5,7 @@
 //! [`linear`].
 mod linear;
 mod optics;
+pub(crate) mod orientation;
 
 pub use linear::LinearImage;
 #[cfg(test)]
@@ -184,8 +185,8 @@ struct Upright {
 }
 
 /// Validate the supported JPEG subset, check the ICC profile, and decode once to upright RGBA
-/// written into one frame: rows go straight into it when the EXIF orientation is 1, and otherwise
-/// through a strip of [`UPRIGHT_STRIP_ROWS`] rows placed where the orientation puts them. A wide
+/// written into one frame. Orientations 1 to 4 decode into the frame and flip it in place as
+/// needed. Quarter turns place a strip of [`UPRIGHT_STRIP_ROWS`] rows at a time. A wide
 /// gamut is converted to sRGB in that frame ([`crate::profile::conversion`]); sRGB pixels are the
 /// decoder's own.
 fn decode_upright(bytes: &[u8]) -> Result<Upright, Error> {
@@ -231,8 +232,9 @@ fn decode_upright_with<T>(
         upright_height as u32,
     )?);
     let out = crate::render::frame_mut(&mut frame);
-    if orientation == 1 {
+    if orientation <= 4 {
         decoder.read_rows(out)?;
+        orientation::flip(out, width, orientation);
     } else {
         let stride = width * 4;
         let mut strip = vec![0; UPRIGHT_STRIP_ROWS.min(height) * stride];
@@ -240,16 +242,7 @@ fn decode_upright_with<T>(
             let rows = UPRIGHT_STRIP_ROWS.min(height - first);
             let strip = &mut strip[..rows * stride];
             decoder.read_rows(strip)?;
-            // Column by column, so a quarter turn writes each decoded column's rows as one run
-            // of an upright row.
-            for x in 0..width {
-                for row in 0..rows {
-                    let (ux, uy) = upright_position(orientation, width, height, x, first + row);
-                    let from = row * stride + x * 4;
-                    let to = (uy * upright_width + ux) * 4;
-                    out[to..to + 4].copy_from_slice(&strip[from..from + 4]);
-                }
-            }
+            orientation::place_rows(strip, (width, height), orientation, first, out);
         }
     }
     decoder.finish()?;
@@ -272,27 +265,18 @@ fn picture_upright_with<T>(
 ) -> Result<(Upright, T), Error> {
     let header = picture::header(bytes, format)?;
     let colour = profile(header.icc.as_deref(), header.components)?;
-    let (header, stored) = picture::decode(bytes, format)?;
+    let (header, mut stored) = picture::decode(bytes, format)?;
     let (width, height) = (header.width as usize, header.height as usize);
     let orientation = header.orientation;
-    let (rgba, upright_width, upright_height) = if orientation == 1 {
+    let (rgba, upright_width, upright_height) = if orientation <= 4 {
+        orientation::flip(&mut stored, width, orientation);
         (stored, width, height)
     } else {
-        let (upright_width, upright_height) = if orientation >= 5 {
-            (height, width)
-        } else {
-            (width, height)
-        };
-        let mut rgba = vec![0; stored.len()];
-        for y in 0..height {
-            for x in 0..width {
-                let (ux, uy) = upright_position(orientation, width, height, x, y);
-                let from = (y * width + x) * 4;
-                let to = (uy * upright_width + ux) * 4;
-                rgba[to..to + 4].copy_from_slice(&stored[from..from + 4]);
-            }
-        }
-        (rgba, upright_width, upright_height)
+        (
+            orientation::turned(&stored, width, height, orientation),
+            height,
+            width,
+        )
     };
     Ok((
         Upright {

@@ -134,13 +134,15 @@ pub(super) fn claimed(
 
 /// The statement every read of stacks shares: each active stack's originals in order, with its
 /// result's row and each original's developed photograph (named by the merge, or developed from
-/// its path since), not in Removed.
+/// its path since), not in Removed. Keep the result lookup after its merge. Without
+/// CROSS JOIN SQLite can walk every photograph looking for results, even in a catalog
+/// with no merges, on every view and facet request.
 const STACK_ROWS: &str = "SELECT i.merge_id, r.row_id, i.ordinal, i.path, i.offset_ev,
          coalesce(a1.row_id, a2.row_id), m.kind
      FROM merge_inputs i
      JOIN merge_stacks s ON s.merge_id = i.merge_id AND s.state = 'active'
      JOIN merges m ON m.id = i.merge_id
-     JOIN assets r ON r.id = m.result_asset_id AND r.removed_ms IS NULL
+     CROSS JOIN assets r ON r.id = m.result_asset_id AND r.removed_ms IS NULL
      LEFT JOIN assets a1 ON a1.id = i.asset_id AND a1.removed_ms IS NULL
      LEFT JOIN assets a2 ON a2.canonical_locator = i.path AND a2.removed_ms IS NULL";
 
@@ -180,10 +182,13 @@ pub(super) fn load(connection: &Connection, merges: &[MergeId]) -> Result<Vec<Lo
     loaded(&mut rows)
 }
 
+fn all_stacks(connection: &Connection) -> rusqlite::Result<rusqlite::CachedStatement<'_>> {
+    connection.prepare_cached(&format!("{STACK_ROWS} ORDER BY i.merge_id, i.ordinal"))
+}
+
 /// Every active stack. One read, bounded by the active stacks' originals.
 pub(super) fn load_all(connection: &Connection) -> Result<Vec<Loaded>, Error> {
-    let mut statement =
-        connection.prepare_cached(&format!("{STACK_ROWS} ORDER BY i.merge_id, i.ordinal"))?;
+    let mut statement = all_stacks(connection)?;
     let mut rows = statement.query([])?;
     loaded(&mut rows)
 }
@@ -638,4 +643,26 @@ fn file_name_of(path: &Path) -> String {
         || path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No stacks means no full scan, however many photographs have been developed.
+    #[test]
+    fn browse_stack_lookup_does_not_walk_the_catalog() {
+        let fixture = super::super::testing::fixture("stack-scan");
+        let connection = Connection::open(&fixture.catalog).unwrap();
+        let mut statement = all_stacks(&connection).unwrap();
+        assert!(
+            loaded(&mut statement.query([]).unwrap())
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            statement.get_status(rusqlite::StatementStatus::FullscanStep),
+            0
+        );
+    }
 }

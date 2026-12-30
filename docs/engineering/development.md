@@ -1226,6 +1226,19 @@ for that frame, so a capture never shows a picture made for the previous bounds.
 messages and owner calls the controls use, so a script exercises the real paths rather than a
 parallel implementation. Parsing happens before the window opens; at most 64 steps.
 
+A script can request the busy state of a background analysis action or a merge in progress.
+For that step the evidence session defers delivery of one matching analysis answer or successful
+merge completion until it has saved the frame. The worker runs normally, progress messages
+continue, and a later reply takes the ordinary path. This keeps a quick completion from
+removing the control before the screenshot. Ordinary interactions and timing scenarios do
+not request this hold.
+
+When the Performance section is sampling, the evidence driver can use its existing ticks
+to start a scripted background reference export early in a sampling interval. This gives
+the job time to cross the half-second threshold before the next regular read. The sampler
+runs at its usual rate and the job must still be running when the section lists it. If it
+finishes first, the step fails.
+
 Two launch flags serve usage statistics evidence, in evidence mode only (they require `--evidence-dir`). `--usage-test-receiver URL` gives the launch explicit usage statistics test eligibility with a loopback receiver (http on localhost, 127.0.0.0/8 or `[::1]` with a port): it shows the notice and Settings › Privacy, sends nothing until someone opts in within that run's own isolated preferences, reports the fixed test release `0.0.0+000000e71de5` and runs its statistics worker on a clock the `usage advance` step moves. `--evidence-config DIR` keeps an earlier evidence run's existing `host/config` directory as this run's configuration, so what one launch stored, such as its usage statistics choice, is what the next one reads.
 
 `--evidence-data DIR`, also evidence mode only, does the same for an earlier run's `host/data`, which holds the [external module](../design/module-manager.md#lifecycle) store (`modules/modules.json` and `modules/packages/`) and its caches, the compiled code (`modules/compiled`) and the GPU program probes (`modules/probes`): the modules one launch installs are what the next loads. Both directories must be an evidence run's (`…/host/data`, `…/host/config`). With `--evidence-catalog`, the `external-module` journey's four launches share one data root, configuration and catalog. The `modules` script step drives Settings › Modules and records the owner's `module.layout.read`, `module.list` and `module.package.list` beside its frame: `{"install": PATH}`, `"review_install"`, `{"uninstall": M}`, `"confirm_uninstall"`, `"dismiss"` and `"relaunch"`, which records the command it would start and quits nothing, drive the external rows ([external modules on the desktop](../design/module-manager.md#external-modules-on-the-desktop)), and `{"probed": M}` waits until M's GPU program is neither pending nor being checked. Its strip menu, move, customize and install gestures fail the step while `modules.manager` is off.

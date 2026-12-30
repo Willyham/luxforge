@@ -773,7 +773,7 @@ pub(super) fn want_view(
 /// - for a file, its grid tier when it has no valid complete one (one query), less the files the
 ///   lane knows it cannot read or deferred for a development;
 /// - for a developed photograph with no grid row at all — no render of any entry and no camera
-///   preview (two queries: the catalog's record, the index's rows) — its camera preview only,
+///   preview (checked in batches against the index) — its camera preview only,
 ///   which is cheap, and never a render: renders run for visible and look-ahead requests, never
 ///   for thousands of photographs in the background.
 ///
@@ -909,8 +909,7 @@ pub(super) fn want_view_items(
     Ok(Some(job_id))
 }
 
-/// How many photographs a view's want reads at once: one query of the catalog and one of the
-/// index each.
+/// How many photographs a view checks for missing grids and prepares at once.
 const PHOTO_BATCH: usize = 1024;
 
 /// A digest of a view's items, in order.
@@ -936,7 +935,7 @@ fn wanted_photos(
     let mut gridded = Vec::new();
     let mut seen = HashSet::new();
     for batch in rows.chunks(PHOTO_BATCH) {
-        let read: Vec<AssetRowId> = batch
+        let mut read: Vec<AssetRowId> = batch
             .iter()
             .copied()
             .filter(|row| !lane.gridded.contains(row))
@@ -945,24 +944,15 @@ fn wanted_photos(
         if read.is_empty() {
             continue;
         }
-        let photos: Vec<CameraSource> = renders::photos_at(&owner.service, &read)?
-            .into_iter()
-            .flatten()
-            .collect();
-        let current: Vec<_> = photos
-            .iter()
-            .map(|photo| (photo.asset_id.clone(), photo.entry_id.clone()))
-            .collect();
-        let grids = {
-            let index = owner.service.index()?;
-            previews::photo_grid_rows(index.connection(), &current)?
-        };
-        for (photo, grid) in photos.into_iter().zip(grids) {
+        let service = &owner.service;
+        previews::split_gridded(
+            &service.connection,
+            service.index()?.connection(),
+            &mut read,
+            &mut gridded,
+        )?;
+        for photo in renders::photos_at(service, &read)?.into_iter().flatten() {
             let key = key(photo.row);
-            if grid.any {
-                gridded.push(photo.row);
-                continue;
-            }
             let signature = previews::recorded_signature(&photo);
             if !seen.insert(key)
                 || lane.failures.get(&key, &signature).is_some()

@@ -49,13 +49,15 @@ mod tests;
 mod view;
 
 pub(crate) use events::{EventCache, event_list};
+pub(crate) use facets::FacetCache;
+#[cfg(test)]
 pub(crate) use facets::facets;
 pub(crate) use rows::rows;
 pub(crate) use select::{SelectRequest, carry_over, select, selected_items};
 pub(crate) use stacks::{StackExpansions, inspect};
 #[cfg(test)]
 pub(crate) use view::evaluate;
-pub(crate) use view::{Context, Probe, View, evaluate_with};
+pub(crate) use view::{Context, Evaluation, PhotoView, Probe, View, evaluate_with};
 
 use crate::{
     EditorService, Error,

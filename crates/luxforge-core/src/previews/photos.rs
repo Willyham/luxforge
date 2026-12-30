@@ -37,7 +37,7 @@ use crate::{
     AssetId, EntryId, Error, RendererRecord,
     atomic_file::file_error,
     catalog_types::{
-        PreviewInfo, PreviewItem, PreviewOrigin, PreviewState, PreviewTier, RenderedBy,
+        AssetRowId, PreviewInfo, PreviewItem, PreviewOrigin, PreviewState, PreviewTier, RenderedBy,
     },
     jobs::JobControl,
 };
@@ -612,4 +612,84 @@ pub(crate) fn grid_rows(
             }
         })
         .collect())
+}
+
+/// Move photographs already having any grid tier to `gridded`. A view job
+/// needs no other information about those rows. In particular it need not
+/// read their paths, file identities or current history entries. Both lookups
+/// are bounded by the caller's one batch of photograph rows.
+pub(crate) fn split_gridded(
+    catalog: &Connection,
+    index: &Connection,
+    rows: &mut Vec<AssetRowId>,
+    gridded: &mut Vec<AssetRowId>,
+) -> Result<(), Error> {
+    if rows.is_empty()
+        || !index
+            .prepare_cached("SELECT EXISTS(SELECT 1 FROM photo_previews)")?
+            .query_row([], |row| row.get::<_, bool>(0))?
+    {
+        return Ok(());
+    }
+    let requested = serde_json::to_string(rows)
+        .map_err(|error| Error::internal(format!("asset rows: {error}")))?;
+    // Carry each input position between the two connections. Missing rows,
+    // repeated ids and the order SQLite visits the matches cannot shift an
+    // answer onto another photograph.
+    let ids: String = catalog
+        .prepare_cached(
+            "SELECT json_group_object(CAST(j.key AS TEXT), a.id)
+         FROM json_each(?1) j CROSS JOIN assets a ON a.row_id = j.value",
+        )?
+        .query_row([requested], |row| row.get(0))?;
+    let mut statement = index.prepare_cached(
+        "SELECT CAST(j.key AS INTEGER) FROM json_each(?1) j
+         WHERE EXISTS (SELECT 1 FROM photo_previews p
+                       WHERE p.asset_id = j.value AND p.tier = 'grid')",
+    )?;
+    let mut found = vec![false; rows.len()];
+    let mut matches = statement.query([ids])?;
+    while let Some(row) = matches.next()? {
+        found[row.get::<_, u32>(0)? as usize] = true;
+    }
+    let mut hits = found.into_iter();
+    rows.retain(|row| {
+        let hit = hits.next().expect("one result per row");
+        if hit {
+            gridded.push(*row);
+        }
+        !hit
+    });
+    Ok(())
+}
+
+#[test]
+fn only_grid_rows_skip_camera_preparation_in_a_view() {
+    let catalog = Connection::open_in_memory().unwrap();
+    let index = Connection::open_in_memory().unwrap();
+    catalog
+        .execute_batch(
+            "CREATE TABLE assets(row_id INTEGER PRIMARY KEY, id TEXT);
+         INSERT INTO assets VALUES (2,'large'), (3,'new'), (1,'old'), (8,'camera');",
+        )
+        .unwrap();
+    index
+        .execute_batch("CREATE TABLE photo_previews(asset_id TEXT, entry_id TEXT, tier TEXT);")
+        .unwrap();
+    let mut rows = vec![8, 2, 11, 1, 8, 3]
+        .into_iter()
+        .map(AssetRowId)
+        .collect();
+    let mut gridded = Vec::new();
+    split_gridded(&catalog, &index, &mut rows, &mut gridded).unwrap();
+    assert!(gridded.is_empty());
+    index
+        .execute_batch(
+            "INSERT INTO photo_previews VALUES ('old','a','grid'),('old','b','grid'),
+            ('large','a','large'),('camera','a','grid');",
+        )
+        .unwrap();
+    split_gridded(&catalog, &index, &mut rows, &mut gridded).unwrap();
+    assert_eq!(rows, [2, 11, 3].map(AssetRowId));
+    assert_eq!(gridded, [8, 1, 8].map(AssetRowId));
 }

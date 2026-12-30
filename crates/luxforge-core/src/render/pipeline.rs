@@ -893,10 +893,15 @@ impl Taps {
         let axis = |value: f64, limit: u32| {
             let at = value - 0.5;
             let low = at.floor();
-            (
-                [-1.0, 0.0, 1.0, 2.0].map(|step| clamp_index(low + step, limit)),
-                catmull_rom(at - low),
-            )
+            // Interior samples have four adjacent taps. Convert the integer
+            // coordinate once. The border still clamps each tap independently.
+            let indices = if low >= 1.0 && low + 2.0 < f64::from(limit) {
+                let i = low as u32;
+                [i - 1, i, i + 1, i + 2]
+            } else {
+                [-1.0, 0.0, 1.0, 2.0].map(|step| clamp_index(low + step, limit))
+            };
+            (indices, catmull_rom(at - low))
         };
         let (columns, across) = axis(u, width);
         let (rows, down) = axis(v, height);
@@ -923,8 +928,12 @@ impl Taps {
                 let pixel = fetch(x, y)?;
                 for channel in 0..3 {
                     row[channel] += pixel[channel] * across;
-                    least[channel] = least[channel].min(pixel[channel]);
-                    most[channel] = most[channel].max(pixel[channel]);
+                    if pixel[channel] < least[channel] {
+                        least[channel] = pixel[channel];
+                    }
+                    if pixel[channel] > most[channel] {
+                        most[channel] = pixel[channel];
+                    }
                 }
             }
             for channel in 0..3 {

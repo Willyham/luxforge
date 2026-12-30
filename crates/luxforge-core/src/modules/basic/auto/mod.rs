@@ -72,14 +72,23 @@ pub(super) fn query(context: &StageContext<'_>) -> Result<Value, Error> {
     let input = context.questions.grid_before(index, BASIC_EFFECT)?;
     let stage =
         CompileStage::exact(context.stage_before(index)?).with_scene_white(input.scene_white);
-    // Each evaluation retains one f64 luminance per point and one RGB chunk per pool thread. The
-    // grid is accounted by its read and retained under the separate 32 MiB sample cap.
-    let _scratch = input
-        .context
-        .scratch()
-        .reserve(scratch_bytes(input.sample.rgb.len()));
     let model = forward_model(context.registry, context.layers, index, stage)?;
-    let report = model.solve(&input.sample, AutoToneTargets::default(), &input.cancel)?;
+    let targets = AutoToneTargets::default();
+    input.cancel.check()?;
+    let report =
+        input
+            .context
+            .sample_grids()
+            .analysis(&input.sample, model.report_key(targets)?, || {
+                let _scratch = input
+                    .context
+                    .scratch()
+                    .reserve(scratch_bytes(input.sample.rgb.len()));
+                let report = model.solve(&input.sample, targets, &input.cancel)?;
+                input.cancel.check()?;
+                Ok(report)
+            })?;
+    input.cancel.check()?;
     let values = report.values;
     let summary = format!(
         "Auto tone · {}\nExposure {:+.2} EV · Contrast {:+.0}\nHighlights {:+.0} · Shadows {:+.0}\nWhites {:+.0} · Blacks {:+.0}\nVibrance {:+.0} · Saturation {:+.0}\n{} usable samples ({} × {}); {} source-clipped, {} non-finite\nOutput median {:.3}; highlights {:.3}%, shadows {:.3}%\nBounds: {}",

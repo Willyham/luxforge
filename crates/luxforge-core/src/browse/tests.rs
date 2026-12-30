@@ -1096,6 +1096,7 @@ fn held(evaluation: &Evaluation, over_files: bool) -> View {
         "a view of one kind"
     );
     View {
+        photographs: None,
         revision: 1,
         items: evaluation.items.clone(),
         layout: evaluation.layout.clone(),

@@ -3,9 +3,10 @@
 //! module's ([`super`]).
 
 use super::{
-    EventCache,
-    candidates::{self, Candidates, Needs, Reader},
+    EventCache, FacetCache,
+    candidates::{self, Candidates, Extra, Needs, Reader, Rows},
     caseless, current_stamp,
+    facts::{Photo, Table},
     filter::Filter,
     stacks::{self, Arranged, StackExpansions},
 };
@@ -28,6 +29,9 @@ use std::{
 /// reports.
 #[derive(Clone, Debug)]
 pub(crate) struct View {
+    /// When this view's items and layout depend only on the catalog and
+    /// query, the write stamp and count needed to answer a repeat in place.
+    pub photographs: Option<PhotoView>,
     pub revision: u64,
     pub items: Vec<ViewItem>,
     pub layout: GroupLayout,
@@ -44,6 +48,30 @@ pub(crate) struct View {
     pub pairs: HashMap<ViewItem, RowPair>,
     /// The copies in other folders each row stands for, by the row's item.
     pub copies: HashMap<ViewItem, Vec<RowCopy>>,
+}
+
+/// No second copy of the view. Only stable photo sources without stacks
+/// qualify: files can read preview fingerprints, a smart collection may be
+/// relative to today, and stack expansion is separate session state.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PhotoView {
+    pub written: (u64, i64),
+    pub unavailable: u32,
+}
+
+impl PhotoView {
+    pub fn version(
+        service: &EditorService,
+        source: &ViewSource,
+    ) -> Result<Option<(u64, i64)>, Error> {
+        match source {
+            ViewSource::AllPhotographs
+            | ViewSource::CatalogFolder { .. }
+            | ViewSource::MissingOriginals
+            | ViewSource::Removed => super::facts::written(&service.connection).map(Some),
+            _ => Ok(None),
+        }
+    }
 }
 
 /// What evaluating a query found.
@@ -120,7 +148,12 @@ impl Probe<'_> {
     allow(dead_code, reason = "the owner evaluates with its clients' stacks")
 )]
 pub(crate) fn evaluate(cx: Context<'_>, query: &ViewQuery) -> Result<Evaluation, Error> {
-    evaluate_with(cx, query, &StackExpansions::new())
+    evaluate_with(
+        cx,
+        query,
+        &StackExpansions::new(),
+        &mut FacetCache::default(),
+    )
 }
 
 /// Evaluate `query`, showing each HDR stack as `expansions` says (`super::stacks`).
@@ -128,12 +161,13 @@ pub(crate) fn evaluate_with(
     cx: Context<'_>,
     query: &ViewQuery,
     expansions: &StackExpansions,
+    facets: &mut FacetCache,
 ) -> Result<Evaluation, Error> {
     query.validate()?;
     // Stamped before anything is read, so a change made while the view is read marks it stale.
     let stamp = current_stamp(cx.service)?;
     let needs = Needs::of(&query.filter, query.sort.key);
-    let mut candidates = prepare(
+    let rows = prepare(
         &mut Reader {
             service: cx.service,
             events: cx.events,
@@ -146,7 +180,21 @@ pub(crate) fn evaluate_with(
         needs,
         cx.probe,
     )?;
-    let filter = Filter::new(&query.filter, &candidates);
+    let filter = Filter::new(&query.filter, rows.names());
+    if let Rows::Expanded(candidates) = &rows
+        && !candidates.over_files
+        && candidates.facts.len() > super::facts::MOST_KEPT
+    {
+        facets.refresh(&cx, query, &rows, &filter);
+    }
+    let mut candidates = match rows {
+        Rows::Photos(table) => {
+            return cx.probe.with(cx.service, false, |probe| {
+                photographs(&table, &filter, query, stamp, probe)
+            });
+        }
+        Rows::Expanded(candidates) => *candidates,
+    };
     let mut facts = std::mem::take(&mut candidates.facts);
     // Every stacked item's facts before filtering: Show all brings back the originals the filter
     // leaves out.
@@ -359,15 +407,18 @@ pub(super) fn prepare(
     filter: &crate::catalog_types::ViewFilter,
     needs: Needs,
     probe: Probe<'_>,
-) -> Result<Candidates, Error> {
-    let mut candidates = candidates::read(reader, source, needs)?;
-    if filter.without_pick && candidates.over_files {
+) -> Result<Rows, Error> {
+    let mut rows = candidates::read(reader, source, needs)?;
+    if filter.without_pick
+        && let Rows::Expanded(candidates) = &mut rows
+        && candidates.over_files
+    {
         let service = reader.service;
         probe.with(service, true, |probe| {
-            decide(&mut candidates, reader.thresholds, probe)
+            decide(candidates, reader.thresholds, probe)
         })?;
     }
-    Ok(candidates)
+    Ok(rows)
 }
 
 /// Mark the frames Moments without a pick leaves out: the source's frames are ordered and grouped
@@ -488,37 +539,111 @@ fn order(facts: &mut [FrameFacts], candidates: &Candidates, query: &ViewQuery) {
     }
 }
 
-/// Two items under a sort other than capture time: its key, reversed when descending, then the
-/// declared tie-breaks, always ascending — capture time with undated last, the file name ignoring
-/// case, then the path (folder, then name) for files and the row for photographs.
-fn compare(sort: ViewSort, candidates: &Candidates, a: &FrameFacts, b: &FrameFacts) -> Ordering {
-    let (x, y) = (candidates.extra(a.item), candidates.extra(b.item));
+/// Held photographs without active stacks have no picks, pairs, copies or hidden
+/// rows. Count them during filtering. Only capture-time sorts need the full facts for
+/// ordering and grouping, and only for the photographs actually shown.
+fn photographs(
+    table: &Table,
+    filter: &Filter,
+    query: &ViewQuery,
+    stamp: ViewStamp,
+    probe: &dyn MomentProbe,
+) -> Evaluation {
+    let mut unavailable = 0;
+    let matching = table
+        .photos()
+        .filter(|p| filter.conditions(p.name, p.body(), p.day(), &p.extra()) == 0)
+        .inspect(|p| {
+            unavailable += u32::from(p.extra().availability != FileAvailability::Available)
+        });
+    let sort = query.sort;
+    let (items, layout): (Vec<_>, _) = if sort.key == SortKey::CaptureTime {
+        let mut frames = Vec::with_capacity(table.len());
+        frames.extend(matching.map(|photo| table.photo_frame(photo)));
+        let grouping = query.effective_grouping();
+        let tables = &table.names.tables;
+        organize::order(&mut frames, tables, grouping, sort.descending);
+        let layout = organize::group(&frames, tables, grouping, &query.thresholds, probe);
+        (frames.iter().map(|frame| frame.item).collect(), layout)
+    } else {
+        let mut photos: Vec<_> = matching.collect();
+        let key = |p: &Photo<'_>| (p.instant(), p.extra());
+        photos.sort_unstable_by(|a, b| {
+            by_field(sort, a.name, b.name, key(a), key(b)).then_with(|| a.item().cmp(&b.item()))
+        });
+        (
+            photos.iter().map(Photo::item).collect(),
+            GroupLayout::default(),
+        )
+    };
+    Evaluation::photographs(items, layout, unavailable, stamp)
+}
+
+impl Evaluation {
+    /// The ordered items and their groups fully describe an unstacked photo
+    /// view, apart from the number of unavailable originals.
+    pub fn photographs(
+        items: Vec<ViewItem>,
+        layout: GroupLayout,
+        unavailable: u32,
+        stamp: ViewStamp,
+    ) -> Self {
+        Evaluation {
+            in_catalog: items.len() as u32,
+            items,
+            layout,
+            picked: 0,
+            unavailable,
+            stamp,
+            stacks: Arranged::default(),
+            pairs: HashMap::new(),
+            copies: HashMap::new(),
+            copied: Vec::new(),
+        }
+    }
+}
+
+/// Sorts other than capture time reverse their key only. Ties fall to capture time,
+/// undated last, then file name ignoring case. Both representations share these rules.
+fn by_field(
+    sort: ViewSort,
+    a: &str,
+    b: &str,
+    (a_time, x): (Option<i64>, Extra),
+    (b_time, y): (Option<i64>, Extra),
+) -> Ordering {
     let key = match sort.key {
-        SortKey::FileName => caseless(&a.name, &b.name),
+        SortKey::FileName => caseless(a, b),
         SortKey::DateDeveloped => x.developed_ms.cmp(&y.developed_ms),
         SortKey::LastEdited => x.last_edited_ms.cmp(&y.last_edited_ms),
         SortKey::CaptureTime => Ordering::Equal,
     };
     let key = if sort.descending { key.reverse() } else { key };
-    key.then_with(|| match (a.instant_ms, b.instant_ms) {
+    key.then_with(|| match (a_time, b_time) {
         (Some(a), Some(b)) => a.cmp(&b),
         (Some(_), None) => Ordering::Less,
         (None, Some(_)) => Ordering::Greater,
         (None, None) => Ordering::Equal,
     })
-    .then_with(|| caseless(&a.name, &b.name))
-    .then_with(|| {
-        if candidates.over_files {
-            let tables = &candidates.names.tables;
-            tables
-                .folder_path(a.folder)
-                .cmp(tables.folder_path(b.folder))
-                .then_with(|| a.name.cmp(&b.name))
-        } else {
-            Ordering::Equal
-        }
-    })
-    .then_with(|| a.item.cmp(&b.item))
+    .then_with(|| caseless(a, b))
+}
+
+/// Remaining ties fall to the path (folder, then name) for files, then the row.
+fn compare(sort: ViewSort, candidates: &Candidates, a: &FrameFacts, b: &FrameFacts) -> Ordering {
+    let key = |fact: &FrameFacts| (fact.instant_ms, *candidates.extra(fact.item));
+    by_field(sort, &a.name, &b.name, key(a), key(b))
+        .then_with(|| {
+            if candidates.over_files {
+                let tables = &candidates.names.tables;
+                tables
+                    .folder_path(a.folder)
+                    .cmp(tables.folder_path(b.folder))
+                    .then_with(|| a.name.cmp(&b.name))
+            } else {
+                Ordering::Equal
+            }
+        })
+        .then_with(|| a.item.cmp(&b.item))
 }
 
 #[cfg(test)]

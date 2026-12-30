@@ -140,6 +140,11 @@ fn lf_detail_lab(at: vec2<i32>, words: u32, block: u32) {
 
 // ---- Separable smoothing -----------------------------------------------------------------------
 
+fn lf_detail_tap(slot: u32, at: vec2<i32>, axis: vec2<i32>, centre: vec4<f32>) -> vec4<f32> {
+    let offset = bitcast<i32>(lf_word(slot));
+    return lf_f32(slot + 1u) * (lf_plane(0u, at + axis * offset) - centre);
+}
+
 // One kernel at `slot` over plane 0 at `at` along `axis`, every channel: the centre plus each tap's
 // weight times its difference from the centre, taps in stored order, so a constant plane is
 // returned exactly. A slot is its tap count, then each tap's offset and weight.
@@ -147,10 +152,18 @@ fn lf_detail_kernel(slot: u32, at: vec2<i32>, axis: vec2<i32>) -> vec4<f32> {
     let centre = lf_plane(0u, at);
     var result = centre;
     let count = lf_word(slot);
+    // All full-scale wavelet levels and some sampled Gaussians have four taps.
+    // Spell these out so the device can issue independent loads together. Use
+    // the supplied offsets and weights for both, in the general loop's order.
+    if count == 4u {
+        result += lf_detail_tap(slot + 1u, at, axis, centre);
+        result += lf_detail_tap(slot + 3u, at, axis, centre);
+        result += lf_detail_tap(slot + 5u, at, axis, centre);
+        result += lf_detail_tap(slot + 7u, at, axis, centre);
+        return result;
+    }
     for (var tap = 0u; tap < count; tap++) {
-        let offset = bitcast<i32>(lf_word(slot + 1u + 2u * tap));
-        let weight = lf_f32(slot + 2u + 2u * tap);
-        result += weight * (lf_plane(0u, at + axis * offset) - centre);
+        result += lf_detail_tap(slot + 1u + 2u * tap, at, axis, centre);
     }
     return result;
 }
@@ -220,6 +233,14 @@ fn lf_detail_tone(l: f32) -> f32 {
     );
 }
 
+fn lf_detail_difference(at: vec2<i32>) -> vec3<f32> {
+    return lf_plane(0u, at).xyz - lf_plane(1u, at).xyz;
+}
+
+fn lf_detail_energy(d: vec3<f32>) -> vec2<f32> {
+    return vec2<f32>(d.x * d.x, d.y * d.y + d.z * d.z);
+}
+
 // One level of the a-trous decomposition: the band `coarse - next` (planes 0 and 1), its energy
 // over the 3 x 3 neighbourhood (of L, and of a and b together), and the soft shrinkage of each
 // channel kind with a threshold, added to the change the levels before accumulated in plane 2,
@@ -228,19 +249,21 @@ fn lf_detail_tone(l: f32) -> f32 {
 // whether a level came before (1) or not (0), 1 the luminance threshold, 2 the chroma threshold,
 // 3 the luminance detail, 4 the colour detail.
 fn lf_detail_shrink(at: vec2<i32>, words: u32, block: u32) {
-    var luminance = 0.0;
-    var chroma = 0.0;
-    for (var dy = -1; dy <= 1; dy++) {
-        for (var dx = -1; dx <= 1; dx++) {
-            let near = at + vec2<i32>(dx, dy);
-            let d = lf_plane(0u, near).xyz - lf_plane(1u, near).xyz;
-            luminance += d.x * d.x;
-            chroma += d.y * d.y + d.z * d.z;
-        }
-    }
-    luminance /= 9.0;
-    chroma /= 9.0;
-    let d = lf_plane(0u, at).xyz - lf_plane(1u, at).xyz;
+    // Fetch the centre just once. Keep the sum in scan order, with the
+    // differences independent so the nine pairs of reads can overlap.
+    let d = lf_detail_difference(at);
+    var energy = vec2<f32>(0.0);
+    energy += lf_detail_energy(lf_detail_difference(at + vec2<i32>(-1, -1)));
+    energy += lf_detail_energy(lf_detail_difference(at + vec2<i32>( 0, -1)));
+    energy += lf_detail_energy(lf_detail_difference(at + vec2<i32>( 1, -1)));
+    energy += lf_detail_energy(lf_detail_difference(at + vec2<i32>(-1,  0)));
+    energy += lf_detail_energy(d);
+    energy += lf_detail_energy(lf_detail_difference(at + vec2<i32>( 1,  0)));
+    energy += lf_detail_energy(lf_detail_difference(at + vec2<i32>(-1,  1)));
+    energy += lf_detail_energy(lf_detail_difference(at + vec2<i32>( 0,  1)));
+    energy += lf_detail_energy(lf_detail_difference(at + vec2<i32>( 1,  1)));
+    let luminance = energy.x / 9.0;
+    let chroma = energy.y / 9.0;
     var delta = vec3<f32>(0.0);
     var tone = 0.0;
     if lf_word(words) == 1u {

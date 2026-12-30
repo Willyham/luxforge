@@ -99,6 +99,7 @@
 //!   `refused`, `device-lost`, `adapter-mismatch`), the budget (`tiles-budget`), or the plan's own
 //!   reason the stage cannot run it — `pipeline-failed`, `texture-limit`, `buffer-limit` or
 //!   `source-missing` for a window whose pixels were let go — exactly as the surface names them.
+mod band;
 use super::BoundaryTexture;
 use super::resample;
 use super::staged::StageHolder;
@@ -110,6 +111,8 @@ use super::{
     region_drawable, spatial, storage_buffer, supported,
 };
 use crate::adapters::{self, Adapter, Unopened};
+pub use band::CodeBand;
+use band::Mapped;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -1382,10 +1385,40 @@ impl TileRunner {
     /// callers. A lost device, or a copy that could not be mapped, is `device-lost`, every tile in
     /// flight let go with it; a ticket not in flight is `pipeline-failed`.
     pub fn finish(&mut self, ticket: Ticket) -> Result<TilePixels, TileFailure> {
+        self.finish_with(ticket, Self::read)
+    }
+
+    /// Finish a code tile straight into a stream's band. The same checks,
+    /// device waits and readback lifetime as [`Self::finish`], returning
+    /// `false` on a mismatch of the band's shape or depth.
+    pub fn finish_into(
+        &mut self,
+        ticket: Ticket,
+        band: CodeBand<'_>,
+        width: u32,
+        x0: u32,
+        columns: u32,
+    ) -> Result<bool, TileFailure> {
+        self.finish_with(ticket, |tile| band.place(width, x0, columns, tile))
+    }
+
+    fn finish_with<T>(
+        &mut self,
+        ticket: Ticket,
+        unpack: impl FnOnce(Mapped<'_>) -> T,
+    ) -> Result<T, TileFailure> {
         let (mut tile, wait_us) = self.complete(ticket, true)?;
         let readback = tile.readback.take().ok_or(TileFailure::PIPELINE_FAILED)?;
         let reading = Instant::now();
-        let read = Self::read(&readback);
+        let mapped = readback.buffer.slice(..).get_mapped_range();
+        let read = unpack(Mapped {
+            bytes: &mapped,
+            size: readback.size,
+            padded: readback.padded as usize,
+            end: readback.end,
+        });
+        drop(mapped);
+        readback.buffer.unmap();
         tile.times.wait_us = wait_us;
         tile.times.read_us = micros(reading);
         if self.readbacks.len() < TILES_IN_FLIGHT {
@@ -2745,16 +2778,12 @@ impl TileRunner {
         })
     }
 
-    /// The mapped copy's rows, unpadded, as its tile's end reads them; the copy unmapped.
-    fn read(tile: &Readback) -> TilePixels {
+    /// The mapped copy's rows, unpadded, for a caller needing an owned tile.
+    fn read(tile: Mapped<'_>) -> TilePixels {
         let (width, height) = tile.size;
         let row = (width * tile.end.texel_bytes()) as usize;
-        let mapped = tile.buffer.slice(..).get_mapped_range();
-        let rows = mapped
-            .chunks_exact(tile.padded as usize)
-            .take(height as usize)
-            .map(|line| &line[..row]);
-        let pixels = match tile.end {
+        let rows = tile.rows();
+        match tile.end {
             ReadAs::Codes16 => {
                 let mut codes = Vec::with_capacity(row / 2 * height as usize);
                 for line in rows {
@@ -2789,10 +2818,7 @@ impl TileRunner {
                 }
                 TilePixels::Linear(values)
             }
-        };
-        drop(mapped);
-        tile.buffer.unmap();
-        pixels
+        }
     }
 
     /// Group 0 over `input`: the words, the blocks and the texture a link reads as its boundary,

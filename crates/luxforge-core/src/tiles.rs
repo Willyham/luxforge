@@ -497,6 +497,12 @@ pub trait TileSession {
         values: ReadValues,
     ) -> Result<ReadAnswer, Error>;
 
+    /// A linear read for a pass over disjoint bands. The answer is identical to a regular
+    /// read. A provider can transfer the band directly without keeping it for later picks.
+    fn read_band(&mut self, stage: ReadStage, rect: Region) -> Result<ReadAnswer, Error> {
+        self.read(stage, rect, ReadValues::Linear)
+    }
+
     /// Gather at most a 1024-square grid's already-mapped nearest pixels, in caller order.
     /// The default groups reads into bounded 256-square tiles; the reference overrides this to
     /// read its held stage directly. Neither path allocates an output-sized frame for the gather.
@@ -630,13 +636,16 @@ pub enum MaskInputMode {
     Boundary,
     /// A colour layer's: the unclamped value inside its colour run.
     ColourRun,
+    /// An analysis of candidate colour adjustments. Request the precision an active
+    /// colour run would receive, even before a layer at that position exists.
+    ActiveColourRun,
 }
 
 impl From<MaskInputMode> for crate::render::MaskInputMode {
     fn from(mode: MaskInputMode) -> Self {
         match mode {
             MaskInputMode::Boundary => Self::Boundary,
-            MaskInputMode::ColourRun => Self::ColourRun,
+            MaskInputMode::ColourRun | MaskInputMode::ActiveColourRun => Self::ColourRun,
         }
     }
 }

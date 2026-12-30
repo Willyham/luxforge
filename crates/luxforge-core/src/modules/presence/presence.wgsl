@@ -364,24 +364,54 @@ fn lf_presence_total(lane: u32, value: f32) -> f32 {
     return total;
 }
 
-// How many of this lane's blocks have a key at or above `threshold`.
-fn lf_presence_at_or_above(lane: u32, chunk: u32, n: u32, width: u32, threshold: u32) -> f32 {
-    var count = 0.0;
-    let end = min((lane + 1u) * chunk, n);
-    for (var index = lane * chunk; index < end; index++) {
-        let at = vec2<i32>(i32(index % width), i32(index / width));
-        if lf_presence_key(lf_plane(0u, at).w) >= threshold {
-            count += 1.0;
+// Find the wanted-th largest key in four byte passes, most significant
+// first. The rank within the chosen bucket is also how many tied blocks
+// we need once the key is complete. No rounded counts or key comparisons.
+fn lf_presence_rank(lane: u32, n: u32, width: u32, wanted: u32) -> vec2<u32> {
+    var prefix = 0u;
+    var mask = 0u;
+    var rank = wanted;
+    for (var step = 0u; step < 4u; step++) {
+        let shift = 24u - step * 8u;
+        atomicStore(&lf_bins[lane], 0u);
+        workgroupBarrier();
+        // Adjacent lanes read adjacent texels. Only the threshold matters
+        // here. The final sum still reads each lane's original run.
+        for (var index = lane; index < n; index += 256u) {
+            let at = vec2<i32>(i32(index % width), i32(index / width));
+            let key = lf_presence_key(lf_plane(0u, at).w);
+            if (key & mask) == prefix {
+                atomicAdd(&lf_bins[(key >> shift) & 255u], 1u);
+            }
         }
+        workgroupBarrier();
+        if lane == 0u {
+            var digit = 255u;
+            loop {
+                let count = atomicLoad(&lf_bins[digit]);
+                if rank <= count || digit == 0u { break; }
+                rank -= count;
+                digit--;
+            }
+            // Both integers are exactly representable. The reduction holds
+            // at most 262,144 blocks and a digit is one byte.
+            lf_shared[0] = f32(digit);
+            lf_shared[1] = f32(rank);
+        }
+        workgroupBarrier();
+        prefix |= u32(lf_shared[0]) << shift;
+        rank = u32(lf_shared[1]);
+        mask |= 255u << shift;
+        workgroupBarrier();
     }
-    return count;
+    return vec2<u32>(prefix, rank);
 }
 
 // The atmospheric light from plane 0, the whole stage's 16x block means with each block's channel
 // minimum beside its colour: the mean colour of the brightest `max(min_count, ceil(n / divisor))`
 // blocks by that minimum, ties taken in row-major order, each channel floored. Every lane takes a
-// contiguous run of blocks; the threshold is found by bisecting the keys, so the selection is the
-// CPU's exactly. Stores `(A, 1)` at texel (0, 0). Words: 0 the divisor (the reciprocal of the
+// contiguous run of blocks; the threshold is the wanted-th largest key under the CPU's total
+// order. Stores `(A, 1)` at texel (0, 0). Words: 0 the divisor (the reciprocal of the
 // selected fraction), 1 the minimum count, 2 the floor.
 fn lf_presence_atmosphere(at: vec2<i32>, words: u32, block: u32) {
     let lane = u32(at.x);
@@ -391,30 +421,9 @@ fn lf_presence_atmosphere(at: vec2<i32>, words: u32, block: u32) {
     let divisor = lf_word(words);
     let wanted = clamp(max(lf_word(words + 1u), (n + divisor - 1u) / divisor), 1u, n);
     let chunk = (n + 255u) / 256u;
-    // The largest key with at least `wanted` blocks at or above it.
-    var low = 0u;
-    var high = 0xffffffffu;
-    for (var step = 0u; step < 32u; step++) {
-        let mid = low + ((high - low) >> 1u) + ((high - low) & 1u);
-        let count = lf_presence_total(lane, lf_presence_at_or_above(lane, chunk, n, width, mid));
-        if low < high {
-            if count >= f32(wanted) {
-                low = mid;
-            } else {
-                high = mid - 1u;
-            }
-        }
-    }
-    // Every lane reaches each barrier: the sum is taken whatever the threshold, and only its
-    // meaning depends on it. At the largest key nothing lies above.
-    let top = low == 0xffffffffu;
-    let next = low + select(1u, 0u, top);
-    let above = select(
-        lf_presence_total(lane, lf_presence_at_or_above(lane, chunk, n, width, next)),
-        0.0,
-        top,
-    );
-    let needed = f32(wanted) - above;
+    let threshold = lf_presence_rank(lane, n, width, wanted);
+    let low = threshold.x;
+    let needed = f32(threshold.y);
     // The ties at the threshold, taken from the lowest index: this lane's count of them, then how
     // many the lanes before it hold.
     var ties = 0.0;

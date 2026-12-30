@@ -147,3 +147,62 @@ fn the_looks_declared_monotonicity_chooses_the_exposure_search() {
             .unwrap()
     );
 }
+
+#[test]
+fn auto_tone_reuse_tracks_the_model_and_ignores_only_what_it_replaces_or_omits() {
+    let registry = ModuleRegistry::builtin();
+    let targets = AutoToneTargets::default();
+    let key = |layers: &[Layer], at| {
+        forward_model(&registry, layers, 0, at)
+            .unwrap()
+            .report_key(targets)
+            .unwrap()
+    };
+    let plain = key(&[], stage());
+    let adjusted = Layer::new(BASIC_EFFECT, json!({"exposure": 1., "whites": -11}));
+    assert_eq!(
+        plain,
+        key(&[adjusted, Layer::new(CURVE_EFFECT, json!({}))], stage())
+    );
+    let mut masked = look(&registry, 80.);
+    masked.mask = Some(MaskId::new());
+    assert_eq!(plain, key(&[masked], stage()));
+    for field in ["temperature", "tint"] {
+        assert_ne!(
+            plain,
+            key(&[Layer::new(BASIC_EFFECT, json!({(field): 20}))], stage())
+        );
+    }
+    let first = look(&registry, 80.);
+    let second = look(&registry, 95.);
+    assert_ne!(plain, key(std::slice::from_ref(&first), stage()));
+    assert_ne!(
+        key(std::slice::from_ref(&first), stage()),
+        key(std::slice::from_ref(&second), stage())
+    );
+    assert_ne!(
+        key(&[first.clone(), second.clone()], stage()),
+        key(&[second, first], stage())
+    );
+    assert_ne!(plain, key(&[], stage().white(Some(1.3))));
+    assert_ne!(
+        plain,
+        key(
+            &[],
+            CompileStage::exact(Stage {
+                width: 31,
+                height: 32
+            })
+        )
+    );
+    let model = forward_model(&registry, &[], 0, stage()).unwrap();
+    assert_ne!(
+        plain,
+        model
+            .report_key(AutoToneTargets {
+                median: 0.25,
+                ..targets
+            })
+            .unwrap()
+    );
+}

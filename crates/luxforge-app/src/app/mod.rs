@@ -1056,6 +1056,12 @@ impl Editor {
     }
 
     pub(crate) fn update(&mut self, message: Message) -> Task<Message> {
+        if let Some(evidence) = &mut self.evidence
+            && evidence.sync.reply.matches(&message)
+        {
+            evidence.sync.reply.hold(message);
+            return Task::none();
+        }
         let started = Instant::now();
         let task = self.update_inner(message);
         if let Some(evidence) = &mut self.evidence {

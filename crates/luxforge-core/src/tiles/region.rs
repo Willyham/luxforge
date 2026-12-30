@@ -12,10 +12,11 @@
 //! resolution; the region itself is held to the pixels one evaluated frame may hold and its reduced
 //! form to [`MAX_REDUCED_POINTS`]. Every band is drawn by one renderer: a band drawn by another
 //! than the first is read again, whole region, from the reference, so an answer never mixes them.
-use super::{
-    Answered, InputSite, MaskInputMode, ReadPixels, ReadValues, ReferenceReads, TileReads,
+use super::{Answered, InputSite, MaskInputMode, ReadPixels, ReferenceReads, TileReads};
+use crate::{
+    Cancel, Error, Evaluation, Region, Stage,
+    render::parallel::{self, RenderPass},
 };
-use crate::{Cancel, Error, Evaluation, Region, Stage};
 use rayon::prelude::*;
 use serde_json::Value;
 
@@ -244,7 +245,7 @@ pub fn read(
         .reserve(points * size_of::<[f64; 3]>() + band_rows as usize * rect.width as usize * 12);
     let read_with = |reads: &dyn TileReads| -> Result<Option<RegionRead>, Error> {
         let mut session = reads.session(evaluation, cancel);
-        let mut sums = vec![[0.0_f64; 3]; points];
+        let mut linear = vec![[0.0_f64; 3]; points];
         let mut measures = Vec::new();
         let mut answered: Option<Answered> = None;
         let mut y = rect.y0;
@@ -257,7 +258,7 @@ pub fn read(
                 width: rect.width,
                 height: rows,
             };
-            let answer = session.read(stage_read, band, ReadValues::Linear)?;
+            let answer = session.read_band(stage_read, band)?;
             match &answered {
                 None => answered = Some(answer.answered.clone()),
                 // A band drawn by another renderer than the first: the whole region is read
@@ -271,16 +272,18 @@ pub fn read(
             if answer.rect != band {
                 return Err(Error::internal("a region band was answered clipped"));
             }
-            for row in 0..rows {
-                let block_row = ((y + row - rect.y0) / reduction) as usize * size[0] as usize;
-                let values = &values[row as usize * rect.width as usize..][..rect.width as usize];
-                for (column, value) in values.iter().enumerate() {
-                    let sum = &mut sums[block_row + column / reduction as usize];
-                    for channel in 0..3 {
-                        sum[channel] += f64::from(value[channel]);
-                    }
-                }
+            if values.len() as u64 != band.pixels() {
+                return Err(Error::internal("a region band has the wrong pixel count"));
             }
+            let first = ((y - rect.y0) / reduction) as usize * size[0] as usize;
+            let count = rows.div_ceil(reduction) as usize * size[0] as usize;
+            reduce_band(
+                values,
+                rect.width as usize,
+                reduction as usize,
+                &mut linear[first..first + count],
+                cancel,
+            )?;
             if let Some(BlockMeasure { measure, .. }) = request.measure {
                 let stride = rect.width as usize;
                 measures.par_extend((0..rows.div_ceil(reduction) * size[0]).into_par_iter().map(
@@ -303,17 +306,6 @@ pub fn read(
             }
             y += rows;
         }
-        let linear = sums
-            .into_iter()
-            .enumerate()
-            .map(|(index, sum)| {
-                let (bx, by) = (index as u32 % size[0], index as u32 / size[0]);
-                let across = reduction.min(rect.width - bx * reduction);
-                let down = reduction.min(rect.height - by * reduction);
-                let count = f64::from(across) * f64::from(down);
-                sum.map(|channel| channel / count)
-            })
-            .collect();
         Ok(Some(RegionRead {
             linear,
             measures,
@@ -325,6 +317,59 @@ pub fn read(
         Some(read) => Ok(read),
         None => read_with(&ReferenceReads)?
             .ok_or_else(|| Error::internal("the reference answered a region in two renderers")),
+    }
+}
+
+/// Bands end on block boundaries or at the bottom edge. Each block therefore belongs to
+/// one worker, which visits its pixels in scan order and writes its final mean directly.
+fn reduce_band(
+    values: &[[f32; 3]],
+    width: usize,
+    side: usize,
+    output: &mut [[f64; 3]],
+    cancel: &Cancel,
+) -> Result<(), Error> {
+    let height = values.len() / width;
+    let columns = width.div_ceil(side);
+    // Check for cancellation every few thousand input pixels, or within each large block.
+    let chunk = (4096 / (side * side)).max(1);
+    let reduce = |(n, answers): (usize, &mut [[f64; 3]])| -> Result<(), Error> {
+        cancel.check()?;
+        let first = n * chunk;
+        if side == 1 {
+            for (out, value) in answers.iter_mut().zip(&values[first..]) {
+                // Keep the sum's initial positive zero, including for a negative zero input.
+                *out = value.map(|v| 0.0 + f64::from(v));
+            }
+            return Ok(());
+        }
+        for (i, out) in answers.iter_mut().enumerate() {
+            let x = (first + i) % columns * side;
+            let y = (first + i) / columns * side;
+            let across = side.min(width - x);
+            let down = side.min(height - y);
+            let mut sum = [0.0; 3];
+            for row in values[y * width..(y + down) * width].chunks_exact(width) {
+                if side > 64 {
+                    cancel.check()?;
+                }
+                for pixel in &row[x..x + across] {
+                    for channel in 0..3 {
+                        sum[channel] += f64::from(pixel[channel]);
+                    }
+                }
+            }
+            *out = sum.map(|v| v / (across * down) as f64);
+        }
+        Ok(())
+    };
+    if parallel::pooled(RenderPass::Proxy, values.len() as u64) {
+        output
+            .par_chunks_mut(chunk)
+            .enumerate()
+            .try_for_each(reduce)
+    } else {
+        output.chunks_mut(chunk).enumerate().try_for_each(reduce)
     }
 }
 
@@ -402,5 +447,41 @@ mod tests {
         assert!(u64::from(band_rows(6000, 4)) * 6000 <= BAND_PIXELS);
         // A block wider than the bound still reads one block row.
         assert_eq!(band_rows(1 << 20, 64), 64);
+    }
+
+    #[test]
+    fn both_schedules_preserve_the_scan_order_and_edge_counts_of_every_mean() {
+        let (width, height) = (137_usize, 131_usize);
+        let values: Vec<_> = (0..width * height)
+            .map(|i| {
+                let large = [1.0e26_f32, 1.0, -1.0e26, 0.25][i % 4];
+                [large, (i % 53) as f32 / 53.0, -0.0]
+            })
+            .collect();
+        for side in [1, 2, 8, 128] {
+            let columns = width.div_ceil(side);
+            let mut expected = vec![[0.0_f64; 3]; columns * height.div_ceil(side)];
+            let mut counts = vec![0; expected.len()];
+            for (i, pixel) in values.iter().enumerate() {
+                let block = (i / width / side) * columns + (i % width) / side;
+                counts[block] += 1;
+                for (channel, value) in expected[block].iter_mut().zip(pixel) {
+                    *channel += f64::from(*value);
+                }
+            }
+            for (sum, count) in expected.iter_mut().zip(counts) {
+                *sum = sum.map(|v| v / f64::from(count));
+            }
+            for pooled in [false, true] {
+                let mut output = vec![[f64::NAN; 3]; expected.len()];
+                let previous = parallel::force(Some(pooled));
+                let result = reduce_band(&values, width, side, &mut output, &Cancel::never());
+                parallel::force(previous);
+                result.unwrap();
+                for (actual, wanted) in output.iter().zip(&expected) {
+                    assert_eq!(actual.map(f64::to_bits), wanted.map(f64::to_bits));
+                }
+            }
+        }
     }
 }

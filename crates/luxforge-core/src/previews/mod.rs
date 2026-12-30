@@ -87,7 +87,7 @@ pub(crate) use lane::{
 };
 pub(crate) use photos::{
     fallbacks, forget as forget_photos, grid_rows as photo_grid_rows, remove_files,
-    rows as photo_rows, touch as touch_photo,
+    rows as photo_rows, split_gridded, touch as touch_photo,
 };
 pub(crate) use regions::{
     RegionDone, RegionPost, RegionSource, RegionWork, RegionWorker, answer_path,

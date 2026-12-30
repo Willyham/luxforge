@@ -432,6 +432,16 @@ fn a_device_without_fragment_storage_or_an_srgb_target_has_no_stage() {
     ));
 }
 
+#[test]
+fn spatial_support_accounts_for_both_float_scratch_and_atomic_bins() {
+    let mut limits = wgpu::Limits::default();
+    assert!(spatial::supported(&limits));
+    limits.max_compute_workgroup_storage_size = (1024 + 256) * 4;
+    assert!(spatial::supported(&limits));
+    limits.max_compute_workgroup_storage_size -= 4;
+    assert!(!spatial::supported(&limits));
+}
+
 pub(super) fn headless(test: &str) -> Option<(wgpu::Device, wgpu::Queue)> {
     let (device, queue, _) = super::headless::device(test, wgpu::Limits::default())?;
     Some((device, queue))

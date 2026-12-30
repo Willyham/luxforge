@@ -7,6 +7,7 @@
 //!
 //! ```wgsl
 //! var<workgroup> lf_shared: array<f32, 1024>          // a workgroup pass's scratch
+//! var<workgroup> lf_bins: array<atomic<u32>, 256>     // shared counters
 //! fn lf_plane(slot: u32, at: vec2<i32>) -> vec4<f32>   // texel `at` of a bound plane, edge-clamped
 //! fn lf_plane_size(slot: u32) -> vec2<i32>
 //! fn lf_source(at: vec2<i32>) -> vec3<f32>             // the pass's unit's input at boundary texel `at`
@@ -23,7 +24,7 @@
 //!   `lf_source`, and writes its output through `lf_store`. A [`GpuPassShape::Texels`] pass runs it
 //!   once for every `span` texels of its output, `at` the first of them; a
 //!   [`GpuPassShape::Workgroup`] pass runs it on the 256 lanes of one workgroup, `at` the lane as
-//!   `(lane, 0)`, which share `lf_shared`.
+//!   `(lane, 0)`, which share `lf_shared` and `lf_bins`.
 //! - **An apply**, a unit's pointwise last step:
 //!   `fn <apply>(rgb: vec3<f32>, at: vec2<i32>, words: u32, block: u32, planes: u32) -> vec3<f32>`.
 //!   `rgb` is the unit's input at boundary texel `at`, and the planes the apply reads are bound from

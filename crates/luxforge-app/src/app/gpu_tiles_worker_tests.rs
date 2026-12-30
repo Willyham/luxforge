@@ -3418,3 +3418,123 @@ fn repair_step_stream_and_reads_measurement() {
         })
     );
 }
+
+/// A band transfers its pixels, leaving no retained tile for the subsequent ordinary read.
+#[test]
+#[slow]
+fn a_disjoint_band_matches_a_clipped_linear_read_without_retaining_it() {
+    let Some(adapter) = host_adapter("disjoint_band") else {
+        return;
+    };
+    assert!(install_output_encoding());
+    let service = GpuTiles::new(Some(adapter), false);
+    let client = clients(1)[0];
+    for format in [BoundaryFormat::Half, BoundaryFormat::Float] {
+        let held = stack(&staged_source(format), &Recipe::default());
+        let rect = Region {
+            x0: 31,
+            y0: STAGED.1 - 17,
+            width: STAGED.0,
+            height: 23,
+        };
+        let (done, finished) = mpsc::sync_channel(1);
+        settle(&service, client);
+        let before = service.figures();
+        service.submit(TileCall::caller(
+            client,
+            Cancel::new(),
+            move |tiles, cancel| {
+                let mut session = tiles.session(&held, cancel);
+                let stage = ReadStage::Before {
+                    layer: 0,
+                    mode: MaskInputMode::ColourRun,
+                };
+                let band = session.read_band(stage, rect)?;
+                let ordinary = session.read(stage, rect, ReadValues::Linear)?;
+                assert_eq!(band.answered, Answered::gpu());
+                assert_eq!(band.rect.width, STAGED.0 - 31);
+                assert_eq!(band.rect.height, 17);
+                assert!(band == ordinary, "the band changed the linear answer");
+                Ok(Value::Null)
+            },
+            move |result| {
+                let _ = done.send(result);
+            },
+        ));
+        finished
+            .recv_timeout(HANG)
+            .expect("band finishes")
+            .expect("GPU read");
+        settle(&service, client);
+        assert_eq!(service.figures().tiles - before.tiles, 2);
+    }
+}
+
+/// A grid of nearest samples in a different order from the input, including repeats and
+/// a short final row. The packed read must use the requested texels at both precisions.
+#[test]
+#[slow]
+fn packed_source_gather_matches_the_same_points_in_their_original_tiles() {
+    let Some(adapter) = host_adapter("packed_source_gather") else {
+        return;
+    };
+    assert!(install_output_encoding());
+    let service = GpuTiles::new(Some(adapter), false);
+    let client = clients(1)[0];
+    for format in [BoundaryFormat::Half, BoundaryFormat::Float] {
+        let held = stack(&staged_source(format), &Recipe::default());
+        let stage = ReadStage::Before {
+            layer: 0,
+            mode: MaskInputMode::ColourRun,
+        };
+        let points: Vec<_> = (0..3 * 256 * 256 + 7u32)
+            .map(|i| [(i * 71) % STAGED.0, ((i / 17) * 13) % STAGED.1])
+            .collect();
+        let gather = |packed: bool| {
+            let (done, finished) = mpsc::sync_channel(1);
+            let (send, answer) = mpsc::sync_channel(1);
+            let (held, points) = (held.clone(), points.clone());
+            service.submit(TileCall::caller(
+                client,
+                Cancel::new(),
+                move |tiles, cancel| {
+                    let mut session = tiles.session(&held, cancel);
+                    let result = if packed {
+                        let stopped = Cancel::new();
+                        stopped.cancel();
+                        assert!(session.gather(stage, &points, &stopped).is_err());
+                        session.gather(stage, &points, cancel)?
+                    } else {
+                        luxforge_core::tiles::gather_tiles(&mut *session, stage, &points, cancel)?
+                    };
+                    let _ = send.send(result);
+                    Ok(Value::Null)
+                },
+                move |result| {
+                    let _ = done.send(result);
+                },
+            ));
+            finished
+                .recv_timeout(HANG)
+                .expect("gather finishes")
+                .expect("GPU gather");
+            answer.recv_timeout(HANG).expect("gathered samples")
+        };
+        settle(&service, client);
+        let before = service.figures();
+        let packed = gather(true);
+        settle(&service, client);
+        assert_eq!(packed.answered, Some(Answered::gpu()));
+        assert_eq!(
+            service.figures().tiles - before.tiles,
+            4,
+            "draw only the packed points"
+        );
+        let ordinary = gather(false);
+        assert_eq!(ordinary.answered, packed.answered);
+        assert_eq!(ordinary.linear.len(), packed.linear.len());
+        for (i, (a, b)) in ordinary.linear.iter().zip(&packed.linear).enumerate() {
+            assert_eq!(a.map(f32::to_bits), b.map(f32::to_bits), "point {i}");
+        }
+    }
+}

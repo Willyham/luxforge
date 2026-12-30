@@ -34,7 +34,7 @@ use crate::{
     catalog_types::{EmbeddedFormat, FileRecord, FileSignature, HeaderState, PreviewOrigin},
     export::metadata::jpeg_orientation,
     jobs::JobControl,
-    source::{JPEG_LIMITS, raw_error, through_last_eoi, upright_position},
+    source::{JPEG_LIMITS, orientation, raw_error, through_last_eoi},
 };
 use luxforge_jpeg::{Decoder, STRIP_ROWS, Scale, Settings};
 use luxforge_raw::{
@@ -757,14 +757,6 @@ fn upright(rgba: &[u8], width: u32, height: u32, orientation: u8) -> (Cow<'_, [u
     }
     let (w, h) = (width as usize, height as usize);
     let (upright_width, upright_height) = if orientation >= 5 { (h, w) } else { (w, h) };
-    let mut out = vec![0; rgba.len()];
-    for y in 0..h {
-        for x in 0..w {
-            let (ux, uy) = upright_position(orientation, w, h, x, y);
-            let from = (y * w + x) * 4;
-            let to = (uy * upright_width + ux) * 4;
-            out[to..to + 4].copy_from_slice(&rgba[from..from + 4]);
-        }
-    }
+    let out = orientation::turned(rgba, w, h, orientation);
     (Cow::Owned(out), upright_width as u32, upright_height as u32)
 }

@@ -31,6 +31,93 @@ const EVERYTHING: Region = Region {
 };
 
 #[test]
+fn a_jpeg_band_before_layer_zero_matches_point_evaluation_in_both_input_modes() {
+    let registry = Arc::new(ModuleRegistry::builtin());
+    let context = RenderContext::new();
+    let cancel = Cancel::never();
+    let mut image = gradient(259, 5);
+    for (i, pixel) in Arc::make_mut(&mut image.rgba)
+        .chunks_exact_mut(4)
+        .enumerate()
+    {
+        let code = i as u8;
+        pixel.copy_from_slice(&[code, !code, code.rotate_left(3), 255]);
+    }
+    let source = PreviewSource::Jpeg(image);
+    let evaluation = evaluation(&registry, &context, &source, &Recipe::default());
+    let mut session = ReferenceReads.session(&evaluation, &cancel);
+    let rect = Region {
+        x0: 3,
+        y0: 1,
+        width: 300,
+        height: 6,
+    };
+    let points: Vec<_> = (1..5).flat_map(|y| (3..259).map(move |x| [x, y])).collect();
+    for mode in [
+        super::MaskInputMode::Boundary,
+        super::MaskInputMode::ColourRun,
+    ] {
+        let stage = ReadStage::Before { layer: 0, mode };
+        let band = session.read_band(stage, rect).unwrap();
+        let expected = session.gather(stage, &points, &cancel).unwrap();
+        assert_eq!(band.rect.pixels(), points.len() as u64);
+        for ([x, y], value) in points.iter().copied().zip(expected.linear) {
+            assert_eq!(
+                band.linear(x, y).unwrap().map(f32::to_bits),
+                value.map(f32::to_bits)
+            );
+        }
+    }
+}
+
+/// Long, uneven grids include exact integer boundaries and truncated short sides.
+/// Test the identity shortcut against a direct read using integer cell centres.
+#[test]
+fn auto_tone_grid_on_an_untransformed_source_keeps_cell_centres_and_clipping() {
+    let registry = Arc::new(ModuleRegistry::builtin());
+    let context = RenderContext::new();
+    let cancel = Cancel::never();
+    for (width, height) in [(2048, 7), (11, 2053)] {
+        let mut image = gradient(width, height);
+        for (i, rgba) in Arc::make_mut(&mut image.rgba)
+            .chunks_exact_mut(4)
+            .enumerate()
+        {
+            if i % 7 == 0 {
+                rgba[1] = 255;
+            }
+        }
+        let source = PreviewSource::Jpeg(image.clone());
+        let evaluation = evaluation(&registry, &context, &source, &Recipe::default());
+        let actual =
+            super::grid::read(&evaluation, 0, BASIC_EFFECT, &ReferenceReads, &cancel).unwrap();
+        let [nx, ny] = actual.sample.grid;
+        let read = ReferenceReads
+            .session(&evaluation, &cancel)
+            .read(
+                ReadStage::Before {
+                    layer: 0,
+                    mode: super::MaskInputMode::ColourRun,
+                },
+                EVERYTHING,
+                ReadValues::Linear,
+            )
+            .unwrap();
+        assert_eq!(actual.sample.rgb.len(), (nx * ny) as usize);
+        for i in 0..nx * ny {
+            let x = (2 * (i % nx) + 1) * width / (2 * nx);
+            let y = (2 * (i / nx) + 1) * height / (2 * ny);
+            let at = ((y * width + x) * 4) as usize;
+            assert_eq!(actual.sample.rgb[i as usize], read.linear(x, y).unwrap());
+            assert_eq!(
+                actual.sample.source_clipped[i as usize],
+                image.rgba[at..at + 3].contains(&255)
+            );
+        }
+    }
+}
+
+#[test]
 fn auto_tone_grid_reads_exact_nearest_input_pixels_after_crop_on_jpeg_and_raw() {
     let registry = Arc::new(ModuleRegistry::builtin());
     let context = RenderContext::new();
@@ -144,6 +231,53 @@ fn auto_tone_grid_cache_ignores_basic_and_later_colour_but_tracks_input_and_geom
     context.release_grids(&base.entry().asset_id);
     let reopened = super::grid::read(&base, 0, BASIC_EFFECT, &ReferenceReads, &cancel).unwrap();
     assert!(!Arc::ptr_eq(&first.sample, &reopened.sample));
+}
+
+/// An empty cache on reopen must give the same sample. Otherwise reusing a grid within
+/// one session can conceal a change from the terminal JPEG boundary to a wide hand-off.
+#[test]
+fn auto_after_detail_reads_the_active_colour_input_even_before_basic_exists() {
+    let registry = Arc::new(ModuleRegistry::builtin());
+    let source = PreviewSource::Jpeg(gradient(41, 31));
+    let detail = Layer::new(DETAIL_EFFECT, json!({"sharpening": 78.0}));
+    let prepare = |layers| {
+        evaluation(
+            &registry,
+            &RenderContext::new(),
+            &source,
+            &recipe_of(layers, vec![]),
+        )
+    };
+    let initial = prepare(vec![detail.clone()]);
+    let neutral = prepare(vec![
+        detail.clone(),
+        Layer::new(BASIC_EFFECT, json!({"exposure": 0.0})),
+    ]);
+    let applied = prepare(vec![detail, basic()]);
+    let cancel = Cancel::never();
+    let input = |stack: &Evaluation| {
+        let stage = ReadStage::Before {
+            layer: 1,
+            mode: super::MaskInputMode::ColourRun,
+        };
+        let read = ReferenceReads
+            .session(stack, &cancel)
+            .read(stage, EVERYTHING, ReadValues::Linear)
+            .unwrap();
+        let super::ReadPixels::Linear(linear) = read.pixels else {
+            panic!("expected linear values")
+        };
+        linear
+    };
+    let active = input(&applied);
+    assert!(
+        active != input(&initial),
+        "the fixture must distinguish both boundary widths"
+    );
+    for stack in [&initial, &neutral, &applied] {
+        let grid = super::grid::read(stack, 1, BASIC_EFFECT, &ReferenceReads, &cancel).unwrap();
+        assert_eq!(grid.sample.rgb, active);
+    }
 }
 
 /// Auto's first press on a photograph with no Basic layer reads the stage a Basic layer inserted
@@ -264,7 +398,7 @@ fn a_grids_clipped_flags_read_the_source_under_each_point_through_the_crop() {
 }
 
 /// `recipe` over `source`, bound for evaluation as the catalog owner binds a saved entry's stack.
-fn evaluation(
+pub(super) fn evaluation(
     registry: &Arc<ModuleRegistry>,
     context: &RenderContext,
     source: &PreviewSource,

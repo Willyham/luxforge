@@ -34,9 +34,15 @@ use super::{
     clipped,
 };
 use crate::{
-    Cancel, ClientId, Error, Evaluation, Raster, Region, Render, RenderOptions, Stage,
-    render::StagePixels,
+    Cancel, ClientId, Error, Evaluation, PreviewSource, Raster, Region, Render, RenderOptions,
+    Stage,
+    colour::srgb,
+    render::{
+        StagePixels, byte_source_pixel,
+        parallel::{self, RenderPass},
+    },
 };
+use rayon::prelude::*;
 use std::{
     collections::VecDeque,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
@@ -317,7 +323,8 @@ impl<'a> ReferenceSession<'a> {
 
     /// `stage` of the call's evaluation in frame mode: the stack's own compilation for the output
     /// stage, or the layers before `layer` compiled once and read as `layer` receives them — at the
-    /// boundary width the whole stack chooses there, which is what the point path reads too.
+    /// boundary width the whole stack chooses there. A candidate colour operation also
+    /// demands the precision it would receive when active.
     fn evaluate(&self, stage: ReadStage) -> Result<(Stage, Box<dyn StagePixels + 'a>), Error> {
         let evaluation = self.evaluation;
         match stage {
@@ -332,7 +339,9 @@ impl<'a> ReferenceSession<'a> {
                 let before = evaluation
                     .registry()
                     .compile_prefix(width, height, recipe, layer)?;
-                let wide = evaluation.compiled()?.prefix_spatial_input_wide(&before);
+                let wide = evaluation.compiled()?.prefix_spatial_input_wide(&before)
+                    || (mode == super::MaskInputMode::ActiveColourRun
+                        && before.ends_in_spatial_segment());
                 let size = before.stage();
                 let render = Render::compiled(
                     evaluation.source().whole()?,
@@ -386,14 +395,30 @@ impl TileSession for ReferenceSession<'_> {
     ) -> Result<ReadAnswer, Error> {
         let cancel = self.cancel;
         cancel.check()?;
+        let source = self.evaluation.source();
         let (size, pixels) = self.held(stage)?;
         let rect = clipped(rect, size);
         // A read's codes are bounded as an evaluated frame of its size is, which keeps its linear
         // values inside the planar limit.
         Raster::expected_len(rect.width, rect.height)?;
-        let pixels = match values {
-            ReadValues::Codes => ReadPixels::Codes(rows(rect, cancel, |x, y| pixels.rgba(x, y))?),
-            ReadValues::Linear => ReadPixels::Linear(rows(rect, cancel, |x, y| {
+        let pixels = match (values, stage, source) {
+            // The validated stage before layer zero is the upright source. Both input modes
+            // decode the same codes here, with no geometry or colour run to evaluate.
+            (
+                ReadValues::Linear,
+                ReadStage::Before { layer: 0, .. },
+                PreviewSource::Jpeg(image),
+            ) => {
+                let table = srgb::decode_table();
+                ReadPixels::Linear(rows(rect, cancel, |x, y| {
+                    let [r, g, b, _] = byte_source_pixel(image, x, y);
+                    Ok(Some(srgb::decode_pixel_in(table, [r, g, b])))
+                })?)
+            }
+            (ReadValues::Codes, _, _) => {
+                ReadPixels::Codes(rows(rect, cancel, |x, y| pixels.rgba(x, y))?)
+            }
+            (ReadValues::Linear, _, _) => ReadPixels::Linear(rows(rect, cancel, |x, y| {
                 Ok(pixels
                     .linear(x, y)?
                     .map(|value| value.map(|channel| channel as f32)))
@@ -410,19 +435,89 @@ impl TileSession for ReferenceSession<'_> {
 
 /// Each pixel of `rect`, row by row from its top-left, as `read` answers it, checking `cancel`
 /// before each row.
-fn rows<T>(
+fn rows<T: Clone + Default + Send>(
     rect: Region,
     cancel: &Cancel,
-    read: impl Fn(u32, u32) -> Result<Option<T>, Error>,
+    read: impl Fn(u32, u32) -> Result<Option<T>, Error> + Sync,
 ) -> Result<Vec<T>, Error> {
+    let pixel =
+        |x, y| read(x, y)?.ok_or_else(|| Error::render("a pixel inside its stage is missing"));
+    if rect.width != 0 && parallel::pooled(RenderPass::Colour, rect.pixels()) {
+        // One stage shared by all rows, writing directly to the answer. Report the earliest
+        // failed row even if workers encounter errors out of order.
+        let mut values = vec![T::default(); rect.pixels() as usize];
+        let fill = |(line, row): (usize, &mut [T])| -> Result<(), Error> {
+            cancel.check()?;
+            let y = rect.y0 + line as u32;
+            for (x, value) in (rect.x0..rect.x1()).zip(row) {
+                *value = pixel(x, y)?;
+            }
+            Ok(())
+        };
+        if let Some(error) = values
+            .par_chunks_mut(rect.width as usize)
+            .enumerate()
+            .find_map_first(|row| fill(row).err())
+        {
+            return Err(error);
+        }
+        return Ok(values);
+    }
     let mut values = Vec::with_capacity(rect.pixels() as usize);
     for y in rect.y0..rect.y1() {
         cancel.check()?;
         for x in rect.x0..rect.x1() {
-            values.push(
-                read(x, y)?.ok_or_else(|| Error::render("a pixel inside its stage is missing"))?,
-            );
+            values.push(pixel(x, y)?);
         }
     }
     Ok(values)
+}
+
+#[cfg(test)]
+mod row_tests {
+    use super::*;
+
+    const RECT: Region = Region {
+        x0: 5,
+        y0: 7,
+        width: 13,
+        height: 19,
+    };
+
+    #[test]
+    fn pooled_reference_rows_keep_the_origin_and_order() {
+        let read = || rows(RECT, &Cancel::never(), |x, y| Ok(Some([x, y]))).unwrap();
+        let previous = parallel::force(Some(false));
+        let serial = read();
+        parallel::force(Some(true));
+        let pooled = read();
+        parallel::force(previous);
+        assert_eq!(serial, pooled);
+        assert_eq!(pooled[0], [5, 7]);
+        assert_eq!(pooled[13], [5, 8]);
+        assert_eq!(pooled.last(), Some(&[17, 25]));
+    }
+
+    #[test]
+    fn pooled_reference_rows_report_the_first_error_in_scan_order() {
+        let previous = parallel::force(Some(true));
+        let error = rows(RECT, &Cancel::never(), |x, y| match (x, y) {
+            (17, 8) => Err(Error::render("first")),
+            (_, 9..) => Ok(None),
+            _ => Ok(Some([x, y])),
+        })
+        .unwrap_err();
+        parallel::force(previous);
+        assert_eq!(error.detail, "first");
+    }
+
+    #[test]
+    fn a_cancelled_reference_read_never_returns_partial_rows() {
+        let cancel = Cancel::new();
+        cancel.cancel();
+        let previous = parallel::force(Some(true));
+        let error = rows::<u8>(RECT, &cancel, |_, _| panic!("cancelled")).unwrap_err();
+        parallel::force(previous);
+        assert_eq!(error.kind, crate::ErrorKind::Cancelled);
+    }
 }

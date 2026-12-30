@@ -157,8 +157,9 @@ pub enum PassShape {
 pub const PASS_INPUTS: usize = 4;
 pub const UNIT_APPLY_PLANES: usize = 4;
 
-/// The lanes of a workgroup pass, and the values of `lf_shared`.
+/// The lanes of one workgroup pass, also the number of atomic counters in `lf_bins`.
 pub const WORKGROUP_LANES: u32 = 256;
+/// The values of `lf_shared`, separate from the counters.
 pub const SHARED_VALUES: u32 = 1024;
 
 /// One side of a texel pass's workgroup.
@@ -226,6 +227,7 @@ fn lf_block_f32(i: u32) -> f32 {
 pub const SPATIAL_PRELUDE: &str = "
 // Luxforge GPU-preview spatial declarations.
 var<workgroup> lf_shared: array<f32, 1024>;
+var<workgroup> lf_bins: array<atomic<u32>, 256>;
 fn lf_plane(slot: u32, at: vec2<i32>) -> vec4<f32> { return vec4<f32>(f32(slot), vec2<f32>(at), 1.0); }
 fn lf_plane_size(slot: u32) -> vec2<i32> { return vec2<i32>(i32(slot) + 1); }
 fn lf_source(at: vec2<i32>) -> vec3<f32> { return vec3<f32>(vec2<f32>(at), 0.5); }

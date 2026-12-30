@@ -272,7 +272,7 @@ RAW has its own approved admission contract, the RAW rows of the first table; JP
 
 | Limit | Figure | Enforced by |
 | --- | --- | --- |
-| Sample grid (Auto tone's analysis input) | At most 1024 × 1024 points, 13 MiB RGB and source-clipped flags; retained grids total 32 MiB in one least-recently-used cache per render context, released when a photo is removed or deleted | `MAX_SIDE`, `MAX_POINTS`, `RETAINED_BYTES`, core `tiles/grid.rs` |
+| Sample grid (Auto tone's analysis input) | At most 1024 × 1024 points, 13 MiB RGB and source-clipped flags; retained grids and one optional solve of at most 4 KiB share a 32 MiB limit per render context, released when a photo is removed or deleted | `MAX_SIDE`, `MAX_POINTS`, `RETAINED_BYTES`, `ANALYSIS_BYTES`, core `tiles/grid.rs` |
 | Evaluated RGBA8 frame (a narrow JPEG frame, a proxy, a linear-to-byte conversion), per buffer | 512 MiB | `MAX_FRAME_BYTES`, `crates/luxforge-core/src/render/limits.rs` |
 | Evaluated RGB16 JPEG spatial frame, per buffer | 512 MiB, checked as width × height × 6 bytes | `ByteFrame::new`, `crates/luxforge-core/src/render/byte.rs` |
 | RAW encoded source | 512 MiB | `MAX_SOURCE_BYTES`, `crates/luxforge-raw/src/limits.rs` |
@@ -377,7 +377,7 @@ RAW has its own approved admission contract, the RAW rows of the first table; JP
 | Held authoritative job waits | 32 per owner, 16 per client; watched jobs cannot exceed held requests | `MAX_JOB_WAITERS`, `MAX_CLIENT_JOB_WAITERS`, `crates/luxforge-core/src/api/owner.rs` |
 | Job change wake storage | One coalescing wake per watched job; monotonic u64 token, exhaustion fails rather than wrapping | `JobChanges`, `crates/luxforge-core/src/jobs.rs` |
 | Native desktop visibility | One retained monitor and one latest-facts mailbox, with coalesced hidden edges | `crates/luxforge-input/src/macos/visibility.rs`, `crates/luxforge-app/src/app/visibility.rs` |
-| Items one browse view's source may hold; the owner keeps 16 bytes per item of each client's view | 1,000,000 | `MAX_VIEW_ITEMS`, `crates/luxforge-core/src/catalog_types/browse.rs` |
+| Items one browse view's source may hold; the owner keeps 16 bytes per item and at most one write stamp and unavailable count per client view | 1,000,000 | `MAX_VIEW_ITEMS`, `crates/luxforge-core/src/catalog_types/browse.rs` |
 | Rows per `browse.rows` window | 1000 | `MAX_VIEW_ROWS`, `crates/luxforge-core/src/catalog_types/browse.rs` |
 | Items one `browse.select` names | 50,000 | `MAX_LIBRARY_BATCH`, `crates/luxforge-core/src/catalog_types/library.rs` |
 | Event computations the owner caches, each its events' summaries and file rows | 2, keyed by index revision and event thresholds; each bounded by the index | `CACHED`, `crates/luxforge-core/src/browse/events.rs` |
@@ -442,6 +442,8 @@ RAW has its own approved admission contract, the RAW rows of the first table; JP
 | PNGs and TIFFs decoded whole for a preview at once | 2, each within the 512 MiB frame limit | `WHOLE_DECODES`, `crates/luxforge-core/src/previews/extract.rs` |
 | Failures remembered, in memory, per file's tier and signature | 20,000, the oldest forgotten first | `REMEMBERED_FAILURES`, `crates/luxforge-core/src/previews/lane.rs` |
 | Deferred developments remembered, in memory, per file's tier and signature | 20,000, the oldest forgotten first | `REMEMBERED_FAILURES`, a second instance, as above |
+| Spatial pass workgroup scratch | 1,024 floats and 256 atomic counters, 5 KiB in total | `SHARED_VALUES`, `WORKGROUP_LANES`, `crates/luxforge-gpu-types/src/lib.rs` |
+| Counts for filter columns on photographs | One answer per catalog owner, up to 256 KiB in value vectors and their strings, plus one key and a map of at most six columns | `MAX_FACET_BYTES`, `crates/luxforge-core/src/browse/facets.rs` |
 | Facts of browsed sources held on the owner | One table of photographs and one of files, each of a source of 1,000 to 250,000 items, about 80 bytes an item with its name and, for a file, its path; dropped once the catalog (photographs) or the index (files) has been written since | `WORTH_KEEPING` and `MOST_KEPT`, `crates/luxforge-core/src/browse/facts.rs` |
 | Region worker threads | 1, started on the first `preview.region`, blocked on its channel while idle, one region at a time | `RegionWorker`, `crates/luxforge-core/src/previews/regions.rs` |
 | Regions waiting for the region worker | 9, one per client (a client's next region cancels its last): the live clients and the desktop | `REGION_QUEUE_CAPACITY` (`MAX_CLIENTS + 1`), `crates/luxforge-core/src/api/owner/previews/regions.rs` |

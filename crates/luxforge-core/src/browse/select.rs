@@ -333,6 +333,7 @@ mod tests {
         );
         assert_eq!(carried.active, Some(3));
         let view = View {
+            photographs: None,
             revision: 2,
             items: new,
             layout: Default::default(),

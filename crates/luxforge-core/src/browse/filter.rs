@@ -3,10 +3,10 @@
 //! item fails, so a view keeps the items that fail none and a facet counts the items that fail
 //! none but its own.
 
-use super::candidates::{Candidates, Extra};
+use super::candidates::{Extra, Names};
 use crate::{
     SourceTag,
-    catalog_types::{BodyIndex, DateRange, FrameFacts, ViewFilter},
+    catalog_types::{BodyIndex, DateRange, FrameFacts, LocalDay, ViewFilter},
 };
 use std::collections::HashSet;
 
@@ -44,8 +44,7 @@ struct Text {
 }
 
 impl Filter {
-    pub fn new(filter: &ViewFilter, candidates: &Candidates) -> Self {
-        let names = &candidates.names;
+    pub fn new(filter: &ViewFilter, names: &Names) -> Self {
         let bodies = || (0..names.bodies).map(|index| BodyIndex(index as u32));
         let text = filter.text.as_ref().map(|text| {
             let needle = text.to_lowercase();
@@ -94,13 +93,23 @@ impl Filter {
 
     /// The conditions `fact` and `extra` fail, as bits.
     pub fn failing(&self, fact: &FrameFacts, extra: &Extra) -> u16 {
+        self.conditions(&fact.name, fact.body, fact.local_day, extra)
+    }
+
+    pub fn conditions(
+        &self,
+        name: &str,
+        body: BodyIndex,
+        day: Option<LocalDay>,
+        extra: &Extra,
+    ) -> u16 {
         let mut failing = 0;
-        let body = fact.body.0 as usize;
+        let body = body.0 as usize;
         if let Some(text) = &self.text {
-            let found = fact.name.to_lowercase().contains(&text.needle)
-                || text.bodies[body]
+            let found = text.bodies[body]
                 || extra.lens.is_some_and(|lens| text.lenses[lens as usize])
-                || extra.place.is_some_and(|place| text.places[place as usize]);
+                || extra.place.is_some_and(|place| text.places[place as usize])
+                || contains_name(name, &text.needle);
             if !found {
                 failing |= TEXT;
             }
@@ -132,9 +141,7 @@ impl Filter {
             failing |= EDITED;
         }
         if let Some(dates) = self.dates
-            && !fact
-                .local_day
-                .is_some_and(|day| dates.from <= day && day <= dates.to)
+            && !day.is_some_and(|day| dates.from <= day && day <= dates.to)
         {
             failing |= DATES;
         }
@@ -146,5 +153,46 @@ impl Filter {
             failing |= PLACES;
         }
         failing
+    }
+}
+
+/// Avoid a lowercase allocation per file for camera-generated names. Preserve the full
+/// Unicode lowercase mapping, including context-dependent characters, for all other names.
+fn contains_name(name: &str, lower: &str) -> bool {
+    lower.is_empty()
+        || if name.is_ascii() {
+            name.as_bytes()
+                .windows(lower.len())
+                .any(|part| part.eq_ignore_ascii_case(lower.as_bytes()))
+        } else {
+            name.to_lowercase().contains(lower)
+        }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browse_name_search_matches_unicode_lowercase() {
+        for name in ["", "DSC_0042.NeF", "ÄLBA.JPG", "İSTANBUL", "ΟΣ"] {
+            for text in [
+                "",
+                "Dsc",
+                "2.NEF",
+                "Ä",
+                "ΟΣ",
+                "i",
+                "ς",
+                "longer than the name",
+            ] {
+                let lower = text.to_lowercase();
+                assert_eq!(
+                    contains_name(name, &lower),
+                    name.to_lowercase().contains(&lower),
+                    "{name:?} / {text:?}"
+                );
+            }
+        }
     }
 }

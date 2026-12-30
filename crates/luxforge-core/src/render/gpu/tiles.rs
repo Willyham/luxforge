@@ -112,7 +112,7 @@ impl TilePlan {
             && !matches!(
                 self.stage,
                 ReadStage::Before {
-                    mode: MaskInputMode::ColourRun,
+                    mode: MaskInputMode::ColourRun | MaskInputMode::ActiveColourRun,
                     ..
                 }
             );
@@ -970,6 +970,13 @@ mod tests {
                     ReadStage::Before {
                         layer: 1,
                         mode: MaskInputMode::ColourRun,
+                    },
+                    false,
+                ),
+                (
+                    ReadStage::Before {
+                        layer: 1,
+                        mode: MaskInputMode::ActiveColourRun,
                     },
                     false,
                 ),

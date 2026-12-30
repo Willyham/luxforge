@@ -549,8 +549,7 @@ const REDUCTION_CHUNK_BYTES: usize = 4 << 20;
 ///
 /// Holds the averaged rows of one output row's span, `⌈source ÷ output⌉ + 1` rows of the output's
 /// width in f32, and of the chunk of a band being averaged, about 4 MiB, plus the output frame; the
-/// averaging across of a chunk's rows runs on the shared Rayon pool past the proxy pass's
-/// threshold.
+/// two passes over a chunk's rows run on the shared Rayon pool past the proxy pass's threshold.
 pub(crate) struct RowReduction {
     horizontal: Coverage,
     vertical: Coverage,
@@ -631,7 +630,8 @@ impl RowReduction {
             .map(|_| self.spare.pop().unwrap_or_default())
             .collect();
         let (table, horizontal, width) = (decode_table(), &self.horizontal, self.width as usize);
-        let across = |(bytes, out): (&[u8], &mut Vec<f32>)| {
+        let across = |(bytes, out): (&[u8], &mut Vec<f32>)| -> Result<(), Error> {
+            cancel.check()?;
             out.resize(width * 3, 0.0);
             for column in 0..width {
                 let (first, weights) = horizontal.span(column);
@@ -647,51 +647,73 @@ impl RowReduction {
                     out[column * 3 + channel] = *value as f32;
                 }
             }
+            Ok(())
         };
         let read = u64::from(rows) * u64::from(self.source_width);
-        if crate::render::parallel::pooled(crate::render::parallel::RenderPass::Proxy, read) {
+        let pooled =
+            crate::render::parallel::pooled(crate::render::parallel::RenderPass::Proxy, read);
+        if pooled {
             rgba.par_chunks_exact(stride)
                 .zip(averaged.par_iter_mut())
-                .for_each(across);
+                .try_for_each(across)?;
         } else {
             rgba.chunks_exact(stride)
                 .zip(averaged.iter_mut())
-                .for_each(across);
+                .try_for_each(across)?;
         }
         self.held.extend(averaged);
         self.next_source += rows;
-        self.write_ready(cancel)
+        self.write_ready(cancel, pooled)
     }
 
     /// Write every output row whose span has arrived, then let go of the rows no later output row
     /// reads.
-    fn write_ready(&mut self, cancel: &Cancel) -> Result<(), Error> {
+    fn write_ready(&mut self, cancel: &Cancel, pooled: bool) -> Result<(), Error> {
         let quantizer = quantizer();
         let stride = self.width as usize * 4;
-        while self.next_output < self.height {
-            let (first, weights) = self.vertical.span(self.next_output as usize);
+        let mut end = self.next_output;
+        while end < self.height {
+            let (first, weights) = self.vertical.span(end as usize);
             if first + weights.len() as u32 > self.next_source {
                 break;
             }
+            end += 1;
+        }
+        // Each output row owns its destination. Only the row order may vary:
+        // the sum for every channel still runs from the first source row down.
+        let held = self.held.make_contiguous();
+        let output = &mut self.rgba[self.next_output as usize * stride..end as usize * stride];
+        let down = |(i, out): (usize, &mut [u8])| -> Result<(), Error> {
             cancel.check()?;
+            let (first, weights) = self.vertical.span(self.next_output as usize + i);
             let start = (first - self.first_held) as usize;
-            let out = &mut self.rgba[self.next_output as usize * stride..][..stride];
-            for x in 0..self.width as usize {
+            let rows = &held[start..][..weights.len()];
+            for (x, pixel) in out.chunks_exact_mut(4).enumerate() {
                 let mut sum = [0f64; 3];
-                for (offset, weight) in weights.iter().enumerate() {
-                    let row = &self.held[start + offset];
+                for (row, weight) in rows.iter().zip(weights) {
                     for (channel, value) in sum.iter_mut().enumerate() {
                         *value += f64::from(row[x * 3 + channel]) * weight;
                     }
                 }
-                let pixel = &mut out[x * 4..][..4];
                 for (channel, value) in sum.iter().enumerate() {
                     pixel[channel] = quantizer.channel(*value);
                 }
                 pixel[3] = 255;
             }
-            self.next_output += 1;
+            Ok(())
+        };
+        if pooled {
+            output
+                .par_chunks_exact_mut(stride)
+                .enumerate()
+                .try_for_each(down)?;
+        } else {
+            output
+                .chunks_exact_mut(stride)
+                .enumerate()
+                .try_for_each(down)?;
         }
+        self.next_output = end;
         // The first source row any output row still to be written reads; every row above it goes.
         let keep_from = if self.next_output < self.height {
             self.vertical.span(self.next_output as usize).0

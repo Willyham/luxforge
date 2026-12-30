@@ -13,7 +13,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
     collections::VecDeque,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
 };
 
 /// The most points a grid has on its long side.
@@ -22,6 +22,8 @@ pub const MAX_SIDE: u32 = 1024;
 pub const MAX_POINTS: usize = MAX_SIDE as usize * MAX_SIDE as usize;
 /// Retained grids, across every photo, in one render context.
 pub(crate) const RETAINED_BYTES: usize = 32 * 1024 * 1024;
+/// One completed analysis shares the retained grids' budget.
+const ANALYSIS_BYTES: usize = 4 * 1024;
 /// One point's retained bytes: linear RGB and its source-clipped flag.
 const POINT_BYTES: usize = size_of::<[f32; 3]>() + size_of::<bool>();
 
@@ -99,7 +101,7 @@ fn clipped_at(evaluation: &Evaluation, x: f64, y: f64) -> bool {
     if !(x >= 0. && y >= 0. && x < f64::from(width) && y < f64::from(height)) {
         return false;
     }
-    let (x, y) = (x.floor() as u32, y.floor() as u32);
+    let (x, y) = (x as u32, y as u32);
     match evaluation.source() {
         PreviewSource::Jpeg(image) => {
             let offset = (y as usize * width as usize + x as usize) * 4;
@@ -133,21 +135,38 @@ struct Key {
     renderer: RendererRecord,
 }
 
+/// One completed analysis on a retained grid. Its extra bytes share the grids' cap. A
+/// weak pointer distinguishes the exact immutable sample, including renderer, source
+/// flags and every point, without keeping any pixels alive.
+struct Analysis {
+    grid: Weak<SampleGrid>,
+    model: [u8; 32],
+    json: Arc<[u8]>,
+}
+
 #[derive(Default)]
 struct Held {
     /// Advanced by every release, so a read that began before one cannot put a grid back after it.
     generation: u64,
     /// Least recently used first.
     grids: VecDeque<(Key, Arc<SampleGrid>, Answered)>,
+    analysis: Option<Analysis>,
 }
 
 impl Held {
     fn bytes(&self) -> usize {
-        self.grids.iter().map(|(_, grid, _)| grid.bytes()).sum()
+        self.grids
+            .iter()
+            .map(|(_, grid, _)| grid.bytes())
+            .sum::<usize>()
+            + self.analysis.as_ref().map_or(0, |a| a.json.len())
     }
 
     /// Evict the least recently used grids until `bytes` more fit.
     fn make_room(&mut self, bytes: usize) {
+        if self.bytes() + bytes > RETAINED_BYTES {
+            self.analysis = None;
+        }
         while !self.grids.is_empty() && self.bytes() + bytes > RETAINED_BYTES {
             self.grids.pop_front();
         }
@@ -169,7 +188,59 @@ impl GridCache {
     pub(crate) fn release(&self, asset: &AssetId) {
         let mut held = self.held();
         held.grids.retain(|(key, ..)| key.asset != *asset);
+        held.analysis = None;
         held.generation = held.generation.wrapping_add(1);
+    }
+
+    /// Repeat a successful solve only on the very same grid and model. The model names
+    /// the algorithm and every input not already represented by the grid. The caller
+    /// rebuilds its request-specific explanation, checks cancellation and revalidates
+    /// the edit as usual. No work or serialization runs under the grid lock.
+    pub(crate) fn analysis<T>(
+        &self,
+        sample: &Arc<SampleGrid>,
+        model: [u8; 32],
+        solve: impl FnOnce() -> Result<T, Error>,
+    ) -> Result<T, Error>
+    where
+        T: Serialize + serde::de::DeserializeOwned,
+    {
+        let grid = Arc::downgrade(sample);
+        let hit = self
+            .held()
+            .analysis
+            .as_ref()
+            .filter(|a| a.model == model && a.grid.ptr_eq(&grid))
+            .map(|a| Arc::clone(&a.json));
+        if let Some(json) = hit
+            && let Ok(report) = serde_json::from_slice(&json)
+        {
+            return Ok(report);
+        }
+        let report = solve()?;
+        // The same 4 KiB ceiling as an analysis explanation. Retention is optional:
+        // a release or eviction while the worker solved cannot put a result back.
+        let mut bytes = [0; ANALYSIS_BYTES];
+        let mut remaining = bytes.as_mut_slice();
+        if serde_json::to_writer(&mut remaining, &report).is_ok() {
+            let len = ANALYSIS_BYTES - remaining.len();
+            let mut held = self.held();
+            if held
+                .grids
+                .iter()
+                .any(|(_, saved, _)| Arc::ptr_eq(saved, sample))
+            {
+                held.analysis = None;
+                if held.bytes() + len <= RETAINED_BYTES {
+                    held.analysis = Some(Analysis {
+                        grid,
+                        model,
+                        json: bytes[..len].into(),
+                    });
+                }
+            }
+        }
+        Ok(report)
     }
 
     /// The current generation and the grid for `key`, which becomes the most recently used.
@@ -223,6 +294,89 @@ pub(crate) fn content_hash(recipe: &Recipe) -> Result<[u8; 32], Error> {
         Sha256::digest(serde_json::to_vec(&value).map_err(|e| Error::internal(e.to_string()))?)
             .into(),
     )
+}
+
+/// A mapped row keeps valid points and their source flags together in scan order.
+/// Give each row its full span, then close any gaps in the same two buffers.
+fn positions(
+    evaluation: &Evaluation,
+    output: &crate::GeometryMap,
+    before: &crate::GeometryMap,
+    grid: [u32; 2],
+    cancel: &Cancel,
+) -> Result<(Vec<[u32; 2]>, Vec<bool>), Error> {
+    use crate::render::parallel::{self, RenderPass};
+    use rayon::prelude::*;
+    let (nx, ny) = (grid[0] as usize, grid[1] as usize);
+    let mut points = vec![[0, 0]; nx * ny];
+    let mut flags = vec![false; nx * ny];
+    let mut kept = [0_usize; MAX_SIDE as usize];
+    let kept = &mut kept[..ny];
+    let centre = |i: usize, size, samples| (i as f64 + 0.5) * f64::from(size) / f64::from(samples);
+    let mut columns = [0.; MAX_SIDE as usize];
+    let columns = &mut columns[..nx];
+    for (column, x) in columns.iter_mut().enumerate() {
+        *x = centre(column, output.output.width, grid[0]);
+    }
+    // Both providers read the points in exactly this order. Each worker
+    // writes to its own row in the two already budgeted buffers.
+    type Row<'a> = ((&'a mut [[u32; 2]], &'a mut [bool]), &'a mut usize);
+    let row = |(row, ((pixels, clipped), len)): (usize, Row<'_>)| -> Result<(), Error> {
+        cancel.check()?;
+        let y = centre(row, output.output.height, grid[1]);
+        let mut n = 0;
+        for &x in columns.iter() {
+            let Ok((sx, sy)) = output.to_content(x, y) else {
+                continue;
+            };
+            let Ok((px, py)) = before.to_output(sx, sy) else {
+                continue;
+            };
+            // This also rejects non-finite coordinates before the casts.
+            if px >= 0.
+                && py >= 0.
+                && px < f64::from(before.output.width)
+                && py < f64::from(before.output.height)
+            {
+                pixels[n] = [px as u32, py as u32];
+                clipped[n] = clipped_at(evaluation, sx, sy);
+                n += 1;
+            }
+        }
+        *len = n;
+        Ok(())
+    };
+    if parallel::pooled(RenderPass::Transform, (nx * ny) as u64) {
+        points
+            .par_chunks_exact_mut(nx)
+            .zip(flags.par_chunks_exact_mut(nx))
+            .zip(kept.par_iter_mut())
+            .enumerate()
+            .try_for_each(row)?;
+    } else {
+        points
+            .chunks_exact_mut(nx)
+            .zip(flags.chunks_exact_mut(nx))
+            .zip(kept.iter_mut())
+            .enumerate()
+            .try_for_each(row)?;
+    }
+    // A mapping can miss the stage. Compact whole row spans only after
+    // the first miss, with no copy at all for a grid whose cells all hit.
+    let mut end = 0;
+    for (row, &len) in kept.iter().enumerate() {
+        let start = row * nx;
+        if end < start {
+            cancel.check()?;
+            let span = start..start + len;
+            points.copy_within(span.clone(), end);
+            flags.copy_within(span, end);
+        }
+        end += len;
+    }
+    points.truncate(end);
+    flags.truncate(end);
+    Ok((points, flags))
 }
 
 /// The grid of the stage a layer of `effect_id` at `index` receives, at most [`MAX_SIDE`] points on
@@ -313,36 +467,16 @@ pub fn read(
         .context()
         .scratch()
         .reserve(count * (8 + 1 + 12 + size_of::<usize>()) + 256 * 256 * 12);
-    let mut points = Vec::with_capacity(count);
-    let mut source_clipped = Vec::with_capacity(count);
-    for row in 0..grid[1] {
-        cancel.check()?;
-        for column in 0..grid[0] {
-            let x = (f64::from(column) + 0.5) * f64::from(output.output.width) / f64::from(grid[0]);
-            let y = (f64::from(row) + 0.5) * f64::from(output.output.height) / f64::from(grid[1]);
-            let Ok((sx, sy)) = output.to_content(x, y) else {
-                continue;
-            };
-            let Ok((px, py)) = before.to_output(sx, sy) else {
-                continue;
-            };
-            if !px.is_finite()
-                || !py.is_finite()
-                || px < 0.
-                || py < 0.
-                || px >= f64::from(before.output.width)
-                || py >= f64::from(before.output.height)
-            {
-                continue;
-            }
-            points.push([px.floor() as u32, py.floor() as u32]);
-            source_clipped.push(clipped_at(evaluation, sx, sy));
-        }
-    }
+    let (points, source_clipped) = positions(evaluation, &output, &before, grid, cancel)?;
     let answer = reads.session(evaluation, cancel).gather(
         ReadStage::Before {
             layer: index,
-            mode: MaskInputMode::from(mode),
+            // An analysis evaluates an active candidate, even on a first press. A JPEG
+            // restoration must hand it the same wide values after the edit and a reopen.
+            mode: match mode {
+                crate::render::MaskInputMode::ColourRun => MaskInputMode::ActiveColourRun,
+                crate::render::MaskInputMode::Boundary => MaskInputMode::Boundary,
+            },
         },
         &points,
         cancel,
@@ -373,6 +507,59 @@ pub fn read(
 mod tests {
     use super::*;
 
+    /// Sample the full image against a smaller input stage. Its border
+    /// excludes whole rows as well as points at both ends of each kept row.
+    #[test]
+    fn mapped_points_keep_their_original_clipping_flags_when_rows_have_gaps() {
+        use crate::{CropPayload, Layer, ModuleRegistry, render::parallel, stage_transform};
+        let registry = Arc::new(ModuleRegistry::builtin());
+        let mut jpeg = crate::render::tests::gradient(64, 48);
+        for (i, pixel) in Arc::make_mut(&mut jpeg.rgba)
+            .chunks_exact_mut(4)
+            .enumerate()
+        {
+            pixel[..3].copy_from_slice(&[0, if i % 7 == 0 { 255 } else { 0 }, 0]);
+        }
+        let recipe = Recipe::default();
+        let evaluation = super::super::reference_tests::evaluation(
+            &registry,
+            &RenderContext::new(),
+            &PreviewSource::Jpeg(jpeg),
+            &recipe,
+        );
+        let output = stage_transform(&registry, 64, 48, &recipe).unwrap();
+        let crop = Layer::crop(CropPayload {
+            x: 0.25,
+            y: 0.25,
+            width: 0.5,
+            height: 0.5,
+            angle: 0.,
+        });
+        let before = stage_transform(
+            &registry,
+            64,
+            48,
+            &Recipe {
+                layers: vec![crop],
+                ..recipe
+            },
+        )
+        .unwrap();
+        let expected: Vec<_> = (0..24).flat_map(|y| (0..32).map(move |x| [x, y])).collect();
+        let flags: Vec<_> = expected
+            .iter()
+            .map(|&[x, y]| ((y + 12) * 64 + x + 16) % 7 == 0)
+            .collect();
+        for pooled in [false, true] {
+            let old = parallel::force(Some(pooled));
+            let actual = positions(&evaluation, &output, &before, [64, 48], &Cancel::never());
+            parallel::force(old);
+            let (mapped, clipped) = actual.unwrap();
+            assert_eq!(mapped, expected);
+            assert_eq!(clipped, flags);
+        }
+    }
+
     fn key(asset: &AssetId, n: u8) -> Key {
         let source = crate::PreviewSource::Jpeg(crate::SourceImage {
             width: 1,
@@ -400,6 +587,80 @@ mod tests {
 
     fn retained(cache: &GridCache) -> usize {
         cache.held().bytes()
+    }
+
+    #[test]
+    fn a_solved_analysis_belongs_to_one_model_and_one_retained_grid() {
+        let cache = GridCache::default();
+        let (a, b) = (AssetId::new(), AssetId::new());
+        let (first, second) = (grid(), grid());
+        let generation = cache.find(&key(&a, 0)).0;
+        for (asset, sample) in [(&a, &first), (&b, &second)] {
+            cache.keep(
+                generation,
+                key(asset, 0),
+                sample,
+                &Answered::reference(None),
+            );
+        }
+        let calls = std::cell::Cell::new(0);
+        let solve = |sample, key| {
+            cache
+                .analysis(sample, [key; 32], || {
+                    calls.set(calls.get() + 1);
+                    Ok([f64::from(calls.get()), 0.1f64.next_up()])
+                })
+                .unwrap()
+        };
+        let original = solve(&first, 1);
+        assert_eq!(solve(&first, 1), original);
+        assert_eq!(solve(&first, 2)[0], 2.);
+        assert_eq!(solve(&second, 2)[0], 3.);
+        assert!(retained(&cache) > first.bytes() + second.bytes());
+        assert!(retained(&cache) <= RETAINED_BYTES);
+        cache.release(&b);
+        assert_eq!(solve(&second, 2)[0], 4.);
+        assert_eq!(solve(&second, 2)[0], 5.);
+        assert_eq!(retained(&cache), first.bytes());
+    }
+
+    #[test]
+    fn failed_oversized_and_late_analyses_are_not_retained() {
+        let cache = GridCache::default();
+        let asset = AssetId::new();
+        let sample = Arc::new(SampleGrid {
+            grid: [1, 1],
+            rgb: vec![[0.; 3]],
+            source_clipped: vec![false],
+        });
+        let generation = cache.find(&key(&asset, 0)).0;
+        cache.keep(
+            generation,
+            key(&asset, 0),
+            &sample,
+            &Answered::reference(None),
+        );
+        let model = [42; 32];
+        let failed = cache.analysis::<String>(&sample, model, || Err(Error::render("failed")));
+        assert!(failed.is_err());
+        assert_eq!(retained(&cache), sample.bytes());
+        let large = "a".repeat(ANALYSIS_BYTES);
+        assert_eq!(
+            cache
+                .analysis(&sample, model, || Ok(large.clone()))
+                .unwrap(),
+            large
+        );
+        assert_eq!(retained(&cache), sample.bytes());
+        // The solve runs without the grid lock and may finish after the photo was released.
+        let late = cache
+            .analysis(&sample, model, || {
+                cache.release(&asset);
+                Ok(String::from("done"))
+            })
+            .unwrap();
+        assert_eq!(late, "done");
+        assert_eq!(retained(&cache), 0);
     }
 
     /// Two of these 13 MiB grids fit the 32 MiB bound; a third evicts the least recently used,

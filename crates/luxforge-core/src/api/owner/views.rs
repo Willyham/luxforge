@@ -22,10 +22,13 @@ use crate::{
     EditorService, Error,
     api::ClientSession,
     api::methods::session_value,
-    browse::{self, Context, EventCache, Probe, SelectRequest, StackExpansions, View},
+    browse::{
+        self, Context, Evaluation, EventCache, FacetCache, PhotoView, Probe, SelectRequest,
+        StackExpansions, View,
+    },
     catalog_types::{
         BrowseSession, MAX_VIEW_ITEMS, MergeId, StackExpansion, ViewItem, ViewQuery, ViewRows,
-        ViewSummary,
+        ViewStamp, ViewSummary,
         api::{
             BrowseFacets, BrowseRows, BrowseSelect, BrowseView, EventListParams, StackInspect,
             StackSetExpanded,
@@ -40,6 +43,7 @@ use std::collections::HashMap;
 pub(super) struct ViewsLane {
     views: HashMap<ClientId, View>,
     events: EventCache,
+    facets: FacetCache,
     /// How each client shows the HDR stacks it expanded (`stack.set-expanded`): session view
     /// state, at most [`MAX_EXPANDED`] stacks a client, dropped when it disconnects.
     expansions: HashMap<ClientId, StackExpansions>,
@@ -280,6 +284,26 @@ pub(in crate::api) fn browse_view(
     value(evaluate_into(owner, call.client, query)?)
 }
 
+/// Check the stored list and the session that described it together. A history
+/// edit can leave the library sequence alone, so also require the same SQLite
+/// write counters. The caller checks the library and index against the stamp.
+fn repeated_photographs(
+    owner: &Owner,
+    client: ClientId,
+    query: &ViewQuery,
+    written: (u64, i64),
+) -> Option<(u32, ViewStamp)> {
+    let view = owner.catalog.views.views.get(&client)?;
+    let photos = view.photographs?;
+    let session = &owner.sessions.get(&client)?.browse;
+    (photos.written == written
+        && !view.stale
+        && !session.stale
+        && session.revision == view.revision
+        && session.query.as_ref() == Some(query))
+    .then_some((photos.unavailable, session.evaluated_at?))
+}
+
 /// Evaluate `query` into `client`'s one view, carrying its selection over by item, and answer the
 /// summary.
 fn evaluate_into(
@@ -287,26 +311,47 @@ fn evaluate_into(
     client: ClientId,
     query: ViewQuery,
 ) -> Result<ViewSummary, Error> {
-    let no_expansions = StackExpansions::new();
-    let lane = &mut owner.catalog.views;
-    let expansions = lane.expansions.get(&client).unwrap_or(&no_expansions);
-    let evaluation = browse::evaluate_with(
-        Context {
-            service: &owner.service,
-            events: &mut lane.events,
-            probe: Probe::Previews,
-            limit: MAX_VIEW_ITEMS,
-        },
-        &query,
-        expansions,
-    )?;
-    let selection = owner
-        .catalog
-        .views
-        .views
-        .remove(&client)
-        .map(|old| browse::carry_over(&old.items, &old.selection, &evaluation.items))
-        .unwrap_or_default();
+    let written = PhotoView::version(&owner.service, &query.source)?;
+    // Reuse only the list, grouping and selection. A repeat still issues a
+    // revision and asks the preview lane for any grids that are missing.
+    let (evaluation, selection) = if let Some((unavailable, stamp)) =
+        written.and_then(|version| repeated_photographs(owner, client, &query, version))
+        && stamp == browse::current_stamp(&owner.service)?
+    {
+        let view = owner
+            .catalog
+            .views
+            .views
+            .remove(&client)
+            .expect("checked above");
+        (
+            Evaluation::photographs(view.items, view.layout, unavailable, stamp),
+            view.selection,
+        )
+    } else {
+        let no_expansions = StackExpansions::new();
+        let lane = &mut owner.catalog.views;
+        let expansions = lane.expansions.get(&client).unwrap_or(&no_expansions);
+        let evaluation = browse::evaluate_with(
+            Context {
+                service: &owner.service,
+                events: &mut lane.events,
+                probe: Probe::Previews,
+                limit: MAX_VIEW_ITEMS,
+            },
+            &query,
+            expansions,
+            &mut lane.facets,
+        )?;
+        let selection = owner
+            .catalog
+            .views
+            .views
+            .remove(&client)
+            .map(|old| browse::carry_over(&old.items, &old.selection, &evaluation.items))
+            .unwrap_or_default();
+        (evaluation, selection)
+    };
     let session = owner.sessions.entry(client).or_default();
     let revision = session.browse.revision.saturating_add(1);
     let count = evaluation.items.len() as u32;
@@ -334,19 +379,32 @@ fn evaluate_into(
         library_sequence: evaluation.stamp.library_sequence,
         index_revision: evaluation.stamp.index_revision,
     };
-    // A provenance row has no preview of its own to make.
-    let previewed: Vec<ViewItem> = evaluation
-        .items
-        .iter()
-        .filter(|item| !matches!(item, ViewItem::Input(_)))
-        .copied()
-        .collect();
-    want_view(owner, client, &previewed);
+    // Only a stack can contribute provenance rows, which have no previews.
+    if evaluation.stacks.stacks == 0 {
+        want_view(owner, client, &evaluation.items);
+    } else {
+        let previewed: Vec<ViewItem> = evaluation
+            .items
+            .iter()
+            .filter(|item| !matches!(item, ViewItem::Input(_)))
+            .copied()
+            .collect();
+        want_view(owner, client, &previewed);
+    }
+    // An original shown separately still carries a badge when the filter
+    // excludes its leader. Zero visible leaders alone does not mean a plain list.
+    let photographs = written
+        .filter(|_| summary.stacks == 0 && evaluation.stacks.badges.is_empty())
+        .map(|written| PhotoView {
+            written,
+            unavailable: summary.unavailable,
+        });
     let mut hidden = evaluation.stacks.hidden;
     hidden.extend(evaluation.copied);
     owner.catalog.views.views.insert(
         client,
         View {
+            photographs,
             revision,
             items: evaluation.items,
             layout: evaluation.layout,
@@ -391,10 +449,11 @@ pub(in crate::api) fn browse_facets(
     _: &Call<'_>,
     p: BrowseFacets,
 ) -> Result<Value, Error> {
-    value(browse::facets(
+    let lane = &mut owner.catalog.views;
+    value(lane.facets.read(
         Context {
             service: &owner.service,
-            events: &mut owner.catalog.views.events,
+            events: &mut lane.events,
             probe: Probe::Previews,
             limit: MAX_VIEW_ITEMS,
         },
@@ -495,8 +554,9 @@ pub(in crate::api) fn stack_set_expanded(
         .sessions
         .get(&call.client)
         .and_then(|session| session.browse.query.clone());
-    match query {
-        Some(query) if owner.catalog.views.views.contains_key(&call.client) => {
+    match (query, owner.catalog.views.views.get_mut(&call.client)) {
+        (Some(query), Some(view)) => {
+            view.photographs = None;
             value(evaluate_into(owner, call.client, query)?)
         }
         _ => Ok(Value::Null),
@@ -921,6 +981,81 @@ mod tests {
         join.join().unwrap();
     }
 
+    #[test]
+    #[slow]
+    fn browse_unchanged_photos_keep_selection_but_recheck_the_catalog() {
+        use super::super::{OwnerMessage, catalog::CatalogMessage, library::LibraryMessage};
+
+        let fx = testing::fixture("owner-same-photos");
+        let (owner, join) = OwnerHandle::start(&fx.catalog).unwrap();
+        let client = owner.register();
+        let query = json!({"source": {"kind": "all-photographs"}});
+        let mut first = ok(&owner, client, "browse.view", query.clone());
+        assert_eq!(first["revision"], 1);
+        ok(
+            &owner,
+            client,
+            "browse.select",
+            json!({
+                "range": {"start": 2, "len": 3}, "active": 3
+            }),
+        );
+        let again = ok(&owner, client, "browse.view", query.clone());
+        first["revision"] = json!(2);
+        assert_eq!(again, first);
+        let session = ok(&owner, client, "session.state", json!({}));
+        assert_eq!(session["browse"]["selection"]["active"], 3);
+        assert_eq!(
+            positions(&session["browse"]["selection"]["ranges"]),
+            [2, 3, 4]
+        );
+        assert_eq!(
+            code(
+                &owner,
+                client,
+                "browse.rows",
+                json!({
+                    "revision": 1, "from": 0, "count": 1
+                })
+            ),
+            "conflict"
+        );
+
+        // The same query after a write outside the journal, with no library
+        // event or index change. A library stamp alone cannot spot this.
+        owner
+            .sender
+            .send(OwnerMessage::Catalog(CatalogMessage::Library(
+                LibraryMessage::Run(Box::new(|owner| {
+                    crate::editor::write(&mut owner.service.connection, |tx| {
+                        tx.execute("UPDATE assets SET availability = 'missing'", [])?;
+                        Ok(())
+                    })
+                    .unwrap();
+                })),
+            )))
+            .unwrap();
+        let changed = ok(&owner, client, "browse.view", query.clone());
+        assert_eq!(changed["library_sequence"], first["library_sequence"]);
+        assert_ne!(changed["unavailable"], first["unavailable"]);
+        assert_eq!(changed["unavailable"], changed["count"]);
+        let filtered = ok(
+            &owner,
+            client,
+            "browse.view",
+            json!({
+                "source": query["source"], "filter": {"text": "no-such-photo"}
+            }),
+        );
+        assert_eq!(filtered["count"], 0);
+        assert_eq!(
+            ok(&owner, client, "browse.view", query)["count"],
+            changed["count"]
+        );
+        owner.stop();
+        join.join().unwrap();
+    }
+
     /// A change the owner records marks every view it left behind stale, so the selection seam
     /// refuses it before the client reads its session again.
     #[test]
@@ -967,6 +1102,7 @@ mod tests {
         lane.views.insert(
             client,
             View {
+                photographs: None,
                 revision: 1,
                 items: (1..=5).map(item).collect(),
                 layout: Default::default(),

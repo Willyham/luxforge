@@ -835,7 +835,10 @@ fn decode_region(
         }
         return Ok(rgba);
     }
-    let upright_width = rect.width as usize;
+    debug_assert_eq!(
+        rect.width as usize,
+        if orientation >= 5 { height } else { width }
+    );
     let mut strip = vec![0; REGION_STRIP_ROWS.min(height) * stride];
     allocations::note(strip.len());
     for first in (0..height).step_by(REGION_STRIP_ROWS) {
@@ -846,16 +849,13 @@ fn decode_region(
         if let Some(conversion) = &conversion {
             conversion.convert_to_srgb(strip);
         }
-        // Column by column, so a quarter turn writes each decoded column's rows as one run of an
-        // upright row.
-        for x in 0..width {
-            for row in 0..rows {
-                let (ux, uy) = upright_position(orientation, width, height, x, first + row);
-                let from = row * stride + x * 4;
-                let to = (uy * upright_width + ux) * 4;
-                rgba[to..to + 4].copy_from_slice(&strip[from..from + 4]);
-            }
-        }
+        crate::source::orientation::place_rows(
+            strip,
+            (width, height),
+            orientation,
+            first,
+            &mut rgba,
+        );
     }
     Ok(rgba)
 }

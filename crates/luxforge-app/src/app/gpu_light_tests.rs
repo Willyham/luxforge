@@ -549,6 +549,56 @@ fn gpu_light_the_gpu_light_is_the_cpus_preparation_of_the_same_stage() {
     );
 }
 
+/// Five bright blocks at the end and a tie for the other eleven. The
+/// equally bright blocks have different colours, so choosing them in lane
+/// order instead of picture order changes the light. Every mean is exact.
+#[test]
+#[slow]
+fn gpu_light_selection_takes_tied_blocks_in_picture_order() {
+    let Some((mut bench, _)) = on_device(
+        "gpu_light_selection_takes_tied_blocks_in_picture_order",
+        None,
+    ) else {
+        return;
+    };
+    let (across, down) = (19, 29);
+    let (width, height) = (16 * across, 16 * down);
+    let len = (width * height) as usize;
+    let mut planes = vec![0.; 3 * len];
+    for y in 0..height {
+        for x in 0..width {
+            let block = (y / 16) * across + x / 16;
+            let rgb = if block >= across * down - 5 {
+                [0.5, 0.5, 0.5]
+            } else if block < 11 {
+                [0.25, 0.5, 0.25]
+            } else {
+                [0.25, 0.25, 0.75]
+            };
+            for (c, value) in rgb.into_iter().enumerate() {
+                planes[c * len + (y * width + x) as usize] = value;
+            }
+        }
+    }
+    let photo = Photo {
+        width,
+        height,
+        codes: Arc::default(),
+        planes: Arc::new(planes),
+    };
+    let (_, light) = light_of(
+        &ModuleRegistry::builtin(),
+        &stack(&[(PRESENCE_EFFECT, json!({"dehaze": 60}))]),
+        request(&photo, Path::Linear),
+        GpuLightRestoration::LeftOut,
+    );
+    let lit = bench
+        .light(&photo.gpu(Path::Linear, 1), &light)
+        .expect("the light");
+    let tied = (5.0 * 0.5 + 11.0 * 0.25) / 16.0;
+    assert_eq!(lit.light, [tied, 0.5, tied, 1.0]);
+}
+
 /// A stage wider and taller than the device's largest texture — 300 × 200 at 160, held in two
 /// source textures each way, as the source tests hold one — is cut and reduced in four tiles into
 /// one block plane: the light and every block mean are the ones a device holding the stage in one

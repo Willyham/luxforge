@@ -26,6 +26,7 @@ use rusqlite::{OptionalExtension, Row, ToSql, types::ValueRef};
 use std::{
     collections::{HashMap, HashSet},
     path::{Component, Path, PathBuf},
+    sync::Arc,
 };
 
 const DAY_MS: i64 = 86_400_000;
@@ -246,7 +247,7 @@ impl Candidates {
     /// Index the items by row, once they are all read: an evaluation asks for each item's facts
     /// several times in view order, and a search of 100,000 items each time is most of its cost.
     /// Rows spread over more than four times as many numbers as there are items are searched.
-    fn index(&mut self) {
+    pub fn index(&mut self) {
         let row = |item: ViewItem| match item {
             ViewItem::File(file) => Some(file.0),
             ViewItem::Photo(row) if !self.over_files => Some(row.0),
@@ -357,6 +358,34 @@ pub(super) struct Reader<'a> {
     pub limit: usize,
 }
 
+/// Work on held photograph metadata in place until a caller needs individual frame
+/// records. The reference lives for a single evaluation on the owner. A file's current
+/// picks and availability, and a smart collection's own filter, always come first.
+pub(super) enum Rows {
+    Photos(Arc<facts::Table>),
+    Expanded(Box<Candidates>),
+}
+
+impl Rows {
+    fn expanded(candidates: Candidates) -> Self {
+        Self::Expanded(Box::new(candidates))
+    }
+
+    pub fn names(&self) -> &Names {
+        match self {
+            Self::Photos(table) => &table.names,
+            Self::Expanded(candidates) => &candidates.names,
+        }
+    }
+
+    fn unpack(self) -> Candidates {
+        match self {
+            Self::Photos(table) => table.unpack(false).0,
+            Self::Expanded(candidates) => *candidates,
+        }
+    }
+}
+
 /// Read `source`'s items. Refused with `resource-limit` past the reader's limit, and with
 /// `validation` for an event, card, catalog folder or collection that does not exist, a folder
 /// that is not an absolute path, a collection group, and a smart collection whose stored query is
@@ -370,20 +399,26 @@ pub(super) fn read(
     reader: &mut Reader<'_>,
     source: &ViewSource,
     needs: Needs,
-) -> Result<Candidates, Error> {
-    let mut candidates = read_source(reader, source, needs, false)?;
-    let connection = &reader.service.connection;
-    if !candidates.over_files {
-        let loaded = stacks::load_all(connection)?;
+) -> Result<Rows, Error> {
+    let rows = read_source(reader, source, needs, false)?;
+    let mut candidates = if source.over_files() {
+        rows.unpack()
+    } else {
+        let loaded = stacks::load_all(&reader.service.connection)?;
+        if loaded.is_empty() && matches!(rows, Rows::Photos(_)) {
+            return Ok(rows);
+        }
+        let mut candidates = rows.unpack();
         if !loaded.is_empty() {
             let keys = &candidates.keys;
             candidates.stacks = stacks::over_photos(loaded, |row| {
                 keys.binary_search(&ViewItem::Photo(row)).is_ok()
             });
         }
-    }
+        candidates
+    };
     candidates.index();
-    Ok(candidates)
+    Ok(Rows::expanded(candidates))
 }
 
 fn read_source(
@@ -391,7 +426,7 @@ fn read_source(
     source: &ViewSource,
     needs: Needs,
     in_smart: bool,
-) -> Result<Candidates, Error> {
+) -> Result<Rows, Error> {
     let now = crate::editor::now_ms();
     match source {
         ViewSource::Event { event_id } => {
@@ -494,10 +529,10 @@ fn read_source(
                     }
                     stored.validate()?;
                     let needs = needs.with(Needs::of(&stored.filter, SortKey::CaptureTime));
-                    let mut candidates = read_source(reader, &stored.source, needs, true)?;
-                    let filter = Filter::new(&stored.filter, &candidates);
+                    let mut candidates = read_source(reader, &stored.source, needs, true)?.unpack();
+                    let filter = Filter::new(&stored.filter, &candidates.names);
                     candidates.retain(|fact, extra| filter.failing(fact, extra) == 0);
-                    Ok(candidates)
+                    Ok(Rows::expanded(candidates))
                 }
             }
         }
@@ -775,7 +810,7 @@ fn read_file_rows(
 }
 
 /// Read the files of `scopes`, each once, and what the catalog and the index say about them.
-fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candidates, Error> {
+fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Rows, Error> {
     let service = reader.service;
     let index = service.index()?;
     let connection = index.connection();
@@ -785,10 +820,11 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
             .map(|scope| scope.statement(FILE_COLUMNS))
             .collect(),
         at: (reader.index_revision, 0),
+        edits: false,
     };
     let (mut candidates, paths) = match reader.events.facts.get(true, &key) {
-        Some((held, _)) if held.facts.len() > reader.limit => return Err(too_many(reader.limit)),
-        Some(held) => held,
+        Some(held) if held.len() > reader.limit => return Err(too_many(reader.limit)),
+        Some(held) => held.unpack(true),
         None => {
             let read = read_file_rows(connection, &key, reader.limit)?;
             reader.events.facts.keep(key, &read.0, &read.1);
@@ -894,7 +930,7 @@ fn read_files(reader: &mut Reader<'_>, scopes: &[FileScope<'_>]) -> Result<Candi
         )?;
         candidates.stacks = stacks::over_files(loaded, &inputs);
     }
-    Ok(candidates)
+    Ok(Rows::expanded(candidates))
 }
 
 /// The folders of `folders` that no other of them contains, so one range query each covers every
@@ -1003,26 +1039,33 @@ fn read_photos(
     reader: &mut Reader<'_>,
     scope: PhotoScope<'_>,
     needs: Needs,
-) -> Result<Candidates, Error> {
+) -> Result<Rows, Error> {
     let Some(source) = scope.key() else {
         let mut candidates = Candidates::new(false, Names::default(), 0);
         append_photos(reader, scope, needs, &mut candidates)?;
-        return Ok(candidates);
+        return Ok(Rows::expanded(candidates));
     };
     let key = facts::Key {
-        read: vec![(format!("{source} edits={}", needs.edits), Vec::new())],
+        read: vec![(source, Vec::new())],
+        edits: needs.edits,
         at: facts::written(&reader.service.connection)?,
     };
-    if let Some((held, _)) = reader.events.facts.get(false, &key) {
-        if held.facts.len() > reader.limit {
+    if needs.edits && matches!(scope, PhotoScope::All) {
+        reader
+            .events
+            .facts
+            .add_edits(&key, &reader.service.connection)?;
+    }
+    if let Some(held) = reader.events.facts.get(false, &key) {
+        if held.len() > reader.limit {
             return Err(too_many(reader.limit));
         }
-        return Ok(held);
+        return Ok(Rows::Photos(held));
     }
     let mut candidates = Candidates::new(false, Names::default(), 0);
     append_photos(reader, scope, needs, &mut candidates)?;
     reader.events.facts.keep(key, &candidates, &[]);
-    Ok(candidates)
+    Ok(Rows::expanded(candidates))
 }
 
 /// Read the photographs of `scope` into `candidates`, after its items: every photograph sorts after

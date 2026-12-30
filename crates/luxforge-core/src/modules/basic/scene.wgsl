@@ -48,13 +48,13 @@ fn lf_basic_scene_unlog(z: f32, block: u32) -> f32 {
     if (z >= lf_basic_scene_sum(block, lf_basic_scene_last)) {
         return exp2(z - lf_basic_scene_lift(block, lf_basic_scene_last));
     }
-    // The last knot whose scene log is at or below z.
-    var i = 0u;
-    for (var step = 16u; step > 0u; step = step >> 1u) {
-        if (lf_basic_scene_sum(block, i + step) <= z) {
-            i += step;
-        }
-    }
+    // Inside the 32 intervals, five fixed comparisons find the last knot at
+    // or below z. Only the index changes across lanes, even at a knot.
+    var i = select(0u, 16u, lf_basic_scene_sum(block, 16u) <= z);
+    i += select(0u, 8u, lf_basic_scene_sum(block, i + 8u) <= z);
+    i += select(0u, 4u, lf_basic_scene_sum(block, i + 4u) <= z);
+    i += select(0u, 2u, lf_basic_scene_sum(block, i + 2u) <= z);
+    i += select(0u, 1u, lf_basic_scene_sum(block, i + 1u) <= z);
     let k0 = lf_basic_scene_knot(block, i);
     let z0 = lf_basic_scene_sum(block, i);
     let z1 = lf_basic_scene_sum(block, i + 1u);

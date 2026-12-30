@@ -959,3 +959,61 @@ fn the_coarse_to_fine_exposure_equals_the_exhaustive_design_through_a_look() {
         }
     });
 }
+
+/// The table reads exactly the values the reference and GPU hold, including unequal
+/// input and output channels, through another unit that mixes those channels.
+#[test]
+fn auto_tone_folded_levels_preserve_every_statistic_on_both_jpeg_grids() {
+    let operations = compile(AutoToneValues {
+        exposure: 0.73,
+        contrast: -12.,
+        ..Default::default()
+    })
+    .unwrap();
+    assert!(operations[0].units()[0].channelwise());
+    let cancel = Cancel::never();
+    let only_exposure = compile(AutoToneValues {
+        exposure: 0.73,
+        ..Default::default()
+    })
+    .unwrap();
+    for half in [false, true] {
+        let table = crate::colour::srgb::decode_table();
+        let input = sample((0..1024).map(|i| {
+            [i, 23 * i + 5, 11 * i + 3].map(|n| {
+                let value = table[n % 256];
+                if half {
+                    half::f16::from_f32(value).to_f32()
+                } else {
+                    value
+                }
+            })
+        }));
+        let levels = levels::Levels::of(&input, &cancel)
+            .unwrap()
+            .expect("all codes distinct");
+        for operations in [operations.as_slice(), only_exposure.as_slice(), &[]] {
+            for stride in [1, 5] {
+                let mut view = View::new(&input, stride);
+                let expected = view_statistics(&view, operations, false, true, &cancel).unwrap();
+                view.levels = Some(&levels);
+                assert_eq!(
+                    view_statistics(&view, operations, false, true, &cancel).unwrap(),
+                    expected
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn auto_tone_levels_never_round_a_collision_or_hide_a_non_finite_input() {
+    for other in [0.5f32.next_up(), f32::NAN, f32::INFINITY] {
+        let input = sample(std::iter::repeat([0.5, other, 1.]));
+        assert!(
+            levels::Levels::of(&input, &Cancel::never())
+                .unwrap()
+                .is_none()
+        );
+    }
+}

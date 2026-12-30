@@ -282,6 +282,12 @@ impl Editor {
         }
         if let Some(evidence) = &mut self.evidence {
             evidence.merge_wait = None;
+            if matches!(wait, MergeWait::Running)
+                && matches!(reached, Reached::Yes)
+                && let Some(pending) = &self.select.state.merge.pending
+            {
+                evidence.sync.reply = super::reply::CaptureReply::Merge(pending.job.clone());
+            }
         }
         self.note_step(json!({
             "merge_record": self.select.merge_record,

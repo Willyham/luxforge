@@ -1,6 +1,8 @@
 //! Deterministic Auto tone statistics and solver. No image IO, catalog or renderer ownership.
 //! Callers supply the actual compiled units ([`super::ForwardModel`]) and account the bounded
 //! scratch.
+mod levels;
+
 use crate::{
     AnalysisRefusal, Cancel, ColorOperation, Error,
     colour::{oklab::to_oklab, srgb::encode},
@@ -244,10 +246,12 @@ fn mix(mut value: u64) -> u64 {
 
 /// The bytes a solve of a grid of `points` holds besides the grid, which its caller charges: one
 /// `f64` luminance per usable point for the whole sample and for its reduction, and one RGB chunk
-/// for each thread of the shared pool evaluating a chunk at once.
+/// for each thread of the shared pool evaluating a chunk at once, and the optional
+/// channel tables for the solve and one candidate.
 pub fn scratch_bytes(points: usize) -> usize {
     (points + points.div_ceil(stride(points))) * size_of::<f64>()
         + rayon::current_num_threads() * CHUNK * size_of::<[f32; 3]>()
+        + levels::BYTES
 }
 
 /// The points of a sample an evaluation reads: the whole sample at `stride` 1; otherwise one point
@@ -259,6 +263,7 @@ pub fn scratch_bytes(points: usize) -> usize {
 /// are added, are fixed by the sample alone, whatever the pool's size.
 struct View<'a> {
     sample: &'a SampleGrid,
+    levels: Option<&'a levels::Levels>,
     stride: usize,
     /// For each chunk, the number of finite points among the selected points before it; then
     /// their total.
@@ -279,6 +284,7 @@ impl<'a> View<'a> {
         }
         Self {
             sample,
+            levels: None,
             stride,
             offsets,
         }
@@ -346,26 +352,39 @@ fn counts(
     }
     let sample = view.sample;
     let selected = sample.rgb.len().div_ceil(view.stride);
+    let mut units = operations.iter().flat_map(ColorOperation::units);
+    let mapped = view
+        .levels
+        .and_then(|levels| levels.apply(units.clone().next()?.as_ref()));
+    if mapped.is_some() {
+        units.next();
+    }
+    let encoded = if tone && !linear_input && units.clone().next().is_none() {
+        view.levels.map(|levels| levels.encoded(mapped.as_ref()))
+    } else {
+        None
+    };
+    let all_finite = view.usable() == selected;
     let chunks = pieces
         .into_par_iter()
         .enumerate()
         .map(|(chunk, ys)| -> Result<Counts, Error> {
             cancel.check()?;
             let points = chunk * CHUNK..((chunk + 1) * CHUNK).min(selected);
-            let mut row: Vec<[f32; 3]> = points
-                .clone()
-                .map(|point| sample.rgb[view.point(point)])
-                .collect();
-            for operation in operations {
-                for unit in operation.units() {
-                    unit.apply_row(0, 0, &mut row);
-                }
+            let input = |point| sample.rgb[view.point(point)];
+            let mut row: Vec<[f32; 3]> = match &mapped {
+                Some(table) => points.clone().map(|i| table.pixel(input(i))).collect(),
+                None if view.stride == 1 => sample.rgb[points.clone()].to_vec(),
+                None => points.clone().map(input).collect(),
+            };
+            for unit in units.clone() {
+                unit.apply_row(0, 0, &mut row);
             }
             let mut counts = Counts::default();
             let mut written = 0;
             for (point, rgb) in points.zip(row) {
                 let index = view.point(point);
-                if !finite(sample.rgb[index]) {
+                if !all_finite && !finite(sample.rgb[index]) {
                     continue;
                 }
                 if !finite(rgb) {
@@ -377,6 +396,8 @@ fn counts(
                 if tone {
                     let y = if linear_input {
                         luminance(rgb)
+                    } else if let Some(weights) = &encoded {
+                        weights.luminance(sample.rgb[index])
                     } else {
                         let [r, g, b] = clamped.map(|c| encode(f64::from(c)));
                         0.2126 * r + 0.7152 * g + 0.0722 * b
@@ -559,15 +580,24 @@ pub enum ExposureSearch {
     CoarseToFine,
 }
 
-/// Every evaluation one solve makes, through the forward model `compile` builds: of the whole
-/// sample or of its reduction, kept for the solve so a value is never evaluated twice.
+/// Exposure searches need just the median and the bright guard. The values in
+/// the final report still get all five quantiles on the whole sample.
+#[derive(Clone, Copy)]
+struct Meter {
+    p50: f64,
+    near_white: f64,
+}
+
+/// Reuse each evaluation within one solve. A full report can answer the narrower
+/// questions and a metering pass already counts the two clipping fractions.
 struct Evaluator<'a, F> {
     full: View<'a>,
     reduced: View<'a>,
     compile: F,
     cancel: &'a Cancel,
     clippings: Vec<(bool, AutoToneValues, (f64, f64))>,
-    tones: Vec<(bool, AutoToneValues, bool, Statistics)>,
+    tones: Vec<(AutoToneValues, bool, Statistics)>,
+    readings: Vec<(bool, AutoToneValues, Meter)>,
 }
 
 impl<F: Fn(AutoToneValues) -> Result<Vec<ColorOperation>, Error>> Evaluator<'_, F> {
@@ -577,6 +607,7 @@ impl<F: Fn(AutoToneValues) -> Result<Vec<ColorOperation>, Error>> Evaluator<'_, 
 
     /// The clipping fractions at `values`, of the reduction when `reduced` is set.
     fn clipping(&mut self, reduced: bool, values: AutoToneValues) -> Result<(f64, f64), Error> {
+        let reduced = reduced && self.reduced.stride != 1;
         if let Some((.., held)) = self
             .clippings
             .iter()
@@ -589,30 +620,67 @@ impl<F: Fn(AutoToneValues) -> Result<Vec<ColorOperation>, Error>> Evaluator<'_, 
         Ok(fractions)
     }
 
-    /// Every statistic at `values`, with chroma when `chroma` is set, of the reduction when
-    /// `reduced` is set.
-    fn statistics(
-        &mut self,
-        reduced: bool,
-        values: AutoToneValues,
-        chroma: bool,
-    ) -> Result<Statistics, Error> {
+    fn meter(&mut self, reduced: bool, values: AutoToneValues) -> Result<Meter, Error> {
+        let reduced = reduced && self.reduced.stride != 1;
+        if let Some((.., reading)) = self
+            .readings
+            .iter()
+            .find(|(r, v, _)| *r == reduced && *v == values)
+        {
+            return Ok(*reading);
+        }
+        let (counts, mut ys) = counts(
+            self.view(reduced),
+            &(self.compile)(values)?,
+            false,
+            Need::Tone,
+            self.cancel,
+        )?;
+        let included = counts.included.max(1) as f64;
+        self.clippings.push((
+            reduced,
+            values,
+            (
+                counts.highlights as f64 / included,
+                counts.shadows as f64 / included,
+            ),
+        ));
+        let reading = Meter {
+            p50: percentiles(&mut ys, [0.5])[0],
+            near_white: counts.near_white as f64 / ys.len() as f64,
+        };
+        self.readings.push((reduced, values, reading));
+        Ok(reading)
+    }
+
+    /// Every statistic at `values` for the report, with chroma when requested.
+    fn statistics(&mut self, values: AutoToneValues, chroma: bool) -> Result<Statistics, Error> {
         if let Some((.., held)) = self
             .tones
             .iter()
-            .find(|(r, v, c, _)| *r == reduced && *v == values && *c == chroma)
+            .find(|(v, c, _)| *v == values && *c == chroma)
         {
             return Ok(*held);
         }
-        let statistics = view_statistics(
-            self.view(reduced),
+        let stats = view_statistics(
+            &self.full,
             &(self.compile)(values)?,
             false,
             chroma,
             self.cancel,
         )?;
-        self.tones.push((reduced, values, chroma, statistics));
-        Ok(statistics)
+        self.tones.push((values, chroma, stats));
+        self.clippings
+            .push((false, values, (stats.highlight_clip, stats.shadow_clip)));
+        self.readings.push((
+            false,
+            values,
+            Meter {
+                p50: stats.p50,
+                near_white: stats.near_white,
+            },
+        ));
+        Ok(stats)
     }
 
     /// The last of `low..=high` whose `measure` is at most `limit`, for a measure that rises
@@ -667,7 +735,7 @@ impl<F: Fn(AutoToneValues) -> Result<Vec<ColorOperation>, Error>> Evaluator<'_, 
     fn coarse_to_fine(&mut self, values: AutoToneValues, target: f64) -> Result<i32, Error> {
         let model = self;
         let median = |model: &mut Self, reduced: bool, step: i32| {
-            Ok::<f64, Error>(model.statistics(reduced, exposed(values, step), false)?.p50)
+            Ok::<f64, Error>(model.meter(reduced, exposed(values, step))?.p50)
         };
         let error = |model: &mut Self, reduced: bool, step: i32| {
             Ok::<f64, Error>((median(model, reduced, step)? - target).abs())
@@ -822,7 +890,7 @@ fn solve_reduced(
     sample.validate()?;
     targets.validate()?;
     cancel.check()?;
-    let full = View::new(sample, 1);
+    let mut full = View::new(sample, 1);
     let usable = full.usable();
     if usable < 1024 {
         return Err(refusal(
@@ -844,9 +912,16 @@ fn solve_reduced(
         ));
     }
     // A reduction too small to locate anything is the whole sample.
-    let reduced = Some(View::new(sample, stride))
+    let mut reduced = Some(View::new(sample, stride))
         .filter(|reduced| stride > 1 && reduced.usable() >= 1024)
         .unwrap_or_else(|| View::new(sample, 1));
+    let levels = if sample.rgb.len() >= CHUNK {
+        levels::Levels::of(sample, cancel)?
+    } else {
+        None
+    };
+    full.levels = levels.as_ref();
+    reduced.levels = levels.as_ref();
     let mut model = Evaluator {
         full,
         reduced,
@@ -854,14 +929,13 @@ fn solve_reduced(
         cancel,
         clippings: Vec::new(),
         tones: Vec::new(),
+        readings: Vec::new(),
     };
-    let own = model
-        .statistics(false, AutoToneValues::default(), false)?
-        .p50;
+    let own = model.meter(false, AutoToneValues::default())?.p50;
     let goal = targets.median + targets.median_kept * (own - targets.median);
     let exposure = |model: &mut Evaluator<'_, _>, values: AutoToneValues| -> Result<f64, Error> {
         let median = |model: &mut Evaluator<'_, _>, reduced: bool, step: i32| {
-            Ok::<f64, Error>(model.statistics(reduced, exposed(values, step), false)?.p50)
+            Ok::<f64, Error>(model.meter(reduced, exposed(values, step))?.p50)
         };
         let best = match search {
             // The last step whose median is at most the target, then the nearer of it and the
@@ -886,11 +960,7 @@ fn solve_reduced(
             (-400, best),
             best,
             targets.bright_guard,
-            |model, reduced, step| {
-                Ok(model
-                    .statistics(reduced, exposed(values, step), false)?
-                    .near_white)
-            },
+            |model, reduced, step| Ok(model.meter(reduced, exposed(values, step))?.near_white),
         )?;
         Ok(f64::from(guarded) / 100.)
     };
@@ -952,7 +1022,7 @@ fn solve_reduced(
     };
     let mut values = AutoToneValues::default();
     values.exposure = exposure(&mut model, values)?;
-    let bands = model.statistics(false, values, false)?;
+    let bands = model.statistics(values, false)?;
     // Highlights, Shadows, Contrast, Vibrance and Saturation are set by rule as strengths within
     // their bounds, then written as the slider values that apply them.
     let mut strengths = values;
@@ -960,20 +1030,20 @@ fn solve_reduced(
     values.highlights = slider("highlights", strengths.highlights);
     strengths.shadows = (targets.shadows_scale * bands.dark).clamp(0., 60.);
     values.shadows = slider("shadows", strengths.shadows);
-    let contrast = model.statistics(false, values, false)?;
+    let contrast = model.statistics(values, false)?;
     strengths.contrast = (100. * (targets.spread - (contrast.p90 - contrast.p10))).clamp(-50., 50.);
     values.contrast = slider("contrast", strengths.contrast);
     (values, _) = endpoints(&mut model, values)?;
     values.exposure = exposure(&mut model, values)?;
     let floors;
     (values, floors) = endpoints(&mut model, values)?;
-    let tone = model.statistics(false, values, true)?;
+    let tone = model.statistics(values, true)?;
     strengths.vibrance = (60. * (1. - tone.mean_chroma / targets.vibrance_chroma)).clamp(0., 25.);
     values.vibrance = slider("vibrance", strengths.vibrance);
     strengths.saturation =
         (-60. * (tone.mean_chroma / targets.saturation_chroma - 1.)).clamp(-15., 0.);
     values.saturation = slider("saturation", strengths.saturation);
-    let output = model.statistics(false, values, true)?;
+    let output = model.statistics(values, true)?;
     // The searched fields are bounded in slider values, the ruled ones in strengths.
     strengths.exposure = values.exposure;
     strengths.whites = values.whites;

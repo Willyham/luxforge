@@ -420,6 +420,28 @@ fn hdr_merge_browse_sources_show_the_result_once_over_its_collapsed_originals() 
     scene.finish();
 }
 
+/// A filter can hide every leader yet leave stack information on an original.
+/// Asking for the very same view again must preserve that badge.
+#[test]
+#[slow]
+fn hdr_merge_browse_repeated_photograph_views_keep_separate_originals() {
+    let mut scene = Scene::new("repeat-separate");
+    scene.import(&[0, 1, 2]);
+    let live = scene.live();
+    let client = live.owner.register();
+    let query = json!({
+        "source": {"kind": "all-photographs"},
+        "filter": {"text": "dsc_0002.jpg"}
+    });
+    for _ in 0..2 {
+        let (summary, shown) = view(&live, client, query.clone());
+        assert_eq!(summary["stacks"], 0);
+        assert_eq!(shown, ["DSC_0002.JPG separate"]);
+    }
+    scene.offline(live);
+    scene.finish();
+}
+
 /// Filters act on each item's own metadata: a matching original whose leader does not match shows
 /// on its own with its stack's badge; a matching leader hides only the originals the view holds,
 /// and Show all brings back the rest labelled outside the filter; expanding changes no library

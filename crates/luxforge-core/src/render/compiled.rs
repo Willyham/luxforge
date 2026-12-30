@@ -500,6 +500,12 @@ impl Compiled {
             .any(|s| matches!(&s.entry, Some(Entry::Spatial(e)) if e.stage == stage))
     }
 
+    /// A colour operation appended here would consume this segment's materialized
+    /// frame directly. A later resample, for example, breaks that connection.
+    pub(crate) fn ends_in_spatial_segment(&self) -> bool {
+        self.last().entry.as_ref().is_some_and(Entry::materializes)
+    }
+
     /// The width the full recipe demands at the sampled prefix's last spatial boundary.
     /// Cutting off later units must not change that earlier hand-off's precision.
     pub(crate) fn prefix_spatial_input_wide(&self, prefix: &Compiled) -> bool {

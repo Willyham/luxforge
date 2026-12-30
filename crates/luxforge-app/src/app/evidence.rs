@@ -11,6 +11,7 @@ mod loupe;
 mod mask_object;
 mod minimap;
 pub(crate) mod modules;
+mod reply;
 mod select;
 mod select_catalog;
 mod select_merge;
@@ -373,6 +374,12 @@ pub(crate) struct ViewIdleObservation {
 /// therefore taken only when the frame drawn last was built after every update so far, and the
 /// state is recorded at that moment, beside the request for the screenshot.
 pub(crate) struct CaptureSync {
+    /// An answer that would remove the transient control the script is capturing.
+    pub(crate) reply: reply::CaptureReply,
+    /// The latest actual sample and, when requested, the earliest time to send the next
+    /// reference export gesture. Its step stays at the front of the script until then.
+    pub(super) sampled: Option<Instant>,
+    pub(super) export_after: Option<Instant>,
     /// One bounded native cursor diagnostic, shared with this evidence window's wrapper.
     pub(crate) cursor: view::cursor_probe::Probe,
     /// Updates handled so far.
@@ -418,6 +425,9 @@ pub(crate) struct CaptureLayout {
 impl Default for CaptureSync {
     fn default() -> Self {
         Self {
+            reply: reply::CaptureReply::default(),
+            sampled: None,
+            export_after: None,
             cursor: view::cursor_probe::Probe::default(),
             updates: 0,
             drawn: Arc::new(AtomicU64::new(u64::MAX)),
@@ -824,6 +834,23 @@ fn export_listed(board: &luxforge_core::ActivitySnapshot) -> bool {
     board.active.iter().any(|job| {
         job.entry.kind == "export" && job.elapsed_ms >= crate::state::performance::LONG_JOB_MS
     })
+}
+
+/// A roughly one-second job starting just before a sample can miss both that read's
+/// half-second threshold and the following read. Start on an existing evidence tick
+/// 125–375 ms into a sampling interval. This leaves 625–875 ms for real work before
+/// the next read. A missed or stale sample must never stall the script.
+fn export_gesture_due(sample: Instant, now: Instant) -> Option<Instant> {
+    let interval = super::performance::INTERVAL;
+    let age = now.saturating_duration_since(sample);
+    let offset = interval / 8;
+    if age < offset {
+        Some(sample + offset)
+    } else if age > 3 * offset && age < interval {
+        Some(sample + interval + offset)
+    } else {
+        None
+    }
 }
 
 /// The messages an export edit step sends, in its fields' order, each as its control sends it:
@@ -1251,6 +1278,15 @@ impl Editor {
                     eprintln!("Evidence deadline exceeded; inspect retained subprocess output");
                     std::process::exit(3);
                 }
+                if let Some(evidence) = &mut self.evidence
+                    && evidence
+                        .sync
+                        .export_after
+                        .is_some_and(|due| Instant::now() >= due)
+                {
+                    evidence.sync.export_after = None;
+                    return self.next_step();
+                }
                 self.wait_elapsed();
                 self.modules_probe_tick();
                 return self.usage_await_tick();
@@ -1486,9 +1522,14 @@ impl Editor {
                         std::process::exit(4);
                     }
                 }
-                return match evidence.queue.pop_front() {
+                let reply = evidence.sync.reply.saved();
+                let next = match evidence.queue.pop_front() {
                     Some(path) => self.open(path),
-                    None => self.next_step(),
+                    None => self.resume_script(),
+                };
+                return match reply {
+                    Some(message) => Task::batch([next, Task::done(message)]),
+                    None => next,
                 };
             }
             EvidenceMessage::HostAnswered(result) => {
@@ -1502,6 +1543,23 @@ impl Editor {
             EvidenceMessage::GridScrollFrame(at) => return self.grid_scroll_frame(at),
         }
         Task::none()
+    }
+
+    /// Only a scripted reference export asking to see a running row needs to start in
+    /// phase with the Performance section. The sampler and the export run unchanged.
+    fn resume_script(&mut self) -> Task<Message> {
+        if self.performance_sampling()
+            && let Some(evidence) = &mut self.evidence
+            && let Some(Step::Export(ExportStep::File(file))) = evidence.script.front()
+            && file.background
+            && file.reference
+            && let Some(sample) = evidence.sync.sampled
+            && let Some(due) = export_gesture_due(sample, Instant::now())
+        {
+            evidence.sync.export_after = Some(due);
+            return Task::none();
+        }
+        self.next_step()
     }
 
     /// Run the next script step, or finish the run when the script is exhausted. One step is in
@@ -3628,10 +3686,18 @@ impl Editor {
         match step {
             ControlsStep::Action { action, background } => {
                 self.begin_request();
+                let serial = self.controls.ui.analysis_serial;
                 let task = self.update(Message::Action(ActionMessage::Run {
                     action,
                     preset: Map::new(),
                 }));
+                if background
+                    && self.controls.ui.analysis_serial != serial
+                    && let Some(evidence) = &mut self.evidence
+                {
+                    evidence.sync.reply =
+                        reply::CaptureReply::Analysis(self.controls.ui.analysis_serial);
+                }
                 if background || !self.busy {
                     self.capture_next_frame();
                 }
@@ -6127,6 +6193,7 @@ impl Editor {
             Outcome::PerformanceRead(read) => {
                 if let (Some(read), Some(evidence)) = (read, &mut self.evidence) {
                     let PerformanceRead { resources, wall_ms } = *read;
+                    evidence.sync.sampled = Some(Instant::now());
                     let recorded = &mut evidence.recorded;
                     if recorded.performance.len() == 2 {
                         recorded.performance.pop_front();
@@ -6149,6 +6216,7 @@ impl Editor {
             }
             Outcome::PerformanceRestarted => {
                 if let Some(evidence) = &mut self.evidence {
+                    evidence.sync.sampled = None;
                     evidence.recorded.performance.clear();
                 }
             }
@@ -7585,6 +7653,16 @@ mod tests {
             "closing asks for nothing"
         );
         finish(editor, catalog);
+    }
+
+    #[test]
+    fn a_scripted_reference_export_uses_the_first_available_sample_window() {
+        let sample = Instant::now();
+        let at = |ms| sample + Duration::from_millis(ms);
+        assert_eq!(export_gesture_due(sample, at(30)), Some(at(125)));
+        assert_eq!(export_gesture_due(sample, at(320)), None);
+        assert_eq!(export_gesture_due(sample, at(820)), Some(at(1125)));
+        assert_eq!(export_gesture_due(sample, at(1400)), None);
     }
 
     /// A background export step is captured on the first Performance read whose board (long

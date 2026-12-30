@@ -2152,6 +2152,7 @@ const SURFACE_NAMES: &[&str] = &[
     "lf_vertex",
     "lf_fragment",
     "lf_shared",
+    "lf_bins",
     "lf_plane",
     "lf_plane_size",
     "lf_source",

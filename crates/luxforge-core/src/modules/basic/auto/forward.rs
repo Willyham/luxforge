@@ -8,6 +8,7 @@ use crate::{
     Processing, tiles::SampleGrid,
 };
 use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
 /// What Auto evaluates a candidate through: Basic's stored payload, whose white balance it keeps,
@@ -20,6 +21,7 @@ pub struct ForwardModel<'a> {
     stage: CompileStage,
     basic: Map<String, Value>,
     downstream: Vec<ColorOperation>,
+    looks: [u8; 32],
     search: ExposureSearch,
     used: Vec<&'static str>,
     omitted: BTreeMap<(String, bool), usize>,
@@ -35,14 +37,20 @@ pub fn forward_model<'a>(
     stage: CompileStage,
 ) -> Result<ForwardModel<'a>, Error> {
     let global = |layer: &Layer, effect: &str| layer.effect_id == effect && layer.mask.is_none();
-    let (basic, after) = match layers.get(index) {
+    let (mut basic, after) = match layers.get(index) {
         Some(layer) if global(layer, BASIC_EFFECT) => (
             layer.payload.as_object().cloned().unwrap_or_default(),
             index + 1,
         ),
         _ => (Map::new(), index),
     };
+    // Every candidate overwrites these fields. Discard them once, before either
+    // compiling candidates or identifying the model a solve depends on.
+    for field in super::FIELDS {
+        basic.remove(field);
+    }
     let later = layers.get(after..).unwrap_or_default();
+    let mut looks = Sha256::new();
     let mut downstream = Vec::new();
     let mut search = ExposureSearch::Monotone;
     let mut omitted: BTreeMap<(String, bool), usize> = BTreeMap::new();
@@ -64,6 +72,8 @@ pub fn forward_model<'a>(
         else {
             return Err(Error::internal("the Look did not compile to colour"));
         };
+        serde_json::to_writer(&mut looks, &(layer.effect_format, &layer.payload))
+            .map_err(|error| Error::internal(error.to_string()))?;
         downstream.push(unit);
     }
     let used = if downstream.is_empty() {
@@ -85,6 +95,7 @@ pub fn forward_model<'a>(
         stage,
         basic,
         downstream,
+        looks: looks.finalize().into(),
         search,
         used,
         omitted,
@@ -123,6 +134,31 @@ impl ForwardModel<'_> {
         units.extend(self.downstream.iter().cloned());
         units.extend(tail);
         Ok(units)
+    }
+
+    /// The solve inputs besides the immutable grid. Layer identities and omitted layers
+    /// can change the explanation, which the query builds afresh, but never the solver.
+    pub(super) fn report_key(&self, targets: AutoToneTargets) -> Result<[u8; 32], Error> {
+        let stage = self.stage;
+        let mut digest = Sha256::new();
+        serde_json::to_writer(
+            &mut digest,
+            &(
+                super::ALGORITHM,
+                targets,
+                self.search,
+                &self.basic,
+                self.looks,
+                (stage.stage.width, stage.stage.height),
+                (stage.full.width, stage.full.height),
+                (stage.scale.x.to_bits(), stage.scale.y.to_bits()),
+                stage.gpu_shape,
+                stage.scene_referred,
+                stage.scene_white.map(f64::to_bits),
+            ),
+        )
+        .map_err(|error| Error::internal(error.to_string()))?;
+        Ok(digest.finalize().into())
     }
 
     /// Solve `sample` through this model with its Exposure search.

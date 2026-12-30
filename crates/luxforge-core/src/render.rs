@@ -73,8 +73,8 @@ pub(crate) mod tests;
 mod warp_tests;
 
 pub use boundary::{BOUNDARY_MAX_BYTES, BoundaryFormat, BoundaryFrame};
-pub(crate) use byte::check_source;
 use byte::{Byte, rasterize};
+pub(crate) use byte::{check_source, source_pixel as byte_source_pixel};
 use colour_runs::{ColorRun, MaskedInput, apply_units, color_chunk_rows, color_runs};
 use compiled::ResampleEntry;
 pub(crate) use compiled::{Compiled, Entry, Segment};

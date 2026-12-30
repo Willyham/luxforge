@@ -39,14 +39,15 @@
 //!   which wakes the worker ([`BandStream::waking`]), as dropping the stream does; the worker never
 //!   blocks on a full channel.
 //! - **A call.** A call reads through one session over its evaluation, which the worker holds only
-//!   while it answers that call (`desktop-keeps-no-stack`). A read plans the tile of its rectangle
+//!   while it answers that call (`desktop-keeps-no-stack`). A point read plans the tile of its rectangle
 //!   grown by [`READ_RADIUS`] pixels on every side ([`plan_read`]), cuts that tile's window from the
 //!   evaluation's prepared source on the GPU, sharing the source's pixels and never copying them,
 //!   and draws it: the output stage as the codes the picture is drawn with, every other stage as
 //!   the linear values the core answers it from ([`TilePlan::answer`]). A call keeps the tiles it
 //!   drew, at most [`READ_WINDOWS`], and answers a later read inside one from it, so a neutral
 //!   pick's 25 points draw one tile; they go with the call, and so does the window of the source
-//!   the runner holds.
+//!   the runner holds. Disjoint linear bands need no neighbours. Each takes its own draw's
+//!   pixels directly, with no retained tile.
 //! - **The reference, by name.** A read the GPU cannot draw — a plan's own fallback, a tile past
 //!   the budget, a stage the runner cannot run, a device never opened or lost — is answered by the
 //!   reference renderer's reads ([`ReferenceReads`]), its answer naming why ([`Answered::reason`]),
@@ -77,6 +78,8 @@
 //!   answered, the streams and bands, the tiles drawn and in flight, the windows uploaded and the
 //!   slots created, the bytes the runner holds and has held, its compiles, the lights it computed
 //!   and where its tiles' time went.
+mod gather;
+
 use super::gpu_plan::{self, WarpGrid, surface_plan_over, sweep_plan_over};
 use super::gpu_probe::{self, ProbeJob};
 use crate::adapters::Adapter;
@@ -99,6 +102,7 @@ use luxforge_gpu::{
         CutSharpen, ResampleCut, ResampleDepth, ResampleRange, ResampleTaps, extended,
         resample_charge,
     },
+    tiles::CodeBand,
     tiles::GPU_TILE_BUDGET,
     tiles::TILES_IN_FLIGHT,
     tiles::Ticket,
@@ -932,27 +936,11 @@ impl Assembling {
         }
     }
 
-    /// Place `read`, a tile's or a cut's pixels `columns` wide, at column `x0` of every row of the
-    /// band, `width` pixels across: whether they are of the band's depth and size.
-    fn place(&mut self, read: TilePixels, x0: u32, columns: u32, width: u32) -> bool {
-        fn rows<T: Copy>(band: &mut [T], read: &[T], x0: usize, row: usize, width: usize) -> bool {
-            if row == 0
-                || !read.len().is_multiple_of(row)
-                || read.len() / row * width * 4 > band.len()
-            {
-                return false;
-            }
-            for (line, pixels) in read.chunks_exact(row).enumerate() {
-                let at = (line * width + x0) * 4;
-                band[at..at + row].copy_from_slice(pixels);
-            }
-            true
-        }
-        let (x0, row, width) = (x0 as usize, columns as usize * 4, width as usize);
-        match (&mut self.pixels, read) {
-            (Pixels::Eight(band), TilePixels::Codes(read)) => rows(band, &read, x0, row, width),
-            (Pixels::Sixteen(band), TilePixels::Codes16(read)) => rows(band, &read, x0, row, width),
-            _ => false,
+    /// Destination of the next mapped tile, borrowed only until the read finishes.
+    fn destination(&mut self) -> CodeBand<'_> {
+        match &mut self.pixels {
+            Pixels::Eight(band) => CodeBand::Eight(band),
+            Pixels::Sixteen(band) => CodeBand::Sixteen(band),
         }
     }
 }
@@ -1413,7 +1401,7 @@ impl Worker {
     }
 
     /// Submit `plan`'s tile over `window` of `source`, read back as `end` once it is finished
-    /// ([`Worker::finish`]), or why the GPU cannot draw it.
+    /// ([`Worker::finish_into`]), or why the GPU cannot draw it.
     fn submit(
         &self,
         plan: &SurfacePlan,
@@ -1443,10 +1431,17 @@ impl Worker {
         finished.map_err(|failure| self.failed(failure))
     }
 
-    /// `ticket`'s tile read back, or why it could not be.
-    fn finish(&self, ticket: Ticket) -> Result<TilePixels, TileFallback> {
+    /// Read the tile into the columns of the open band, omitting device padding.
+    fn finish_into(
+        &self,
+        ticket: Ticket,
+        band: CodeBand<'_>,
+        width: u32,
+        x0: u32,
+        columns: u32,
+    ) -> Result<bool, TileFallback> {
         let mut runner = self.runner()?;
-        let finished = runner.finish(ticket);
+        let finished = runner.finish_into(ticket, band, width, x0, columns);
         self.figures.borrow_mut().runner = runner.figures();
         drop(runner);
         finished.map_err(|failure| self.failed(failure))
@@ -1984,10 +1979,6 @@ impl Worker {
             || ((!submitted || stream.next == pieces) && !drawing.pending.is_empty());
         if finish {
             let (ticket, index) = drawing.pending.pop_front().expect("a tile in flight");
-            let read = match self.finish(ticket) {
-                Ok(read) => read,
-                Err(fallback) => return self.end(stream, End::Fallback(fallback)),
-            };
             let drawing = stream.drawing.as_ref().expect("drawing");
             let (x0, columns) = match &drawing.resample {
                 Some(resample) => {
@@ -2007,13 +1998,17 @@ impl Worker {
                     End::Error(Error::internal("an export's tile read back into no band")),
                 );
             };
-            if !open.place(read, x0, columns, width) {
-                return self.end(
-                    stream,
-                    End::Error(Error::internal(
-                        "an export's tile read back no codes of its output's depth",
-                    )),
-                );
+            match self.finish_into(ticket, open.destination(), width, x0, columns) {
+                Ok(true) => {}
+                Ok(false) => {
+                    return self.end(
+                        stream,
+                        End::Error(Error::internal(
+                            "an export's tile read back no codes of its output's depth",
+                        )),
+                    );
+                }
+                Err(fallback) => return self.end(stream, End::Fallback(fallback)),
             }
             open.left -= 1;
             // Every band whose tiles are all read back, in order.
@@ -2518,12 +2513,14 @@ impl Session<'_> {
         stage: ReadStage,
         rect: Region,
         values: ReadValues,
+        retain: bool,
     ) -> Result<ReadAnswer, TileFallback> {
         // A runner that cannot draw names why before anything is planned.
         if let Some(reason) = self.worker.unavailable() {
             return Err(TileFallback::Unavailable(reason));
         }
-        let plan = plan_read(self.stack, stage, grown(rect)).inspect_err(|fallback| {
+        let request = if retain { grown(rect) } else { rect };
+        let plan = plan_read(self.stack, stage, request).inspect_err(|fallback| {
             if queue_probe(&self.worker.shared, fallback, self.cancel) {
                 self.worker.shared.wake.notify_one();
             }
@@ -2554,6 +2551,17 @@ impl Session<'_> {
         let pixels = self
             .worker
             .run(&converted, &source, plan.tile.window, end)?;
+        if !retain && let TilePixels::Linear(linear) = pixels {
+            // The band is the entire result, including at a clipped edge. The planner
+            // already included any extra source pixels its kernels need in the window.
+            debug_assert_eq!(plan.tile.rect, read);
+            return Ok(ReadAnswer {
+                stage: plan.size,
+                rect: read,
+                pixels: plan.answer(values, linear),
+                answered: Answered::gpu(),
+            });
+        }
         let drawn = Drawn { plan, pixels };
         let answer = drawn.answer(rect, values);
         if self.tiles.len() == READ_WINDOWS {
@@ -2596,6 +2604,9 @@ impl TileSession for Session<'_> {
         points: &[[u32; 2]],
         cancel: &Cancel,
     ) -> Result<luxforge_core::tiles::GatherAnswer, Error> {
+        if let Some(answer) = self.gather_source(stage, points, cancel)? {
+            return Ok(answer);
+        }
         match luxforge_core::tiles::gather_tiles(self, stage, points, cancel) {
             Err(_) if self.fallback.is_some() => {
                 cancel.check()?;
@@ -2616,6 +2627,22 @@ impl TileSession for Session<'_> {
         rect: Region,
         values: ReadValues,
     ) -> Result<ReadAnswer, Error> {
+        self.read_rect(stage, rect, values, true)
+    }
+
+    fn read_band(&mut self, stage: ReadStage, rect: Region) -> Result<ReadAnswer, Error> {
+        self.read_rect(stage, rect, ReadValues::Linear, false)
+    }
+}
+
+impl Session<'_> {
+    fn read_rect(
+        &mut self,
+        stage: ReadStage,
+        rect: Region,
+        values: ReadValues,
+        retain: bool,
+    ) -> Result<ReadAnswer, Error> {
         self.cancel.check()?;
         if self.fallback.is_none() {
             let held = self
@@ -2623,7 +2650,7 @@ impl TileSession for Session<'_> {
                 .iter()
                 .find(|drawn| drawn.answers(stage, rect, values))
                 .map(|drawn| drawn.answer(rect, values));
-            match held.map_or_else(|| self.draw(stage, rect, values), Ok) {
+            match held.map_or_else(|| self.draw(stage, rect, values, retain), Ok) {
                 Ok(answer) => {
                     self.worker.figures.borrow_mut().reads += 1;
                     return Ok(answer);
