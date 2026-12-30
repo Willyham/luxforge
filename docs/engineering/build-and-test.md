@@ -28,6 +28,21 @@ to exactly one shard. A missing runner, failed test or absent package must stay 
 Only unclaimed jobs are candidates for automatic retry. An editor acceptance run and
 the package must retain their source identity, optimized code and rendering contracts.
 
+### Unclaimed Mac runners
+
+Keep the original workflow run, revision, event and nightly test selection. Request
+at most two retries on the current tip of `main`. Reuse all successful jobs. The
+read-only check must confirm every unsuccessful job was a required Mac job with
+no runner, no steps and GitHub's explicit hosted-runner acquisition error. Ignore
+pull requests, other repositories, cancelled runs, changed tips, incomplete metadata
+and genuine job failures.
+
+Only the isolated retry job may use `actions: write`. It runs no checked-out code,
+downloads no artifacts, and checks the run attempt and current branch tip again
+before asking GitHub to rerun failed jobs. No token is passed to the editor or its
+tests. Exercise both the decision and the request with recorded and synthetic
+inputs, including an intervening push and an already retried run.
+
 ## Verification
 
 Exercise changed cache and command behavior with focused tests, including stale input

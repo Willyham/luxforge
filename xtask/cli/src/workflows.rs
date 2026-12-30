@@ -27,11 +27,13 @@ pub const SCOPED_SECRETS: &[(&str, &str, &str)] = &[
 ];
 
 /// The only write permissions granted: the workflow, the job and the permission. Publication
-/// writes the release, and attests its downloads' build provenance with an OIDC token.
+/// writes the release and attests its downloads' build provenance with an OIDC token.
+/// Only the isolated Mac retry job can ask Actions to rerun unclaimed jobs.
 pub const WRITE_PERMISSIONS: &[(&str, &str, &str)] = &[
     ("release.yml", "publish", "contents"),
     ("release.yml", "publish", "id-token"),
     ("release.yml", "publish", "attestations"),
+    ("retry-macos.yml", "retry", "actions"),
 ];
 
 /// Constructs that hand a workflow's secrets or privileges to code it did not choose.
@@ -287,6 +289,22 @@ jobs:
     #[test]
     fn the_repositorys_workflows_keep_their_rules() {
         assert!(check(&crate::root().unwrap()).unwrap() >= 3);
+    }
+
+    #[test]
+    fn actions_write_is_confined_to_the_mac_retry_job() {
+        let tmp = tree(RELEASE, FEEDS);
+        let path = tmp.path().join(DIR).join("retry-macos.yml");
+        let retry = "permissions:\n  contents: read\njobs:\n  retry:\n    permissions:\n      actions: write\n";
+        fs::write(&path, retry).unwrap();
+        check(tmp.path()).unwrap();
+        fs::write(&path, retry.replace("retry:", "inspect:")).unwrap();
+        let error = check(tmp.path()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("actions write permission in inspect")
+        );
     }
 
     #[test]

@@ -1989,9 +1989,17 @@ Hosted runners are shared by the whole account, macOS ones above all, so a branc
 machines that answer it soonest. Superseded runs on the same ref are cancelled, except on `main`,
 where each platform finishes its running check and then takes only the newest queued push, so Linux
 never waits for a macOS runner. A newer push replaces only a macOS check that is still waiting its turn, never
-one that has been handed to GitHub's runners. GitHub drops a job no runner takes within 15 minutes;
-main asks again for the jobs that were dropped, twice, while the commit is still its newest.
-Retries keep the original run's nightly selection.
+one that has been handed to GitHub's runners.
+
+If GitHub cannot assign a Mac runner, [Retry unclaimed macOS jobs](../../.github/workflows/retry-macos.yml)
+can request up to two [reruns of the failed jobs](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+in the same run. A read-only job verifies that each unsuccessful job was a Mac build or
+release with no runner, no steps and GitHub's runner acquisition error. An ordinary test or
+build failure stops automatic retries. Only the isolated retry job has `actions: write`.
+It has no checkout, consumes no artifacts and checks the attempt and the tip of `main`
+again before requesting the rerun. This keeps the original nightly selection and the
+results of jobs that already passed. The retry applies only to pushes to `main` and
+scheduled or manually started verification on `main`. A cancelled run stays cancelled.
 
 **The owner's Linux machine.** `tools/branch-check BRANCH [lint|tests]` runs the Linux lint, build and
 test jobs' commands in warm checkouts on a machine that keeps them
