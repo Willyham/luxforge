@@ -82,17 +82,17 @@ const CROP_REACH: f32 = 8.0;
 
 /// The area a photograph is fitted into at Fit inside a canvas region, as `[left, top, right,
 /// bottom]` physical pixels: `canvas` (the region [`crate::layout::canvas_rect`] reports) less
-/// [`FIT_PADDING`] at `scale`. Evidence records it so a scenario that checks Fit placement follows
+/// `padding` at `scale`, [`CROP_FIT_PADDING`] for a crop draft and [`FIT_PADDING`] otherwise. Evidence records it so a scenario that checks Fit placement follows
 /// the same constants the layout does.
-pub(crate) fn fit_rect_in(canvas: [u32; 4], scale: f32) -> [u32; 4] {
+pub(crate) fn fit_rect_in(canvas: [u32; 4], padding: Padding, scale: f32) -> [u32; 4] {
     let inset =
         |edge: u32, by: f32, sign: f32| (edge as f32 + sign * by * scale).round().max(0.0) as u32;
     let [left, top, right, bottom] = canvas;
     [
-        inset(left, FIT_PADDING.left, 1.0),
-        inset(top, FIT_PADDING.top, 1.0),
-        inset(right, FIT_PADDING.right, -1.0).max(inset(left, FIT_PADDING.left, 1.0)),
-        inset(bottom, FIT_PADDING.bottom, -1.0).max(inset(top, FIT_PADDING.top, 1.0)),
+        inset(left, padding.left, 1.0),
+        inset(top, padding.top, 1.0),
+        inset(right, padding.right, -1.0).max(inset(left, padding.left, 1.0)),
+        inset(bottom, padding.bottom, -1.0).max(inset(top, padding.top, 1.0)),
     ]
 }
 
@@ -2087,11 +2087,16 @@ mod tests {
         }
         // The evidence's Fit rectangle is the canvas less the same padding, in physical pixels.
         assert_eq!(
-            fit_rect_in([482, 90, 2398, 1746], 2.0),
+            fit_rect_in([482, 90, 2398, 1746], FIT_PADDING, 2.0),
             [522, 130, 2358, 1634]
         );
+        // A crop draft's leaves room for its bar and ratio row.
+        assert_eq!(
+            fit_rect_in([482, 90, 2398, 1746], CROP_FIT_PADDING, 2.0),
+            [522, 298, 2358, 1634]
+        );
         // A canvas too small for the padding collapses to an empty rectangle, never an inverted one.
-        let tiny = fit_rect_in([10, 10, 30, 30], 2.0);
+        let tiny = fit_rect_in([10, 10, 30, 30], FIT_PADDING, 2.0);
         assert!(tiny[2] >= tiny[0] && tiny[3] >= tiny[1], "{tiny:?}");
     }
 

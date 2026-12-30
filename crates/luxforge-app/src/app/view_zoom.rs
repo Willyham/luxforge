@@ -325,8 +325,6 @@ impl Editor {
                 .canvas
                 .dimensions
                 .map(|(width, height)| (f64::from(width), f64::from(height))))?;
-        let cropping =
-            self.crop_gesture().is_some() && self.workspace.canvas.photo == PhotoView::Draft;
         let [left, top, right, bottom] = layout::canvas_logical(
             self.view_state.window,
             &self.session.workspace,
@@ -339,12 +337,18 @@ impl Editor {
             canvas: Rectangle::new(Point::new(left, top), Size::new(right - left, bottom - top)),
             scale_factor: self.view_state.scale_factor,
             pan: self.view_state.local_pan,
-            fit: if cropping {
-                CROP_FIT_PADDING
-            } else {
-                FIT_PADDING
-            },
+            fit: self.fit_padding(),
         })
+    }
+
+    /// The padding Fit lays the picture on the canvas out inside: a drawn crop draft's leaves room
+    /// for its bar.
+    pub(super) fn fit_padding(&self) -> Padding {
+        if self.crop_gesture().is_some() && self.workspace.canvas.photo == PhotoView::Draft {
+            CROP_FIT_PADDING
+        } else {
+            FIT_PADDING
+        }
     }
 
     /// Take up a zoom and the pan that keeps its place, in one `view.set`. It does bounded session

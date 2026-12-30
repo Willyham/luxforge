@@ -832,7 +832,8 @@ fn shows_crop(frame: &Value, source: [u32; 2], angle: f64, what: &str) -> Result
 }
 
 /// The area Fit lays the photograph out in, `[left, top, right, bottom]` physical pixels: the canvas
-/// less the Fit padding, recorded by the frame from the layout's own constants.
+/// less the Fit padding, a crop draft's own while one is drawn, recorded by the frame from the layout's
+/// own constants.
 fn fit_area(frame: &Value) -> Result<[u32; 4]> {
     let rect: [u32; 4] = serde_json::from_value(frame["fit_rect"].clone())
         .map_err(|_| "The frame records no Fit rectangle")?;

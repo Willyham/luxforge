@@ -1464,8 +1464,9 @@ impl Editor {
                     tools_panel,
                     filmstrip,
                 );
-                // Where Fit lays the photograph out: the canvas less the Fit padding.
-                let fit = view::canvas::fit_rect_in(canvas, scale);
+                // Where Fit lays the photograph out: the canvas less the Fit padding, a crop draft's
+                // own while one is drawn.
+                let fit = view::canvas::fit_rect_in(canvas, self.fit_padding(), scale);
                 // Where the photograph itself is drawn, snapped as the photo surface snaps it: the
                 // one rectangle a scenario locates the photograph by.
                 let photo = photo.map(|rect| view::canvas::snapped(rect, scale));
