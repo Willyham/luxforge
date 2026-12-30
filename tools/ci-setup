@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Hosted platform jobs only. Install the pinned toolchain while apt prepares the runner.
+set -euo pipefail
+
+lane="${1:?expected lint, test, release or shard}"
+case "$lane" in
+  lint|test|release)
+    packages=(build-essential pkg-config libssl-dev libx11-dev libxkbcommon-dev libwayland-dev libvulkan-dev)
+    ;;
+  shard)
+    packages=(libx11-6 libxkbcommon0 libwayland-client0 libvulkan1 libheif1 libheif-plugin-libde265)
+    ;;
+  *) echo "Unknown platform job: $lane" >&2; exit 2 ;;
+esac
+
+channel="$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)"
+rustup toolchain install "${channel:?missing toolchain pin}" --profile minimal \
+  --target wasm32-unknown-unknown --component rustfmt --component clippy &
+toolchain=$!
+native_status=0
+if [[ "$RUNNER_OS" == Linux ]]; then
+  (sudo apt-get update && sudo apt-get install -y "${packages[@]}") || native_status=$?
+fi
+# Wait for both installers even on failure. Neither gate may hide the other's error.
+wait "$toolchain"
+if (( native_status )); then exit "$native_status"; fi
+if [[ "$lane" == shard ]]; then exit 0; fi
+
+# Keep native toolchains apart. A fresh namespace excludes the old incremental snapshots.
+# Roll at most once a day and start with an empty target each month to bound stale files.
+{
+  rustc --version
+  cc --version
+  c++ --version
+  if [[ "$RUNNER_OS" == macOS ]]; then
+    sdk_path="$(xcrun --show-sdk-path)"
+    printf '%s\n' "$sdk_path"
+    git hash-object "$sdk_path/SDKSettings.json"
+  fi
+} > "$RUNNER_TEMP/luxforge-native-compiler.txt"
+compiler="$(git hash-object "$RUNNER_TEMP/luxforge-native-compiler.txt")"
+day="$(date -u +%Y%m%d)"
+prefix="compact-$lane-$LUXFORGE_RUNNER_IMAGE-${compiler:0:12}-${day:0:6}-"
+{
+  echo "prefix=$prefix"
+  echo "key=$prefix${day:6:2}"
+} >> "$GITHUB_OUTPUT"

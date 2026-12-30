@@ -3,9 +3,11 @@
 Build, editor and verification tooling uses Rust: `cargo xtask <command>`. Commands reject unknown arguments and pass paths to child processes without shell interpolation. `cargo xtask help` lists those commands. The optional [extended camera corpus](#extended-camera-corpus) uses Python and AWS CLI for cloud transfers.
 
 The Cargo alias starts `xtask-cli`, a small Rust package independent of image libraries, native
-codecs and the photo core. Repository checks, formatting, Clippy, tests, builds and audits run
-through it; builds and whole-workspace checks then compile the product as requested, without
-first compiling the photo/evidence tooling. Other commands build and run the full `xtask`
+codecs and the photo core. Repository checks, formatting, Clippy, tests, builds, audits and
+quick verification run through it. Quick starts `check --quick` directly and writes the same
+verification reports as the full tool. The workspace check itself still builds and tests the
+photo tools. A supplied RAW manifest always goes through the full validator, even on quick.
+Commands that need photo processing build and run the full `xtask`
 package through Cargo, preserving OS-string arguments, the debug/release profile and exit
 status. Explicit `cargo run --release --locked --package xtask -- ...` commands run the full
 `xtask` package directly. Both packages share the same repository, policy and test-runner library;
@@ -13,8 +15,9 @@ their unit tests have one owner and whole-workspace verification includes both p
 See the [startup contract](../design/xtask-startup.md).
 
 For focused tests, use `tools/cargo-cached test -p xtask-cli FILTER` for repository,
-policy, test-runner and command-routing changes, and `tools/cargo-cached test -p xtask FILTER`
-for photo, evidence and verification changes. Ordinary workspace tests include both.
+policy, test selection, launch helpers, verification execution and reports. Use
+`tools/cargo-cached test -p xtask FILTER` for photo, evidence and verification plan changes.
+Ordinary workspace tests include both.
 
 ## Setup
 
@@ -301,12 +304,15 @@ tolerance: each `gpu_*` test prints that it was skipped and the gate is incomple
 
 ### Test and debug builds
 
-The `dev` profile, which `cargo test`, `cargo xtask` and `develop --debug` build with, compiles at
+The `dev` profile, used by `cargo xtask` and `develop --debug` and inherited by `test`, compiles at
 opt-level 1 with debug assertions and overflow checks on, and builds dependencies without debug
 info. The pixel tests are the reason: on the M4 the five slowest test binaries take 139 to 150 s
 at opt-level 0 and 17 s at opt-level 1, for a new worktree's first test build of 97 s rather than
 56 s and a rebuild after a one-function edit in `luxforge-core` one to five seconds longer.
 Building dependencies at opt-level 3 saves no test time and adds 21 to 23 s to the first build.
+Only the `luxforge-app` package uses opt-level 0 in the test profile. Most desktop tests drive
+state transitions around the core. Optimizing the harness costs more than it saves on those
+tests. The core, widgets, renderers and codecs keep their optimized pixel loops.
 To step through code in a debugger, build that once with `--config profile.dev.opt-level=0`.
 A dev build is not a timing build; timing uses release.
 
@@ -543,8 +549,9 @@ rest: about nine tests in ten, most of them a few milliseconds each. `check --qu
 slow ones by exact name, leave out the doctests and say how many tests they left out; without
 `--quick` slow tests and doctests run; native watcher delivery is selected by its separate gate. The attribute changes nothing in the test; the listing is libtest's
 JSON one, which gives each test's source file and the line of its name, and the mark is read from
-the attributes above that line. That listing is unstable, so `check` asks for it with
-`RUSTC_BOOTSTRAP=1` on the pinned toolchain, and a listing it cannot read fails the run. In a
+the attributes above that line. The runner reads each listing once and indexes the marks in each
+file by line. A missing source location or a discovered count that disagrees with libtest's final
+count fails the run. The JSON format needs `RUSTC_BOOTSTRAP=1` on the pinned toolchain. In a
 `macro_rules!` body, write the attribute's whole path, `#[luxforge_test_macros::slow]`, since a
 bare one resolves where the macro is used. `luxforge-test-macros` depends on no crate, which the
 repository check enforces, so every crate's tests may name it, even those of crates that may name
@@ -1960,8 +1967,10 @@ Initial public [v0.1 preparation](../design/release-v0.1.md) is planned, with a 
 - **build**: `cargo xtask test --build-only` builds every test binary once and lists what another
   machine needs to run them; the job hands those files to the test jobs, then runs the native watcher
   gate and the doctests (`cargo xtask test --doc`), which need the build itself.
-- **tests**: `cargo xtask test --shard I/N`, one job per shard. Each shard runs every Nth test of each
-  binary, slow tests included; the shards together are the whole ordinary run. macOS runs
+- **tests**: `cargo xtask test --shard I/N`, one job per shard. Ordinary tests are distributed
+  round-robin within each binary. The longest tests share a separate round-robin across binaries
+  (`EXPENSIVE` in `xtask/src/check.rs`) so adding a test elsewhere cannot put them all on one
+  runner. These hints only affect placement. Each selected test runs on one shard. macOS runs
   its tests in the build job, since a second wait for a runner costs more than sharing them saves. Two photo-sized
   tests that hold every core for minutes (`NIGHTLY` in `xtask/src/check.rs`) run in the nightly and
   hand-started runs only (`--nightly`); each shard says what it left out and names its tests of 5 s
@@ -1982,6 +1991,7 @@ where each platform finishes its running check and then takes only the newest qu
 never waits for a macOS runner. A newer push replaces only a macOS check that is still waiting its turn, never
 one that has been handed to GitHub's runners. GitHub drops a job no runner takes within 15 minutes;
 main asks again for the jobs that were dropped, twice, while the commit is still its newest.
+Retries keep the original run's nightly selection.
 
 **The owner's Linux machine.** `tools/branch-check BRANCH [lint|tests]` runs the Linux lint, build and
 test jobs' commands in warm checkouts on a machine that keeps them
@@ -1989,14 +1999,22 @@ test jobs' commands in warm checkouts on a machine that keeps them
 The repository is public, so that machine is not registered as a GitHub runner, where a pull request
 could run code on it.
 
-**Warm builds.** Each job of `main`, except the Linux release, saves its whole `target/`, workspace outputs and incremental state
-included, once in four hours (the repository's caches share 10 GB), and later runs of any branch start
-from it. Cargo judges a workspace file by its
+**Warm builds.** On hosted runners `tools/ci-setup` installs the pinned Rust toolchain alongside
+the Linux packages and waits for both to succeed. Each platform's lint, test build and release jobs
+restore their own Cargo and native outputs. Only `main` saves these snapshots, at most once per
+UTC day for each key. The repository's caches share 10 GB. Hosted builds disable rustc incremental
+compilation to keep the snapshots small enough to reuse across jobs. Local development and
+`tools/branch-check` keep incremental compilation.
+
+Cargo judges a workspace file by its
 modification time, and a checkout dates every file now, so `tools/warm_target.py` records each tracked
 file's hash beside the build and, after a restore, gives unchanged files an old time and changed files,
 and directories whose listing changed, the current one. Cargo then rebuilds what changed and what
 depends on it. The key holds the runner image, the compilers, the SDK and the month, so every month
-starts from nothing and stale outputs do not pile up. Panics name their line without debug
+starts from nothing and stale outputs do not pile up. The release job runs the same optimized
+`xtask` executable for acceptance, packaging and smoke checks. Packaging still builds the editor
+and CLI with their own dependency features and embeds the current clean revision.
+Panics name their line without debug
 information, so CI builds none (`CARGO_PROFILE_DEV_DEBUG=0`). The extended-corpus and dependency-policy
 workflows still cache dependencies alone, with the pinned `Swatinem/rust-cache`.
 

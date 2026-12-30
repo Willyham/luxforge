@@ -79,6 +79,7 @@ jobs:
       shards: '[]'
       build: ${{ needs.macos-dropped-1.outputs.build == 'true' }}
       release: ${{ needs.macos-dropped-1.outputs.release == 'true' }}
+      nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   macos-dropped-2:
     needs: [macos-dropped-1, macos-again-1]
     if: >-
@@ -110,6 +111,7 @@ jobs:
       shards: '[]'
       build: ${{ needs.macos-dropped-2.outputs.build == 'true' }}
       release: ${{ needs.macos-dropped-2.outputs.release == 'true' }}
+      nightly: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
   linux-arm:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     # A run on main finishes even when a later push queues behind it, so main's build has a result.

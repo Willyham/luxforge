@@ -7,7 +7,7 @@
 //! same time, each in its package's directory as Cargo runs it, and prints one line per binary as
 //! it finishes. A failing binary's whole output is printed after the rest.
 //!
-//! A quick run leaves out every test marked `#[slow]` ([`marked_slow_tests`]), and the doctests, and says
+//! A quick run leaves out every test marked `#[slow]` ([`lines_marked_slow`]), and the doctests, and says
 //! how many tests it left out. Ordinary runs exclude native watcher delivery, selected by a separate gate.
 use crate::*;
 use std::{
@@ -30,9 +30,26 @@ const NIGHTLY: &[&str] = &[
     "artifacts::derived_source::paged_source::tests::paged_source_512_megapixels_65000_wide_round_trips_in_bounded_memory",
 ];
 
-/// One of `count` machines that run the ordinary tests of one build between them: every `count`th
-/// test of each binary, starting at `index`. Neighbouring tests, which tend to cost alike, spread
-/// over all of them, and together the shards run every selected test exactly once.
+/// Outliers from the shards' `LONG` lines. Give them their own round-robin across
+/// binaries so an unrelated insertion cannot put several minute-long tests on one runner.
+/// These are placement hints only. A renamed or new test follows its ordinary position.
+const EXPENSIVE: &[&str] = &[
+    "field_patch::every_field_patch_module_passes_the_conformance_suite",
+    "lr_align::measure::tests::a_grain_round_of_its_own_renders_measures_as_the_identity",
+    "render::bands_output::tests::reference_bands_export_outputs_of_spatial_and_geometry_stacks_are_the_whole_frame_reference_s",
+    "auto_tone_fit::tests::auto_tone_fit_accepts_repository_photos_with_standin_exports_and_records_holdout",
+    "auto_tone_fit::tests::auto_tone_fit_recovers_perturbed_picture_targets_from_synthetic_exports",
+    "app::panorama_merge_tests::panorama_merge_paged_result_opens_in_develop_and_select_returns",
+    "preview_error::corpus::tests::preview_error_corpus_command_is_incomplete_not_a_pass_when_a_source_is_unresolved",
+    "grain::the_reduced_stage_matches_the_reduced_full_resolution_grain_at_eight",
+    "api::owner::paged_export_tests::reference_bands_export_a_paged_photograph_with_every_setting_through_the_owner",
+    "merge::panorama::panorama_stitch::panorama_stitch_layouts_mappings_and_crops_match_the_reference",
+    "panorama_merge_smoke::tests::the_generated_rows_preview_as_panoramas",
+    "lr_align::measure::tests::a_photograph_round_of_its_own_renders_measures_without_residual",
+];
+
+/// One of `count` machines sharing the build. Every name has one position and therefore
+/// exactly one owner, including on the single machine that runs the macOS suite.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shard {
     index: usize,
@@ -62,8 +79,13 @@ impl Shard {
         })
     }
 
-    fn takes(self, position: usize) -> bool {
-        position % self.count == self.index
+    fn takes(self, name: &str, position: usize) -> bool {
+        let slot = EXPENSIVE
+            .iter()
+            .position(|&test| test == name)
+            .or_else(|| NIGHTLY.iter().position(|&test| test == name))
+            .unwrap_or(position);
+        slot % self.count == self.index
     }
 }
 
@@ -73,6 +95,7 @@ enum Selection {
     NativeWatchers,
 }
 
+#[derive(Default)]
 struct Selected {
     names: Vec<String>,
     excluded: Vec<String>,
@@ -80,34 +103,22 @@ struct Selected {
     native_left_out: usize,
 }
 
-fn select(listed: &str, slow: &[String], selection: Selection) -> Selected {
-    let mut selected = Selected {
-        names: Vec::new(),
-        excluded: Vec::new(),
-        slow_left_out: 0,
-        native_left_out: 0,
-    };
-    for name in listed
-        .lines()
-        .filter_map(|line| line.strip_suffix(": test"))
-    {
+impl Selected {
+    fn add(&mut self, name: &str, slow: bool, selection: Selection) {
         let native = name.rsplit("::").next().unwrap_or(name).starts_with(NATIVE);
         match selection {
-            Selection::NativeWatchers if !native => continue,
+            Selection::NativeWatchers if !native => {}
             Selection::Ordinary { .. } if native => {
-                selected.native_left_out += 1;
-                selected.excluded.push(name.to_owned());
-                continue;
+                self.native_left_out += 1;
+                self.excluded.push(name.to_owned());
             }
-            Selection::Ordinary { quick: true } if slow.iter().any(|marked| marked == name) => {
-                selected.slow_left_out += 1;
-                selected.excluded.push(name.to_owned());
-                continue;
+            Selection::Ordinary { quick: true } if slow => {
+                self.slow_left_out += 1;
+                self.excluded.push(name.to_owned());
             }
-            _ => selected.names.push(name.to_owned()),
+            _ => self.names.push(name.to_owned()),
         }
     }
-    selected
 }
 
 struct Binary {
@@ -248,20 +259,29 @@ fn build(root: &Path) -> Result<Vec<Binary>> {
     Ok(binaries)
 }
 
-/// The tests of a binary's JSON listing (`--list --format json`) marked `#[slow]`, by name. The
-/// listing gives each test's source file, relative to `root`, and the line of its name; the mark
-/// is one of the attribute lines above that line. libtest's JSON is unstable, so the listing is
-/// asked for with `RUSTC_BOOTSTRAP`; the toolchain is pinned, and a listing this cannot read
-/// fails the run rather than letting it leave nothing out.
-fn marked_slow_tests(root: &Path, listing: &str) -> Result<Vec<String>> {
-    let mut sources: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut slow = Vec::new();
-    let mut read = false;
+/// Read each listing once. Quick requests libtest's JSON for source locations, so check the
+/// pinned format's final count before trusting the selection. The other runs use terse names.
+fn select(root: &Path, listing: &str, selection: Selection) -> Result<Selected> {
+    let mut selected = Selected::default();
+    if !matches!(selection, Selection::Ordinary { quick: true }) {
+        for name in listing
+            .lines()
+            .filter_map(|line| line.strip_suffix(": test"))
+        {
+            selected.add(name, false, selection);
+        }
+        return Ok(selected);
+    }
+    let mut sources = BTreeMap::new();
+    let mut expected = None;
     for line in listing.lines() {
         let Ok(event) = serde_json::from_str::<Value>(line) else {
+            // Shared stderr can include loader warnings.
             continue;
         };
-        read = true;
+        if event["type"] == "suite" && event["event"] == "completed" {
+            expected = event["tests"].as_u64();
+        }
         if event["type"] != "test" || event["event"] != "discovered" {
             continue;
         }
@@ -275,33 +295,43 @@ fn marked_slow_tests(root: &Path, listing: &str) -> Result<Vec<String>> {
         if !sources.contains_key(path) {
             let text = fs::read_to_string(root.join(path))
                 .map_err(|e| format!("Reading {path} for its tests' marks: {e}"))?;
-            sources.insert(path.into(), text.lines().map(str::to_owned).collect());
+            sources.insert(path.to_owned(), lines_marked_slow(&text));
         }
-        let lines = &sources[path];
-        let at = usize::try_from(at).unwrap_or(usize::MAX);
-        if marked_slow(&lines[..at.saturating_sub(1).min(lines.len())]) {
-            slow.push(name.to_owned());
-        }
+        let slow = usize::try_from(at)
+            .ok()
+            .and_then(|line| line.checked_sub(1))
+            .and_then(|index| sources[path].get(index))
+            .ok_or_else(|| format!("No source line {path}:{at} for {name}"))?;
+        selected.add(name, *slow, selection);
     }
-    ensure(read, "A test listing that is not libtest's JSON")?;
-    Ok(slow)
+    let found = selected.names.len() + selected.excluded.len();
+    ensure(
+        expected == Some(found as u64),
+        format!("Incomplete test listing: found {found}, expected {expected:?}"),
+    )?;
+    Ok(selected)
 }
 
-/// Whether the attributes that end `above`, the lines before a test's name, hold `#[slow]`. They
-/// are read upwards to the end of the item before, past comments.
-fn marked_slow(above: &[String]) -> bool {
-    for line in above.iter().rev().map(|line| line.trim()) {
-        if line.starts_with("//") {
-            continue;
-        }
-        if line.is_empty() || line.ends_with(['}', ';', '{']) {
-            return false;
-        }
-        if line == "#[slow]" || (line.starts_with("#[") && line.ends_with("::slow]")) {
-            return true;
-        }
-    }
-    false
+/// For each source line, was `#[slow]` among its preceding attributes? A compact flag per
+/// line avoids copying every line and rescanning the same files for individual test names.
+fn lines_marked_slow(source: &str) -> Vec<bool> {
+    let mut slow = false;
+    source
+        .lines()
+        .map(str::trim)
+        .map(|line| {
+            let marked = slow;
+            if !line.starts_with("//") {
+                if line.is_empty() || line.ends_with(['}', ';', '{']) {
+                    slow = false;
+                } else if line == "#[slow]" || (line.starts_with("#[") && line.ends_with("::slow]"))
+                {
+                    slow = true;
+                }
+            }
+            marked
+        })
+        .collect()
 }
 
 fn command(binary: &Binary) -> Command {
@@ -375,28 +405,13 @@ fn run_one(root: &Path, binary: &Binary, selection: Selection, shard: Shard) -> 
             return Some(outcome);
         }
     };
-    let (listed, slow) = if quick {
-        let slow = match marked_slow_tests(root, &listed) {
-            Ok(slow) => slow,
-            Err(e) => {
-                outcome.counts = e.to_string();
-                return Some(outcome);
-            }
-        };
-        let names = listed
-            .lines()
-            .filter_map(|line| {
-                let event: Value = serde_json::from_str(line).ok()?;
-                (event["type"] == "test" && event["event"] == "discovered")
-                    .then(|| event["name"].as_str().map(|name| format!("{name}: test")))?
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        (names, slow)
-    } else {
-        (listed, Vec::new())
+    let mut selected = match select(root, &listed, selection) {
+        Ok(selected) => selected,
+        Err(error) => {
+            outcome.counts = error.to_string();
+            return Some(outcome);
+        }
     };
-    let mut selected = select(&listed, &slow, selection);
     if shard != Shard::WHOLE {
         if !shard.nightly {
             let before = selected.names.len();
@@ -408,7 +423,7 @@ fn run_one(root: &Path, binary: &Binary, selection: Selection, shard: Shard) -> 
         let mut position = 0..;
         selected
             .names
-            .retain(|_| position.next().is_some_and(|at| shard.takes(at)));
+            .retain(|name| position.next().is_some_and(|at| shard.takes(name, at)));
     }
     outcome.slow_left_out = selected.slow_left_out;
     outcome.native_left_out = selected.native_left_out;
@@ -754,26 +769,23 @@ pub fn check(root: &Path, quick: bool, lint: bool) -> Result {
 mod tests {
     use super::*;
 
-    fn above(source: &str) -> Vec<String> {
-        source.lines().map(str::to_owned).collect()
-    }
-
     #[test]
     fn a_test_is_slow_when_its_own_attributes_hold_the_mark() {
-        assert!(marked_slow(&above("#[test]\n#[slow]")));
-        assert!(marked_slow(&above(
+        let marked = |source: &str| {
+            *lines_marked_slow(&format!("{source}\nfn test() {{}}"))
+                .last()
+                .unwrap()
+        };
+        assert!(marked("#[test]\n#[slow]"));
+        assert!(marked(
             "#[test]\n#[luxforge_test_macros::slow]\n#[cfg(unix)]"
-        )));
-        assert!(marked_slow(&above(
+        ));
+        assert!(marked(
             "}\n\n/// Every code { round } trips.\n#[test]\n// A note.\n#[slow]"
-        )));
-        assert!(!marked_slow(&above(
-            "#[test]\n#[slow]\nfn other() {}\n#[test]"
-        )));
-        assert!(!marked_slow(&above("#[slow]\n\n#[test]")));
-        assert!(!marked_slow(&above(
-            "#[test]\n#[slow_tests]\n#[ignore = \"slow\"]"
-        )));
+        ));
+        assert!(!marked("#[test]\n#[slow]\nfn other() {}\n#[test]"));
+        assert!(!marked("#[slow]\n\n#[test]"));
+        assert!(!marked("#[test]\n#[slow_tests]\n#[ignore = \"slow\"]"));
     }
 
     #[test]
@@ -792,27 +804,41 @@ mod tests {
             )
         };
         let listing = format!(
-            "{{ \"type\": \"suite\", \"event\": \"discovery\" }}\n{}\n{}",
+            "{}\n{}\n{{\"type\":\"suite\",\"event\":\"completed\",\"tests\":2}}",
             event("tests::sweep", 3),
             event("tests::quick", 6)
         );
-        assert_eq!(
-            marked_slow_tests(root.path(), &listing).unwrap(),
-            ["tests::sweep"]
-        );
+        let read =
+            |listing: &str| select(root.path(), listing, Selection::Ordinary { quick: true });
+        let selected = read(&listing).unwrap();
+        assert_eq!(selected.excluded, ["tests::sweep"]);
+        assert_eq!(selected.names, ["tests::quick"]);
         let bare = r#"{ "type": "test", "event": "discovered", "name": "tests::quick" }"#;
-        assert!(marked_slow_tests(root.path(), bare).is_err());
-        assert!(marked_slow_tests(root.path(), "tests::quick: test").is_err());
+        assert!(read(bare).is_err());
+        assert!(read("tests::quick: test").is_err());
+        assert!(
+            read(&listing.replace(&event("tests::sweep", 3), &event("tests::sweep", 999))).is_err()
+        );
+        assert!(read(&listing.replace(&event("tests::sweep", 3), "broken")).is_err());
+        assert!(read(&event("tests::quick", 6)).is_err());
     }
 
     #[test]
     fn ordinary_and_native_selection_are_disjoint_and_use_the_tests_own_name() {
-        let listed = "module::fast: test\nmodule::heavy: test\nmodule::native_watch_delivery: test\nnative_watch_module::ordinary: test\nmodule::native_renderer: test\n";
-        let quick = select(
-            listed,
-            &["module::heavy".into()],
-            Selection::Ordinary { quick: true },
-        );
+        let listed = |selection| {
+            let mut selected = Selected::default();
+            for name in [
+                "module::fast",
+                "module::heavy",
+                "module::native_watch_delivery",
+                "native_watch_module::ordinary",
+                "module::native_renderer",
+            ] {
+                selected.add(name, name == "module::heavy", selection);
+            }
+            selected
+        };
+        let quick = listed(Selection::Ordinary { quick: true });
         assert_eq!(
             quick.names,
             [
@@ -822,11 +848,7 @@ mod tests {
             ]
         );
         assert_eq!((quick.slow_left_out, quick.native_left_out), (1, 1));
-        let ordinary = select(
-            listed,
-            &["module::heavy".into()],
-            Selection::Ordinary { quick: false },
-        );
+        let ordinary = listed(Selection::Ordinary { quick: false });
         assert_eq!(
             ordinary.names,
             [
@@ -836,7 +858,7 @@ mod tests {
                 "module::native_renderer"
             ]
         );
-        let native = select(listed, &["module::heavy".into()], Selection::NativeWatchers);
+        let native = listed(Selection::NativeWatchers);
         assert_eq!(native.names, ["module::native_watch_delivery"]);
         assert!(
             ordinary
@@ -848,13 +870,26 @@ mod tests {
 
     #[test]
     fn shards_run_every_test_between_them_exactly_once() {
-        let shards: Vec<Shard> = (1..=4)
-            .map(|index| Shard::parse(&format!("{index}/4"), false).unwrap())
-            .collect();
-        for position in 0..50 {
-            assert_eq!(shards.iter().filter(|s| s.takes(position)).count(), 1);
+        for count in [1, 2, 3, 4, 7] {
+            let shards: Vec<_> = (1..=count)
+                .map(|index| Shard::parse(&format!("{index}/{count}"), true).unwrap())
+                .collect();
+            for (position, &name) in EXPENSIVE
+                .iter()
+                .chain(NIGHTLY)
+                .chain(&["first", "new"])
+                .enumerate()
+            {
+                assert_eq!(shards.iter().filter(|s| s.takes(name, position)).count(), 1);
+                assert!(Shard::WHOLE.takes(name, position));
+            }
         }
-        assert!((0..50).all(|position| Shard::WHOLE.takes(position)));
+        for (index, &name) in EXPENSIVE.iter().enumerate() {
+            let shard = Shard::parse(&format!("{}/4", index % 4 + 1), false).unwrap();
+            assert!(shard.takes(name, 0) && shard.takes(name, 17));
+        }
+        let first = Shard::parse("1/4", false).unwrap();
+        assert!(first.takes("new", 4) && !first.takes("new", 3));
         for refused in ["0/4", "5/4", "1", "a/b", "1/0", ""] {
             assert!(Shard::parse(refused, false).is_err(), "{refused}");
         }
@@ -895,7 +930,8 @@ if [ "$1" = --list ]; then
         printf '%s\n' '{{ "type": "test", "event": "discovered", "name": "module::fast", "source_path": "fixture.rs", "start_line": 2 }}' \
             '{{ "type": "test", "event": "discovered", "name": "module::heavy", "source_path": "fixture.rs", "start_line": 5 }}' \
             '{{ "type": "test", "event": "discovered", "name": "module::native_watch_delivery", "source_path": "fixture.rs", "start_line": 8 }}' \
-            '{{ "type": "test", "event": "discovered", "name": "native_watch_module::ordinary", "source_path": "fixture.rs", "start_line": 10 }}'
+            '{{ "type": "test", "event": "discovered", "name": "native_watch_module::ordinary", "source_path": "fixture.rs", "start_line": 10 }}' \
+            '{{ "type": "suite", "event": "completed", "tests": 4 }}'
     else
         printf '%s\n' 'module::fast: test' 'module::heavy: test' 'module::native_watch_delivery: test' 'native_watch_module::ordinary: test'
     fi
