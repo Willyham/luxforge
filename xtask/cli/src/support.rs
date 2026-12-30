@@ -1,5 +1,7 @@
 //! Shared command parsing and Cargo helpers. No photo or editor dependencies.
 use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::io::Read;
 use std::{
     ffi::{OsStr, OsString},
     fs,
@@ -118,6 +120,62 @@ pub fn cargo_with(
         status.success(),
         format!("Command {args:?} failed: {status}"),
     )
+}
+
+pub fn write_json(path: &Path, value: &Value) -> Result {
+    fs::write(path, format!("{}\n", serde_json::to_string_pretty(value)?))?;
+    Ok(())
+}
+
+pub fn hash(path: &Path) -> Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut digest = Sha256::new();
+    let mut buffer = [0; 65536];
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        digest.update(&buffer[..n]);
+    }
+    Ok(format!("{:x}", digest.finalize()))
+}
+
+pub fn absolute(root: &Path, path: &Path) -> PathBuf {
+    if path.is_absolute() {
+        path.into()
+    } else {
+        root.join(path)
+    }
+}
+
+pub fn binary(root: &Path) -> Result<PathBuf> {
+    let data: Value = serde_json::from_str(&output(
+        root,
+        "cargo",
+        &["metadata", "--locked", "--no-deps", "--format-version", "1"],
+    )?)?;
+    Ok(Path::new(
+        data["target_directory"]
+            .as_str()
+            .ok_or("Missing target directory")?,
+    )
+    .join("release")
+    .join(format!("luxforge{}", std::env::consts::EXE_SUFFIX)))
+}
+
+pub fn host(root: &Path) -> Result<String> {
+    output(root, "rustc", &["-vV"])?
+        .lines()
+        .find_map(|l| l.strip_prefix("host: ").map(str::to_owned))
+        .ok_or_else(|| "Missing rustc host".into())
+}
+
+/// Write a provenance header's fields into a report.
+pub fn stamp(report: &mut Value, header: &Value) {
+    for (key, value) in header.as_object().into_iter().flatten() {
+        report[key] = value.clone();
+    }
 }
 
 pub struct Args(pub Vec<OsString>);

@@ -55,6 +55,9 @@ GPU evidence still come from elsewhere.
    otherwise find several minutes in.
 4. `tools/cargo-cached xtask verify --tier quick --output artifacts/NAME-quick`
 
+Use the Cargo alias above for quick verification. It writes the summaries directly from
+`xtask-cli`, avoiding a separate build of the full photo tool before the workspace tests.
+
 Watcher changes also run `tools/cargo-cached xtask test --native-watchers` on each changed platform. This required gate runs real OS delivery separately from ordinary tests; a quick pass does not qualify native delivery.
 
 For a UI or image change, also look at the scenario's captures as images. Launch the editor only

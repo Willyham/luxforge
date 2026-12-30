@@ -8,6 +8,7 @@
 //! component must not take the summary down; and running the documented entry points is itself a
 //! check that they still work as documented.
 use crate::*;
+use std::ffi::OsString;
 use std::{
     process::Stdio,
     sync::{
@@ -28,25 +29,6 @@ pub const JOBS: usize = 3;
 /// `timed_out` may have left an editor process behind: that is a failure to investigate, never a
 /// normal outcome.
 const DEADLINE: Duration = Duration::from_secs(20 * 60);
-
-/// The release gate's bound: `gpu-qualification` renders every stack of the corpus on the reference
-/// renderer and on the GPU at four views, which takes far longer than any other component, so it
-/// alone is killed only after three hours.
-const GATE_DEADLINE: Duration = Duration::from_secs(3 * 60 * 60);
-
-/// The 24 MP generated workload's path, relative to the repository root, that the timing
-/// components read as their `--source`. `fixtures::TABLE` is the one table of what `generate`
-/// writes and what a directory needs to hold; this just names its first entry's location so the
-/// path is built from the same table rather than repeated as a second literal.
-fn twenty_four_mp() -> String {
-    format!("fixtures/generated/{}", fixtures::TABLE[0].file)
-}
-
-/// The 60 MP generated workload's path, `fixtures::TABLE`'s second entry, as [`twenty_four_mp`]
-/// names the first.
-fn sixty_mp() -> String {
-    format!("fixtures/generated/{}", fixtures::TABLE[1].file)
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tier {
@@ -78,10 +60,10 @@ impl Tier {
             Self::Full => "full",
         }
     }
-    fn rendered(self) -> bool {
+    pub fn rendered(self) -> bool {
         matches!(self, Self::Rendered | Self::Full)
     }
-    fn timing(self) -> bool {
+    pub fn timing(self) -> bool {
         matches!(self, Self::Timing | Self::Full)
     }
 }
@@ -128,23 +110,23 @@ fn launches(result: Option<&Value>) -> u64 {
 }
 
 /// One planned component: the arguments it gets and where its result lives.
-struct Spec {
-    name: String,
-    tier: &'static str,
-    args: Vec<String>,
+pub struct Spec {
+    pub name: String,
+    pub tier: &'static str,
+    pub args: Vec<String>,
     /// The result file inside the component's own `run/` directory, when it writes one.
-    result: Option<&'static str>,
+    pub result: Option<&'static str>,
     /// Whether the component takes `--output`, `--binary` and `--manifest`.
-    output: bool,
-    binary: bool,
-    manifest: bool,
+    pub output: bool,
+    pub binary: bool,
+    pub manifest: bool,
     /// Why this component cannot run, when it cannot.
-    skip: Option<&'static str>,
+    pub skip: Option<&'static str>,
     /// How long it may run before it is killed and recorded as `timed_out`.
-    deadline: Duration,
+    pub deadline: Duration,
 }
 
-fn spec(name: &str, tier: &'static str, args: &[&str]) -> Spec {
+pub fn spec(name: &str, tier: &'static str, args: &[&str]) -> Spec {
     Spec {
         name: name.into(),
         tier,
@@ -158,348 +140,27 @@ fn spec(name: &str, tier: &'static str, args: &[&str]) -> Spec {
     }
 }
 
-/// One `cargo test` invocation `raw-authentic` runs: the package and integration-test binary that
-/// hold the `#[ignore]`d authentic-file tests, and the filters that select the ones it can answer:
-/// the module that holds them in a binary of several, or, where more than one test in a binary is
-/// `#[ignore]`d for a reason `raw-authentic` cannot answer (a separate CC0 public-fixture directory
-/// no manifest here names), the exact names of the ones it can.
-struct Authentic {
-    package: &'static str,
-    test: &'static str,
-    filters: &'static [&'static str],
+/// The quick tier has no photo inputs or release build.
+pub fn quick_plan() -> Vec<Spec> {
+    vec![Spec {
+        output: false,
+        ..spec("check", "quick", &["check", "--quick"])
+    }]
 }
 
-/// The authentic RAW tests `raw-authentic` can run from a manifest alone: every ignored test in
-/// `luxforge-raw`'s `real_files` and in the `raw` module of `luxforge-cli`'s `json_cli` that needs
-/// nothing beyond one `LUXFORGE_RAW_OWNER_DIR` directory of exactly-named files
-/// (`docs/engineering/development.md`). `real_files` also holds `authentic_public_modes_preserve_sources_and_develop_float`
-/// and `nikon_high_efficiency_is_refused_and_lossless_controls_decode`, which need their own
-/// separate `LUXFORGE_RAW_PUBLIC_DIR` and `LUXFORGE_RAW_POPULAR_DIR` of CC0 fixtures no manifest here
-/// names, so they are filtered out rather than left to fail on a missing environment variable.
-const AUTHENTIC: [Authentic; 2] = [
-    Authentic {
-        package: "luxforge-raw",
-        test: "real_files",
-        filters: &[
-            "authentic_owner_modes_preserve_sources_and_develop_float",
-            "required_dji_opcodes_are_applied_to_fc3411",
-            "malformed_or_unknown_dji_opcode_fails_explicitly",
-        ],
-    },
-    Authentic {
-        package: "luxforge-cli",
-        test: "json_cli",
-        filters: &["raw::"],
-    },
-];
-
-fn authentic_args(invocation: &Authentic) -> Vec<String> {
-    let mut args: Vec<String> = ["test", "--release", "--locked", "--package"]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
-    args.push(invocation.package.into());
-    args.extend(["--test".into(), invocation.test.into()]);
-    args.extend(["--".into(), "--ignored".into(), "--nocapture".into()]);
-    args.extend(invocation.filters.iter().map(|f| (*f).to_owned()));
-    args
+/// The rows of a report written in the one shape; none for a report that holds none.
+pub fn rows(report: &Value) -> &[Value] {
+    report["rows"].as_array().map_or(&[], Vec::as_slice)
 }
 
-/// The manifest's own RAW directory: the parent of its sources, which is where every filename the
-/// authentic tests read (`nikon_z6.NEF`, `fujifilm_x100vi.RAF`, `mavic_air_2s.DNG`, …) lives, since
-/// the manifest's sources are exactly the owner's qualified files in that one directory.
-fn owner_dir(sources: &[(String, PathBuf)]) -> Result<PathBuf> {
-    sources
-        .first()
-        .and_then(|(_, path)| path.parent())
-        .map(Path::to_path_buf)
-        .ok_or_else(|| "RAW manifest has no source to read an owner directory from".into())
-}
-
-/// Run the authentic RAW tests a manifest makes possible: the owner-supplied native and JSON tests
-/// that are otherwise `#[ignore]`d and sit in no tier at all. Every invocation is logged to its own
-/// file inside `out`, and `result.json` records what was run, against which directory, and whether
-/// it all passed.
-pub fn authentic(root: &Path, manifest_path: &Path, out: &Path) -> Result {
-    ensure(!out.exists(), "RAW authentic output must be new")?;
-    fs::create_dir_all(out)?;
-    let sources = raw::sources(manifest_path)?;
-    let dir = owner_dir(&sources)?;
-    let mut result = json!({
-        "status":"failed",
-        "manifest":manifest_path,
-        "owner_dir":dir,
-        "invocations":AUTHENTIC.iter().map(|i| json!({"package":i.package,"test":i.test,"filters":i.filters})).collect::<Vec<_>>(),
-    });
-    let checked = (|| -> Result {
-        for (index, invocation) in AUTHENTIC.iter().enumerate() {
-            let log = out.join(format!("{}-{}.log", invocation.package, invocation.test));
-            let file = fs::File::create(&log)?;
-            let args = authentic_args(invocation);
-            let status = cargo_command()
-                .current_dir(root)
-                .env("LUXFORGE_RAW_OWNER_DIR", &dir)
-                .args(&args)
-                .stdin(Stdio::null())
-                .stdout(file.try_clone()?)
-                .stderr(file)
-                .status()?;
-            ensure(
-                status.success(),
-                format!(
-                    "Authentic RAW test {} of {} ({} --test {}) failed; see {}",
-                    index + 1,
-                    AUTHENTIC.len(),
-                    invocation.package,
-                    invocation.test,
-                    log.display()
-                ),
-            )?;
-        }
-        Ok(())
-    })();
-    match &checked {
-        Ok(()) => result["status"] = json!("passed"),
-        Err(e) => result["error"] = json!(e.to_string()),
-    }
-    write_json(&out.join("result.json"), &result)?;
-    checked
-}
-
-/// What each tier runs, in order. Every tier includes the ones below it. The rendered scenarios are
-/// the one block that runs through a pool; the timing components run strictly serially, in this
-/// order, after everything else in the tier and behind the host-wide timing lock, so nothing else
-/// on the machine is competing with them from this command.
-///
-/// `manifest` is the manifest's own sources, `(id, absolute path)`, read once by the caller through
-/// the one RAW manifest reader; `None` when `--manifest` was not given. Building one `raw-editor`
-/// one `raw-panel` and one `look` component per source and one RAW `performance` component needs the source
-/// list itself, not just whether a manifest was given.
-fn plan(tier: Tier, manifest: Option<&[(String, PathBuf)]>, fixtures: bool) -> Vec<Spec> {
-    let mut specs = Vec::new();
-    if !fixtures && tier != Tier::Quick {
-        specs.push(Spec {
-            output: false,
-            ..spec("generate-fixtures", "setup", &["generate-fixtures"])
-        });
-    }
-    // Quick is the fast headless subset: `check --quick` leaves out the slow tests and the
-    // doctests. Every other tier runs the whole `check` and the release acceptance journey.
-    if tier == Tier::Quick {
-        specs.push(Spec {
-            output: false,
-            ..spec("check", "quick", &["check", "--quick"])
-        });
-    } else {
-        specs.push(Spec {
-            output: false,
-            ..spec("check", "headless", &["check"])
-        });
-        specs.push(Spec {
-            output: false,
-            ..spec("native-watchers", "native", &["test", "--native-watchers"])
-        });
-        specs.push(Spec {
-            result: Some("result.json"),
-            ..spec("editor-acceptance", "headless", &["editor-acceptance"])
-        });
-    }
-    if tier.rendered() {
-        for scenario in smoke::SCENARIOS.iter().filter(|scenario| {
-            if tier == Tier::Full {
-                scenario.full()
-            } else {
-                scenario.rendered()
-            }
-        }) {
-            specs.push(Spec {
-                result: Some("result.json"),
-                binary: true,
-                ..spec(
-                    &format!("smoke-{}", scenario.name),
-                    "rendered",
-                    &["smoke", "--scenario", scenario.name],
-                )
-            });
-        }
-    }
-    if tier == Tier::Full {
-        // The release gate: every stack of the corpus on the reference renderer and on the GPU,
-        // each output kind the GPU renders held to its recorded limit. It runs alone, after the
-        // pool, since it fills the host's cores and the device; given the RAW manifest when the run
-        // has one, and incomplete without it. It can take hours, so only `full` runs it.
-        specs.push(Spec {
-            result: Some("report.json"),
-            manifest: true,
-            deadline: GATE_DEADLINE,
-            ..spec("gpu-qualification", "gate", &["gpu-qualification"])
-        });
-        let sources = manifest.unwrap_or(&[]);
-        // The RAW editor journey once per manifest source, each run given the manifest that lists
-        // it. Without a manifest there is nothing to run it over, and the skip says so.
-        if manifest.is_none() {
-            specs.push(Spec {
-                skip: Some("no --manifest"),
-                ..spec("raw-editor", "full", &[])
-            });
-        }
-        for (id, path) in sources {
-            let path = path.to_string_lossy().into_owned();
-            specs.push(Spec {
-                result: Some("result.json"),
-                binary: true,
-                manifest: true,
-                ..spec(
-                    &format!("raw-editor-{id}"),
-                    "full",
-                    &["smoke", "--scenario", "raw-editor", "--source", &path],
-                )
-            });
-        }
-        for (id, path) in sources {
-            let path = path.to_string_lossy().into_owned();
-            specs.push(Spec {
-                result: Some("result.json"),
-                binary: true,
-                manifest: true,
-                ..spec(
-                    &format!("raw-detail-{id}"),
-                    "full",
-                    &["smoke", "--scenario", "raw-detail", "--source", &path],
-                )
-            });
-        }
-        // The Corrections journeys once per manifest source: history, reopen, Select, Locate, the
-        // overlay through the lens profile and the GPU, reference and batch exports on a RAW.
-        for (id, path) in sources {
-            let path = path.to_string_lossy().into_owned();
-            specs.push(Spec {
-                result: Some("result.json"),
-                binary: true,
-                ..spec(
-                    &format!("raw-corrections-{id}"),
-                    "full",
-                    &["smoke", "--scenario", "raw-corrections", "--source", &path],
-                )
-            });
-        }
-        specs.push(Spec {
-            result: Some("result.json"),
-            manifest: true,
-            skip: manifest.is_none().then_some("no --manifest"),
-            ..spec("raw-authentic", "full", &["raw-authentic"])
-        });
-        for (id, path) in sources {
-            let path = path.to_string_lossy().into_owned();
-            specs.push(Spec {
-                result: Some("result.json"),
-                binary: true,
-                ..spec(
-                    &format!("raw-panel-{id}"),
-                    "full",
-                    &["smoke", "--scenario", "raw-panel", "--source", &path],
-                )
-            });
-        }
-        for (id, path) in sources {
-            let path = path.to_string_lossy().into_owned();
-            specs.push(Spec {
-                result: Some("result.json"),
-                binary: true,
-                ..spec(
-                    &format!("look-{id}"),
-                    "full",
-                    &["smoke", "--scenario", "look", "--source", &path],
-                )
-            });
-        }
-        if let Some((_, path)) = sources.first() {
-            let path = path.to_string_lossy().into_owned();
-            specs.push(Spec {
-                result: Some("result.json"),
-                binary: true,
-                ..spec(
-                    "raw-performance",
-                    "full",
-                    &["smoke", "--scenario", "performance", "--source", &path],
-                )
-            });
-        }
-        specs.push(Spec {
-            result: Some("result.json"),
-            binary: true,
-            ..spec("hardening", "full", &["hardening"])
-        });
-    }
-    if tier.timing() {
-        specs.push(Spec {
-            args: vec![
-                "editor-performance".into(),
-                "--source".into(),
-                twenty_four_mp(),
-            ],
-            result: Some("result.json"),
-            ..spec("editor-performance", "timing", &[])
-        });
-        specs.push(Spec {
-            args: vec!["editor-latency".into(), "--source".into(), twenty_four_mp()],
-            result: Some("latency.json"),
-            binary: true,
-            ..spec("editor-latency", "timing", &[])
-        });
-        specs.push(Spec {
-            args: vec![
-                "editor-latency".into(),
-                "--source".into(),
-                twenty_four_mp(),
-                "--mode".into(),
-                "burst".into(),
-            ],
-            result: Some("latency.json"),
-            binary: true,
-            ..spec("editor-latency-burst", "timing", &[])
-        });
-        // The Corrections workspace's brush stroke, its commit and a source-handle drag, at both
-        // generated photo sizes: a repair's cost grows with the frame it is drafted over.
-        for (name, source) in [
-            ("editor-latency-corrections", twenty_four_mp()),
-            ("editor-latency-corrections-60mp", sixty_mp()),
-        ] {
-            specs.push(Spec {
-                args: vec![
-                    "editor-latency".into(),
-                    "--source".into(),
-                    source,
-                    "--mode".into(),
-                    "corrections".into(),
-                ],
-                result: Some("latency.json"),
-                binary: true,
-                ..spec(name, "timing", &[])
-            });
-        }
-        // The same gestures on each supplied RAW, when the run has a manifest (`full`).
-        for (id, path) in manifest.unwrap_or(&[]) {
-            specs.push(Spec {
-                args: vec![
-                    "editor-latency".into(),
-                    "--source".into(),
-                    path.to_string_lossy().into_owned(),
-                    "--mode".into(),
-                    "corrections".into(),
-                ],
-                result: Some("latency.json"),
-                binary: true,
-                ..spec(&format!("editor-latency-corrections-{id}"), "timing", &[])
-            });
-        }
-        specs.push(Spec {
-            result: Some("measurements.json"),
-            binary: true,
-            ..spec("measure", "timing", &["measure"])
-        });
-    }
-    specs
+/// The distribution one metric of a report was recorded with, or `None` when the report has no
+/// row for it or the row has no samples.
+pub fn distribution<'a>(report: &'a Value, metric: &str) -> Option<&'a Value> {
+    rows(report)
+        .iter()
+        .find(|row| row["metric"] == metric)
+        .map(|row| &row["distribution"])
+        .filter(|distribution| distribution.is_object())
 }
 
 fn tenths(value: f64) -> f64 {
@@ -631,7 +292,7 @@ fn too_loaded(load: Option<f64>) -> String {
 /// sample count, where it came from, and the one load record ([`launch::load`]) of the load its
 /// component started at. A row the run never reached has no distribution, so it reads as a
 /// zero-sample row with no figures.
-fn summary_row(source: &str, row: &Value, load: Option<f64>) -> Value {
+pub fn summary_row(source: &str, row: &Value, load: Option<f64>) -> Value {
     let distribution = &row["distribution"];
     let mut summary = json!({
         "metric":row["metric"],
@@ -641,7 +302,7 @@ fn summary_row(source: &str, row: &Value, load: Option<f64>) -> Value {
         "count":distribution["count"].as_u64().unwrap_or(0),
         "source":source,
     });
-    scenario::launch::stamp(&mut summary, &launch::load(load));
+    stamp(&mut summary, &launch::load(load));
     summary
 }
 
@@ -673,10 +334,10 @@ enum Direction {
 /// the `metric` row of `source`'s `rows`, read at `statistic`. `strict` is the comparison the
 /// specification wrote (`<`/`>` rather than `<=`/`>=`), and `scale` converts the stored figure into
 /// `unit`. The sample count is always the row's own distribution count.
-struct Target {
+pub struct Target {
     text: &'static str,
     /// The report, relative to the verification output: `<component>/run/<file>`.
-    source: &'static str,
+    pub source: &'static str,
     metric: &'static str,
     statistic: Statistic,
     unit: &'static str,
@@ -690,12 +351,12 @@ struct Target {
     note: &'static str,
 }
 
-const LATENCY: &str = "editor-latency/run/latency.json";
+pub const LATENCY: &str = "editor-latency/run/latency.json";
 const MEASURE: &str = "measure/run/measurements.json";
 /// `editor-latency --mode burst`'s own report: a wild, undrained drag.
 const BURST: &str = "editor-latency-burst/run/latency.json";
 
-const TARGETS: [Target; 10] = [
+pub const TARGETS: [Target; 10] = [
     Target {
         text: "Warm 24 MP slider-to-presented-frame p95 < 16 ms, acceptable below 32 ms",
         source: LATENCY,
@@ -837,11 +498,11 @@ impl Target {
     fn component(&self) -> &'static str {
         self.source.split('/').next().unwrap_or(self.source)
     }
-    fn verdict(&self, result: Option<&Value>, timing: bool, load: Option<f64>) -> Value {
+    pub fn verdict(&self, result: Option<&Value>, timing: bool, load: Option<f64>) -> Value {
         let source = format!("{} {} {}", self.source, self.metric, self.statistic.name());
         let unmeasured = |why: String| {
             let mut verdict = json!({"target":self.text,"unit":self.unit,"limit":self.limit,"source":source,"measured":Value::Null,"samples":0,"verdict":"not_measured","reason":why,"note":self.note});
-            scenario::launch::stamp(&mut verdict, &launch::load(load));
+            stamp(&mut verdict, &launch::load(load));
             verdict
         };
         let Some(result) = result else {
@@ -851,7 +512,7 @@ impl Target {
                 "timing tier did not run".into()
             });
         };
-        let Some((raw, samples)) = stats::distribution(result, self.metric).and_then(|d| {
+        let Some((raw, samples)) = distribution(result, self.metric).and_then(|d| {
             Some((
                 d[self.statistic.name()].as_f64()?,
                 d["count"].as_u64().unwrap_or(0),
@@ -881,7 +542,7 @@ impl Target {
             "miss"
         };
         let mut verdict = json!({"target":self.text,"unit":self.unit,"limit":self.limit,"acceptable_limit":self.acceptable,"source":source,"measured":value,"samples":samples,"verdict":verdict,"reason":over.then(|| too_loaded(load)),"note":self.note});
-        scenario::launch::stamp(&mut verdict, &launch::load(load));
+        stamp(&mut verdict, &launch::load(load));
         verdict
     }
 }
@@ -909,7 +570,7 @@ fn collect(out: &Path, tier: Tier, entries: &[Entry]) -> (Vec<Value>, Vec<Value>
         let Some(report) = optional(&out.join(&source)) else {
             continue;
         };
-        for row in stats::rows(&report) {
+        for row in self::rows(&report) {
             rows.push(summary_row(&source, row, entry.load));
         }
     }
@@ -1133,7 +794,16 @@ impl std::error::Error for Incomplete {}
 /// The process exit code `main` gives an `incomplete` tier: distinct from `0` (passed) and `1`
 /// (an ordinary failure, `ExitCode::FAILURE`), so a script can tell "nothing failed but the tier
 /// did not prove everything it lists" apart from both.
-pub const INCOMPLETE_EXIT_CODE: u8 = 3;
+const INCOMPLETE_EXIT_CODE: u8 = 3;
+
+/// Both executable entry points distinguish an incomplete tier from a failed one.
+pub fn failure_code(error: &(dyn std::error::Error + 'static)) -> std::process::ExitCode {
+    if error.is::<Incomplete>() {
+        std::process::ExitCode::from(INCOMPLETE_EXIT_CODE)
+    } else {
+        std::process::ExitCode::FAILURE
+    }
+}
 
 /// Name every component that failed, timed out, was skipped or never ran, so the exit status says
 /// what to look at. A failure anywhere makes the whole tier an ordinary failure; short of that, any
@@ -1189,7 +859,7 @@ struct Ctx<'a> {
 
 /// The exact argument array one component runs with. One place, so a scenario started by the pool
 /// and one started serially cannot differ, and so a test can check the whole plan's arrays at once.
-fn arguments(s: &Spec, dir: &Path, bin: &Path, manifest: Option<&Path>) -> Vec<OsString> {
+pub fn arguments(s: &Spec, dir: &Path, bin: &Path, manifest: Option<&Path>) -> Vec<OsString> {
     let mut args: Vec<OsString> = s.args.iter().map(OsString::from).collect();
     if s.output {
         args.extend(["--output".into(), dir.join("run").into_os_string()]);
@@ -1205,7 +875,7 @@ fn arguments(s: &Spec, dir: &Path, bin: &Path, manifest: Option<&Path>) -> Vec<O
 
 /// Every component's own directory, which is what makes running two of them at once safe: the
 /// output directory carries the component's catalog, evidence directory, captures and result file.
-fn directories(specs: &[Spec], out: &Path) -> Vec<PathBuf> {
+pub fn directories(specs: &[Spec], out: &Path) -> Vec<PathBuf> {
     specs.iter().map(|s| out.join(&s.name)).collect()
 }
 
@@ -1399,14 +1069,64 @@ fn refuse(out: &Path, tier: Tier, specs: &[Spec], why: &str) -> Result {
     Err(format!("Verification refused: {why}").into())
 }
 
-pub fn run(
-    root: &Path,
-    out: &Path,
+/// Both entry points use the same defaults, validation, process runner and reports.
+pub struct Request {
+    out: PathBuf,
     tier: Tier,
-    selected_binary: Option<PathBuf>,
+    bin: Option<PathBuf>,
     manifest: Option<PathBuf>,
     jobs: usize,
+}
+
+impl Request {
+    pub fn parse(root: &Path, a: &mut Args) -> Result<Self> {
+        let out = absolute(root, &a.path("--output")?);
+        let tier = a
+            .value("--tier")?
+            .map(|t| {
+                t.into_string()
+                    .map_err(|_| "Invalid tier".into())
+                    .and_then(|t| Tier::parse(&t))
+            })
+            .transpose()?
+            .unwrap_or(Tier::Quick);
+        let bin = a.value("--binary")?.map(PathBuf::from);
+        let manifest = a.value("--manifest")?.map(PathBuf::from);
+        let jobs = a
+            .value("--jobs")?
+            .map(|s| s.to_string_lossy().parse::<usize>())
+            .transpose()?
+            .unwrap_or(JOBS);
+        a.done()?;
+        Ok(Self {
+            out,
+            tier,
+            bin,
+            manifest,
+            jobs,
+        })
+    }
+
+    /// A supplied RAW manifest is validated even on a quick run.
+    pub fn headless(&self) -> bool {
+        self.tier == Tier::Quick && self.manifest.is_none()
+    }
+}
+
+/// Validate the request before resolving its inputs and running the component plan.
+pub fn run(
+    root: &Path,
+    request: Request,
+    plan: impl FnOnce(Tier, Option<&Path>) -> Result<Vec<Spec>>,
 ) -> Result {
+    let Request {
+        out,
+        tier,
+        bin: selected_binary,
+        manifest,
+        jobs,
+    } = request;
+    let out = out.as_path();
     ensure(!out.exists(), "Verification output must be new")?;
     ensure(
         (1..=16).contains(&jobs),
@@ -1415,18 +1135,8 @@ pub fn run(
     fs::create_dir_all(out)?;
     let started = Instant::now();
 
-    let fixtures = fixtures::present(&root.join("fixtures/generated"));
     let manifest = manifest.map(|path| absolute(root, &path));
-    let raw_sources = manifest
-        .as_deref()
-        .map(raw::sources)
-        .transpose()?
-        .unwrap_or_default();
-    let specs = plan(
-        tier,
-        manifest.is_some().then_some(raw_sources.as_slice()),
-        fixtures,
-    );
+    let specs = plan(tier, manifest.as_deref())?;
 
     // A timing tier that cannot have the host to itself is refused before it spends minutes on the
     // rest of the tier. The lock is still taken for real before the first timing component, because
@@ -1469,17 +1179,15 @@ pub fn run(
         )
     };
 
-    let release = binary(root)?;
-    let xtask = if built.is_some() {
-        release.with_file_name(format!("xtask{}", std::env::consts::EXE_SUFFIX))
-    } else {
-        std::env::current_exe()?
+    let release = built.map(|_| binary(root)).transpose()?;
+    let xtask = match &release {
+        Some(path) => path.with_file_name(format!("xtask{}", std::env::consts::EXE_SUFFIX)),
+        None => std::env::current_exe()?,
     };
-    // Without `--binary` the built release executable is passed explicitly, so every component that
-    // launches the editor measures the same file rather than whatever it would resolve itself.
+    // Without `--binary` every component that launches the editor uses the built release.
     let bin = selected_binary
         .map(|path| absolute(root, &path))
-        .or_else(|| built.is_some().then(|| release.clone()));
+        .or(release);
 
     let header = json!({
         "format":1,
@@ -1616,322 +1324,27 @@ pub fn run(
 mod tests {
     use super::*;
     use luxforge_test_macros::slow;
-    fn names(tier: Tier, manifest: Option<&[(String, PathBuf)]>, fixtures: bool) -> Vec<String> {
-        plan(tier, manifest, fixtures)
-            .into_iter()
-            .map(|s| s.name)
-            .collect()
-    }
     #[test]
-    fn tiers_compose_in_order() {
-        assert_eq!(names(Tier::Quick, None, true), ["check"]);
-        assert_eq!(plan(Tier::Quick, None, true)[0].args, ["check", "--quick"]);
-        assert_eq!(plan(Tier::Rendered, None, true)[0].args, ["check"]);
-        let rendered = names(Tier::Rendered, None, true);
-        assert_eq!(
-            &rendered[..3],
-            ["check", "native-watchers", "editor-acceptance"]
+    fn only_quick_without_a_raw_manifest_runs_in_the_lightweight_cli() {
+        let request = |args: &[&str]| {
+            let mut options = Args(vec!["--output".into(), "out".into()]);
+            options.0.extend(args.iter().map(OsString::from));
+            Request::parse(Path::new("."), &mut options)
+        };
+        assert!(request(&[]).unwrap().headless());
+        assert!(
+            request(&["--tier", "quick", "--jobs", "2", "--binary", "bin"])
+                .unwrap()
+                .headless()
         );
-        assert_eq!(
-            plan(Tier::Rendered, None, true)[1].args,
-            ["test", "--native-watchers"]
-        );
-        assert_eq!(
-            rendered.len(),
-            3 + smoke::SCENARIOS.iter().filter(|s| s.rendered()).count()
-        );
-        assert_eq!(
-            &rendered[3..7],
-            [
-                "smoke-detail",
-                "smoke-detail-fit",
-                "smoke-detail-zoom",
-                "smoke-empty",
-            ]
-        );
-        // The slow scenarios and the release gate are `full`'s alone; rendered ends with the pool.
-        assert_eq!(rendered.last().unwrap(), "smoke-unavailable");
-        assert!(!rendered.iter().any(|n| n == "smoke-visibility-monitoring"));
-        assert!(!rendered.iter().any(|n| n == "gpu-qualification"));
-        assert_eq!(
-            names(Tier::Timing, None, true),
-            [
-                "check",
-                "native-watchers",
-                "editor-acceptance",
-                "editor-performance",
-                "editor-latency",
-                "editor-latency-burst",
-                "editor-latency-corrections",
-                "editor-latency-corrections-60mp",
-                "measure"
-            ]
-        );
-        // Without a manifest, `full` lists `raw-editor` and `raw-authentic`, skipped, and has no
-        // source to build a `raw-panel` or RAW `performance` component from.
-        let full = names(Tier::Full, None, true);
-        assert_eq!(
-            &full[..3],
-            ["check", "native-watchers", "editor-acceptance"]
-        );
-        assert_eq!(
-            full[3] == "smoke-visibility-monitoring",
-            cfg!(target_os = "macos")
-        );
-        // The release gate alone after the pool, given the manifest when there is one and the
-        // longest bound.
-        let gate = full.iter().position(|n| n == "gpu-qualification").unwrap();
-        assert_eq!(full[gate - 1], "smoke-unavailable");
-        let gate = &plan(Tier::Full, None, true)[gate];
-        assert_eq!(gate.args, ["gpu-qualification"]);
-        assert_eq!(gate.tier, "gate");
-        assert!(gate.output && gate.manifest && !gate.binary);
-        assert_eq!(gate.deadline, GATE_DEADLINE);
-        assert_eq!(gate.result, Some("report.json"));
-        // Every scenario a checkout can open, the gate, then the RAW components and hardening,
-        // then the timing components last.
-        assert_eq!(
-            &full[full.len() - 9..],
-            [
-                "raw-editor",
-                "raw-authentic",
-                "hardening",
-                "editor-performance",
-                "editor-latency",
-                "editor-latency-burst",
-                "editor-latency-corrections",
-                "editor-latency-corrections-60mp",
-                "measure"
-            ]
-        );
-        assert_eq!(
-            full.len(),
-            3 + smoke::SCENARIOS.iter().filter(|s| s.full()).count() + 1 + 9
-        );
-        // Missing generated fixtures are produced first, and only where a tier needs them.
-        assert_eq!(names(Tier::Quick, None, false)[0], "check");
-        assert_eq!(names(Tier::Rendered, None, false)[0], "generate-fixtures");
-        assert_eq!(names(Tier::Timing, None, false)[0], "generate-fixtures");
-    }
-    /// The Corrections latency runs once per generated photo size, on the release binary, and its
-    /// report is read for rows like every other `editor-latency` run's.
-    #[test]
-    fn timing_measures_corrections_at_24_and_60_megapixels() {
-        let timing = plan(Tier::Timing, None, true);
-        for (name, source) in [
-            ("editor-latency-corrections", "fixtures/generated/24mp.jpg"),
-            (
-                "editor-latency-corrections-60mp",
-                "fixtures/generated/60mp.jpg",
-            ),
-        ] {
-            let spec = timing.iter().find(|spec| spec.name == name).unwrap();
-            assert_eq!(
-                spec.args,
-                [
-                    "editor-latency",
-                    "--source",
-                    source,
-                    "--mode",
-                    "corrections"
-                ]
-            );
-            assert_eq!((spec.tier, spec.result), ("timing", Some("latency.json")));
-            assert!(spec.binary && spec.output);
+        for tier in ["rendered", "timing", "full"] {
+            assert!(!request(&["--tier", tier]).unwrap().headless());
         }
+        assert!(!request(&["--manifest", "raw.json"]).unwrap().headless());
+        assert!(request(&["--tier", "unknown"]).is_err());
+        assert!(request(&["--tier", "quick", "--typo"]).is_err());
     }
-    #[test]
-    fn full_adds_raw_editor_detail_and_panel_per_source_and_one_raw_performance_run() {
-        let sources = [
-            ("z6".to_owned(), PathBuf::from("/tmp/z6.nef")),
-            ("x100vi".to_owned(), PathBuf::from("/tmp/x100vi.raf")),
-        ];
-        let full = plan(Tier::Full, Some(&sources), true);
-        let names: Vec<&str> = full.iter().map(|s| s.name.as_str()).collect();
-        // One `raw-editor`, `raw-detail`, `raw-panel` and `look` component per manifest source, named by source id,
-        // around `raw-authentic`, and one RAW `performance` run over the first source, all before
-        // the timing tier, with `hardening` last in `full`'s own part of the plan.
-        assert_eq!(
-            &names[names.len() - 21..],
-            [
-                "raw-editor-z6",
-                "raw-editor-x100vi",
-                "raw-detail-z6",
-                "raw-detail-x100vi",
-                "raw-corrections-z6",
-                "raw-corrections-x100vi",
-                "raw-authentic",
-                "raw-panel-z6",
-                "raw-panel-x100vi",
-                "look-z6",
-                "look-x100vi",
-                "raw-performance",
-                "hardening",
-                "editor-performance",
-                "editor-latency",
-                "editor-latency-burst",
-                "editor-latency-corrections",
-                "editor-latency-corrections-60mp",
-                "editor-latency-corrections-z6",
-                "editor-latency-corrections-x100vi",
-                "measure",
-            ]
-        );
-        let detail_z6 = full.iter().find(|s| s.name == "raw-detail-z6").unwrap();
-        assert_eq!(
-            detail_z6.args,
-            [
-                "smoke",
-                "--scenario",
-                "raw-detail",
-                "--source",
-                "/tmp/z6.nef"
-            ]
-        );
-        assert!(detail_z6.binary && detail_z6.output && detail_z6.manifest);
-        assert_eq!(detail_z6.skip, None);
-        let panel_z6 = full.iter().find(|s| s.name == "raw-panel-z6").unwrap();
-        assert_eq!(
-            panel_z6.args,
-            [
-                "smoke",
-                "--scenario",
-                "raw-panel",
-                "--source",
-                "/tmp/z6.nef"
-            ]
-        );
-        assert!(panel_z6.binary && panel_z6.output && !panel_z6.manifest);
-        assert_eq!(panel_z6.skip, None);
-        // The journey is the `raw-editor` smoke row, given the manifest that lists its source.
-        let editor_z6 = full.iter().find(|s| s.name == "raw-editor-z6").unwrap();
-        assert_eq!(
-            arguments(
-                editor_z6,
-                Path::new("/v/raw-editor-z6"),
-                Path::new("/bin/luxforge"),
-                Some(Path::new("/m.json"))
-            ),
-            [
-                "smoke",
-                "--scenario",
-                "raw-editor",
-                "--source",
-                "/tmp/z6.nef",
-                "--output",
-                "/v/raw-editor-z6/run",
-                "--binary",
-                "/bin/luxforge",
-                "--manifest",
-                "/m.json"
-            ]
-        );
-        assert_eq!(editor_z6.result, Some("result.json"));
-        assert!(smoke::find("raw-editor").is_ok_and(|row| row.listed()));
-        let performance = full.iter().find(|s| s.name == "raw-performance").unwrap();
-        assert_eq!(
-            performance.args,
-            [
-                "smoke",
-                "--scenario",
-                "performance",
-                "--source",
-                "/tmp/z6.nef"
-            ]
-        );
-        // Without a manifest there is no source to run any of them over.
-        let without = plan(Tier::Full, None, true);
-        assert!(without.iter().all(|s| !s.name.starts_with("raw-panel")
-            && !s.name.starts_with("look-")
-            && !s.name.starts_with("raw-editor-")
-            && s.name != "raw-performance"));
-    }
-    #[test]
-    fn a_missing_manifest_skips_raw_editor_instead_of_passing_it() {
-        let without = plan(Tier::Full, None, true);
-        for name in ["raw-editor", "raw-authentic"] {
-            let s = without.iter().find(|s| s.name == name).unwrap();
-            assert_eq!(s.skip, Some("no --manifest"), "{name}");
-        }
-        let with = plan(
-            Tier::Full,
-            Some(&[("z6".to_owned(), PathBuf::from("/raw/z6.nef"))]),
-            true,
-        );
-        assert!(with.iter().all(|s| s.name != "raw-editor"));
-        for name in ["raw-editor-z6", "raw-authentic"] {
-            assert!(
-                with.iter().find(|s| s.name == name).unwrap().skip.is_none(),
-                "{name}"
-            );
-        }
-    }
-    #[test]
-    fn hardening_is_scheduled_only_in_full() {
-        for tier in [Tier::Quick, Tier::Rendered, Tier::Timing] {
-            assert!(!names(tier, None, true).contains(&"hardening".to_owned()));
-        }
-        let full = plan(Tier::Full, None, true);
-        let hardening = full.iter().find(|s| s.name == "hardening").unwrap();
-        assert_eq!(hardening.args, ["hardening"]);
-        assert!(hardening.binary && hardening.output && !hardening.manifest);
-        assert_eq!(hardening.skip, None, "hardening needs no --manifest");
-    }
-    #[test]
-    fn raw_authentic_runs_both_ignored_test_binaries_with_the_owner_directory() {
-        let sources = [
-            ("z6".to_owned(), PathBuf::from("/tmp/raw/nikon_z6.NEF")),
-            (
-                "x100vi".to_owned(),
-                PathBuf::from("/tmp/raw/fujifilm_x100vi.RAF"),
-            ),
-        ];
-        assert_eq!(
-            owner_dir(&sources).unwrap(),
-            PathBuf::from("/tmp/raw"),
-            "the manifest's own sources' shared directory"
-        );
-        assert!(owner_dir(&[]).is_err(), "no source, no directory to read");
-        let full = plan(Tier::Full, Some(&sources), true);
-        let authentic = full.iter().find(|s| s.name == "raw-authentic").unwrap();
-        assert_eq!(authentic.args, ["raw-authentic"]);
-        assert!(authentic.manifest && authentic.output && !authentic.binary);
-        assert_eq!(AUTHENTIC.len(), 2);
-        assert_eq!(
-            authentic_args(&AUTHENTIC[0]),
-            [
-                "test",
-                "--release",
-                "--locked",
-                "--package",
-                "luxforge-raw",
-                "--test",
-                "real_files",
-                "--",
-                "--ignored",
-                "--nocapture",
-                "authentic_owner_modes_preserve_sources_and_develop_float",
-                "required_dji_opcodes_are_applied_to_fc3411",
-                "malformed_or_unknown_dji_opcode_fails_explicitly",
-            ]
-        );
-        assert_eq!(
-            authentic_args(&AUTHENTIC[1]),
-            [
-                "test",
-                "--release",
-                "--locked",
-                "--package",
-                "luxforge-cli",
-                "--test",
-                "json_cli",
-                "--",
-                "--ignored",
-                "--nocapture",
-                "raw::",
-            ]
-        );
-    }
+
     fn entry(component: &str, status: Status) -> Entry {
         Entry {
             component: component.into(),
@@ -1983,128 +1396,6 @@ mod tests {
         assert!(line.contains("a \\| b c"), "{line}");
         assert_eq!(line.matches(" | ").count(), 7);
     }
-    #[test]
-    fn target_verdicts_follow_the_measured_figure() {
-        let latency = json!({"rows":[
-            stats::row("input_to_presented_frame", "ms", [74.8, 83.4].repeat(15)),
-            stats::row("final_input_to_settled_histogram", "ms", [99.7, 250.0].repeat(15)),
-            stats::scalar("scratch_peak_bytes", "bytes", Some(14_116_000.0)),
-        ]});
-        let verdicts: Vec<Value> = TARGETS
-            .iter()
-            .map(|t| t.verdict((t.source == LATENCY).then_some(&latency), true, None))
-            .collect();
-        assert_eq!(
-            verdicts[0]["verdict"], "miss",
-            "83.4 ms is past the 32 ms acceptable bound"
-        );
-        assert_eq!(verdicts[0]["acceptable_limit"], 32.0);
-        assert_eq!(verdicts[0]["measured"], 83.4);
-        assert_eq!(
-            verdicts[0]["source"],
-            "editor-latency/run/latency.json input_to_presented_frame p95"
-        );
-        for (p95, expected) in [(12.0, "pass"), (20.0, "acceptable"), (32.0, "miss")] {
-            let banded =
-                json!({"rows":[stats::row("input_to_presented_frame", "ms", [p95 - 1.0, p95])]});
-            assert_eq!(
-                TARGETS[0].verdict(Some(&banded), true, None)["verdict"],
-                expected,
-                "{p95} ms"
-            );
-        }
-        assert_eq!(verdicts[0]["samples"], 30);
-        assert_eq!(verdicts[1]["verdict"], "miss");
-        assert_eq!(verdicts[2]["verdict"], "pass");
-        assert!(verdicts[2]["measured"].as_f64().unwrap() < 64.0);
-        assert_eq!(verdicts[2]["samples"], 1);
-        // The measure file was never written, so its targets are unmeasured, never passes.
-        assert_eq!(verdicts[3]["verdict"], "not_measured");
-        assert_eq!(
-            verdicts[3]["reason"],
-            "measure/run/measurements.json was not written"
-        );
-        // The burst targets read a different file, never written in this test, so they too are
-        // unmeasured rather than failed.
-        assert_eq!(verdicts[8]["verdict"], "not_measured");
-        assert_eq!(
-            verdicts[8]["reason"],
-            "editor-latency-burst/run/latency.json was not written"
-        );
-        assert_eq!(verdicts[9]["verdict"], "not_measured");
-        // A report that exists but holds no such row, or a row with no samples, is also
-        // unmeasured, with the row named.
-        for empty in [
-            json!({"rows":[]}),
-            json!({"rows":[stats::row("input_to_presented_frame", "ms", Vec::new())]}),
-        ] {
-            let missing = TARGETS[0].verdict(Some(&empty), true, None);
-            assert_eq!(missing["verdict"], "not_measured");
-            assert_eq!(
-                missing["reason"],
-                "editor-latency/run/latency.json holds no input_to_presented_frame row"
-            );
-        }
-        // Outside the timing tier the reason is the tier, not a missing file.
-        assert_eq!(
-            TARGETS[0].verdict(None, false, None)["reason"],
-            "timing tier did not run"
-        );
-    }
-    #[test]
-    fn measure_targets_read_their_own_rows_and_sample_counts() {
-        let mut rows = vec![
-            stats::row("24mp.sampled_peak_rss_mib", "MiB", [500.0, 520.0]),
-            stats::row("24mp.open_to_raster_ms", "ms", [100.0, 110.0, 120.0]),
-            stats::row("60mp.sampled_peak_rss_mib", "MiB", [1100.0]),
-            stats::row("empty.launch_to_observed_frame_ms", "ms", [900.0, 1200.0]),
-        ];
-        rows.extend(
-            stats::IdleWindow {
-                duration_s: 30.1,
-                cpu_percent_one_core: 0.93,
-                rss_mib_start: 300.0,
-                rss_mib_end: 301.0,
-                rss_mib_peak: 302.0,
-            }
-            .rows(),
-        );
-        let measure = json!({ "rows": rows });
-        let verdict = |index: usize| TARGETS[index].verdict(Some(&measure), true, Some(2.5));
-        // Nearest-rank p50 of two samples is the smaller one.
-        assert_eq!(verdict(3)["measured"], 500.0);
-        assert_eq!(verdict(3)["verdict"], "pass");
-        assert_eq!(verdict(3)["samples"], 2);
-        assert_eq!(verdict(3)["load_average_1m"], 2.5);
-        assert_eq!(verdict(3)["reliability"], "reliable");
-        assert_eq!(verdict(4)["verdict"], "miss");
-        assert_eq!(verdict(5)["verdict"], "pass");
-        assert_eq!(verdict(5)["samples"], 1);
-        assert_eq!(verdict(6)["verdict"], "miss");
-        assert_eq!(verdict(7)["verdict"], "pass");
-        assert_eq!(verdict(7)["samples"], 3);
-    }
-    #[test]
-    fn burst_targets_read_their_own_report_and_the_fps_row_is_a_lower_bound() {
-        let report = |fps: f64, staleness: f64| {
-            json!({"rows":[
-                stats::scalar("presented_fps", "fps", Some(fps)),
-                stats::row("staleness_ms", "ms", std::iter::repeat_n(staleness, 300)),
-            ]})
-        };
-        let passing = report(42.0, 41.0);
-        let verdict =
-            |index: usize, result: &Value| TARGETS[index].verdict(Some(result), true, Some(2.5));
-        // 42 fps clears the >= 30 lower bound; a figure below it misses instead of passing, which
-        // proves the direction is not silently inverted into an upper bound.
-        assert_eq!(verdict(8, &passing)["verdict"], "pass");
-        assert_eq!(verdict(8, &passing)["measured"], 42.0);
-        assert_eq!(verdict(9, &passing)["verdict"], "pass");
-        assert_eq!(verdict(9, &passing)["samples"], 300);
-        let failing = report(18.0, 61.0);
-        assert_eq!(verdict(8, &failing)["verdict"], "miss");
-        assert_eq!(verdict(9, &failing)["verdict"], "miss");
-    }
     /// The collector is one loop over every timing component's `rows`: whatever rows a report
     /// holds become summary rows with their own source, sample count and the one load record of
     /// the load their component started at, and a component that wrote nothing adds none.
@@ -2119,18 +1410,18 @@ mod tests {
         };
         write(
             "editor-performance/run/result.json",
-            json!({"rows":[stats::scalar("import", "ms", Some(12.0))]}),
+            json!({"rows":[{"metric":"import","unit":"ms","distribution":{"count":1,"p50":12.0,"p95":12.0}}]}),
         );
         write(
             "editor-latency/run/latency.json",
             json!({"rows":[
-                stats::row("input_to_presented_frame", "ms", (1..=20).map(f64::from)),
-                stats::row("press_to_first_draft_set", "ms", Vec::new()),
+                {"metric":"input_to_presented_frame","unit":"ms","distribution":{"count":20,"p50":10.0,"p95":19.0}},
+                {"metric":"press_to_first_draft_set","unit":"ms","distribution":null},
             ]}),
         );
         write(
             "editor-latency-burst/run/latency.json",
-            json!({"rows":[stats::scalar("photo_upload_bytes", "bytes", Some(1024.0))]}),
+            json!({"rows":[{"metric":"photo_upload_bytes","unit":"bytes","distribution":{"count":1,"p50":1024.0,"p95":1024.0}}]}),
         );
         let timing = |component: &str, file: &'static str, load: Option<f64>| {
             let mut entry = entry(component, Status::Passed);
@@ -2273,8 +1564,10 @@ mod tests {
     #[test]
     fn an_existing_output_directory_is_refused() {
         let tmp = tempfile::tempdir().unwrap();
+        let request =
+            Request::parse(tmp.path(), &mut Args(vec!["--output".into(), ".".into()])).unwrap();
         assert!(
-            run(&root().unwrap(), tmp.path(), Tier::Quick, None, None, JOBS)
+            run(&root().unwrap(), request, |_, _| Ok(quick_plan()))
                 .unwrap_err()
                 .to_string()
                 .contains("must be new")
@@ -2434,111 +1727,6 @@ mod tests {
         }
         let summary: Value = read_json(&tmp.path().join("summary.json")).unwrap();
         assert_eq!(summary["pool"]["jobs"], 1);
-    }
-
-    #[test]
-    fn no_two_components_share_an_output_directory() {
-        let out = Path::new("/tmp/verify");
-        let bin = Path::new("/tmp/luxforge");
-        let manifest = PathBuf::from("/tmp/raw.json");
-        let sources = [
-            ("z6".to_owned(), PathBuf::from("/tmp/z6.nef")),
-            ("x100vi".to_owned(), PathBuf::from("/tmp/x100vi.raf")),
-        ];
-        let specs = plan(Tier::Full, Some(&sources), true);
-
-        let dirs = directories(&specs, out);
-        let mut distinct = dirs.clone();
-        distinct.sort();
-        distinct.dedup();
-        assert_eq!(distinct.len(), specs.len(), "{dirs:?}");
-
-        // The same holds of what each component is actually told on its command line: the argument
-        // arrays, not just the directory names.
-        let mut outputs = Vec::new();
-        for (s, dir) in specs.iter().zip(&dirs) {
-            let args = arguments(s, dir, bin, Some(&manifest));
-            if let Some(index) = args.iter().position(|a| a == "--output") {
-                outputs.push(args[index + 1].clone());
-            } else {
-                assert!(!s.output, "{} takes --output", s.name);
-            }
-            assert_eq!(
-                args.iter().filter(|a| *a == "--binary").count(),
-                usize::from(s.binary)
-            );
-            assert_eq!(
-                args.iter().filter(|a| *a == "--manifest").count(),
-                usize::from(s.manifest)
-            );
-        }
-        let mut distinct_outputs = outputs.clone();
-        distinct_outputs.sort();
-        distinct_outputs.dedup();
-        assert_eq!(distinct_outputs.len(), outputs.len(), "{outputs:?}");
-        // Every rendered scenario is one of them, each under its own directory.
-        assert_eq!(
-            outputs
-                .iter()
-                .filter(|o| o.to_string_lossy().contains("/smoke-"))
-                .count(),
-            smoke::SCENARIOS.iter().filter(|s| s.full()).count()
-        );
-    }
-
-    #[test]
-    fn load_over_the_threshold_marks_rows_and_verdicts_unreliable() {
-        let row = stats::row("24mp.open_to_raster_ms", "ms", [120.0, 140.0]);
-        let quiet = summary_row("measure/run/measurements.json", &row, Some(5.7));
-        assert_eq!(quiet["reliability"], "reliable");
-        assert_eq!(quiet["load_threshold"], 8.0);
-        let busy = summary_row("measure/run/measurements.json", &row, Some(19.4));
-        assert_eq!(busy["reliability"], "unreliable");
-        assert_eq!(busy["load_average_1m"], 19.4);
-        assert_eq!(busy["load_threshold"], 8.0);
-
-        // The same figure is a pass below the threshold and neither a pass nor a miss above it.
-        let latency = json!({"rows":[stats::row(
-            "input_to_presented_frame",
-            "ms",
-            [9.5, 12.4].repeat(15),
-        )]});
-        let below = TARGETS[0].verdict(Some(&latency), true, Some(5.7));
-        assert_eq!(below["verdict"], "pass");
-        assert_eq!(below["reason"], Value::Null);
-        assert_eq!(below["reliability"], "reliable");
-        let above = TARGETS[0].verdict(Some(&latency), true, Some(19.4));
-        assert_eq!(above["verdict"], "unreliable");
-        assert_eq!(above["reliability"], "unreliable");
-        assert_eq!(above["measured"], 12.4);
-        assert_eq!(above["samples"], 30);
-        assert!(
-            above["reason"].as_str().unwrap().contains("19.40")
-                && above["reason"].as_str().unwrap().contains("8.00"),
-            "{}",
-            above["reason"]
-        );
-        // A miss is withheld the same way.
-        let missing = json!({"rows":[stats::row(
-            "input_to_presented_frame",
-            "ms",
-            [180.0, 220.0].repeat(15),
-        )]});
-        assert_eq!(
-            TARGETS[0].verdict(Some(&missing), true, Some(5.7))["verdict"],
-            "miss"
-        );
-        assert_eq!(
-            TARGETS[0].verdict(Some(&missing), true, Some(8.01))["verdict"],
-            "unreliable"
-        );
-        // Exactly at the threshold is still a verdict.
-        assert_eq!(
-            TARGETS[0].verdict(Some(&missing), true, Some(8.0))["verdict"],
-            "miss"
-        );
-        // And the threshold is recorded even where nothing was measured.
-        assert_eq!(TARGETS[0].verdict(None, true, None)["load_threshold"], 8.0);
     }
 
     #[test]

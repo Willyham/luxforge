@@ -38,20 +38,7 @@ pub fn scalar(metric: &str, unit: &str, value: Option<f64>) -> Value {
     row(metric, unit, value)
 }
 
-/// The rows of a report written in the one shape; none for a report that holds none.
-pub fn rows(report: &Value) -> &[Value] {
-    report["rows"].as_array().map_or(&[], Vec::as_slice)
-}
-
-/// The distribution one metric of a report was recorded with, or `None` when the report has no
-/// row for it or the row has no samples.
-pub fn distribution<'a>(report: &'a Value, metric: &str) -> Option<&'a Value> {
-    rows(report)
-        .iter()
-        .find(|row| row["metric"] == metric)
-        .map(|row| &row["distribution"])
-        .filter(|distribution| distribution.is_object())
-}
+pub use xtask_cli::verify::{distribution, rows};
 
 /// The one `ps` sample every timing tool takes: CPU seconds and resident set size in MiB.
 pub fn usage(root: &Path, pid: u32) -> Result<(f64, f64)> {

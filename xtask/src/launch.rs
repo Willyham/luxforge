@@ -1,5 +1,6 @@
 //! Non-interactive test launches must not activate the owner's desktop.
 use crate::*;
+use std::ffi::OsString;
 
 /// The host-wide lock file two timing runs cannot both hold. It lives in the OS temporary
 /// directory rather than an output directory so it is shared by every checkout, worktree and

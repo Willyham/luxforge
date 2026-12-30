@@ -1117,12 +1117,7 @@ fn recorded_adapter(dir: &Path) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// Write a [`Run::provenance`] header's fields into a report.
-pub fn stamp(report: &mut Value, header: &Value) {
-    for (key, value) in header.as_object().into_iter().flatten() {
-        report[key] = value.clone();
-    }
-}
+pub use xtask_cli::stamp;
 
 fn file_name(path: &Path) -> Result<String> {
     Ok(path

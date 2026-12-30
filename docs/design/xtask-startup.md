@@ -3,13 +3,20 @@
 ## Behavior and scope
 
 `cargo xtask` uses a small `xtask-cli` package for repository validation, formatting,
-Clippy, tests, builds and dependency audits. It has no image, native codec or workspace
-library dependency. These commands call the shared validators and parallel test
-runner. The full `xtask` package depends on that shared tooling library, so checks
-and advisory policy have one implementation and their tests run once.
+Clippy, tests, builds, dependency audits and quick verification. Its only workspace
+library is the update feed leaf. The full `xtask` package depends on that shared tooling
+library, so the validators, parallel test runner, launch helpers and verification
+executor have one implementation and their tests run once.
 
-Photo, evidence, packaging and verification commands delegate to the full `xtask`
-package through Cargo. Arguments remain OS strings, the debug/release profile is
+`cargo xtask verify --output NEW` and an explicit `--tier quick` start `check --quick`
+as a child of the CLI. The check still builds every workspace test binary, including
+the photo harness tests. This avoids first building a standalone copy of the harness
+and its transitive dependencies. Both entry points use the same argument parser,
+deadline, console log, summary files and exit status rules.
+
+Photo, evidence, packaging and other verification tiers delegate to the full `xtask`
+package through Cargo. Passing `--manifest` also takes this path for validation by the
+RAW reader, including on quick. Arguments remain OS strings, the debug/release profile is
 preserved and the child's exit status reaches the caller. Explicit
 `cargo run --release --locked --package xtask -- ...` commands remain available.
 The whole workspace's Clippy and test commands include both packages and all
@@ -20,7 +27,7 @@ acceptance tests; no feature flag removes tests from ordinary verification.
 - Keep source validation, exact advisory versions, UTC expiry and task checks intact.
 - Keep compiler-wrapper and package-environment handling for nested Cargo commands.
 - Reject unknown commands before building photo tooling. Forward heavy-command
-  arguments without shell interpolation; preserve incomplete-verification exit codes.
+  arguments without shell interpolation and preserve incomplete-verification exit codes.
 - Enforce the lightweight package's dependency boundary through the repository rules.
 - Prove the resolved dependency graph excludes photo/native libraries, compare fresh
   builds with incremental compilation and sccache disabled, and distinguish local
@@ -28,8 +35,8 @@ acceptance tests; no feature flag removes tests from ordinary verification.
 - Run focused tests and a delegated command without an app launch, then the final
   quick tier. Update the development guide, architecture, feature status and user guide.
 
-There are no open product decisions. Release profiles, test scheduling, editor behavior
-and renderer settings are outside this design.
+The [build and test contract](../engineering/build-and-test.md) covers hosted scheduling
+and caching. Release profiles, editor behavior and renderer settings are unchanged.
 
 ## Measured startup scope
 
@@ -42,8 +49,6 @@ and sccache bypassed:
 | Full photo/evidence `xtask` | 72.44 s |
 | Lightweight `xtask-cli` | 4.06 s |
 
-The lightweight entry point builds about 18 times faster locally (94% less wall time),
-with the same locked dependency versions and checks. This is a diagnostic sample of
-tooling compilation, not a full-suite, image-processing or hosted CI speed claim;
-whole-workspace checks still compile and test the photo and evidence tools. Hosted
-startup and warm-cache savings remain unmeasured.
+This comparison informed the split between the two entry points. Its scope is fresh
+tool compilation on the stated toolchain. Whole-workspace checks still compile and
+test the photo and evidence tools. Evaluate cache reuse separately on hosted jobs.

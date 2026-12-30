@@ -1,28 +1,11 @@
 //! Assemble downloaded build records without compiling the editor or accepting credentials.
+pub(crate) use crate::hash;
 use crate::release_candidate;
 use crate::release_tag::ReleaseTag;
+use crate::write_json;
 use crate::{Result, ensure, files, output, read_json};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::{fs, io::Read, path::Path};
-
-fn write_json(path: &Path, value: &Value) -> Result {
-    fs::write(path, format!("{}\n", serde_json::to_string_pretty(value)?))?;
-    Ok(())
-}
-pub(crate) fn hash(path: &Path) -> Result<String> {
-    let mut file = fs::File::open(path)?;
-    let mut digest = Sha256::new();
-    let mut buffer = [0; 65536];
-    loop {
-        let n = file.read(&mut buffer)?;
-        if n == 0 {
-            break;
-        }
-        digest.update(&buffer[..n]);
-    }
-    Ok(format!("{:x}", digest.finalize()))
-}
+use std::{fs, path::Path};
 pub const TARGETS: &[(&str, &str)] = &[
     ("aarch64-apple-darwin", "macos-arm64"),
     ("x86_64-unknown-linux-gnu", "linux-x86_64"),

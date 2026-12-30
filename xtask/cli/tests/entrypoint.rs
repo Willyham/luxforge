@@ -26,6 +26,46 @@ fn quick_and_native_are_distinct_gates() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("separate gates"));
 }
 
+#[test]
+#[slow]
+fn quick_reports_a_failed_check_without_building_the_photo_harness() {
+    use std::{fs, process::Command};
+
+    // An empty checkout with no Cargo in PATH cannot delegate or pass the child check.
+    // The verifier should still run that check and leave both reports and its console log.
+    let root = tempfile::tempdir().unwrap();
+    for file in [
+        "tools/task-plan.schema.json",
+        "xtask/Cargo.toml",
+        "Cargo.lock",
+    ] {
+        let path = root.path().join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+    }
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask-cli"))
+        .current_dir(root.path())
+        .env("PATH", root.path())
+        .args(["verify", "--output", "quick report"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let report = root.path().join("quick report");
+    let summary = xtask_cli::read_json(&report.join("summary.json")).unwrap();
+    assert_eq!(summary["tier"], "quick");
+    assert_eq!(summary["build"]["status"], "not_needed");
+    assert_eq!(summary["status"], "failed");
+    assert_eq!(summary["failed"], serde_json::json!(["check"]));
+    assert_eq!(summary["components"][0]["exit_code"], 1);
+    assert!(report.join("summary.md").is_file());
+    assert!(
+        fs::metadata(report.join("check/console.log"))
+            .unwrap()
+            .len()
+            > 0
+    );
+}
+
 #[cfg(unix)]
 #[test]
 #[slow]

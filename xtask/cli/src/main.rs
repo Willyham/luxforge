@@ -4,7 +4,7 @@ use std::{
     path::Path,
     process::{Command, ExitCode, ExitStatus},
 };
-use xtask_cli::{Args, Result, cargo, cargo_command, check, policy, repository, root};
+use xtask_cli::{Args, Result, cargo, cargo_command, check, policy, repository, root, verify};
 
 const FULL_COMMANDS: &[&str] = &[
     "auto-tone-fit",
@@ -35,7 +35,6 @@ const FULL_COMMANDS: &[&str] = &[
     "detail-grid-performance",
     "editor-latency",
     "smoke",
-    "verify",
     "check-capture",
     "catalog-measure",
     "usage-measure",
@@ -72,6 +71,11 @@ fn exit_code(status: ExitStatus) -> ExitCode {
             .and_then(|code| u8::try_from(code).ok())
             .unwrap_or(1),
     )
+}
+
+fn delegate(root: &Path, args: Vec<OsString>) -> Result<ExitCode> {
+    let status = full_command(root, args, env!("LUXFORGE_XTASK_PROFILE") == "release").status()?;
+    Ok(exit_code(status))
 }
 
 fn main_result() -> Result<ExitCode> {
@@ -166,12 +170,15 @@ fn main_result() -> Result<ExitCode> {
             a.done()?;
             println!("{}", xtask_cli::HELP);
         }
-        op if FULL_COMMANDS.contains(&op) => {
-            return Ok(exit_code(
-                full_command(&root, original, env!("LUXFORGE_XTASK_PROFILE") == "release")
-                    .status()?,
-            ));
+        "verify" => {
+            let request = verify::Request::parse(&root, &mut a)?;
+            if request.headless() {
+                verify::run(&root, request, |_, _| Ok(verify::quick_plan()))?;
+            } else {
+                return delegate(&root, original);
+            }
         }
+        op if FULL_COMMANDS.contains(&op) => return delegate(&root, original),
         _ => return Err("Unknown command; use cargo xtask help".into()),
     }
     Ok(ExitCode::SUCCESS)
@@ -182,7 +189,7 @@ fn main() -> ExitCode {
         Ok(code) => code,
         Err(error) => {
             eprintln!("FAIL: {error}");
-            ExitCode::FAILURE
+            verify::failure_code(error.as_ref())
         }
     }
 }
@@ -241,6 +248,7 @@ mod tests {
             .collect();
         routes.extend(
             [
+                "verify",
                 "check",
                 "release",
                 "release-tag",

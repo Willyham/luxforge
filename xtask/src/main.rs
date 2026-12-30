@@ -49,7 +49,6 @@ mod histogram_smoke;
 mod icon;
 mod information_smoke;
 mod inspect_dng;
-mod launch;
 mod lens_performance;
 mod lens_qualification;
 mod lens_smoke;
@@ -111,7 +110,7 @@ mod usage_backend_smoke;
 mod usage_measure;
 mod usage_receiver;
 mod usage_smoke;
-mod verify;
+mod verify_plan;
 mod viewport_smoke;
 mod vignette_smoke;
 mod visibility_smoke;
@@ -128,26 +127,9 @@ use std::{
     process::{Command, ExitCode},
 };
 use xtask_cli::{
-    Args, Result, cargo, cargo_command, check, ensure, files, output, policy, read_json,
-    repository, root,
+    Args, Result, absolute, binary, cargo, cargo_command, check, ensure, files, hash, host, launch,
+    output, policy, read_json, repository, root, verify, write_json,
 };
-fn write_json(path: &Path, value: &Value) -> Result {
-    fs::write(path, format!("{}\n", serde_json::to_string_pretty(value)?))?;
-    Ok(())
-}
-fn hash(path: &Path) -> Result<String> {
-    let mut f = fs::File::open(path)?;
-    let mut h = Sha256::new();
-    let mut b = [0; 65536];
-    loop {
-        let n = f.read(&mut b)?;
-        if n == 0 {
-            break;
-        }
-        h.update(&b[..n]);
-    }
-    Ok(format!("{:x}", h.finalize()))
-}
 fn run(root: &Path, program: impl AsRef<OsStr>, args: &[&str]) -> Result {
     let status = Command::new(program)
         .args(args)
@@ -158,34 +140,6 @@ fn run(root: &Path, program: impl AsRef<OsStr>, args: &[&str]) -> Result {
         format!("Command {args:?} failed: {status}"),
     )
 }
-fn absolute(root: &Path, path: &Path) -> PathBuf {
-    if path.is_absolute() {
-        path.into()
-    } else {
-        root.join(path)
-    }
-}
-fn binary(root: &Path) -> Result<PathBuf> {
-    let data: Value = serde_json::from_str(&output(
-        root,
-        "cargo",
-        &["metadata", "--locked", "--no-deps", "--format-version", "1"],
-    )?)?;
-    Ok(Path::new(
-        data["target_directory"]
-            .as_str()
-            .ok_or("Missing target directory")?,
-    )
-    .join("release")
-    .join(format!("luxforge{}", std::env::consts::EXE_SUFFIX)))
-}
-fn host(root: &Path) -> Result<String> {
-    output(root, "rustc", &["-vV"])?
-        .lines()
-        .find_map(|l| l.strip_prefix("host: ").map(str::to_owned))
-        .ok_or_else(|| "Missing rustc host".into())
-}
-
 fn samples(a: &mut Args, default: usize) -> Result<usize> {
     Ok(a.value("--samples")?
         .map(|s| s.to_string_lossy().parse::<usize>())
@@ -197,14 +151,7 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("FAIL: {e}");
-            // `verify` reporting a tier `incomplete` (a skip or a component that never ran, with
-            // nothing failed outright) gets its own exit code, distinct from a pass and from an
-            // ordinary failure.
-            if e.downcast_ref::<verify::Incomplete>().is_some() {
-                ExitCode::from(verify::INCOMPLETE_EXIT_CODE)
-            } else {
-                ExitCode::FAILURE
-            }
+            verify::failure_code(e.as_ref())
         }
     }
 }
@@ -494,7 +441,7 @@ fn main_result() -> Result {
             let manifest = absolute(&root, &a.path("--manifest")?);
             let out = absolute(&root, &a.path("--output")?);
             a.done()?;
-            verify::authentic(&root, &manifest, &out)?;
+            verify_plan::authentic(&root, &manifest, &out)?;
         }
         "lens-qualification" => {
             let manifest = absolute(&root, &a.path("--manifest")?);
@@ -778,27 +725,7 @@ fn main_result() -> Result {
                 manifest.as_deref(),
             )?;
         }
-        "verify" => {
-            let out = absolute(&root, &a.path("--output")?);
-            let tier = a
-                .value("--tier")?
-                .map(|t| {
-                    t.into_string()
-                        .map_err(|_| "Invalid tier".into())
-                        .and_then(|t| verify::Tier::parse(&t))
-                })
-                .transpose()?
-                .unwrap_or(verify::Tier::Quick);
-            let bin = a.value("--binary")?.map(PathBuf::from);
-            let manifest = a.value("--manifest")?.map(PathBuf::from);
-            let jobs = a
-                .value("--jobs")?
-                .map(|s| s.to_string_lossy().parse::<usize>())
-                .transpose()?
-                .unwrap_or(verify::JOBS);
-            a.done()?;
-            verify::run(&root, &out, tier, bin, manifest, jobs)?;
-        }
+        "verify" => verify_plan::run(&root, verify::Request::parse(&root, &mut a)?)?,
         "check-capture" => {
             let path = absolute(&root, &a.path("--image")?);
             let orientation = a
