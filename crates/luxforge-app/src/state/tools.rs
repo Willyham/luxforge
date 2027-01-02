@@ -379,14 +379,14 @@ impl SectionModel {
         }
     }
 
-    /// The reset of the group at `path` in this section's module, as this section resolved it
-    /// for the photo's source kind and the bound target: on a RAW photo's global target White
+    /// The reset of the group at `path` in `module`, this section's own or one it draws a group
+    /// of, as this section resolved it for the photo's source kind and the bound target: on a RAW photo's global target White
     /// balance's reset is the RAW development's As shot.
-    pub(crate) fn group_reset(&self, path: &[usize]) -> Option<&ResetRef> {
-        if path == [0] && self.headerless_reset.is_some() {
+    pub(crate) fn group_reset(&self, module: &str, path: &[usize]) -> Option<&ResetRef> {
+        if path == [0] && module == self.module_id && self.headerless_reset.is_some() {
             return self.headerless_reset.as_ref();
         }
-        group_reset_in(&self.controls, path)
+        group_reset_in(&self.controls, module, path)
     }
 }
 
@@ -408,13 +408,16 @@ pub(crate) fn pickers_in(controls: &[ControlModel]) -> Vec<&PickerControl> {
         .collect()
 }
 
-/// The reset of the group at `path` among `controls`, as the group's model resolved it.
+/// The reset of `module`'s group at `path` among `controls`, which may hold several modules', as the group's model resolved it.
 pub(crate) fn group_reset_in<'a>(
     controls: &'a [ControlModel],
+    module: &str,
     path: &[usize],
 ) -> Option<&'a ResetRef> {
     walk(controls).find_map(|control| match control {
-        ControlModel::Group(group) if group.path == path => group.reset.as_ref(),
+        ControlModel::Group(group) if group.module == module && group.path == path => {
+            group.reset.as_ref()
+        }
         _ => None,
     })
 }
@@ -902,18 +905,24 @@ pub(crate) enum ControlModel {
 /// from and off the model the panel draws, so the two meet without a search by label.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum RevealKey {
-    Group(Vec<usize>),
+    /// A group by its module, since a section may draw several modules' groups, and its path there.
+    Group(String, Vec<usize>),
     Field(ControlKey),
 }
 
 impl RevealKey {
-    /// The key of a declared control at `path`, for the kinds a reveal can mark. Actions, pickers,
+    /// The key of a control `module` declares at `path`, for the kinds a reveal can mark. Actions, pickers,
     /// tasks, query choices and the preset library are run or used where they are, not revealed.
-    fn of_declared<'a>(control: &'a Control, path: &[usize]) -> Option<(Self, &'a str)> {
+    fn of_declared<'a>(
+        module: &str,
+        control: &'a Control,
+        path: &[usize],
+    ) -> Option<(Self, &'a str)> {
+        let group = || Self::Group(module.to_owned(), path.to_vec());
         let field = |action: &str, parameter: &str| Self::Field((action.into(), parameter.into()));
         Some(match control {
-            Control::Group(group) => (Self::Group(path.to_vec()), &group.label),
-            Control::View(view) => (Self::Group(path.to_vec()), &view.label),
+            Control::Group(group_control) => (group(), &group_control.label),
+            Control::View(view) => (group(), &view.label),
             Control::Number(number) => (field(&number.action, &number.parameter), &number.label),
             Control::Toggle(toggle) => (field(&toggle.action, &toggle.parameter), &toggle.label),
             Control::Choice(choice) => (field(&choice.action, &choice.parameter), &choice.label),
@@ -936,7 +945,7 @@ impl ControlModel {
             Some(RevealKey::Field((action.into(), parameter.into())))
         };
         match self {
-            Self::Group(group) => Some(RevealKey::Group(group.path.clone())),
+            Self::Group(group) => Some(RevealKey::Group(group.module.clone(), group.path.clone())),
             Self::Slider(slider) => field(&slider.action, &slider.parameter),
             Self::Toggle(toggle) => field(&toggle.action, &toggle.parameter),
             Self::Enum(choice) => field(&choice.action, &choice.parameter),
@@ -3793,7 +3802,7 @@ pub(crate) fn reveal_entries(
                 let Some((_, control)) = resolved(modules, module, declared, kind, target) else {
                     continue;
                 };
-                let Some((key, label)) = RevealKey::of_declared(control, &path) else {
+                let Some((key, label)) = RevealKey::of_declared(&module.id, control, &path) else {
                     continue;
                 };
                 // A group another section draws is named and opened there.
@@ -3821,7 +3830,7 @@ pub(crate) fn reveal_entries(
                 name.push_str(" \u{b7} ");
                 name.push_str(label);
                 let detail = match &key {
-                    RevealKey::Group(_) => "group".to_owned(),
+                    RevealKey::Group(..) => "group".to_owned(),
                     RevealKey::Field((action, _)) => format!("edit.{action}"),
                 };
                 match control {

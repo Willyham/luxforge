@@ -1695,7 +1695,7 @@ fn raw_group_with_a_variant_reset() -> (Editor, PathBuf, String, usize, tools::R
         .tools
         .all()
         .find(|section| section.module_id == basic.id)
-        .and_then(|section| section.group_reset(&[path]))
+        .and_then(|section| section.group_reset(&basic.id, &[path]))
         .cloned()
         .expect("the reset the header shows");
     assert_ne!(shown.action, declared.action, "the variant's reset");
@@ -1733,7 +1733,7 @@ fn reset_group_in_a_collapsed_section_runs_the_reset_its_open_header_showed() {
         .expect("Basic");
     assert!(!section.expanded && section.controls.is_empty());
     assert!(
-        section.group_reset(&[path]).is_none(),
+        section.group_reset(&basic, &[path]).is_none(),
         "the derived section holds no group"
     );
     let _ = editor.update(Message::Control(ControlMessage::ResetGroup {
@@ -2186,6 +2186,15 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
             ("Detail \u{b7} AI noise reduction \u{b7} Amount", DETAIL),
         ]
     );
+    // Detail's first group is at the same place in its own module, and the two stay apart.
+    let detail = editor.workspace.tools.all();
+    let keys: Vec<_> = detail
+        .filter(|section| section.module_id == DETAIL)
+        .flat_map(|section| &section.controls)
+        .filter_map(ControlModel::reveal_key)
+        .collect();
+    assert_eq!(keys.len(), 3);
+    assert_ne!(keys[0], keys[2]);
     drop(editor);
     let _ = std::fs::remove_file(catalog);
 }

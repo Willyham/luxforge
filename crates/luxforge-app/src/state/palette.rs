@@ -541,7 +541,7 @@ mod tests {
             PaletteAction::Reveal(RevealTarget {
                 section: "x".into(),
                 module_id: module.to_owned(),
-                control: control.then(|| (vec![0], RevealKey::Group(vec![0]))),
+                control: control.then(|| (vec![0], RevealKey::Group(module.to_owned(), vec![0]))),
             })
         };
         let entry = |label: &str, detail: &str, action: PaletteAction| {

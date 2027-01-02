@@ -2287,7 +2287,8 @@ fn group_rows<'a>(
         }
         None => header,
     };
-    let marked = matches!(mark, Some(RevealKey::Group(path)) if *path == group.path);
+    let marked = matches!(mark, Some(RevealKey::Group(module, path))
+        if *module == group.module && *path == group.path);
     let mut rows = Vec::new();
     if group.header {
         rows.push(PanelRow::Plain(revealable(header, marked)));

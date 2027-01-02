@@ -422,12 +422,12 @@ impl Editor {
             .tools
             .all()
             .find(|section| section.module_id == drawn_in)?;
-        section.group_reset(path).cloned().or_else(|| {
+        section.group_reset(module_id, path).cloned().or_else(|| {
             if section.shows_controls() {
                 return None;
             }
             let controls = tools::controls_of(section, &self.inputs());
-            tools::group_reset_in(&controls, path).cloned()
+            tools::group_reset_in(&controls, module_id, path).cloned()
         })
     }
 

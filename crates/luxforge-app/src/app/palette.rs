@@ -172,7 +172,7 @@ impl Editor {
         ) {
             // The groups holding the control, and a revealed group itself.
             let groups = match key {
-                RevealKey::Group(_) => path.len(),
+                RevealKey::Group(..) => path.len(),
                 RevealKey::Field(_) => path.len().saturating_sub(1),
             };
             for depth in 1..=groups {
