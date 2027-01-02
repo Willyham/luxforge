@@ -62,7 +62,9 @@ pub struct Placement {
 ///
 /// - **adjustments**: it draws a tools-panel section: it declares controls, a crop frame, or a
 ///   capability block (settings, a resource or a task). A module with a fill task draws a block
-///   only for its settings, since its models and setup belong to the Corrections band.
+///   only for its settings, since its models and setup belong to the Corrections band, and a
+///   module whose every control another module's section draws ([`ModuleDescriptor::drawn_in`])
+///   draws none.
 /// - **corrections**: it declares a `fill-` task or the object pick query.
 /// - **masking**: it declares the object selection task.
 /// - **tools**: its canvas takes the whole canvas over: a crop frame, or a brush whose strokes edit
@@ -94,9 +96,10 @@ pub fn placed_in(module: &ModuleDescriptor, toolset: Toolset) -> bool {
                     || !module.resources.is_empty()
                     || !module.tasks.is_empty()
             };
-            !module.controls.is_empty()
-                || capabilities
-                || matches!(module.canvas, Some(CanvasInteraction::CropFrame { .. }))
+            module.drawn_in().is_none()
+                && (!module.controls.is_empty()
+                    || capabilities
+                    || matches!(module.canvas, Some(CanvasInteraction::CropFrame { .. })))
         }
         Toolset::Corrections => {
             module
@@ -233,7 +236,8 @@ impl StoredLayout {
 pub struct LayoutView {
     /// Each orderable toolset ([`Toolset::ORDERABLE`]): the person's order and the default.
     pub toolsets: Vec<ToolsetOrder>,
-    /// The registered modules the person turned off, in registry order.
+    /// The registered modules the person turned off, in registry order. One drawn in another
+    /// module's section follows that one and is not listed.
     pub disabled: Vec<String>,
     /// The ids the stored layout names that this run does not register, sorted: an uninstalled
     /// module, one this build no longer has, or a developer module outside developer mode. They
@@ -328,8 +332,11 @@ impl<'a> Arrangement<'a> {
         order
     }
 
-    /// Whether the person has `module` on: it is locked, or they did not turn it off.
+    /// Whether the person has `module` on: it is locked, or they did not turn it off. One drawn in
+    /// another module's section is on while that one is, whatever the stored layout says of it.
     pub(crate) fn enabled(&self, stored: Option<&StoredLayout>, module: &ModuleDescriptor) -> bool {
+        let home = module.drawn_in().and_then(|home| self.module(home).ok());
+        let module = home.unwrap_or(module);
         module.locked.is_some() || stored.is_none_or(|stored| !stored.disabled.contains(&module.id))
     }
 
@@ -367,7 +374,7 @@ impl<'a> Arrangement<'a> {
         let disabled = self
             .modules
             .iter()
-            .filter(|module| !self.enabled(Some(stored), module))
+            .filter(|module| module.drawn_in().is_none() && !self.enabled(Some(stored), module))
             .map(|module| module.id.clone())
             .collect();
         let mut unrecognized: Vec<String> = stored
@@ -387,8 +394,8 @@ impl<'a> Arrangement<'a> {
         }
     }
 
-    /// Turn the registered module `id` on or off. A locked module is refused with its reason, and
-    /// turning a module on removes its entry, since every module is on unless the person turned it
+    /// Turn the registered module `id` on or off. A locked module is refused with its reason, one
+    /// drawn in another module's section is refused by that module's name, and turning a module on removes its entry, since every module is on unless the person turned it
     /// off. Answers whether the stored layout changed.
     pub(crate) fn set_enabled(
         &self,
@@ -401,6 +408,11 @@ impl<'a> Arrangement<'a> {
             return Err(Error::validation(format!(
                 "module {id} is locked and always on: {}",
                 lock.reason
+            )));
+        }
+        if let Some(home) = module.drawn_in() {
+            return Err(Error::validation(format!(
+                "module {id} is part of {home}'s section: turn {home} on or off"
             )));
         }
         let listed = stored.disabled.iter().position(|disabled| disabled == id);

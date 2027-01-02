@@ -1001,8 +1001,8 @@ pub struct GroupControl {
     /// The module in whose section a client draws this group on the global target, after that
     /// module's own controls, when that section is drawn: Detail's lens groups sit in Lens
     /// correction. A hint: the group's fields stay its own module's in the API and the recipe, and
-    /// a client that does not draw the other section draws the group in its own module's. Listed
-    /// only when declared.
+    /// a client that does not draw the other section draws the group in its own module's, if that
+    /// has one ([`ModuleDescriptor::drawn_in`]). Listed only when declared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
     /// The colour the group works on, named by the fields that hold it, for a client to show as a
@@ -2330,6 +2330,24 @@ impl ModuleDescriptor {
 
     pub fn task(&self, id: &str) -> Option<&TaskDescriptor> {
         self.tasks.iter().find(|task| task.id == id)
+    }
+
+    /// The one other module whose section draws every control of this one
+    /// ([`GroupControl::section`]): Detail for AI noise reduction. Such a module has no section,
+    /// place in the panel's order or switch of its own, and follows that module's.
+    pub fn drawn_in(&self) -> Option<&str> {
+        fn section(control: &Control) -> Option<&str> {
+            match control {
+                Control::Group(group) => group.section.as_deref(),
+                _ => None,
+            }
+        }
+        let home = |control| section(control).filter(|home| *home != self.id);
+        let first = home(self.controls.first()?)?;
+        self.controls
+            .iter()
+            .all(|control| home(control) == Some(first))
+            .then_some(first)
     }
 
     pub fn is_available(&self) -> bool {

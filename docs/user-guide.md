@@ -525,11 +525,11 @@ Detail can be bound to an existing mask. A masked layer follows the global Detai
 
 The API uses `edit.set-detail {asset_id, sharpening?, radius?, sharpen-detail?, sharpen-masking?, luminance?, luminance-detail?, colour?, colour-detail?, purple-fringe?, green-fringe?, mask?}`. A patch retains omitted values; `edit.reset-detail {asset_id, mask?}` restores defaults. The generated controls use the same actions and draft lifecycle.
 
-### AI noise reduction
+#### AI noise reduction
 
-AI noise reduction cleans the noise out of a RAW photograph taken in low light and keeps far more of its detail than Detail's sliders can. Choose **Fast** or **Best quality** and press **Reduce noise**. Fast takes seconds on most computers. Best quality takes several times longer and helps most on Fujifilm photographs with an X-Trans sensor. The first time you use either, Luxforge asks to download its model (55 MB for Fast, 207 MB for Best quality); it runs on this computer, so the photograph stays on it. Settings › Models removes a model.
+On a RAW photograph, Detail has a third group under Noise reduction. AI noise reduction cleans the noise out of a photograph taken in low light and keeps far more of its detail than the sliders can. Choose **Fast** or **Best quality** and press **Reduce noise**. Fast takes seconds on most computers. Best quality takes several times longer and helps most on Fujifilm photographs with an X-Trans sensor. The first time you use either, Luxforge asks to download its model (55 MB for Fast, 207 MB for Best quality); it runs on this computer, so the photograph stays on it. Settings › Models removes a model.
 
-When the photograph is clean, **Amount** takes the button's place: lower it to let some of the grain back. You can still switch between Fast and Best quality; once a photograph has been cleaned with both, changing between them is immediate. White balance and every other edit work on the cleaned photograph, and exports use it. Your original file is not changed, and the section's reset brings the noise back. The section is offered for RAW photographs only, and presets and copied settings leave it out, because the result belongs to one photograph.
+When the photograph is clean, **Amount** takes the button's place: lower it to let some of the grain back. You can still switch between Fast and Best quality; once a photograph has been cleaned with both, changing between them is immediate. White balance and every other edit work on the cleaned photograph, and exports use it. Your original file is not changed. The reset beside the group's name brings the noise back; Detail's own reset changes only its sliders. Inside a mask the group is not shown, because it cleans the whole photograph, and presets and copied settings leave it out, because the result belongs to one photograph.
 
 ### Lens blur
 

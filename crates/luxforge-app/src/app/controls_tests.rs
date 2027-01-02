@@ -2065,6 +2065,7 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     use super::message::capability::CapabilityMessage;
     use crate::state::tools::ControlModel;
     const DENOISE: &str = "luxforge.denoise";
+    const DETAIL: &str = "luxforge.detail";
     let (mut editor, catalog, asset, _) = opened(Vec::new(), 4);
     let _ = editor.update(Message::Sync(SyncMessage::ModulesLoaded(Ok(descriptors()))));
     let raw = RawPayload::for_as_shot(Z6_AS_SHOT, Z6_CAM_XYZ).unwrap();
@@ -2084,8 +2085,22 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     };
     let section = |editor: &Editor| {
         let tools = &editor.workspace.tools;
-        let section = tools.all().find(|section| section.module_id == DENOISE);
-        section.expect("a RAW photo's section").controls.clone()
+        assert!(tools.all().all(|section| section.module_id != DENOISE));
+        let detail = tools.all().find(|section| section.module_id == DETAIL);
+        let detail = detail.expect("Detail's section");
+        let labels = detail.controls.iter().map(|control| match control {
+            ControlModel::Group(group) => &group.label[..],
+            other => panic!("Detail holds groups alone: {other:?}"),
+        });
+        assert_eq!(
+            labels.collect::<Vec<_>>(),
+            ["Sharpening", "Noise reduction", "AI noise reduction"]
+        );
+        let Some(ControlModel::Group(group)) = detail.controls.last() else {
+            unreachable!("checked above");
+        };
+        assert!(group.header && group.reset.is_some());
+        (group.controls.clone(), detail.active)
     };
     let choose = |editor: &mut Editor, task: &str| {
         let _ = editor.update(Message::Capability(CapabilityMessage::ChooseTask {
@@ -2096,7 +2111,7 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
 
     show(&mut editor, 4, Value::Null);
     let _ = editor.update(Message::Control(ControlMessage::ToggleSection(
-        DENOISE.into(),
+        DETAIL.into(),
     )));
     assert!(
         editor
@@ -2105,14 +2120,15 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
             .any(|(module, _)| module == DENOISE),
         "opening the section reads which models are installed"
     );
-    let controls = section(&editor);
+    let (controls, active) = section(&editor);
+    assert!(!active);
     let [ControlModel::TaskChoice(choice)] = controls.as_slice() else {
         panic!("the switch and its button alone: {controls:?}");
     };
     let labels: Vec<_> = choice.options.iter().map(|(_, label)| &label[..]).collect();
     assert_eq!((labels, choice.selected), (vec!["Fast", "Best quality"], 0));
     choose(&mut editor, "clean-noise-best");
-    let controls = section(&editor);
+    let (controls, _) = section(&editor);
     let [ControlModel::TaskChoice(choice)] = controls.as_slice() else {
         panic!("still the switch alone: {controls:?}");
     };
@@ -2123,7 +2139,8 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     let held = |fast: &str, best: &str, quality: &str| json!({"fast": fast, "best": best, "quality": quality, "amount": 80});
     choose(&mut editor, "clean-noise-fast");
     show(&mut editor, 5, held(&id("a"), "", "fast"));
-    let controls = section(&editor);
+    let (controls, active) = section(&editor);
+    assert!(active, "a cleaned photo lights Detail's dot");
     let [
         ControlModel::TaskChoice(choice),
         ControlModel::Slider(amount),
@@ -2138,6 +2155,36 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
     show(&mut editor, 6, held(&id("a"), &id("b"), "fast"));
     choose(&mut editor, "clean-noise-best");
     assert!(editor.busy, "the held version is used at once");
+
+    // The group's header resets the cleaning alone, and the palette opens it where it is drawn.
+    editor.busy = false;
+    let _ = editor.update(Message::Control(ControlMessage::ResetGroup {
+        module_id: DENOISE.into(),
+        path: vec![0],
+    }));
+    assert!(crate::app::sync::last_command().starts_with("edit.reset-ai-denoise"));
+    let entries = tools::reveal_entries(
+        &editor.workspace.tools,
+        &editor.modules,
+        editor.document.state.as_ref(),
+        None,
+    );
+    let places: Vec<_> = entries
+        .iter()
+        .filter_map(|(name, _, action)| match action {
+            PaletteAction::Reveal(target) if target.module_id == DENOISE => {
+                Some((&name[..], &target.section[..]))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        places,
+        [
+            ("Detail \u{b7} AI noise reduction", DETAIL),
+            ("Detail \u{b7} AI noise reduction \u{b7} Amount", DETAIL),
+        ]
+    );
     drop(editor);
     let _ = std::fs::remove_file(catalog);
 }

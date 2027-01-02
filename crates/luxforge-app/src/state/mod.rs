@@ -4949,6 +4949,32 @@ mod tests {
         assert!(strip.available && strip.open);
     }
 
+    /// AI noise reduction is Detail's, so turning Detail off turns it off too, and the photo it
+    /// cleaned keeps Detail's band.
+    #[test]
+    fn module_layout_detail_off_keeps_a_band_for_ai_noise_reduction() {
+        let row = luxforge_core::Layer::new(
+            luxforge_core::DENOISE_EFFECT,
+            serde_json::json!({
+                "quality": "fast", "amount": 80, "fast": format!("artifact-{}", "a".repeat(64)),
+            }),
+        );
+        let mut scene = Scene::new(descriptors()).opened(vec![row]);
+        let order = panel_order(&scene, &[]);
+        let order: Vec<&str> = order.iter().map(String::as_str).collect();
+        assert!(!order.contains(&"luxforge.denoise"));
+        scene.layout.adopt_view(
+            layout_view(&order, &[], &["luxforge.detail"]),
+            &scene.modules,
+        );
+        let workspace = scene.derive();
+        assert_eq!(
+            section(&workspace, "luxforge.detail").kept,
+            Some(vec![("AI noise reduction".into(), "80, fast".into())])
+        );
+        assert_eq!(workspace.tools.off_footer, None);
+    }
+
     #[test]
     fn module_layout_an_off_module_with_an_edit_draws_its_kept_band() {
         let mut scene = Scene::new(descriptors()).opened(vec![vignette_layer(-35.0)]);

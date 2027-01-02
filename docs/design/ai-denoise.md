@@ -6,12 +6,12 @@ AI noise reduction cleans a RAW photo's sensor data with a model on this compute
 
 ## Behaviour
 
-- The **AI noise reduction** section follows Detail and is offered for RAW photos only. It holds a switch, **Fast** or **Best quality**, a line on what the chosen one is for, and one button, **Reduce noise**, which cleans the photo and applies the result: [one-step task controls that offer a choice](module-capabilities.md#desktop).
+- **AI noise reduction** is a group in the **Detail** section, after Noise reduction, offered for RAW photos only and not inside a mask. It holds a switch, **Fast** or **Best quality**, a line on what the chosen one is for, and one button, **Reduce noise**, which cleans the photo and applies the result: [one-step task controls that offer a choice](module-capabilities.md#desktop).
 - Each quality downloads its own model the first time it is used, through the host's consent and progress: 55 MB for Fast, 207 MB for Best quality. Settings › Models removes either. The photo stays on the computer.
 - Once the photo is cleaned, the button gives way to **Amount** (0 to 100, first 80, so a fifth of the noise stays as grain). At 0 the photo is developed as it was.
 - A photo keeps the result of each quality it was cleaned with, so changing between them again is immediate. Choosing one it does not hold shows the button.
 - White balance, exposure and every later edit use the cleaned photo without cleaning it again, and so does export. The original file is never touched.
-- The section's reset takes the cleaning off. Every change is one history entry.
+- The group's reset takes the cleaning off, and a cleaned photo lights Detail's dot. Detail's own reset restores its sliders and leaves the cleaning. Every change is one history entry.
 - The result belongs to one photo, so presets, copy and paste do not carry it.
 - Bayer and X-Trans RAW photos are supported. A linear DNG or a monochrome RAW is refused by name.
 
@@ -39,7 +39,7 @@ The tasks `clean-noise-fast` and `clean-noise-best` read the `sensor` boundary: 
 
 The result is a derived artifact of kind `cleaned-frame`: camera RGB before white balance over the whole sensor. Values are stored as 14-bit codes on a square-root scale, predicted from their neighbours and deflated in independent blocks of 64 rows a plane, at most 256 MB.
 
-The module is `luxforge.denoise`. Its effect, `luxforge.denoise.frame`, is a source-stage layer directly after the RAW development, with the payload `{quality, amount, fast?, best?}` or `{}`. It compiles to the identity: the RAW development reads the frame itself. A development is keyed by its white-balance gains, the frame and the amount; the demosaic is replaced by `demosaic + amount * (frame * gains - demosaic)`, and the highlight rebuild, the DNG corrections and the camera matrix follow as always. The frame is read on the source worker and counts neither against the artifacts held ready nor against a recipe's own table.
+The module is `luxforge.denoise`, whose one group names Detail as its `section` ([modules and API](modules-and-api.md#a-group-in-another-section)), so it has no section, order or switch of its own and is on while Detail is. Its effect, `luxforge.denoise.frame`, is a source-stage layer directly after the RAW development, with the payload `{quality, amount, fast?, best?}` or `{}`. It compiles to the identity: the RAW development reads the frame itself. A development is keyed by its white-balance gains, the frame and the amount; the demosaic is replaced by `demosaic + amount * (frame * gains - demosaic)`, and the highlight rebuild, the DNG corrections and the camera matrix follow as always. The frame is read on the source worker and counts neither against the artifacts held ready nor against a recipe's own table.
 
 While Amount is dragged the preview keeps the development it has and is labelled approximate; releasing it develops the photo again.
 

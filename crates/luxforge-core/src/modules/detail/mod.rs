@@ -29,6 +29,8 @@ use crate::Error;
 use serde_json::{Map, Value};
 use std::sync::Arc;
 
+/// The module, whose section also draws AI noise reduction ([`super::denoise`]).
+pub(super) const DETAIL_MODULE: &str = "luxforge.detail";
 pub const DETAIL_EFFECT: &str = "luxforge.detail.adjust";
 const SHARPENING: &str = "sharpening";
 const RADIUS: &str = "radius";
@@ -147,7 +149,7 @@ fn shift(name: &'static str, label: &str, notes: &str) -> Field {
 
 impl FieldPatch for Detail {
     fn spec() -> Spec {
-        Spec::new("luxforge.detail", "Detail", "Judge fine detail at 100%", DETAIL_EFFECT, EffectStage::Restoration)
+        Spec::new(DETAIL_MODULE, "Detail", "Judge fine detail at 100%", DETAIL_EFFECT, EffectStage::Restoration)
             .maskable()
             .set_notes("merges the named Detail fields into one layer per target before the colour run; omitted fields keep their stored values; lateral fringe removal precedes lens vignetting, which precedes defringe, which precedes noise reduction, which precedes capture sharpening; a patch that changes nothing is a reported no-op")
             .fields([

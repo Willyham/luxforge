@@ -641,8 +641,15 @@ pub(crate) fn section(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> Option<
 }
 
 /// The one-step task controls a module declares: one, or one for each version it offers.
-fn one_steps(module: &ModuleDescriptor) -> impl Iterator<Item = &luxforge_core::TaskControl> {
-    module.controls.iter().filter_map(|control| match control {
+pub(crate) fn one_steps(
+    module: &ModuleDescriptor,
+) -> impl Iterator<Item = &luxforge_core::TaskControl> {
+    one_steps_in(&module.controls)
+}
+
+/// The one-step task controls among `controls`, at any depth.
+fn one_steps_in(controls: &[Control]) -> impl Iterator<Item = &luxforge_core::TaskControl> {
+    super::control_tree::walk(controls).filter_map(|control| match control {
         Control::Task(task) if task.one_step => Some(task),
         _ => None,
     })
@@ -722,13 +729,14 @@ fn used_choice(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> Option<usize> 
 }
 
 /// Whether this control stays out of a section whose one-step task the photo holds no result of
-/// yet: every control but the task's own.
+/// yet: every control but the task's own and the group that holds it.
 pub(crate) fn waits_for_task(
     module: &ModuleDescriptor,
     control: &Control,
     inputs: &Inputs<'_>,
 ) -> bool {
     !matches!(control, Control::Task(_))
+        && one_steps_in(std::slice::from_ref(control)).next().is_none()
         && one_steps(module).next().is_some()
         && !one_steps(module).any(|control| holds_result(module, &control.task, inputs))
 }

@@ -24,8 +24,9 @@ use crate::{
     state::{
         capabilities::{
             Consent, ModuleStatus, OpenConsent, Operation, SetupConsent, TaskPhase, TaskRun,
-            declares, missing_resource, task_profile,
+            declares, missing_resource, one_steps, task_profile,
         },
+        control_tree::walk,
         fields,
         fill_setup::SetupAction,
         models::ModelRequest,
@@ -34,7 +35,7 @@ use crate::{
 };
 use iced::{Subscription, Task, futures::stream::BoxStream};
 use luxforge_core::{
-    AssetId, ClientId, Control, ModuleDescriptor, OwnerHandle, ParameterKind,
+    AssetId, ClientId, ModuleDescriptor, OwnerHandle, ParameterKind,
     capabilities::{
         grants,
         host::{self, TASK_PREFIX},
@@ -550,10 +551,7 @@ enum Step {
 
 /// Whether the module declares its control of `task` as one step.
 fn is_one_step(module: &ModuleDescriptor, task: &str) -> bool {
-    module
-        .controls
-        .iter()
-        .any(|control| matches!(control, Control::Task(held) if held.one_step && held.task == task))
+    one_steps(module).any(|control| control.task == task)
 }
 
 impl Editor {
@@ -580,18 +578,21 @@ impl Editor {
             .workspace
             .tools
             .all()
-            .filter(|section| {
-                // A one-step section shows no block, yet its button's note and first step read
-                // the status as a block would.
-                section.expanded
-                    && (section.capability.is_some()
-                        || section.controls.iter().any(|control| match control {
-                            tools::ControlModel::Task(task) => task.one_step.is_some(),
-                            tools::ControlModel::TaskChoice(_) => true,
-                            _ => false,
-                        }))
+            .filter(|section| section.expanded)
+            .flat_map(|section| {
+                // A one-step control shows no block, yet its button's note and first step read
+                // the status as a block would. Its module may be one the section draws a group of.
+                let own = section.capability.is_some().then_some(&section.module_id);
+                own.into_iter()
+                    .chain(walk(&section.controls).filter_map(|control| match control {
+                        tools::ControlModel::Task(task) if task.one_step.is_some() => {
+                            Some(&task.module_id)
+                        }
+                        tools::ControlModel::TaskChoice(choice) => Some(&choice.control.module_id),
+                        _ => None,
+                    }))
             })
-            .map(|section| section.module_id.clone())
+            .cloned()
             .filter(|module| {
                 let state = self.capabilities.module(module);
                 state.settings.is_none()
@@ -1083,10 +1084,10 @@ impl Editor {
     /// The action that uses `task`'s version of a one-step edit, when the photo holds its result.
     fn held_choice(&self, module_id: &str, task: &str) -> Option<(String, Map<String, Value>)> {
         let module = self.capability_module(module_id)?;
-        let choice = module.controls.iter().find_map(|control| match control {
-            Control::Task(held) if held.task == task => held.choice.as_ref(),
-            _ => None,
-        })?;
+        let choice = one_steps(module)
+            .find(|control| control.task == task)?
+            .choice
+            .as_ref()?;
         let apply = module.task(task)?.apply.as_ref()?;
         let held = self.controls.fields.get(&apply.action, &apply.parameter)?;
         (!held.is_empty()).then(|| {

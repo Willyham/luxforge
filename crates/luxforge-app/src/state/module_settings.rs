@@ -733,7 +733,9 @@ fn groups(read: &ModulesRead, layout: &LayoutView) -> Vec<ModuleGroup> {
                     .collect(),
             };
             let homeless = read.modules.iter().filter(|module| {
+                // One drawn in another module's section follows that module's row.
                 module.descriptor.toolset == toolset
+                    && module.descriptor.drawn_in().is_none()
                     && !ordered
                         .iter()
                         .any(|placed| placed.descriptor.id == module.descriptor.id)

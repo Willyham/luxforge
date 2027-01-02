@@ -1058,10 +1058,24 @@ pub(crate) fn derive(inputs: &Inputs<'_>) -> ToolsModel {
             section(module, inputs)
         } else {
             let rows = edited_rows(module, inputs);
-            if rows.is_empty() {
+            let mut values = module_layout::kept_values(module, &rows);
+            // So does one of a module this section draws, which went off with it.
+            let parts: Vec<_> = parts_of(module, inputs.modules)
+                .flat_map(|part| {
+                    edited_rows(part, inputs)
+                        .into_iter()
+                        .map(move |row| (part, row))
+                })
+                .collect();
+            if rows.is_empty() && parts.is_empty() {
                 continue;
             }
-            kept_section(module, module_layout::kept_values(module, &rows), inputs)
+            values.extend(parts.into_iter().map(|(part, row)| {
+                let summary = row.summary.strip_prefix(part.title.as_str());
+                let value = summary.unwrap_or(&row.summary).trim_start();
+                (part.title.clone(), value.to_owned())
+            }));
+            kept_section(module, values, inputs)
         };
         let target = if module.developer {
             &mut developer
@@ -1347,20 +1361,14 @@ fn module_controls(
     // paths under the group, so a nested group's key and reset still name its real position.
     match headerless_group(module) {
         Some(children) => {
-            for (index, control) in children.iter().enumerate() {
-                if !offered(inputs.modules, control, inputs.target)
-                    || capabilities::waits_for_task(module, control, inputs)
-                {
-                    continue;
-                }
-                controls.push(control_model(
-                    ControlOwner::Module(module),
-                    control,
-                    inputs,
-                    enabled,
-                    &[0, index],
-                ));
-            }
+            controls.extend(child_models(
+                ControlOwner::Module(module),
+                children,
+                inputs,
+                enabled,
+                &[0],
+                |_| true,
+            ));
             // A curve that is the headerless group's only control, or is labelled as its section
             // is, is named by the band above it, so it draws no label line of its own.
             let alone = controls.len() == 1;
@@ -1383,31 +1391,15 @@ fn module_controls(
             }
         }
         None => {
-            // Tasks that offer a choice are drawn as one control, where the first is declared.
-            let mut choice = capabilities::task_choice(module, inputs, enabled);
-            for (index, control) in module.controls.iter().enumerate() {
-                if home_of(module, control, &Homes::of(inputs)).is_some()
-                    || !offered(inputs.modules, control, inputs.target)
-                    || capabilities::waits_for_task(module, control, inputs)
-                {
-                    continue;
-                }
-                if matches!(control, Control::Task(task) if task.choice.is_some()) {
-                    controls.extend(
-                        choice
-                            .take()
-                            .map(|choice| ControlModel::TaskChoice(Box::new(choice))),
-                    );
-                    continue;
-                }
-                controls.push(control_model(
-                    ControlOwner::Module(module),
-                    control,
-                    inputs,
-                    enabled,
-                    &[index],
-                ));
-            }
+            let homes = Homes::of(inputs);
+            controls.extend(child_models(
+                ControlOwner::Module(module),
+                &module.controls,
+                inputs,
+                enabled,
+                &[],
+                |control| home_of(module, control, &homes).is_none(),
+            ));
             // So is a curve that is its tab's only control: the tab names it.
             if module.layout == luxforge_core::ModuleLayout::Tabs {
                 for control in &mut controls {
@@ -1445,6 +1437,43 @@ fn module_controls(
         ))));
     }
     controls
+}
+
+/// The models of `children`, the controls declared at `path`, without those `keep` or the bound
+/// target leaves out and those that wait for their module's one-step task. Tasks that offer a
+/// choice are drawn as one control, where the first is declared.
+fn child_models(
+    owner: ControlOwner<'_>,
+    children: &[Control],
+    inputs: &Inputs<'_>,
+    enabled: bool,
+    path: &[usize],
+    keep: impl Fn(&Control) -> bool,
+) -> Vec<ControlModel> {
+    let module = owner.descriptor();
+    let mut chosen = false;
+    let mut models = Vec::new();
+    for (index, control) in children.iter().enumerate() {
+        if !keep(control)
+            || !offered(inputs.modules, control, inputs.target)
+            || module.is_some_and(|module| capabilities::waits_for_task(module, control, inputs))
+        {
+            continue;
+        }
+        if let (Control::Task(task), Some(module)) = (control, module)
+            && task.choice.is_some()
+        {
+            if !std::mem::replace(&mut chosen, true) {
+                let choice = capabilities::task_choice(module, inputs, enabled);
+                models.extend(choice.map(|choice| ControlModel::TaskChoice(Box::new(choice))));
+            }
+            continue;
+        }
+        let mut child_path = path.to_vec();
+        child_path.push(index);
+        models.push(control_model(owner, control, inputs, enabled, &child_path));
+    }
+    models
 }
 
 /// A section's control models whether or not the panel draws them: the derived ones where it
@@ -1496,9 +1525,10 @@ pub(crate) fn draws_section(
 /// with no disclosure, no collapse state and no Original or Custom caption: the band already
 /// names the module, carries its reset and its active dot. The descriptor and the API are
 /// unchanged; this is how the desktop lays such a module out. A tabbed module is not affected,
-/// since its groups are its tabs.
+/// since its groups are its tabs, nor is one drawn in another module's section, whose band names
+/// that module.
 pub(crate) fn headerless_group(module: &ModuleDescriptor) -> Option<&[Control]> {
-    if module.layout == luxforge_core::ModuleLayout::Tabs {
+    if module.layout == luxforge_core::ModuleLayout::Tabs || module.drawn_in().is_some() {
         return None;
     }
     // A group whose children are tabs keeps its header, under which its tab row is drawn.
@@ -1635,6 +1665,10 @@ fn disabled_reason(unavailable: Option<&str>, inputs: &Inputs<'_>) -> Option<Str
 fn active(module: &ModuleDescriptor, inputs: &Inputs<'_>) -> bool {
     let homes = Homes::of(inputs);
     let moved = |lender: &ModuleDescriptor, groups: &[&Control]| {
+        // Everything a module drawn here alone does is this section's.
+        if lender.drawn_in().is_some() {
+            return edits(lender, inputs);
+        }
         edited_rows(lender, inputs).iter().any(|row| {
             groups
                 .iter()
@@ -1677,18 +1711,30 @@ impl<'a> Homes<'a> {
         }
     }
 
+    /// `module`'s controls can be shown here.
+    fn offers(&self, module: &ModuleDescriptor) -> bool {
+        module.is_available() && self.layout.enabled(&module.id) && applies(module, self.state)
+    }
+
     /// `module` has a section here that can show its controls.
     fn draws(&self, module: &ModuleDescriptor) -> bool {
-        module.is_available()
-            && self.layout.enabled(&module.id)
-            && self.layout.placed(module, Toolset::Adjustments)
-            && applies(module, self.state)
+        self.offers(module) && self.layout.placed(module, Toolset::Adjustments)
     }
+}
+
+/// The modules that are drawn in `module`'s section alone ([`ModuleDescriptor::drawn_in`]).
+fn parts_of<'a>(
+    module: &ModuleDescriptor,
+    modules: &'a [ModuleDescriptor],
+) -> impl Iterator<Item = &'a ModuleDescriptor> {
+    modules
+        .iter()
+        .filter(move |part| part.drawn_in() == Some(module.id.as_str()))
 }
 
 /// The module in whose section `control`, a top-level control of `module`, is drawn when that is
 /// another one's: the one its group names ([`luxforge_core::GroupControl::section`]), while the
-/// panel edits the whole photo and both draw a section.
+/// panel edits the whole photo, that one draws a section and `module`'s controls can be shown.
 pub(crate) fn home_of<'a>(
     module: &ModuleDescriptor,
     control: &Control,
@@ -1702,7 +1748,7 @@ pub(crate) fn home_of<'a>(
         .as_deref()
         .filter(|_| homes.target.is_none())?;
     module_of(homes.modules, named)
-        .filter(|home| home.id != module.id && homes.draws(home) && homes.draws(module))
+        .filter(|home| home.id != module.id && homes.draws(home) && homes.offers(module))
 }
 
 /// The groups other modules lend `module`'s section, each with its module and its place there.
@@ -1875,17 +1921,7 @@ fn resolved_model(
             })
             .then(|| "Monochrome original".to_owned());
             let enabled = enabled && unavailable.is_none();
-            let controls: Vec<ControlModel> = group
-                .controls
-                .iter()
-                .enumerate()
-                .filter(|(_, child)| offered(inputs.modules, child, inputs.target))
-                .map(|(index, child)| {
-                    let mut child_path = path.to_vec();
-                    child_path.push(index);
-                    control_model(owner, child, inputs, enabled, &child_path)
-                })
-                .collect();
+            let controls = child_models(owner, &group.controls, inputs, enabled, path, |_| true);
             let selected = (group.layout == luxforge_core::ModuleLayout::Tabs).then(|| {
                 owner.descriptor().map_or(0, |module| {
                     selected_view(module, group.id.as_deref(), inputs)
@@ -3663,7 +3699,7 @@ pub(crate) fn palette_entries(
         .iter()
         .filter(|module| module.is_available())
         .filter(|module| !module.developer || developer)
-        .filter(|module| layout.enabled(&module.id))
+        .filter(|module| layout.enabled(module.drawn_in().unwrap_or(&module.id)))
     {
         let homes = Homes {
             modules,
@@ -3739,65 +3775,70 @@ pub(crate) fn reveal_entries(
                 control: None,
             }),
         ));
-        let headerless = headerless_group(module).is_some();
-        // The labels of the groups enclosing the control visited, by depth.
-        let mut groups: Vec<&str> = Vec::new();
-        let mut controls = walk(&module.controls);
-        while let Some(declared) = controls.next() {
-            let path = controls.path();
-            groups.truncate(controls.depth() - 1);
-            if headerless && path == [0] {
-                groups.push("");
-                continue;
-            }
-            let Some((_, control)) = resolved(modules, module, declared, kind, target) else {
-                continue;
-            };
-            let Some((key, label)) = RevealKey::of_declared(control, &path) else {
-                continue;
-            };
-            // A group another section draws is named and opened there.
-            let home = module
-                .controls
-                .get(path[0])
-                .and_then(|control| match control {
-                    Control::Group(group) if target.is_none() => {
-                        let named = group.section.as_deref()?;
-                        tools.all().find(|section| {
-                            section.module_id == named
-                                && section.unavailable.is_none()
-                                && section.kept.is_none()
-                        })
-                    }
-                    _ => None,
-                });
-            let drawn = home.unwrap_or(section);
-            let section = drawn.module_id.clone();
-            let mut name = drawn.title.clone();
-            for group in groups.iter().filter(|group| !group.is_empty()) {
+        // A module drawn here alone has no section of its own to be reached by.
+        let parts = parts_of(module, modules)
+            .filter(|part| target.is_none() && part.is_available() && applies(part, state));
+        for module in std::iter::once(module).chain(parts) {
+            let headerless = headerless_group(module).is_some();
+            // The labels of the groups enclosing the control visited, by depth.
+            let mut groups: Vec<&str> = Vec::new();
+            let mut controls = walk(&module.controls);
+            while let Some(declared) = controls.next() {
+                let path = controls.path();
+                groups.truncate(controls.depth() - 1);
+                if headerless && path == [0] {
+                    groups.push("");
+                    continue;
+                }
+                let Some((_, control)) = resolved(modules, module, declared, kind, target) else {
+                    continue;
+                };
+                let Some((key, label)) = RevealKey::of_declared(control, &path) else {
+                    continue;
+                };
+                // A group another section draws is named and opened there.
+                let home = module
+                    .controls
+                    .get(path[0])
+                    .and_then(|control| match control {
+                        Control::Group(group) if target.is_none() => {
+                            let named = group.section.as_deref()?;
+                            tools.all().find(|section| {
+                                section.module_id == named
+                                    && section.unavailable.is_none()
+                                    && section.kept.is_none()
+                            })
+                        }
+                        _ => None,
+                    });
+                let drawn = home.unwrap_or(section);
+                let section = drawn.module_id.clone();
+                let mut name = drawn.title.clone();
+                for group in groups.iter().filter(|group| !group.is_empty()) {
+                    name.push_str(" \u{b7} ");
+                    name.push_str(group);
+                }
                 name.push_str(" \u{b7} ");
-                name.push_str(group);
+                name.push_str(label);
+                let detail = match &key {
+                    RevealKey::Group(_) => "group".to_owned(),
+                    RevealKey::Field((action, _)) => format!("edit.{action}"),
+                };
+                match control {
+                    Control::Group(group) => groups.push(&group.label),
+                    Control::View(view) => groups.push(&view.label),
+                    _ => {}
+                }
+                entries.push((
+                    name,
+                    detail,
+                    PaletteAction::Reveal(RevealTarget {
+                        section,
+                        module_id: module.id.clone(),
+                        control: Some((path, key)),
+                    }),
+                ));
             }
-            name.push_str(" \u{b7} ");
-            name.push_str(label);
-            let detail = match &key {
-                RevealKey::Group(_) => "group".to_owned(),
-                RevealKey::Field((action, _)) => format!("edit.{action}"),
-            };
-            match control {
-                Control::Group(group) => groups.push(&group.label),
-                Control::View(view) => groups.push(&view.label),
-                _ => {}
-            }
-            entries.push((
-                name,
-                detail,
-                PaletteAction::Reveal(RevealTarget {
-                    section,
-                    module_id: module.id.clone(),
-                    control: Some((path, key)),
-                }),
-            ));
         }
     }
     entries

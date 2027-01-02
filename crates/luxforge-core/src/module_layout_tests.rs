@@ -32,7 +32,8 @@ fn adjustments(view: &LayoutView) -> Vec<&str> {
 
 /// Each built-in's home, lock and placements, as the design lists them: Crop is a section and the
 /// strip's R, Corrections a strip tool, AI editing a Corrections and a mask kind, the RAW
-/// development processing only, and every other module a section.
+/// development processing only, AI noise reduction part of Detail's section, and every other module
+/// a section.
 #[test]
 fn module_layout_built_ins_declare_their_home_and_derive_their_placements() {
     let registry = ModuleRegistry::builtin();
@@ -67,7 +68,7 @@ fn module_layout_built_ins_declare_their_home_and_derive_their_placements() {
             ("luxforge.mixer", A, false, vec![A]),
             ("luxforge.point", A, false, vec![A]),
             ("luxforge.detail", A, false, vec![A]),
-            ("luxforge.denoise", A, false, vec![A]),
+            ("luxforge.denoise", A, false, vec![]),
             ("luxforge.lens", A, false, vec![A]),
             ("luxforge.perspective", A, false, vec![A]),
             ("luxforge.lensblur", A, false, vec![A]),
@@ -81,6 +82,43 @@ fn module_layout_built_ins_declare_their_home_and_derive_their_placements() {
     assert!(
         host.iter()
             .all(|host| host.toolset == Toolset::Masking && host.locked.is_some())
+    );
+}
+
+/// A module another one's section draws is on while that one is, whatever a stored layout says of
+/// it, and its own switch is refused by that module's name.
+#[test]
+fn module_layout_a_module_drawn_in_another_section_follows_it() {
+    let registry = ModuleRegistry::builtin();
+    let arrangement = Arrangement::new(registry.descriptors());
+    let denoise = registry
+        .descriptors()
+        .into_iter()
+        .find(|module| module.id == "luxforge.denoise")
+        .unwrap();
+    assert_eq!(denoise.drawn_in(), Some("luxforge.detail"));
+    let off = |ids_off: &[&str]| StoredLayout {
+        disabled: ids(ids_off),
+        order: StoredOrders {
+            adjustments: ids(&["luxforge.denoise", "luxforge.grain"]),
+            tools: Vec::new(),
+        },
+    };
+    let mut stored = off(&["luxforge.denoise"]);
+    assert!(arrangement.enabled(Some(&stored), denoise));
+    let view = arrangement.view(Some(&stored));
+    assert!(view.disabled.is_empty() && view.unrecognized.is_empty());
+    assert!(!adjustments(&view).contains(&"luxforge.denoise"));
+    let refused = arrangement
+        .set_enabled(&mut stored, "luxforge.denoise", false)
+        .unwrap_err();
+    assert!(refused.detail.contains("luxforge.detail"), "{refused}");
+
+    let stored = off(&["luxforge.detail"]);
+    assert!(!arrangement.enabled(Some(&stored), denoise));
+    assert_eq!(
+        arrangement.view(Some(&stored)).disabled,
+        ids(&["luxforge.detail"])
     );
 }
 

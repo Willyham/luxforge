@@ -1205,11 +1205,12 @@ fn lists_section(
     source: SourceTag,
     masking: bool,
 ) -> bool {
-    let draws = !module.controls.is_empty()
-        || module.settings.is_some()
-        || !module.resources.is_empty()
-        || !module.tasks.is_empty()
-        || matches!(module.canvas, Some(CanvasInteraction::CropFrame { .. }));
+    let draws = module.drawn_in().is_none()
+        && (!module.controls.is_empty()
+            || module.settings.is_some()
+            || !module.resources.is_empty()
+            || !module.tasks.is_empty()
+            || matches!(module.canvas, Some(CanvasInteraction::CropFrame { .. })));
     !module.developer
         && module.applies_to(source)
         && draws

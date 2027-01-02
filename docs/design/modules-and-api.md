@@ -68,7 +68,9 @@ One control can behave as each source kind requires. A `number`, `action` or `pi
 
 ### A group in another section
 
-A `group` may carry `section`, the id of the module in whose section a client draws it on the global target, after that module's own controls. It is a hint about place alone: the group's fields, action, reset, history words and preset scope stay its own module's, and recipes do not change. A client draws the group in its own module's section when the named one is not drawn (off, unavailable or not applicable to the photo) and inside a mask. Settings groups are titled by the section (`Lens correction · Defringe`). The desktop gives each band a reset for what it shows: the lending module's becomes a patch of its remaining groups' defaults. Detail's three lens groups in Lens correction are the one delivered use.
+A `group` may carry `section`, the id of the module in whose section a client draws it on the global target, after that module's own controls. It is a hint about place alone: the group's fields, action, reset, history words and preset scope stay its own module's, and recipes do not change. A client draws the group in its own module's section when the named one is not drawn (off, unavailable or not applicable to the photo) and inside a mask. Settings groups are titled by the section (`Lens correction · Defringe`). The desktop gives each band a reset for what it shows: the lending module's becomes a patch of its remaining groups' defaults. Detail's three lens groups in Lens correction are one delivered use.
+
+A module whose every control is such a group naming one other module is part of that module's section: AI noise reduction in Detail. It has no `adjustments` placement, so no section, place in the order or row in Settings › Modules, and it is on exactly while the other module is; `module.enable` and `module.disable` refuse it by that module's name, and a stored layout that names it is kept and not used. Its groups are not drawn inside a mask. While the other module is off, a photo that keeps an edit of either draws the one kept band.
 
 ## Module trait
 

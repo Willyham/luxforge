@@ -22465,37 +22465,48 @@
           "resource": "denoise-okeinla"
         }
       ],
-      "collapsed": true,
+      "collapsed": false,
       "controls": [
         {
-          "choice": {
-            "label": "Fast",
-            "note": "Quick, and good for most photos.",
-            "option": "fast",
-            "parameter": "quality"
+          "controls": [
+            {
+              "choice": {
+                "label": "Fast",
+                "note": "Quick, and good for most photos.",
+                "option": "fast",
+                "parameter": "quality"
+              },
+              "kind": "task",
+              "label": "Reduce noise",
+              "one_step": true,
+              "task": "clean-noise-fast"
+            },
+            {
+              "choice": {
+                "label": "Best quality",
+                "note": "Keeps more detail, most of all on Fujifilm photos, and takes several times longer.",
+                "option": "best",
+                "parameter": "quality"
+              },
+              "kind": "task",
+              "label": "Reduce noise",
+              "one_step": true,
+              "task": "clean-noise-best"
+            },
+            {
+              "action": "set-ai-denoise",
+              "kind": "number",
+              "label": "Amount",
+              "parameter": "amount"
+            }
+          ],
+          "kind": "group",
+          "label": "AI noise reduction",
+          "reset": {
+            "action": "reset-ai-denoise",
+            "preset": {}
           },
-          "kind": "task",
-          "label": "Reduce noise",
-          "one_step": true,
-          "task": "clean-noise-fast"
-        },
-        {
-          "choice": {
-            "label": "Best quality",
-            "note": "Keeps more detail, most of all on Fujifilm photos, and takes several times longer.",
-            "option": "best",
-            "parameter": "quality"
-          },
-          "kind": "task",
-          "label": "Reduce noise",
-          "one_step": true,
-          "task": "clean-noise-best"
-        },
-        {
-          "action": "set-ai-denoise",
-          "kind": "number",
-          "label": "Amount",
-          "parameter": "amount"
+          "section": "luxforge.detail"
         }
       ],
       "developer": false,

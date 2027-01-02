@@ -239,6 +239,10 @@ impl DenoiseModule {
                 flags: Vec::new(),
             }
         };
+        let reset_action = ResetAction {
+            action: RESET.into(),
+            preset: Map::new(),
+        };
         Self {
             descriptor: ModuleDescriptor {
                 id: DENOISE_MODULE.into(),
@@ -253,33 +257,38 @@ impl DenoiseModule {
                     ..EffectDescriptor::new(DENOISE_EFFECT, EffectStage::Source)
                 }],
                 actions: vec![set, reset],
+                // The controls are Detail's: they follow its own noise reduction.
                 controls: vec![
-                    Control::task(QUALITIES[0].1, "Reduce noise")
-                        .one_step()
-                        .choice(
-                            QUALITY,
-                            FAST_NAME,
-                            "Fast",
-                            "Quick, and good for most photos.",
-                        )
-                        .into(),
-                    Control::task(QUALITIES[1].1, "Reduce noise")
-                        .one_step()
-                        .choice(
-                            QUALITY,
-                            BEST_NAME,
-                            "Best quality",
-                            "Keeps more detail, most of all on Fujifilm photos, and takes \
+                    Control::group(
+                        "AI noise reduction",
+                        vec![
+                            Control::task(QUALITIES[0].1, "Reduce noise")
+                                .one_step()
+                                .choice(
+                                    QUALITY,
+                                    FAST_NAME,
+                                    "Fast",
+                                    "Quick, and good for most photos.",
+                                )
+                                .into(),
+                            Control::task(QUALITIES[1].1, "Reduce noise")
+                                .one_step()
+                                .choice(
+                                    QUALITY,
+                                    BEST_NAME,
+                                    "Best quality",
+                                    "Keeps more detail, most of all on Fujifilm photos, and takes \
                              several times longer.",
-                        )
-                        .into(),
-                    Control::number(SET, AMOUNT, "Amount").into(),
+                                )
+                                .into(),
+                            Control::number(SET, AMOUNT, "Amount").into(),
+                        ],
+                    )
+                    .section(Some(super::detail::DETAIL_MODULE.into()))
+                    .reset(reset_action.clone())
+                    .into(),
                 ],
-                reset: Some(ResetAction {
-                    action: RESET.into(),
-                    preset: Map::new(),
-                }),
-                collapsed: true,
+                reset: Some(reset_action),
                 resources: vec![FAST.file.descriptor(), BEST.file.descriptor()],
                 capabilities: model::capabilities(),
                 tasks: vec![
