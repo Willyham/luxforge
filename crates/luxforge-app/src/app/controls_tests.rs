@@ -2077,6 +2077,7 @@ fn a_choice_of_tasks_draws_one_switch_and_uses_the_version_it_holds() {
             row.id = luxforge_core::LayerId::new();
             row.effect = luxforge_core::DENOISE_EFFECT.into();
             row.module = Some(DENOISE.into());
+            row.neutral = false;
             row.values = values;
             read.recipe.layers.push(row);
         }
