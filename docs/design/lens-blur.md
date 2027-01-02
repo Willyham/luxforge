@@ -1,6 +1,6 @@
 # Lens blur
 
-Status: implemented. The model has been run on Linux only, not yet on macOS or Windows.
+Status: implemented. The model has been run on Linux. The owner tried it on their Mac with 0.4.0 and reports that it works well; that is a hands-on try, not a measured check. It has not been run on Windows.
 
 Lens blur fakes a shallow depth of field: a depth model on this computer estimates how far everything in the photo is, and what lies away from the chosen focus is blurred as a wide aperture would.
 

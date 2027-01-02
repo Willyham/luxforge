@@ -1,6 +1,6 @@
 # AI noise reduction
 
-Status: implemented. The models have been run on Linux only, not yet on macOS or Windows.
+Status: implemented. The models have been run on Linux. The owner tried it on their Mac with 0.4.0 and reports that it works well; that is a hands-on try, not a measured check. They have not been run on Windows.
 
 AI noise reduction cleans a RAW photo's sensor data with a model on this computer, before white balance and every other edit. The owner asked for two qualities, one quick and one better, rather than a single model.
 
