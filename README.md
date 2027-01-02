@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Willyham/luxforge/releases/tag/v0.2.2"><img alt="Release: 0.2.2 preview" src="https://img.shields.io/badge/release-0.2.2%20preview-9dc570?labelColor=202023"></a>
+  <a href="https://github.com/Willyham/luxforge/releases/tag/v0.4.0"><img alt="Release: 0.4.0 preview" src="https://img.shields.io/badge/release-0.4.0%20preview-9dc570?labelColor=202023"></a>
   <a href="LICENSE"><img alt="License: GPL-3.0-or-later" src="https://img.shields.io/badge/license-GPL--3.0--or--later-4a75bf?labelColor=202023"></a>
   <a href="https://luxforge.app"><img alt="Website: luxforge.app" src="https://img.shields.io/badge/web-luxforge.app-81aec9?labelColor=202023"></a>
   <img alt="Written in Rust" src="https://img.shields.io/badge/written%20in-Rust-b64742?labelColor=202023">
@@ -38,14 +38,14 @@ Develop will feel familiar if you know Lightroom. Underneath it is new: a small,
 
 ## Get Luxforge
 
-**[Luxforge 0.2.2](https://github.com/Willyham/luxforge/releases/tag/v0.2.2) is the latest preview.** It is pre-release software, so its catalog format can change between versions; a version that can't read your catalog says so and leaves it as it is. It never writes to your originals.
+**[Luxforge 0.4.0](https://github.com/Willyham/luxforge/releases/tag/v0.4.0) is the latest preview.** It is pre-release software, so its catalog format can change between versions; a version that can't read your catalog says so and leaves it as it is. It never writes to your originals.
 
 | Platform | Download | Install |
 | --- | --- | --- |
-| **macOS**, Apple silicon, macOS 14 or later | [Disk image](https://github.com/Willyham/luxforge/releases/download/v0.2.2/luxforge-0.2.2-macos-arm64.dmg) (75 MB) or [ZIP](https://github.com/Willyham/luxforge/releases/download/v0.2.2/luxforge-0.2.2-macos-arm64.zip) | Signed and notarized. Open it and drag Luxforge onto Applications. |
-| **Linux**, x86-64 or ARM64, built on Ubuntu 24.04 | [x86-64 tarball](https://github.com/Willyham/luxforge/releases/download/v0.2.2/luxforge-0.2.2-linux-x86_64.tar.gz) (84 MB) or [ARM64 tarball](https://github.com/Willyham/luxforge/releases/download/v0.2.2/luxforge-0.2.2-linux-arm64.tar.gz) (83 MB) | Extract it and run `Luxforge/luxforge`; `./Luxforge/desktop-integration.sh install` adds it to your launcher. It needs a Vulkan driver and an XDG desktop portal, and `INSTALL.txt` lists the rest. Other distributions may work, but they are not tested. |
+| **macOS**, Apple silicon, macOS 14 or later | [Disk image](https://github.com/Willyham/luxforge/releases/download/v0.4.0/luxforge-0.4.0-macos-arm64.dmg) (79 MB) or [ZIP](https://github.com/Willyham/luxforge/releases/download/v0.4.0/luxforge-0.4.0-macos-arm64.zip) | Signed and notarized. Open it and drag Luxforge onto Applications. |
+| **Linux**, x86-64 or ARM64, built on Ubuntu 24.04 | [x86-64 tarball](https://github.com/Willyham/luxforge/releases/download/v0.4.0/luxforge-0.4.0-linux-x86_64.tar.gz) (89 MB) or [ARM64 tarball](https://github.com/Willyham/luxforge/releases/download/v0.4.0/luxforge-0.4.0-linux-arm64.tar.gz) (87 MB) | Extract it and run `Luxforge/luxforge`; `./Luxforge/desktop-integration.sh install` adds it to your launcher. It needs a Vulkan driver and an XDG desktop portal, and `INSTALL.txt` lists the rest. Other distributions may work, but they are not tested. |
 
-[Checksums](https://github.com/Willyham/luxforge/releases/download/v0.2.2/SHA256SUMS) · [complete source](https://github.com/Willyham/luxforge/releases/download/v0.2.2/luxforge-0.2.2-source.tar.gz) · [every release](https://github.com/Willyham/luxforge/releases) · [changelog](CHANGELOG.md)
+[Checksums](https://github.com/Willyham/luxforge/releases/download/v0.4.0/SHA256SUMS) · [complete source](https://github.com/Willyham/luxforge/releases/download/v0.4.0/luxforge-0.4.0-source.tar.gz) · [every release](https://github.com/Willyham/luxforge/releases) · [changelog](CHANGELOG.md)
 
 Luxforge asks once whether to share usage and performance statistics. Nothing is sent unless you choose to, and the reports never include your photographs, filenames, metadata or edits.
 
@@ -159,7 +159,7 @@ Masks reach every part of Develop: Basic, the Tone curve, Detail, the colour mix
 - **Linear and radial gradients** with feather, angle and handles you drag on the photograph.
 - **A brush** with size, feather, flow and erase, which can keep to one colour as it paints.
 - **Colour and luminance ranges**, picked with an eyedropper from the photograph itself.
-- **Objects**: point at something and a model on your computer outlines it as a mask. On by default in the next release, and an experiment in 0.2.2.
+- **Objects**: point at something and a model on your computer outlines it as a mask.
 - **Add, subtract and intersect** any of them. Here, Paddies is a radial gradient, minus a brush stroke, within a luminance range, with a live overlay of what it covers.
 
 ## Take out what shouldn't be there
@@ -179,15 +179,15 @@ Dust, power lines, strangers in the background. Heal and Clone fix small things 
 
 - **Heal** blends a patch into its surroundings; **Clone** copies it exactly. Both work as spots or strokes.
 - Sources are found for you, or set by hand, and moved whenever you like.
-- **AI Remove** fills a painted selection on a local model, offering candidates to choose between. Describe something else and it becomes Replace. Luxforge asks before it downloads the models, which need a computer with 16 GB of memory (24 GB for Replace in 0.2.2). They use the GPU on a Mac and the slower processor on Linux.
-- **Object** removes what you point at instead of what you paint. Like the object mask, it is an experiment in 0.2.2.
+- **AI Remove** fills a painted selection on a local model, offering candidates to choose between. Describe something else and it becomes Replace. Luxforge asks before it downloads the models, which need a computer with 16 GB of memory. They use the GPU on a Mac and the slower processor on Linux.
+- **Object** removes what you point at instead of what you paint.
 - Nothing is final. Up to 100 corrections on a photograph, each one a history entry you can edit, reorder or delete.
 
 ## Where Luxforge stands
 
 Luxforge is pre-release, and everything is v0. With that said, a lot already works and has been checked on Apple silicon Macs. [Feature status](docs/features.md) has the full, current picture, including what hasn't been verified yet, and the [roadmap](docs/plan.md) has what comes next.
 
-### In 0.2.2
+### In 0.4.0
 
 - **Non-destructive editing** with ordered layers, persistent history, undo and redo, append-only restore, and named versions. Nothing in history is ever deleted, and repeated drags on one control collapse into a single entry.
 - **Select and the catalog**: browse folders where they are, pick and develop. Missing originals are found again.
@@ -205,11 +205,6 @@ Luxforge is pre-release, and everything is v0. With that said, a lot already wor
 - **An RGB histogram** with clipping overlays, **Before/After** comparison with a draggable divider, **image information**, a **minimap** at high zoom, a **command palette**, and **live counters** for memory, CPU and GPU alongside background jobs.
 - **Themes**, including Omarchy's 22 built-in themes bundled and import of your own, plus preferences for the defaults that matter.
 - **Programmable**: the JSON API, `luxforge-json`, `luxforge-ctl` and the `luxforge-mcp` server for AI agents.
-
-### On main, for the next release
-
-Build from source to use these now. The [changelog](CHANGELOG.md) has the full list.
-
 - **More colour tools**: black and white with Auto mix, Point colour, Calibration, red, green and blue curves, tone curve regions, and dragging on the photograph to change the colour or tone under the pointer.
 - **Profiles and soft proof**: `.cube` LUTs with an adjustable strength, Display P3 and Adobe RGB export, and a preview of a print through your print shop's ICC profile.
 - **AI noise reduction** for RAW photographs and **Lens blur**, both on local models.
@@ -220,7 +215,7 @@ Build from source to use these now. The [changelog](CHANGELOG.md) has the full l
 - **Copying from cards**: Develop copies your picks into a dated folder and checks them, or you can copy a whole card to a folder.
 - **Grain** and **arranging your modules**, both on by default. You can also install sandboxed modules that [other people write](docs/engineering/module-authoring.md).
 
-Some photographs edited in 0.2.2 will look different in the next release, because several tools now draw better. The changelog lists which ones.
+Some photographs edited in 0.2.2 or earlier look different from 0.3.0 on, because several tools now draw better. The [changelog](CHANGELOG.md) lists which ones.
 
 ### In progress
 
