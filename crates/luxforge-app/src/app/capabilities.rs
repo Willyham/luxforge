@@ -592,7 +592,6 @@ impl Editor {
                         _ => None,
                     }))
             })
-            .cloned()
             .filter(|module| {
                 let state = self.capabilities.module(module);
                 state.settings.is_none()
@@ -600,6 +599,7 @@ impl Editor {
                     && state.message.is_none()
                     && state.pending == 0
             })
+            .cloned()
             .collect();
         (!wanted.is_empty()).then(|| {
             Task::batch(
