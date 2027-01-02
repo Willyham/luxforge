@@ -2,14 +2,14 @@
 
 Each release's notes include its section here. A pre-release such as `v0.2.0-rc.1` uses the section of its version, `0.2.0`.
 
-## Unreleased
+## 0.4.0
 
-Photographs you have already edited look the same in this version.
+Photographs you have already edited look the same as in 0.3.0. If you are updating from 0.2.2 or earlier, some of them will look different: 0.3.0's section in the changelog lists which.
 
 ### New tools
 
 - **Black and white** joins the Colour mixer as a tab of its own: convert with one switch, then set how light each of eight colours turns, or let **Auto mix** set them for the photograph. Works inside masks, and black-and-white Lightroom presets now import.
-- **Drag on photo** in the Colour mixer moves a colour without your naming it: press on the sky and drag up or down to change its hue, saturation, luminance or black-and-white grey. The Tone curve’s Region tab has it too, for lightening or darkening the tone you press on.
+- **Drag on photo** in the Colour mixer moves a colour without your naming it: press on the sky and drag up or down to change its hue, saturation, luminance or black-and-white grey. The Tone curve has it too, under its region sliders, for lightening or darkening the tone you press on.
 - **Red, green and blue curves** join the Tone curve beside Luminance, and presets that use them import whole.
 - **Region sliders** in the Tone curve lighten or darken Highlights, Lights, Darks and Shadows, with movable splits, and import from Lightroom presets.
 - **Calibration** joins the Colour mixer: a hue and saturation for each of the red, green and blue primaries, and a shadow tint. Lightroom presets that use Camera Calibration bring it with them.
@@ -23,12 +23,12 @@ Photographs you have already edited look the same in this version.
 - **Copy the crop, perspective and masks** to other photographs: check them under From the photo itself in Copy settings, then paste as usual.
 - **Auto Sync**: select several photographs in the filmstrip, turn on Auto Sync, and each change you make to the open one is made to the others.
 - **Crop guides**: press `O` while cropping for golden ratio, diagonals, triangles, a spiral or a grid instead of thirds, and `⇧O` to turn them.
-- **Colour fringes** in Detail lines red and blue up with green again where the lens put them apart, toward the corners. **Auto** measures the fringes from the photograph, and Lightroom presets that remove chromatic aberration bring it with them.
+- **Colour fringes** in Lens correction lines red and blue up with green again where the lens put them apart, toward the corners. **Auto** measures the fringes from the photograph, and Lightroom presets that remove chromatic aberration bring it with them.
 - **AI noise reduction**, a new section after Detail, cleans the noise out of RAW photos taken in low light while keeping their detail. Choose **Fast**, or **Best quality**, which takes several times longer and helps most on Fujifilm photos. Both run on your computer, and each downloads its model the first time you use it.
 - **Lens blur**, a new section after Detail, blurs what is in front of and behind your subject, as a wide aperture would. A model that runs on your computer finds the distances, and you choose how strong the blur is and click on what should stay sharp.
-- **Lens vignetting** in Detail brightens corners the lens left dark, and imports from Lightroom presets.
+- **Lens vignetting** in Lens correction brightens corners the lens left dark, and imports from Lightroom presets.
 - **Creator and Copyright** in the Export sheet write your name and copyright line into the files you export. Save them in a preset to use them every time.
-- **Defringe** in Detail fades purple and green edges, such as branches against a bright sky, with a range of hues for each.
+- **Defringe** in Lens correction fades purple and green edges, such as branches against a bright sky, with a range of hues for each.
 - **Auto** beside Straighten levels a photograph by its horizon or longest straight line.
 - **Auto upright** in Perspective stands up buildings that lean together when the camera was tilted. **Full upright** also squares a wall photographed from the side.
 - **Guided upright** beside it squares the picture by lines you draw: drag along two to four edges that should be upright or level. **Rotate** joins Horizontal and Vertical.
@@ -80,6 +80,8 @@ Photographs you have already edited look the same in this version.
 - Copy settings lists its tools in the tools panel's groups, and shows a tool copied only in part with a dash.
 - The title bar keeps **Open** and **Export** in a small window.
 - A filmstrip photograph no longer stays blank after you open a file.
+- Undoing a crop at 100% or closer no longer leaves part of the photograph without full detail.
+- Corrections has one set of sliders, which set the next spot or the one you select.
 
 ### Performance
 
@@ -87,6 +89,7 @@ Photographs you have already edited look the same in this version.
 - Switching to Fit and quickly back to 100% keeps the photograph on the GPU, where it could hand that picture to the processor and take several seconds to turn sharp.
 - **Select** opens, filters and sorts large folders and catalogs faster, and its grid fills on more processor cores.
 - **Holding an arrow key** in Select's loupe prepares more photographs ahead, so fewer RAW frames are skipped.
+- **Auto** in Basic and range masks on a whole photograph work faster.
 
 ## 0.3.0
 
